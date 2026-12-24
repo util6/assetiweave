@@ -175,12 +175,24 @@ function view(): BindingsView {
       {
         slot: "memory.recall",
         workloadClass: "stateful_tool_session",
-        requiredCapabilities: ["native_resume", "mcp_tools"],
+        requiredCapabilities: ["agent_session", "native_resume", "mcp_tools"],
         providerInstanceId: "opencode",
         modelId: "opencode/other",
         repairReason: null,
         missingCapabilities: [],
         message: null,
+        hiddenCandidates: noHidden(),
+        candidates: [],
+      },
+      {
+        slot: "external.inference",
+        workloadClass: "stateless_ephemeral",
+        requiredCapabilities: ["text_generation", "ephemeral_session"],
+        providerInstanceId: null,
+        modelId: null,
+        repairReason: "unbound",
+        missingCapabilities: [],
+        message: "尚未绑定运行时实例",
         hiddenCandidates: noHidden(),
         candidates: [],
       },
@@ -229,13 +241,14 @@ describe("AiBusinessBindingsView", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renders all four slots grouped by workload class with required capability pills", async () => {
+  it("renders all five slots grouped by workload class with required capability pills", async () => {
     renderView();
 
     expect(await screen.findByText("对话卡片翻译")).toBeTruthy();
     expect(screen.getByText("提示词优化")).toBeTruthy();
     expect(screen.getByText("记忆认知提炼")).toBeTruthy();
     expect(screen.getByText("记忆深度召回")).toBeTruthy();
+    expect(screen.getByText("外部工具调用")).toBeTruthy();
 
     // 分组标题与槽位的分类徽章同文案，因此按出现次数断言。
     expect(screen.getAllByText("无状态一次性任务").length).toBeGreaterThan(1);

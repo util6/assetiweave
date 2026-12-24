@@ -23,7 +23,7 @@ use agent_providers::{
     bootstrap::{bootstrap_control_plane, ControlPlaneBootstrap},
     ProviderServiceOptions,
 };
-use asset_service::conversations::MainDbManagedStreamPort;
+use asset_service::conversations::{MainDbManagedStreamPort, MainDbSessionBirthSink};
 
 pub(crate) type ProviderBootstrap = ControlPlaneBootstrap;
 
@@ -38,7 +38,8 @@ pub(crate) async fn bootstrap_provider_service(
     _tenant_id: &str,
 ) -> Result<ProviderBootstrap, String> {
     let options = ProviderServiceOptions {
-        managed_stream_port: Some(Arc::new(MainDbManagedStreamPort::new(main_pool))),
+        managed_stream_port: Some(Arc::new(MainDbManagedStreamPort::new(main_pool.clone()))),
+        probe_session_sink: Some(Arc::new(MainDbSessionBirthSink::new(main_pool))),
         ..ProviderServiceOptions::default()
     };
     bootstrap_control_plane(options, true, |paths| {

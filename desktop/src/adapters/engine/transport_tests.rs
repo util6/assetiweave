@@ -1414,6 +1414,7 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
         "set_provider_instance_enabled",
         "set_driver_default_instance",
         "create_provider_instance",
+        "create_direct_http_instance",
         "update_provider_instance",
         "delete_provider_instance",
         "update_provider_instance_models",

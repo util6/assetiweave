@@ -19,13 +19,14 @@ import {
 } from "../runtime/runtimeModel";
 import { resolveAccountConnectivity } from "./accountConnectivity";
 
-/** 五大主力 Agent 的固定展示顺序。 */
+/** 主力 Agent 与一等直连 API 的固定展示顺序。 */
 export const ACCOUNT_BRANDS = [
   "codex",
   "claude",
   "antigravity",
   "opencode",
   "codebuddy",
+  "direct_http",
 ] as const;
 
 export type AccountBrandId = (typeof ACCOUNT_BRANDS)[number];
@@ -37,6 +38,7 @@ const BRAND_LABELS: Record<string, string> = {
   antigravity: "Antigravity",
   opencode: "OpenCode",
   codebuddy: "CodeBuddy",
+  direct_http: "直连 API (OpenAI)",
   generic_acp: "通用 ACP",
 };
 

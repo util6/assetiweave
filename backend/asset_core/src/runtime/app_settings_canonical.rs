@@ -9,9 +9,9 @@ pub use crate::contracts::settings_validation::AI_BUSINESS_BINDINGS_KEY;
 
 /// Canonical settings schema version produced by this build.
 ///
-/// Bumped from 3 because the nine legacy action keys converged into four instance-level
-/// binding slots and the legacy `agentAssignments` / `agentCapabilityAssignments` /
-/// `agentModels` / `aiRuntime` migration inputs are no longer emitted.
+/// Bumped from 3 because legacy action keys converged into instance-level
+/// binding slots (`aiBusinessBindings`) and the legacy `agentAssignments` /
+/// `agentCapabilityAssignments` / `agentModels` / `aiRuntime` migration inputs are no longer emitted.
 pub const CANONICAL_SETTINGS_SCHEMA_VERSION: u64 = 4;
 
 pub fn normalize_settings_paths(mut settings: Value) -> InfraResult<Value> {
@@ -98,7 +98,7 @@ pub fn canonicalize_settings(settings: Value) -> InfraResult<Value> {
     Ok(settings)
 }
 
-/// Structural convergence of every legacy shape into the four `aiBusinessBindings` slots.
+/// Structural convergence of every legacy shape into the five `aiBusinessBindings` slots.
 ///
 /// This layer is deliberately **pure**: it cannot see the control-plane instance list, so it
 /// keeps the legacy tool name verbatim in `providerInstanceId`. Whether that name still
@@ -240,6 +240,7 @@ fn build_ai_business_bindings(
             AiBusinessSlot::PromptOptimization => &["prompt.optimization"],
             AiBusinessSlot::MemoryCognition => &MEMORY_COGNITION_LEGACY_ACTIONS,
             AiBusinessSlot::MemoryRecall => &["memory.recall"],
+            AiBusinessSlot::ExternalInference => &[],
         };
         let legacy_service_ids: &[&str] = match slot {
             AiBusinessSlot::TranslationCard => &["cardTranslation"],
@@ -252,6 +253,7 @@ fn build_ai_business_bindings(
                 "memory",
             ],
             AiBusinessSlot::MemoryRecall => &["memory.recall", "memory"],
+            AiBusinessSlot::ExternalInference => &[],
         };
 
         let (instance_id, model_id) = if let Some(entry) = canonical
@@ -264,6 +266,9 @@ fn build_ai_business_bindings(
                 normalize_identifier(entry.get("providerInstanceId")),
                 normalize_optional_model(entry.get("modelId")),
             )
+        } else if slot == AiBusinessSlot::ExternalInference {
+            // `external.inference` is opt-in and never inherits legacy or `aiRuntime` defaults.
+            (String::new(), None)
         } else {
             let from_assignment = legacy_actions.iter().find_map(|action| {
                 assignments

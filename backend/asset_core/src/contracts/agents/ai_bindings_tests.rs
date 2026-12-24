@@ -4,6 +4,7 @@ use agent_contracts::{DriverKind, ProviderCapabilities, StorageLayout};
 fn caps(ephemeral: bool, resume: bool, mcp: bool) -> ProviderCapabilities {
     ProviderCapabilities {
         supports_text_generation: true,
+        supports_agent_session: true,
         supports_ephemeral_session: ephemeral,
         supports_native_resume: resume,
         supports_mcp_tools: mcp,
@@ -285,7 +286,7 @@ fn the_view_exposes_every_slot_with_its_class_and_requirements() {
     let settings = settings_with(serde_json::json!({}));
     let view = bindings_view(&settings, &[]);
 
-    assert_eq!(view.slots.len(), 4);
+    assert_eq!(view.slots.len(), 5);
     let by_slot = |id: &str| {
         view.slots
             .iter()
@@ -304,13 +305,82 @@ fn the_view_exposes_every_slot_with_its_class_and_requirements() {
         ]
     );
     assert_eq!(
+        by_slot("external.inference").workload_class,
+        "stateless_ephemeral"
+    );
+    assert_eq!(
+        by_slot("external.inference").required_capabilities,
+        vec![
+            "text_generation".to_string(),
+            "ephemeral_session".to_string()
+        ]
+    );
+    assert_eq!(
         by_slot("memory.recall").workload_class,
         "stateful_tool_session"
     );
     assert_eq!(
         by_slot("memory.recall").required_capabilities,
-        vec!["native_resume".to_string(), "mcp_tools".to_string()]
+        vec![
+            "agent_session".to_string(),
+            "native_resume".to_string(),
+            "mcp_tools".to_string()
+        ]
     );
+}
+
+#[test]
+fn direct_http_is_selectable_for_stateless_slots_and_blocked_for_memory_recall() {
+    let mut direct = candidate(
+        "openai-api",
+        true,
+        true,
+        ProviderCapabilities {
+            supports_text_generation: true,
+            supports_stateless_inference: true,
+            supports_ephemeral_session: true,
+            supports_agent_session: false,
+            ..ProviderCapabilities::default()
+        },
+        CapabilityProbeState::Confirmed,
+    );
+    direct.driver = DriverKind::DirectHttp;
+
+    let settings = settings_with(serde_json::json!({
+        "external.inference": { "providerInstanceId": "openai-api", "modelId": "gpt-4o-mini" },
+        "translation.card": { "providerInstanceId": "openai-api", "modelId": "gpt-4o-mini" },
+        "memory.recall": { "providerInstanceId": "openai-api", "modelId": "gpt-4o-mini" }
+    }));
+    let view = bindings_view(&settings, &[direct]);
+    let by_slot = |id: &str| {
+        view.slots
+            .iter()
+            .find(|slot| slot.slot == id)
+            .unwrap_or_else(|| panic!("missing slot {id}"))
+    };
+
+    let external = by_slot("external.inference");
+    assert!(external.is_ready());
+    assert!(external.candidates[0].selectable);
+
+    let translation = by_slot("translation.card");
+    assert!(translation.is_ready());
+    assert!(translation.candidates[0].selectable);
+
+    let recall = by_slot("memory.recall");
+    assert_eq!(
+        recall.repair_reason,
+        Some(AiBindingRepairReason::CapabilityMissing)
+    );
+    assert_eq!(
+        recall.missing_capabilities,
+        vec![
+            "agent_session".to_string(),
+            "native_resume".to_string(),
+            "mcp_tools".to_string()
+        ]
+    );
+    assert!(!recall.candidates[0].selectable);
 }
 
 #[test]

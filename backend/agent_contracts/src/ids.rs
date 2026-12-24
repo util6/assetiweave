@@ -312,6 +312,8 @@ pub enum DriverKind {
     ///
     /// Owns the `XDG_CONFIG_HOME` (native, shared) / `XDG_DATA_HOME` (managed, isolated) split.
     OpenCode,
+    /// First-party Direct HTTP API driver (OpenAI-family stateless inference first).
+    DirectHttp,
     /// Strict generic ACP driver (registry and custom local ACP commands).
     GenericAcp,
     /// Forward-compatible open driver identifier for future extensions.
@@ -328,6 +330,9 @@ impl DriverKind {
             "claude" | "claudeAgent" | "claude_agent" | "claude-code" => Self::Claude,
             "codebuddy" | "codebuddy-code" | "codebuddy_code" => Self::CodeBuddy,
             "opencode" | "opencode-v2" => Self::OpenCode,
+            "direct_http" | "direct-http" | "directHttp" | "openai_http" | "openai-http" => {
+                Self::DirectHttp
+            }
             "generic_acp" | "genericAcp" | "generic-acp" | "acpRegistry" => Self::GenericAcp,
             _ => Self::Custom(slug),
         })
@@ -341,6 +346,7 @@ impl DriverKind {
             Self::Claude => "claude",
             Self::CodeBuddy => "codebuddy",
             Self::OpenCode => "opencode",
+            Self::DirectHttp => "direct_http",
             Self::GenericAcp => "generic_acp",
             Self::Custom(slug) => slug.as_str(),
         }
@@ -354,6 +360,7 @@ impl DriverKind {
             Self::Claude => "Claude",
             Self::CodeBuddy => "CodeBuddy",
             Self::OpenCode => "OpenCode",
+            Self::DirectHttp => "Direct HTTP API",
             Self::GenericAcp => "Generic ACP",
             Self::Custom(slug) => slug.as_str(),
         }

@@ -138,6 +138,8 @@ export interface ProviderCapabilities {
   supports_active_steering?: boolean;
   supports_steering_by_restart?: boolean;
   supports_text_generation?: boolean;
+  supports_stateless_inference?: boolean;
+  supports_agent_session?: boolean;
   supports_mcp_tools?: boolean;
   supports_ephemeral_session?: boolean;
   supports_image_input?: boolean;
@@ -246,6 +248,17 @@ export interface CreateProviderInstanceInput {
   gatewayTemplateId?: string | null;
   region?: string | null;
   planLabel?: string | null;
+}
+
+export type DirectHttpWireApi = "openai_chat" | "openai_responses";
+
+export interface CreateDirectHttpInstanceInput {
+  instanceId: string;
+  displayName?: string | null;
+  baseUrl?: string | null;
+  wireApi?: DirectHttpWireApi;
+  apiKey?: string | null;
+  defaultModel?: string | null;
 }
 
 /**
@@ -446,6 +459,8 @@ export interface AcpRegistrySourceView {
  */
 export const CAPABILITY_LABELS: Readonly<Record<string, string>> = {
   text_generation: "文本生成",
+  stateless_inference: "无状态直连推理",
+  agent_session: "Agent 代理会话",
   ephemeral_session: "无痕单次执行",
   native_session_delete: "会话自清理",
   native_resume: "跨轮恢复",

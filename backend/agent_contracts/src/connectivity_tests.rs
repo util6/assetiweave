@@ -190,6 +190,7 @@ fn new_connectivity_types_roundtrip_snake_case() {
         instance_id: ProviderInstanceId::parse("agy-work").expect("instance"),
         native_session_id: "sess-123".to_string(),
         origin: "active_probe".to_string(),
+        execution_purpose: None,
         session_deleted: false,
         created_at: now,
     };

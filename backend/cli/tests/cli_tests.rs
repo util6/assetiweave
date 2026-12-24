@@ -11,6 +11,9 @@ mod account_cli_tests;
 #[path = "cli_tests/adapter_upgrade_cli_tests.rs"]
 mod adapter_upgrade_cli_tests;
 
+#[path = "cli_tests/ai_direct_http_e2e_tests.rs"]
+mod ai_direct_http_e2e_tests;
+
 #[path = "cli_tests/adversarial_cli_m2.rs"]
 mod adversarial_cli_m2;
 

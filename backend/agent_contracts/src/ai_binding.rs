@@ -33,15 +33,18 @@ pub enum AiBusinessSlot {
     MemoryCognition,
     /// Deep memory recall (multi-turn, host MCP tools).
     MemoryRecall,
+    /// Dedicated atomic slot for external CLI tools (`aiwc ai run`).
+    ExternalInference,
 }
 
 impl AiBusinessSlot {
     /// Every slot this build exposes, in display order.
-    pub const ALL: [AiBusinessSlot; 4] = [
+    pub const ALL: [AiBusinessSlot; 5] = [
         AiBusinessSlot::TranslationCard,
         AiBusinessSlot::PromptOptimization,
         AiBusinessSlot::MemoryCognition,
         AiBusinessSlot::MemoryRecall,
+        AiBusinessSlot::ExternalInference,
     ];
 
     /// Stable machine-readable slot id, safe to persist as a settings key.
@@ -51,6 +54,7 @@ impl AiBusinessSlot {
             Self::PromptOptimization => "prompt.optimization",
             Self::MemoryCognition => "memory.cognition",
             Self::MemoryRecall => "memory.recall",
+            Self::ExternalInference => "external.inference",
         }
     }
 
@@ -68,15 +72,17 @@ impl AiBusinessSlot {
             // production read point; the three retired siblings folded into it.
             Self::MemoryCognition => AgentExecutionPurpose::MemoryGeneration,
             Self::MemoryRecall => AgentExecutionPurpose::Recall,
+            Self::ExternalInference => AgentExecutionPurpose::ExternalInference,
         }
     }
 
     /// The workload class this slot belongs to.
     pub const fn workload_class(self) -> AiWorkloadClass {
         match self {
-            Self::TranslationCard | Self::PromptOptimization | Self::MemoryCognition => {
-                AiWorkloadClass::StatelessEphemeral
-            }
+            Self::TranslationCard
+            | Self::PromptOptimization
+            | Self::MemoryCognition
+            | Self::ExternalInference => AiWorkloadClass::StatelessEphemeral,
             Self::MemoryRecall => AiWorkloadClass::StatefulToolSession,
         }
     }

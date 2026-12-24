@@ -19,6 +19,29 @@ pub(super) async fn import_single_session_sqlx_tx(
     // 仅靠会话级 unchanged 判定会跳过存量会话，此时强制重解析并写回新结构。
     force_reparse: bool,
 ) -> StoreResult<Option<String>> {
+    let mut effective_session;
+    let session = match crate::sync::birth_certificates::get_birth_certificate_tx(
+        &mut *conn,
+        &source.adapter_id,
+        &normalized.external_id,
+    )
+    .await?
+    {
+        Some(cert)
+            if cert.disposition == crate::sync::birth_certificates::BIRTH_DISPOSITION_DROP =>
+        {
+            return Ok(None);
+        }
+        Some(cert) => {
+            effective_session = session.clone();
+            crate::sync::birth_certificates::apply_birth_certificate_to_session(
+                &mut effective_session,
+                &cert,
+            );
+            &effective_session
+        }
+        None => session,
+    };
     if is_droppable_internal_session(normalized, session) {
         return Ok(None);
     }

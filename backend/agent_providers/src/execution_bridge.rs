@@ -15,8 +15,8 @@ use agent_contracts::{
     AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest,
     AgentExecutionResponse, AgentExecutionTarget, AgentTargetSummary, DriverKind,
     EnsureThreadRequest, InstanceModelPreferences, ModelDescriptor, ModelSelection,
-    OpenSessionRequest, PermissionMode, ProviderAdapter, ProviderInstanceId, ProviderSession,
-    ProviderSessionId, ProviderThreadBinding, ThreadId, TurnUsage,
+    OpenSessionRequest, PermissionMode, ProbeSessionReceipt, ProviderAdapter, ProviderInstanceId,
+    ProviderSession, ProviderSessionId, ProviderThreadBinding, ThreadId, TurnUsage,
 };
 use async_trait::async_trait;
 use tokio::sync::Mutex as AsyncMutex;
@@ -167,70 +167,6 @@ impl AssetCoreExecutionBridge {
         Ok(())
     }
 
-    async fn resolve_target(
-        &self,
-        target: &AgentExecutionTarget,
-    ) -> Result<ProviderInstanceRecord, AgentExecutionPortError> {
-        if let Some(instance_id) = target.provider_instance_id.as_ref() {
-            if let Some(record) = self.fetch_instance(instance_id).await? {
-                if record.config.enabled {
-                    return Ok(record);
-                }
-            }
-        }
-
-        if let Some(legacy) = target.legacy_agent_id.as_deref() {
-            if let Ok(instance_id) = ProviderInstanceId::parse(legacy) {
-                if let Some(record) = self.fetch_instance(&instance_id).await? {
-                    if record.config.enabled {
-                        return Ok(record);
-                    }
-                }
-            }
-            if let Ok(driver) = DriverKind::parse(legacy) {
-                if let Ok(Some(default_id)) = self
-                    .service
-                    .resolve_driver_default_instance_id(&driver)
-                    .await
-                {
-                    if let Some(record) = self.fetch_instance(&default_id).await? {
-                        if record.config.enabled {
-                            return Ok(record);
-                        }
-                    }
-                }
-                let instances = self.service.list_instances().await.map_err(port_error)?;
-                let mut first_enabled = None;
-                for record in instances
-                    .into_iter()
-                    .filter(|record| record.config.driver == driver && record.config.enabled)
-                {
-                    if first_enabled.is_none() {
-                        first_enabled = Some(record.clone());
-                    }
-                    let cached = self
-                        .service
-                        .cached_status(&record.config.instance_id)
-                        .await
-                        .map_err(port_error)?;
-                    if cached.is_some_and(|snapshot| snapshot.available) {
-                        return Ok(record);
-                    }
-                }
-                if let Some(record) = first_enabled {
-                    return Ok(record);
-                }
-            }
-        }
-
-        Err(AgentExecutionPortError::AgentNotFound {
-            target: target
-                .preferred_target_id()
-                .unwrap_or("unknown")
-                .to_string(),
-        })
-    }
-
     async fn fetch_instance(
         &self,
         instance_id: &ProviderInstanceId,
@@ -367,10 +303,38 @@ impl AssetCoreExecutionBridge {
         record: ProviderInstanceRecord,
         observer: Option<Arc<dyn AgentExecutionObserver>>,
     ) -> Result<AgentExecutionResponse, AgentExecutionPortError> {
-        let _leases = self.acquire_instance_leases(&record);
         let started = Instant::now();
         let selection = self.model_selection(&record, &request.target);
         let thread_id = thread_id_for(&request.execution_id)?;
+
+        // Dispatch purely by capability contract: zero `DriverKind` branch.
+        if let Some(adapter) = self.service.registry().get(record.driver()) {
+            let effective_config = self
+                .service
+                .effective_instance_config(&record)
+                .await
+                .map_err(port_error)?;
+            let declared = adapter
+                .capabilities(&effective_config)
+                .await
+                .unwrap_or_default();
+            if declared.supports_stateless_inference {
+                return self
+                    .run_stateless_inference(
+                        adapter.as_ref(),
+                        effective_config,
+                        &record,
+                        request,
+                        selection,
+                        thread_id,
+                        observer.as_deref(),
+                        started,
+                    )
+                    .await;
+            }
+        }
+
+        let _leases = self.acquire_instance_leases(&record);
         let workspace = self.resolve_workspace(&record).await?;
         let response = self
             .run_one_shot_in_workspace(
@@ -429,6 +393,17 @@ impl AssetCoreExecutionBridge {
             .await;
         let cleanup =
             teardown_session(session.as_ref(), &binding, &tracker, observer.as_deref()).await;
+        if let Some(native_id) = cleanup.native_session_id.clone() {
+            self.service.emit_probe_session(ProbeSessionReceipt {
+                driver: record.config.driver.clone(),
+                instance_id: record.config.instance_id.clone(),
+                native_session_id: native_id,
+                origin: "internal_execution".to_string(),
+                execution_purpose: Some(request.purpose.as_str().to_string()),
+                session_deleted: cleanup.session_deleted == Some(true),
+                created_at: chrono::Utc::now(),
+            });
+        }
         let _ = observer.as_ref().map(|obs| obs.on_cleanup(cleanup));
 
         let outcome = outcome?;
@@ -474,6 +449,17 @@ impl AssetCoreExecutionBridge {
                 let binding = self
                     .ensure_thread(session.as_ref(), thread_id.clone(), &selection, None)
                     .await?;
+                if let Some(native_id) = binding.native_thread_id.clone() {
+                    self.service.emit_probe_session(ProbeSessionReceipt {
+                        driver: record.config.driver.clone(),
+                        instance_id: record.config.instance_id.clone(),
+                        native_session_id: native_id,
+                        origin: "internal_execution".to_string(),
+                        execution_purpose: Some(request.purpose.as_str().to_string()),
+                        session_deleted: false,
+                        created_at: chrono::Utc::now(),
+                    });
+                }
                 map.insert(
                     context_key.clone(),
                     Arc::new(AsyncMutex::new(PersistentEntry {
@@ -519,6 +505,17 @@ impl AssetCoreExecutionBridge {
                     None,
                 )
                 .await?;
+            if let Some(native_id) = entry.binding.native_thread_id.clone() {
+                self.service.emit_probe_session(ProbeSessionReceipt {
+                    driver: record.config.driver.clone(),
+                    instance_id: record.config.instance_id.clone(),
+                    native_session_id: native_id,
+                    origin: "internal_execution".to_string(),
+                    execution_purpose: Some(request.purpose.as_str().to_string()),
+                    session_deleted: false,
+                    created_at: chrono::Utc::now(),
+                });
+            }
             entry.instance_id = record.config.instance_id.clone();
             entry.leases = new_leases;
             entry.workspace = Some(workspace);
@@ -921,6 +918,10 @@ mod bindings;
 // The capability admission gate lives in a sibling file for the same file-size reason.
 #[path = "execution_bridge_gate.rs"]
 mod gate;
+
+// Stateless inference dispatch lives in a sibling file to keep this module under size limits.
+#[path = "execution_bridge_inference.rs"]
+mod inference;
 
 #[cfg(test)]
 #[path = "execution_bridge_tests.rs"]

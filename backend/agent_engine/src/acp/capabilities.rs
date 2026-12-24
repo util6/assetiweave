@@ -36,6 +36,7 @@ pub fn capabilities_from_handshake(negotiated: &AgentCapabilities) -> ProviderCa
         supports_file_change_approval: true,
         supports_structured_questions: true,
         supports_text_generation: true,
+        supports_agent_session: true,
         supports_interrupt: true,
         supports_mcp_tools: true,
         supports_plan_mode: true,

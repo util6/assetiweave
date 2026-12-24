@@ -67,12 +67,13 @@ function slot(overrides: Partial<AiBindingSlotView> = {}): AiBindingSlotView {
 }
 
 describe("aiBindings", () => {
-  it("exposes exactly the four core slots in display order", () => {
+  it("exposes the five core slots in display order", () => {
     expect(AI_BUSINESS_SLOT_IDS).toEqual([
       "translation.card",
       "prompt.optimization",
       "memory.cognition",
       "memory.recall",
+      "external.inference",
     ]);
   });
 
@@ -82,6 +83,7 @@ describe("aiBindings", () => {
       "prompt.optimization": { providerInstanceId: "", modelId: null },
       "memory.cognition": { providerInstanceId: "", modelId: null },
       "memory.recall": { providerInstanceId: "", modelId: null },
+      "external.inference": { providerInstanceId: "", modelId: null },
     });
   });
 
@@ -134,6 +136,10 @@ describe("aiBindings", () => {
     expect(bindings["memory.recall"]).toEqual({
       providerInstanceId: "codex",
       modelId: "openai/gpt-5-codex",
+    });
+    expect(bindings["external.inference"]).toEqual({
+      providerInstanceId: "",
+      modelId: null,
     });
   });
 

@@ -278,6 +278,14 @@ fn readonly_and_flag_branches_route_accurately() {
         StartupIntent::WRITABLE_WITH_CONTROL_PLANE
     );
     assert_eq!(
+        parse_intent(&["ai", "run"]),
+        StartupIntent::WRITABLE_WITH_CONTROL_PLANE
+    );
+    assert_eq!(
+        parse_intent(&["ai", "run", "external.inference", "--input", "hello"]),
+        StartupIntent::WRITABLE_WITH_CONTROL_PLANE
+    );
+    assert_eq!(
         parse_intent(&["provider", "list"]),
         StartupIntent::WRITABLE_WITH_CONTROL_PLANE
     );

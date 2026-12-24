@@ -108,6 +108,12 @@ pub use search::types::{
     ConversationSearchMatches, ANSWER_SEMANTIC_ROLE,
 };
 pub use service::ConversationsService;
+pub use sync::birth_certificates::{
+    disposition_for_origin, driver_to_adapter_id, get_birth_certificate_tx,
+    load_birth_certificates_batch_conn, record_birth_certificate_and_reconcile_sqlx,
+    upsert_birth_certificate_sqlx_tx, ConversationBirthCertificate, MainDbSessionBirthSink,
+    BIRTH_DISPOSITION_DROP, BIRTH_DISPOSITION_HIDE,
+};
 pub use sync::conversation_storage::{list_adapters, load_adapter};
 pub use sync::conversation_streams::load_source;
 pub use sync::conversation_sync_support::is_web_record_adapter;

@@ -105,7 +105,25 @@ pub async fn import_conversation_sessions_with_control_sqlx(
         let mut batch_changed_session_ids = Vec::new();
         for normalized in batch {
             ensure_sync_import_active(cancellation)?;
-            let session = conversation_session_from_normalized(source, normalized, &now);
+            let mut session = conversation_session_from_normalized(source, normalized, &now);
+            if let Some(cert) = crate::sync::birth_certificates::get_birth_certificate_tx(
+                &mut tx,
+                &source.adapter_id,
+                &normalized.external_id,
+            )
+            .await?
+            {
+                if cert.disposition == crate::sync::birth_certificates::BIRTH_DISPOSITION_DROP {
+                    skipped_session_count += 1;
+                    completed_session_count += 1;
+                    on_progress(completed_session_count, sessions.len());
+                    continue;
+                }
+                crate::sync::birth_certificates::apply_birth_certificate_to_session(
+                    &mut session,
+                    &cert,
+                );
+            }
             if is_droppable_internal_session(normalized, &session) {
                 skipped_session_count += 1;
                 completed_session_count += 1;

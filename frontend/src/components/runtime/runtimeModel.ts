@@ -33,6 +33,8 @@ const DRIVER_LABELS: Record<string, { zh: string; en: string }> = {
   codex: { zh: "Codex", en: "Codex" },
   antigravity: { zh: "Antigravity", en: "Antigravity" },
   opencode: { zh: "OpenCode", en: "OpenCode" },
+  codebuddy: { zh: "CodeBuddy", en: "CodeBuddy" },
+  direct_http: { zh: "直连 API (OpenAI)", en: "Direct HTTP API (OpenAI)" },
   generic_acp: { zh: "通用 ACP", en: "Generic ACP" },
 };
 

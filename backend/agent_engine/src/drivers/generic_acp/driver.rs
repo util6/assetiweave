@@ -215,6 +215,7 @@ pub fn generic_capabilities() -> ProviderCapabilities {
         supports_file_read_approval: true,
         supports_file_change_approval: true,
         supports_structured_questions: true,
+        supports_agent_session: true,
         supports_native_resume: true,
         supports_interrupt: true,
         supports_plan_mode: true,
@@ -544,6 +545,7 @@ impl GenericAcpDriver {
             instance_id: config.instance_id.clone(),
             native_session_id,
             origin: "active_probe".to_string(),
+            execution_purpose: None,
             session_deleted,
             created_at: chrono::Utc::now(),
         };

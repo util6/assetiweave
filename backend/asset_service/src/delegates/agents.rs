@@ -130,6 +130,48 @@ impl AppService {
             .map_err(|error| AppError::Validation(error.to_string()))?;
         Ok((agent_id, model))
     }
+
+    /// Executes one configured stateless AI business slot (`OneShot`) without exposing provider
+    /// internals (instance, model, or wire protocol) to external callers such as `aiwc ai run`.
+    pub async fn run_ai_slot(
+        &self,
+        slot: AiBusinessSlot,
+        prompt: String,
+    ) -> AppResult<agent_contracts::AgentExecutionResponse> {
+        if prompt.trim().is_empty() {
+            return Err(AppError::Validation(
+                "AI prompt cannot be empty.".to_string(),
+            ));
+        }
+        if slot.workload_class() != agent_contracts::AiWorkloadClass::StatelessEphemeral {
+            return Err(AppError::Validation(format!(
+                "slot '{}' is stateful and cannot be invoked through run_ai_slot; use a stateless slot",
+                slot.as_str()
+            )));
+        }
+        let resolved = self.resolve_ai_binding(slot).await?;
+        let request = agent_contracts::AgentExecutionRequest {
+            execution_id: format!("cli-ai-{}", uuid::Uuid::new_v4()),
+            target: AgentExecutionTarget::for_instance(resolved.instance_id)
+                .with_model(resolved.model),
+            purpose: slot.purpose(),
+            mode: agent_contracts::AgentExecutionMode::OneShot,
+            prompt,
+            limits: agent_contracts::AgentExecutionLimits::default(),
+            recall_tools: None,
+            cancellation: agent_contracts::ExecutionCancellation::new(),
+            observer: None,
+        };
+        self.agent_execution_port
+            .execute(request)
+            .await
+            .map_err(|error| AppError::Domain {
+                code: error.code().to_string(),
+                message: error.to_string(),
+                retryable: error.retryable(),
+                details: None,
+            })
+    }
 }
 
 fn catalog_entry_from_target(target: AgentTargetSummary) -> AgentCatalogEntry {

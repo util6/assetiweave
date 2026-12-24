@@ -12,7 +12,7 @@ use agent_providers::{
     ProviderServiceOptions,
 };
 use anyhow::{Context, Result};
-use asset_service::conversations::MainDbManagedStreamPort;
+use asset_service::conversations::{MainDbManagedStreamPort, MainDbSessionBirthSink};
 
 pub(crate) type CliProviderHandle = ControlPlaneBootstrap;
 
@@ -23,10 +23,12 @@ pub(crate) type CliProviderHandle = ControlPlaneBootstrap;
 /// concrete adapter rather than a raw pool keeps `sqlx` out of this crate's dependency list.
 pub(crate) async fn bootstrap(
     main_pool_port: MainDbManagedStreamPort,
+    birth_sink: Arc<MainDbSessionBirthSink>,
 ) -> Result<CliProviderHandle> {
     use tracing::Instrument;
     let options = ProviderServiceOptions {
         managed_stream_port: Some(Arc::new(main_pool_port)),
+        probe_session_sink: Some(birth_sink),
         ..ProviderServiceOptions::default()
     };
     async move {

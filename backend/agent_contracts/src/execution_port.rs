@@ -18,7 +18,7 @@ use crate::{
     error::ProviderError,
     events::{ProviderEvent, TurnUsage},
     extensions::StorageLayout,
-    ids::{DriverKind, ProviderInstanceId},
+    ids::{DriverKind, FailoverPoolId, ProviderInstanceId},
     provider::{ModelDescriptor, ProviderCapabilities, UsageWindowKind},
 };
 
@@ -31,6 +31,7 @@ pub const MAX_EXECUTION_PROMPT_BYTES: usize = 1_000_000;
 pub enum AgentExecutionPurpose {
     Translation,
     PromptOptimization,
+    ExternalInference,
     SessionMemory,
     MemoryGeneration,
     ProjectMemory,
@@ -46,6 +47,7 @@ impl AgentExecutionPurpose {
         match self {
             Self::Translation => "translation",
             Self::PromptOptimization => "prompt_optimization",
+            Self::ExternalInference => "external_inference",
             Self::SessionMemory => "session_memory",
             Self::MemoryGeneration => "memory_generation",
             Self::ProjectMemory => "project_memory",
@@ -69,6 +71,14 @@ impl AgentExecutionPurpose {
     }
 }
 
+/// Extensible routing target reserving a future failover-pool seam without breaking callers.
+#[derive(Clone, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
+pub enum ExecutionRouteTarget {
+    SingleInstance(ProviderInstanceId),
+    FailoverPool(FailoverPoolId),
+}
+
 /// Target selection for [`AgentExecutionPort`], supporting both instance-scoped routing and legacy `agent_id` fallback.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -79,6 +89,9 @@ pub struct AgentExecutionTarget {
     /// Legacy single-instance agent identifier kept for backwards-compatible fallback routing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legacy_agent_id: Option<String>,
+    /// Optional extensible route target (supports single instance today and pool seam for future B2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_target: Option<ExecutionRouteTarget>,
     /// Optional model override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -88,8 +101,23 @@ impl AgentExecutionTarget {
     /// Targets a specific multi-account [`ProviderInstanceId`].
     pub fn for_instance(instance_id: ProviderInstanceId) -> Self {
         Self {
-            provider_instance_id: Some(instance_id),
+            provider_instance_id: Some(instance_id.clone()),
             legacy_agent_id: None,
+            route_target: Some(ExecutionRouteTarget::SingleInstance(instance_id)),
+            model: None,
+        }
+    }
+
+    /// Targets an explicit [`ExecutionRouteTarget`].
+    pub fn for_route(route_target: ExecutionRouteTarget) -> Self {
+        let provider_instance_id = match &route_target {
+            ExecutionRouteTarget::SingleInstance(id) => Some(id.clone()),
+            ExecutionRouteTarget::FailoverPool(_) => None,
+        };
+        Self {
+            provider_instance_id,
+            legacy_agent_id: None,
+            route_target: Some(route_target),
             model: None,
         }
     }
@@ -99,9 +127,13 @@ impl AgentExecutionTarget {
         let raw = agent_id.into();
         let trimmed = raw.trim().to_string();
         let provider_instance_id = ProviderInstanceId::parse(&trimmed).ok();
+        let route_target = provider_instance_id
+            .clone()
+            .map(ExecutionRouteTarget::SingleInstance);
         Self {
             provider_instance_id,
             legacy_agent_id: (!trimmed.is_empty()).then_some(trimmed),
+            route_target,
             model: None,
         }
     }
@@ -114,12 +146,17 @@ impl AgentExecutionTarget {
         self
     }
 
-    /// Returns the preferred string identifier (`provider_instance_id` first, then `legacy_agent_id`).
+    /// Returns the preferred string identifier (`route_target` / `provider_instance_id` first, then `legacy_agent_id`).
     pub fn preferred_target_id(&self) -> Option<&str> {
-        self.provider_instance_id
-            .as_ref()
-            .map(ProviderInstanceId::as_str)
-            .or(self.legacy_agent_id.as_deref())
+        match &self.route_target {
+            Some(ExecutionRouteTarget::SingleInstance(id)) => Some(id.as_str()),
+            Some(ExecutionRouteTarget::FailoverPool(id)) => Some(id.as_str()),
+            None => self
+                .provider_instance_id
+                .as_ref()
+                .map(ProviderInstanceId::as_str)
+                .or(self.legacy_agent_id.as_deref()),
+        }
     }
 }
 

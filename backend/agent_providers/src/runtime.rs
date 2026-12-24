@@ -71,6 +71,8 @@ pub fn runtime_binary_candidates(driver: &DriverKind) -> Vec<String> {
         // discovered on `PATH` exactly like any other local engine.
         DriverKind::OpenCode => vec![OPENCODE_AGENT_ID.to_string()],
         DriverKind::CodeBuddy => vec!["codebuddy".to_string(), "codebuddy-code".to_string()],
+        // Direct HTTP API needs no local CLI executable.
+        DriverKind::DirectHttp => Vec::new(),
         // A generic ACP instance resolves its executable through the registry or the
         // runtime ledger, so probing `PATH` here would guess the wrong agent.
         DriverKind::GenericAcp => Vec::new(),

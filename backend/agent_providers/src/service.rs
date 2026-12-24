@@ -394,11 +394,14 @@ impl ProviderService {
 mod service_accounts;
 #[path = "service_defaults.rs"]
 mod service_defaults;
+#[path = "service_direct_http.rs"]
+mod service_direct_http;
 #[path = "service_import.rs"]
 mod service_import;
 
 pub use service_defaults::apply_manual_plan_label;
 pub(crate) use service_defaults::{apply_imported_plan_label, normalize_plan_label};
+pub use service_direct_http::DirectHttpInstanceRequest;
 pub use service_import::GatewayInstanceRequest;
 #[path = "service_status.rs"]
 mod service_status;

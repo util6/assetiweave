@@ -281,6 +281,7 @@ impl ProviderService {
             instance_id: prepared.instance_id.clone(),
             native_session_id: session_id,
             origin: "model_verification".to_string(),
+            execution_purpose: None,
             session_deleted: session_deleted == Some(true),
             created_at: now,
         });

@@ -140,6 +140,7 @@ pub fn capabilities(usage_query: bool) -> ProviderCapabilities {
         supports_file_read_approval: true,
         supports_file_change_approval: true,
         supports_structured_questions: false,
+        supports_agent_session: true,
         supports_native_resume: true,
         supports_promptless_resume: false,
         supports_native_session_list: false,
@@ -159,6 +160,7 @@ pub fn capabilities(usage_query: bool) -> ProviderCapabilities {
         supports_active_steering: false,
         supports_steering_by_restart: false,
         supports_text_generation: false,
+        supports_stateless_inference: false,
         supports_mcp_tools: true,
         // Overwritten from the real `initialize` handshake when an active probe runs; the
         // declarative value stays false because nothing has been observed yet.

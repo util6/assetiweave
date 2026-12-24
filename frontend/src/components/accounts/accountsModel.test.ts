@@ -162,7 +162,7 @@ describe("groupAccountsByBrand", () => {
 });
 
 describe("account presentation helpers", () => {
-  it("offers 全部 plus the five flagship agents", () => {
+  it("offers 全部 plus the five flagship agents and direct_http", () => {
     expect(accountBrandFilters().map((item) => item.id)).toEqual([
       "all",
       "codex",
@@ -170,6 +170,7 @@ describe("account presentation helpers", () => {
       "antigravity",
       "opencode",
       "codebuddy",
+      "direct_http",
     ]);
   });
 

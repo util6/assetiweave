@@ -315,9 +315,10 @@ describe("settingsSchema", () => {
     });
   });
 
-  it("exposes exactly the four core AI business slots", () => {
+  it("exposes the five core AI business slots", () => {
     const settings = normalizeStoredSettings({});
     expect(Object.keys(settings.aiBusinessBindings).sort()).toEqual([
+      "external.inference",
       "memory.cognition",
       "memory.recall",
       "prompt.optimization",

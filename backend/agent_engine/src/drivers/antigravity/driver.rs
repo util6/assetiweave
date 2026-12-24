@@ -25,6 +25,7 @@ use super::{
         AntigravityCommandOrigin, AntigravityLifecycleOutcome,
     },
     config::AntigravityAuthConfig,
+    ephemeral_sandbox::{DisposableAntigravitySandbox, SandboxedAntigravitySession},
     installation::{AntigravityExecutable, AntigravityInstallation, AntigravityRuntimeLease},
     platform::AntigravityPlatform,
     profile::{has_saved_sign_in, prepare_profile, AntigravityProfile},
@@ -295,6 +296,69 @@ impl AntigravityDriver {
         })
     }
 
+    /// Prepares a launch plan backed by an atomic disposable `GEMINI_HOME` sandbox so probes and
+    /// ephemeral turns never persist sessions into the user's real Gemini directory.
+    fn prepare_disposable(
+        &self,
+        config: &ProviderInstanceConfig,
+        layout: agent_contracts::StorageLayout,
+        cwd: Option<&Path>,
+    ) -> Result<(PreparedInstance, DisposableAntigravitySandbox), ProviderError> {
+        if config.driver != DriverKind::Antigravity {
+            return Err(validation(format!(
+                "Instance '{}' is not an Antigravity instance.",
+                config.instance_id
+            )));
+        }
+        let auth = AntigravityAuthConfig::from_instance_config(config)?;
+        if let Some(issue) = auth.config_issue() {
+            return Err(validation(issue));
+        }
+        let directories = resolve_instance_directories(
+            &self.state_dir,
+            &self.accounts_root,
+            &self.native_home,
+            &config.instance_id,
+            layout,
+        )?;
+        let isolated = layout == agent_contracts::StorageLayout::AuthOverlay;
+        let real_profile = if isolated {
+            prepare_profile(&directories, &auth, self.platform)?
+        } else {
+            AntigravityProfile::from_directories(&directories)
+        };
+        let sandbox = DisposableAntigravitySandbox::prepare(&real_profile, &auth)?;
+        let sandbox_profile = sandbox.profile();
+        let override_path = executable_override(config);
+        let (executable, lease) = self.installation.acquire(
+            override_path.as_deref(),
+            &self.environment,
+            self.platform,
+        )?;
+        let launch_cwd = cwd.unwrap_or(sandbox_profile.gemini_home.as_path());
+        let plan = build_launch_plan(AntigravityLaunchInput {
+            executable: &executable.executable_path,
+            profile: &sandbox_profile,
+            cwd: launch_cwd,
+            base_env: &self.environment,
+            auth: &auth,
+            platform: self.platform,
+            runtime_temp_directory: None,
+            extra_args: &config.launch_args,
+            env_overrides: &config.env_overrides,
+            native_profile: layout == agent_contracts::StorageLayout::NativePrimary,
+        })?;
+        Ok((
+            PreparedInstance {
+                profile: sandbox_profile,
+                executable,
+                lease,
+                plan,
+            },
+            sandbox,
+        ))
+    }
+
     fn runtime_version(&self, config: &ProviderInstanceConfig) -> Option<String> {
         self.installation
             .resolve(
@@ -355,7 +419,8 @@ impl AntigravityDriver {
     ) -> Result<AntigravityProbeOutcome, ProviderError> {
         let scratch = crate::sandbox::ProbeScratchDir::create(&crate::sandbox::app_cache_root());
         let cwd = crate::core::canonicalize_workspace(scratch.path())?;
-        let prepared = self.prepare(config, config.storage_layout, Some(&cwd), true)?;
+        let (prepared, sandbox) =
+            self.prepare_disposable(config, config.storage_layout, Some(&cwd))?;
         let transport = self.transport_factory.spawn(&prepared.plan)?;
         let handshake = transport
             .initialize(client_info(prepared.executable.version.as_deref()))
@@ -404,12 +469,14 @@ impl AntigravityDriver {
         }
         transport.shutdown().await;
         drop(prepared.lease);
+        drop(sandbox);
         drop(scratch);
         let receipt = agent_contracts::ProbeSessionReceipt {
             driver: DriverKind::Antigravity,
             instance_id: config.instance_id.clone(),
             native_session_id,
             origin: "active_probe".to_string(),
+            execution_purpose: None,
             session_deleted,
             created_at: Utc::now(),
         };
@@ -442,7 +509,8 @@ impl ProviderAdapter for AntigravityDriver {
         let auth = AntigravityAuthConfig::from_instance_config(config)?;
         let scratch = crate::sandbox::ProbeScratchDir::create(&crate::sandbox::app_cache_root());
         let cwd = crate::core::canonicalize_workspace(scratch.path())?;
-        let prepared = self.prepare(config, config.storage_layout, Some(&cwd), true)?;
+        let (prepared, sandbox) =
+            self.prepare_disposable(config, config.storage_layout, Some(&cwd))?;
         let transport = self.transport_factory.spawn(&prepared.plan)?;
         // Phase 1 only: a bare `initialize`. No session is created, so nothing is written into
         // the agent's own history.
@@ -451,6 +519,7 @@ impl ProviderAdapter for AntigravityDriver {
             .await;
         transport.shutdown().await;
         drop(prepared.lease);
+        drop(sandbox);
         drop(scratch);
         let handshake = handshake?;
         Ok(agent_contracts::CapabilityProbe {
@@ -670,12 +739,25 @@ impl ProviderAdapter for AntigravityDriver {
             ));
         }
         let layout = effective_storage_layout(&input);
-        let prepared = self.prepare(
-            &input.instance_config,
-            layout,
-            Some(Path::new(&input.cwd)),
-            true,
-        )?;
+        let ephemeral = input.is_ephemeral();
+        let (prepared, disposable_sandbox) = if ephemeral {
+            let (prepared, sandbox) = self.prepare_disposable(
+                &input.instance_config,
+                layout,
+                Some(Path::new(&input.cwd)),
+            )?;
+            (prepared, Some(sandbox))
+        } else {
+            (
+                self.prepare(
+                    &input.instance_config,
+                    layout,
+                    Some(Path::new(&input.cwd)),
+                    true,
+                )?,
+                None,
+            )
+        };
         let transport = self.transport_factory.spawn(&prepared.plan)?;
         transport
             .initialize(client_info(prepared.executable.version.as_deref()))
@@ -699,7 +781,14 @@ impl ProviderAdapter for AntigravityDriver {
             transport,
             Some(prepared.lease),
         );
-        Ok(Box::new(session))
+        if let Some(sandbox) = disposable_sandbox {
+            Ok(Box::new(SandboxedAntigravitySession::new(
+                Box::new(session),
+                sandbox,
+            )))
+        } else {
+            Ok(Box::new(session))
+        }
     }
 }
 

@@ -148,6 +148,7 @@ dependencies = [
  "libc",
  "process-wrap",
  "regex",
+ "reqwest",
  "schemars 1.2.1",
  "semver",
  "serde",

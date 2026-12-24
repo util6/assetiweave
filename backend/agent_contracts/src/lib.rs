@@ -17,6 +17,7 @@ pub mod events;
 pub mod execution_port;
 pub mod extensions;
 pub mod ids;
+pub mod inference;
 pub mod managed_stream_port;
 pub mod permission_lock;
 pub mod provider;
@@ -57,7 +58,8 @@ pub use execution_port::{
     AgentExecutionCleanup, AgentExecutionErrorView, AgentExecutionLimits, AgentExecutionMode,
     AgentExecutionObserver, AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError,
     AgentExecutionPurpose, AgentExecutionRequest, AgentExecutionResponse, AgentExecutionTarget,
-    AgentRecallToolScope, AgentTargetSummary, ExecutionCancellation, MAX_EXECUTION_PROMPT_BYTES,
+    AgentRecallToolScope, AgentTargetSummary, ExecutionCancellation, ExecutionRouteTarget,
+    MAX_EXECUTION_PROMPT_BYTES,
 };
 pub use extensions::{
     EventProjector, PackedPrompt, ProjectionContext, ProjectionError, PromptContextNote,
@@ -68,6 +70,11 @@ pub use ids::{
     ItemId, MessageId, PortablePath, ProviderInstanceId, ProviderSessionId, ProviderThreadId,
     ProviderTurnId, RunId, RuntimeRequestId, SubagentId, TeamSlotId, TeamWorkspaceId, ThreadId,
     TurnId,
+};
+pub use inference::{
+    InferenceContentPart, InferenceEvent, InferenceEventStream, InferenceMessage, InferenceRequest,
+    InferenceResponse, InferenceResponseFormat, InferenceRole, InferenceStopReason,
+    InferenceToolCall, InferenceToolDefinition, InferenceWireApi,
 };
 pub use managed_stream_port::{
     ManagedConversationStream, ManagedConversationStreamPort, ManagedConversationStreamPortError,

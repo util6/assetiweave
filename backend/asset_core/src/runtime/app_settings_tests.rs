@@ -151,6 +151,7 @@ fn nine_legacy_action_keys_converge_into_four_binding_slots() {
     assert_eq!(
         keys,
         [
+            "external.inference",
             "memory.cognition",
             "memory.recall",
             "prompt.optimization",
@@ -158,6 +159,8 @@ fn nine_legacy_action_keys_converge_into_four_binding_slots() {
         ]
     );
     assert_eq!(settings["settingsSchemaVersion"], 4);
+    assert_eq!(bindings["external.inference"]["providerInstanceId"], "");
+    assert!(bindings["external.inference"]["modelId"].is_null());
     assert_eq!(bindings["translation.card"]["providerInstanceId"], "gemini");
     assert_eq!(
         bindings["prompt.optimization"]["providerInstanceId"],
@@ -368,7 +371,7 @@ async fn sqlite_settings_remain_available_when_legacy_file_is_corrupt() {
 }
 
 #[test]
-fn canonical_settings_always_carry_exactly_four_slots() {
+fn canonical_settings_always_carry_exactly_five_slots() {
     let settings = canonicalize_settings(json!({
         "agentAssignments": {
             "translation.card": { "agentId": "opencode", "modelId": "model/a" }
@@ -379,7 +382,9 @@ fn canonical_settings_always_carry_exactly_four_slots() {
     let bindings = settings["aiBusinessBindings"]
         .as_object()
         .expect("bindings object");
-    assert_eq!(bindings.len(), 4);
+    assert_eq!(bindings.len(), 5);
+    assert_eq!(bindings["external.inference"]["providerInstanceId"], "");
+    assert!(bindings["external.inference"]["modelId"].is_null());
     assert_eq!(
         bindings["translation.card"]["providerInstanceId"],
         "opencode"

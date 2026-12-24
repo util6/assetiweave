@@ -40,7 +40,8 @@ pub(crate) mod status;
 pub(crate) mod verify;
 
 pub(crate) use accounts::{
-    create_provider_instance, delete_provider_instance, update_provider_instance,
+    create_direct_http_instance, create_provider_instance, delete_provider_instance,
+    update_provider_instance,
 };
 pub(crate) use check::{check_provider_runtime, check_provider_runtimes};
 pub(crate) use custom::register_custom_provider_runtime;

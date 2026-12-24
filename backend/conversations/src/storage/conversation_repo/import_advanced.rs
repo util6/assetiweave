@@ -291,13 +291,30 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
         let mut read_snap = asset_core::db::begin_read_snapshot(read_pool).await?;
         let tombstones =
             load_cleanup_tombstones_batch_conn(&mut read_snap, &source.id, &external_ids).await?;
+        let birth_certs = crate::sync::birth_certificates::load_birth_certificates_batch_conn(
+            &mut read_snap,
+            &source.adapter_id,
+            &external_ids,
+        )
+        .await?;
         let existing_metas =
             load_existing_session_meta_batch_conn(&mut read_snap, &source.id, &external_ids)
                 .await?;
 
         let mut candidate_indices = Vec::new();
         let mut candidate_bin_ids = Vec::new();
-        for (idx, (normalized, session)) in chunk.iter().zip(built_sessions.iter()).enumerate() {
+        for (idx, (normalized, session)) in chunk.iter().zip(built_sessions.iter_mut()).enumerate()
+        {
+            if let Some(cert) = birth_certs.get(&normalized.external_id) {
+                if cert.disposition == crate::sync::birth_certificates::BIRTH_DISPOSITION_DROP {
+                    skipped_session_count += 1;
+                    succeeded_external_ids.push(normalized.external_id.clone());
+                    completed_session_count += 1;
+                    on_progress(completed_session_count, sessions.len());
+                    continue;
+                }
+                crate::sync::birth_certificates::apply_birth_certificate_to_session(session, cert);
+            }
             if is_droppable_internal_session(normalized, session)
                 || tombstones.contains(&normalized.external_id)
             {
@@ -528,6 +545,63 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                         if tombstoned.is_some() {
                             chunk_skipped += 1;
                             continue;
+                        }
+
+                        let phase_b_cert =
+                            match crate::sync::birth_certificates::get_birth_certificate_tx(
+                                &mut batch_tx,
+                                &item.session.adapter_id,
+                                &item.session.external_id,
+                            )
+                            .await
+                            {
+                                Ok(cert) => cert,
+                                Err(err) => {
+                                    tracing::warn!(
+                                        source_id = %source.id,
+                                        session_id = %item.session.id,
+                                        error = %err,
+                                        "import micro-batch birth-certificate recheck failed; falling back to per-session tx"
+                                    );
+                                    chunk_ok = false;
+                                    break;
+                                }
+                            };
+                        if let Some(cert) = phase_b_cert {
+                            if cert.disposition
+                                == crate::sync::birth_certificates::BIRTH_DISPOSITION_DROP
+                            {
+                                chunk_skipped += 1;
+                                continue;
+                            }
+                            if item.session.user_visible {
+                                let normalized = &chunk[item.normalized_index];
+                                match import_single_session_sqlx_tx(
+                                    &mut batch_tx,
+                                    source,
+                                    normalized,
+                                    &item.session,
+                                    &now,
+                                    &sync_run_id,
+                                    force_reparse,
+                                )
+                                .await
+                                {
+                                    Ok(Some(changed_id)) => chunk_changed.push(changed_id),
+                                    Ok(None) => chunk_skipped += 1,
+                                    Err(err) => {
+                                        tracing::warn!(
+                                            source_id = %source.id,
+                                            session_id = %item.session.id,
+                                            error = %err,
+                                            "import micro-batch birth-certificate hide reload failed; falling back to per-session tx"
+                                        );
+                                        chunk_ok = false;
+                                        break;
+                                    }
+                                }
+                                continue;
+                            }
                         }
 
                         let current_fp: Option<Option<String>> = match sqlx::query_scalar(

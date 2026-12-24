@@ -389,6 +389,47 @@ pub fn validate_driver_config(
                 }
             }
         }
+        DriverKind::DirectHttp => {
+            let Some(obj) = config.as_object() else {
+                return Err(ProviderServiceError::invalid(
+                    "Direct HTTP driver_config 必须是 JSON 对象",
+                ));
+            };
+            for (key, value) in obj {
+                match key.as_str() {
+                    "baseUrl" => {
+                        let raw = value.as_str().unwrap_or_default().trim();
+                        if raw.is_empty()
+                            || (!raw.starts_with("http://") && !raw.starts_with("https://"))
+                        {
+                            return Err(ProviderServiceError::invalid(
+                                "driver_config.baseUrl 必须是合法的 http:// 或 https:// 地址",
+                            ));
+                        }
+                    }
+                    "wireApi" => {
+                        let raw = value.as_str().unwrap_or_default();
+                        if !matches!(raw, "openai_chat" | "openai_responses") {
+                            return Err(ProviderServiceError::invalid(
+                                "driver_config.wireApi 只能是 openai_chat 或 openai_responses",
+                            ));
+                        }
+                    }
+                    "timeoutMs" => {
+                        if value.as_u64().is_none_or(|ms| ms == 0) {
+                            return Err(ProviderServiceError::invalid(
+                                "driver_config.timeoutMs 必须是正整数",
+                            ));
+                        }
+                    }
+                    other => {
+                        return Err(ProviderServiceError::invalid(format!(
+                            "Direct HTTP driver_config 不支持字段 '{other}'"
+                        )));
+                    }
+                }
+            }
+        }
         _ => {}
     }
     Ok(())

@@ -138,6 +138,58 @@ pub(crate) async fn create_provider_instance(
     view_for(&service, record).await
 }
 
+/// Params for `create_direct_http_instance`.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CreateDirectHttpInstanceParams {
+    pub(crate) instance_id: String,
+    #[serde(default)]
+    pub(crate) display_name: Option<String>,
+    #[serde(default)]
+    pub(crate) base_url: Option<String>,
+    /// `openai_chat` (default) | `openai_responses`.
+    #[serde(default)]
+    pub(crate) wire_api: Option<String>,
+    #[serde(default)]
+    pub(crate) api_key: Option<String>,
+    #[serde(default)]
+    pub(crate) default_model: Option<String>,
+}
+
+/// Creates a first-class OpenAI-family Direct HTTP API instance.
+///
+/// The API key is written exclusively to the `0600` `<instance>.env.json` file and never enters
+/// `control_plane.sqlite`.
+#[tauri::command]
+pub(crate) async fn create_direct_http_instance(
+    state: State<'_, AppState>,
+    params: CreateDirectHttpInstanceParams,
+) -> RuntimeAppResult<ProviderInstanceView> {
+    let service = state.provider_service.clone();
+    let instance_id = parse_instance_id(&params.instance_id)?;
+    let wire_api = match clean_text(params.wire_api).as_deref() {
+        None | Some("openai_chat") => agent_providers::InferenceWireApi::OpenAiChatCompletions,
+        Some("openai_responses") => agent_providers::InferenceWireApi::OpenAiResponses,
+        Some(other) => {
+            return Err(AppError::Validation(format!(
+                "unknown wireApi '{other}'; expected openai_chat or openai_responses"
+            )));
+        }
+    };
+    let record = service
+        .create_direct_http_instance(agent_providers::DirectHttpInstanceRequest {
+            instance_id,
+            display_name: params.display_name,
+            base_url: params.base_url,
+            wire_api,
+            api_key: params.api_key,
+            default_model: params.default_model,
+        })
+        .await
+        .map_err(|error| AppError::External(error.user_message()))?;
+    view_for(&service, record).await
+}
+
 /// Params for `update_provider_instance`.
 ///
 /// Every field is optional; an absent field leaves the stored value untouched.

@@ -113,3 +113,41 @@ fn changes_whenever_connection_fields_or_secrets_change() {
         baseline
     );
 }
+
+#[test]
+fn direct_http_fingerprint_tracks_base_url_wire_api_and_api_key() {
+    let mut base = ProviderInstanceConfig::new(
+        ProviderInstanceId::parse("openai-direct").expect("instance"),
+        DriverKind::DirectHttp,
+    );
+    base.driver_config = Some(json!({
+        "baseUrl": "https://api.openai.com/v1",
+        "wireApi": "openai_chat"
+    }));
+    let baseline = compute_config_fingerprint(&base, Some(br#"{"OPENAI_API_KEY":"k1"}"#), None);
+
+    let mut url_changed = base.clone();
+    url_changed.driver_config = Some(json!({
+        "baseUrl": "http://127.0.0.1:11434/v1",
+        "wireApi": "openai_chat"
+    }));
+    assert_ne!(
+        compute_config_fingerprint(&url_changed, Some(br#"{"OPENAI_API_KEY":"k1"}"#), None),
+        baseline
+    );
+
+    let mut wire_changed = base.clone();
+    wire_changed.driver_config = Some(json!({
+        "baseUrl": "https://api.openai.com/v1",
+        "wireApi": "openai_responses"
+    }));
+    assert_ne!(
+        compute_config_fingerprint(&wire_changed, Some(br#"{"OPENAI_API_KEY":"k1"}"#), None),
+        baseline
+    );
+
+    assert_ne!(
+        compute_config_fingerprint(&base, Some(br#"{"OPENAI_API_KEY":"k2"}"#), None),
+        baseline
+    );
+}

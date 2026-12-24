@@ -153,6 +153,10 @@ pub struct ProviderCapabilities {
     pub supports_steering_by_restart: bool,
     /// Supports one-shot application text generation (translation, memory, prompt optimization).
     pub supports_text_generation: bool,
+    /// Supports native stateless structured inference (zero `cwd`, zero thread lifecycle).
+    pub supports_stateless_inference: bool,
+    /// Supports stateful workspace agent sessions (`open_session`).
+    pub supports_agent_session: bool,
     /// Supports host-injected MCP tool servers.
     pub supports_mcp_tools: bool,
     /// Can run a single turn without leaving any session residue behind.

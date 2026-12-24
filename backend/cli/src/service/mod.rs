@@ -1,7 +1,7 @@
 use crate::view_models::{OverviewViewModel, VersionViewModel};
 use agent_providers::ProviderService;
 use anyhow::{Context, Result};
-use asset_service::conversations::MainDbManagedStreamPort;
+use asset_service::conversations::{MainDbManagedStreamPort, MainDbSessionBirthSink};
 use asset_service::skills::{AssetKind, CatalogAsset, Source, SourceKind, TargetProfile};
 use asset_service::skills::{
     ImportSkillParams, ListAssetsParams, SourceAddParams, SourceInput, SourceRemoveParams,
@@ -36,6 +36,7 @@ pub struct CliService {
     /// Independent provider control-plane service (`control_plane.sqlite`).
     /// Initialized only when the command's `StartupIntent` requests it.
     provider_service: Option<Arc<ProviderService>>,
+    birth_sink: Option<Arc<MainDbSessionBirthSink>>,
 }
 
 impl CliService {
@@ -60,11 +61,14 @@ impl CliService {
 
         match open_res {
             Ok(mut app_service) => {
-                let provider_service = match intent.control_plane {
-                    ControlPlaneMode::Skip => None,
+                let (provider_service, birth_sink) = match intent.control_plane {
+                    ControlPlaneMode::Skip => (None, None),
                     ControlPlaneMode::Eager => {
+                        let sink =
+                            Arc::new(MainDbSessionBirthSink::new(app_service.pool().clone()));
                         let providers = crate::provider_control_plane::bootstrap(
                             MainDbManagedStreamPort::new(app_service.pool().clone()),
+                            sink.clone(),
                         )
                         .await?;
                         if let Some(runtime) = asset_service::current_process_runtime() {
@@ -72,12 +76,13 @@ impl CliService {
                         }
                         app_service =
                             app_service.with_execution_port(providers.execution_bridge.clone());
-                        Some(providers.service)
+                        (Some(providers.service), Some(sink))
                     }
                 };
                 Ok(Self {
                     app_service,
                     provider_service,
+                    birth_sink,
                 })
             }
             Err(err) => {
@@ -125,6 +130,12 @@ impl CliService {
     #[allow(dead_code)]
     pub fn app_service(&self) -> &AppService {
         &self.app_service
+    }
+
+    pub async fn flush_birth_certificates(&self) {
+        if let Some(sink) = self.birth_sink.as_ref() {
+            sink.flush().await;
+        }
     }
 
     /// `aiwc provider` 操作门面（#381）。

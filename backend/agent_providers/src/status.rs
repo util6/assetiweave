@@ -451,7 +451,9 @@ impl ProviderStatusCache {
         runtime: Option<&ProviderRuntimeRecord>,
     ) -> ProviderStatusSnapshot {
         let config = &instance.config;
-        let installed = runtime.is_some() || config.binary_override_path.is_some();
+        let installed = config.driver == DriverKind::DirectHttp
+            || runtime.is_some()
+            || config.binary_override_path.is_some();
         let enabled = config.enabled;
         let (state, available, error_code, message) = if !enabled {
             (ProviderHealthState::Disabled, false, None, None)

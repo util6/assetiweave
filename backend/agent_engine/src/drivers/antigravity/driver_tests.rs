@@ -401,8 +401,13 @@ async fn discover_models_opens_and_closes_a_temporary_native_session() {
     let plan = &factory.plans()[0];
     assert_eq!(plan.resume_mode, AntigravityResumeMode::Resume);
     assert!(
-        plan.env["GEMINI_HOME"].contains("/accounts/"),
-        "a managed profile lives under @local-data/provider-accounts/antigravity/<instance_id>: {}",
+        plan.env["GEMINI_HOME"].contains("disposable-profiles/antigravity-"),
+        "active probe must run inside a disposable sandbox instead of the user profile: {}",
+        plan.env["GEMINI_HOME"]
+    );
+    assert!(
+        !std::path::Path::new(&plan.env["GEMINI_HOME"]).exists(),
+        "disposable probe sandbox must be deleted once discovery finishes: {}",
         plan.env["GEMINI_HOME"]
     );
 }

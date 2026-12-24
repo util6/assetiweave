@@ -24,6 +24,7 @@ futures = { workspace = true }
 libc = { workspace = true }
 process-wrap = { workspace = true, features = ["tokio1"] }
 regex = { workspace = true }
+reqwest = { workspace = true, features = ["json", "rustls", "stream"] }
 schemars = { workspace = true }
 semver = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }

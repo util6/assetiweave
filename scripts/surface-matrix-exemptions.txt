@@ -103,6 +103,7 @@ update_provider_instance_model_preferences
 # `AppState.provider_service`, so they are permanently Tauri-only and the
 # authoritative CLI surface is `aiwc account --scope agent` in-process.
 create_provider_instance
+create_direct_http_instance
 update_provider_instance
 delete_provider_instance
 list_account_import_adapters

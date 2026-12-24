@@ -380,8 +380,9 @@ fn driver_rank(driver: &DriverKind) -> u8 {
         DriverKind::Antigravity => 2,
         DriverKind::OpenCode => 3,
         DriverKind::CodeBuddy => 4,
-        DriverKind::GenericAcp => 5,
-        DriverKind::Custom(_) => 6,
+        DriverKind::DirectHttp => 5,
+        DriverKind::GenericAcp => 6,
+        DriverKind::Custom(_) => 7,
     }
 }
 

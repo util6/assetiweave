@@ -44,6 +44,7 @@ pub(super) fn claude_capabilities() -> ProviderCapabilities {
         supports_file_read_approval: true,
         supports_file_change_approval: true,
         supports_structured_questions: true,
+        supports_agent_session: true,
         supports_native_resume: true,
         supports_promptless_resume: false,
         supports_native_session_list: false,
@@ -63,6 +64,7 @@ pub(super) fn claude_capabilities() -> ProviderCapabilities {
         supports_active_steering: true,
         supports_steering_by_restart: false,
         supports_text_generation: true,
+        supports_stateless_inference: false,
         supports_mcp_tools: true,
         // `--no-session-persistence` keeps a one-shot turn off disk, so the driver natively
         // satisfies the traceless-execution requirement.

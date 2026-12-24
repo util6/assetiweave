@@ -14,6 +14,7 @@ use crate::{
         DriverKind, MessageId, ProviderInstanceId, ProviderSessionId, ProviderThreadId,
         ProviderTurnId, RuntimeRequestId, ThreadId, TurnId,
     },
+    inference::{InferenceEvent, InferenceEventStream, InferenceRequest, InferenceResponse},
     provider::{
         CapabilityProbe, InteractionMode, ModelDescriptor, ModelSelection, PermissionMode,
         ProbeMode, ProviderCapabilities, ProviderInstanceConfig, ProviderStatusSnapshot,
@@ -438,11 +439,65 @@ pub trait ProviderAdapter: Send + Sync {
         })
     }
 
+    /// Executes a stateless structured inference request (zero `cwd` or session lifecycle).
+    ///
+    /// Direct HTTP API drivers implement this natively; session-only drivers keep this default
+    /// refusal unless they expose native stateless inference.
+    async fn run_inference(
+        &self,
+        _input: InferenceRequest,
+    ) -> Result<InferenceResponse, ProviderError> {
+        Err(ProviderError::UnsupportedCapability {
+            capability: "stateless_inference".to_string(),
+            message: format!(
+                "driver '{}' does not support native stateless inference",
+                self.driver_kind()
+            ),
+        })
+    }
+
+    /// Executes a stateless structured inference request as an event stream.
+    ///
+    /// Drivers that speak SSE streaming should override this to emit incremental deltas; the
+    /// default delegates to [`Self::run_inference`] and yields a single `Completed` event.
+    async fn run_inference_stream(
+        &self,
+        input: InferenceRequest,
+    ) -> Result<InferenceEventStream, ProviderError> {
+        let response = self.run_inference(input).await?;
+        let item = Ok(InferenceEvent::Completed(response));
+        Ok(Box::pin(SingleItemStream(Some(item))))
+    }
+
     /// Opens an isolated session scoped to `input.instance_config`.
+    ///
+    /// Pure inference drivers (e.g. Direct HTTP API) keep this default refusal instead of
+    /// pretending to host a stateful `ProviderSession`.
     async fn open_session(
         &self,
-        input: OpenSessionRequest,
-    ) -> Result<Box<dyn ProviderSession>, ProviderError>;
+        _input: OpenSessionRequest,
+    ) -> Result<Box<dyn ProviderSession>, ProviderError> {
+        Err(ProviderError::UnsupportedCapability {
+            capability: "agent_session".to_string(),
+            message: format!(
+                "driver '{}' does not support stateful agent sessions",
+                self.driver_kind()
+            ),
+        })
+    }
+}
+
+struct SingleItemStream<T>(Option<T>);
+
+impl<T: Unpin> Stream for SingleItemStream<T> {
+    type Item = T;
+
+    fn poll_next(
+        mut self: Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        std::task::Poll::Ready(self.0.take())
+    }
 }
 
 #[cfg(test)]

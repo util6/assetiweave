@@ -9,6 +9,7 @@ pub mod auth;
 pub mod auth_url;
 pub mod config;
 pub mod driver;
+pub mod ephemeral_sandbox;
 pub mod installation;
 pub mod live;
 pub mod overlay;
@@ -35,6 +36,7 @@ pub use self::{
     auth_url::{AntigravityAuthorizationUrl, AntigravityRedirectKind},
     config::{AntigravityAuthConfig, AntigravityAuthMethod},
     driver::{AntigravityDriver, AntigravityTransportFactory},
+    ephemeral_sandbox::{DisposableAntigravitySandbox, SandboxedAntigravitySession},
     installation::{AntigravityExecutable, AntigravityInstallation, AntigravityRuntimeLease},
     live::AgyAcpTransportFactory,
     overlay::{materialize_antigravity_overlay, AntigravityOverlayError},

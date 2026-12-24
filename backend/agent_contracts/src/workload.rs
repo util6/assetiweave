@@ -29,6 +29,10 @@ use crate::{
 pub enum Capability {
     /// One-shot application text generation.
     TextGeneration,
+    /// Native stateless structured inference (no `cwd` or session lifecycle).
+    StatelessInference,
+    /// Stateful workspace agent session (`open_session`).
+    AgentSession,
     /// Traceless single-turn execution (native ephemeral mode, or ACP `session/delete`).
     EphemeralSession,
     /// Protocol-level session deletion (`sessionCapabilities.delete`).
@@ -57,8 +61,10 @@ pub enum Capability {
 
 impl Capability {
     /// Every capability this build knows about, in declaration order.
-    pub const ALL: [Capability; 13] = [
+    pub const ALL: [Capability; 15] = [
         Capability::TextGeneration,
+        Capability::StatelessInference,
+        Capability::AgentSession,
         Capability::EphemeralSession,
         Capability::NativeSessionDelete,
         Capability::NativeResume,
@@ -77,6 +83,8 @@ impl Capability {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::TextGeneration => "text_generation",
+            Self::StatelessInference => "stateless_inference",
+            Self::AgentSession => "agent_session",
             Self::EphemeralSession => "ephemeral_session",
             Self::NativeSessionDelete => "native_session_delete",
             Self::NativeResume => "native_resume",
@@ -96,6 +104,8 @@ impl Capability {
     pub fn is_supported_by(self, capabilities: &ProviderCapabilities) -> bool {
         match self {
             Self::TextGeneration => capabilities.supports_text_generation,
+            Self::StatelessInference => capabilities.supports_stateless_inference,
+            Self::AgentSession => capabilities.supports_agent_session,
             Self::EphemeralSession => capabilities.supports_ephemeral_session,
             Self::NativeSessionDelete => capabilities.supports_native_session_delete,
             Self::NativeResume => capabilities.supports_native_resume,
@@ -139,7 +149,11 @@ impl AiWorkloadClass {
     pub const fn required_capabilities(self) -> &'static [Capability] {
         match self {
             Self::StatelessEphemeral => &[Capability::TextGeneration, Capability::EphemeralSession],
-            Self::StatefulToolSession => &[Capability::NativeResume, Capability::McpTools],
+            Self::StatefulToolSession => &[
+                Capability::AgentSession,
+                Capability::NativeResume,
+                Capability::McpTools,
+            ],
             Self::SpecializedInteractive => &[],
         }
     }
@@ -226,6 +240,7 @@ impl AgentExecutionPurpose {
         match self {
             Self::Translation
             | Self::PromptOptimization
+            | Self::ExternalInference
             | Self::SessionMemory
             | Self::MemoryGeneration
             | Self::ProjectMemory

@@ -6,6 +6,7 @@
 //! `CODEBUDDY_CONFIG_DIR` overlay that keeps the machine's default sign-in untouched.
 
 pub mod env;
+pub mod ephemeral_sandbox;
 pub mod home;
 
 use std::collections::BTreeMap;
@@ -23,6 +24,9 @@ use super::generic_acp::driver::{DriverEnvironmentPolicy, GenericAcpDriver};
 use crate::sandbox::SandboxLayout;
 
 use env::apply_codebuddy_environment;
+use ephemeral_sandbox::{
+    disposable_codebuddy_inner, DisposableCodeBuddySandbox, SandboxedCodeBuddySession,
+};
 use home::{materialize_codebuddy_overlay, resolve_codebuddy_home_layout, CodeBuddyHomeLayout};
 
 /// Environment policy applied last for every CodeBuddy child process.
@@ -40,20 +44,26 @@ impl DriverEnvironmentPolicy for CodeBuddyEnvironmentPolicy {
 /// CodeBuddy driver: an auth-overlay ACP driver with a vendor-owned environment policy.
 pub struct CodeBuddyDriver {
     inner: GenericAcpDriver,
+    app_data_root: PathBuf,
     host_home: PathBuf,
 }
 
 impl CodeBuddyDriver {
     /// Builds a driver rooted at `app_data_root`, using `host_home` as the native anchor.
     pub fn new(app_data_root: impl Into<PathBuf>, host_home: impl Into<PathBuf>) -> Self {
+        let app_data_root = app_data_root.into();
         let host_home = host_home.into();
-        let inner = GenericAcpDriver::new(app_data_root)
+        let inner = GenericAcpDriver::new(&app_data_root)
             .with_driver_kind(DriverKind::CodeBuddy)
             .with_sandbox_layout(SandboxLayout::AuthOverlay, None)
             .with_environment_policy(Arc::new(CodeBuddyEnvironmentPolicy {
                 host_home: host_home.clone(),
             }));
-        Self { inner, host_home }
+        Self {
+            inner,
+            app_data_root,
+            host_home,
+        }
     }
 
     fn layout(&self, config: &ProviderInstanceConfig) -> CodeBuddyHomeLayout {
@@ -173,6 +183,14 @@ impl ProviderAdapter for CodeBuddyDriver {
     ) -> Result<ProviderStatusSnapshot, ProviderError> {
         let normalized = self.normalize_config(config);
         self.prepare(&normalized)?;
+        if mode == ProbeMode::ActiveRefresh {
+            let sandbox = DisposableCodeBuddySandbox::prepare(&self.layout(&normalized))?;
+            let scoped =
+                disposable_codebuddy_inner(&self.app_data_root, &self.host_home, sandbox.path());
+            let result = scoped.probe_status(&normalized, mode).await;
+            drop(sandbox);
+            return result;
+        }
         self.inner.probe_status(&normalized, mode).await
     }
 
@@ -182,7 +200,12 @@ impl ProviderAdapter for CodeBuddyDriver {
     ) -> Result<Vec<ModelDescriptor>, ProviderError> {
         let normalized = self.normalize_config(config);
         self.prepare(&normalized)?;
-        self.inner.discover_models(&normalized).await
+        let sandbox = DisposableCodeBuddySandbox::prepare(&self.layout(&normalized))?;
+        let scoped =
+            disposable_codebuddy_inner(&self.app_data_root, &self.host_home, sandbox.path());
+        let result = scoped.discover_models(&normalized).await;
+        drop(sandbox);
+        result
     }
 
     async fn open_session(
@@ -191,6 +214,14 @@ impl ProviderAdapter for CodeBuddyDriver {
     ) -> Result<Box<dyn ProviderSession>, ProviderError> {
         input.instance_config = self.normalize_config(&input.instance_config);
         self.prepare(&input.instance_config)?;
+        if input.is_ephemeral() {
+            let sandbox =
+                DisposableCodeBuddySandbox::prepare(&self.layout(&input.instance_config))?;
+            let scoped =
+                disposable_codebuddy_inner(&self.app_data_root, &self.host_home, sandbox.path());
+            let session = scoped.open_session(input).await?;
+            return Ok(Box::new(SandboxedCodeBuddySession::new(session, sandbox)));
+        }
         self.inner.open_session(input).await
     }
 }

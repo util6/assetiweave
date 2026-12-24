@@ -21,6 +21,7 @@ import type {
   AccountUsageSource,
   AcpMarketCatalogView,
   AcpRegistrySourceView,
+  CreateDirectHttpInstanceInput,
   CreateProviderInstanceInput,
   ProviderCustomModelInput,
   ProviderEnvVarInput,
@@ -156,6 +157,23 @@ export async function createProviderInstance(
   assertTauriRuntime();
   return invoke<ProviderInstanceView>("create_provider_instance", {
     params: input,
+  });
+}
+
+/** 创建 OpenAI 家族直连 HTTP API 账号实例（API Key 只落 0600 敏感环境文件）。 */
+export async function createDirectHttpInstance(
+  input: CreateDirectHttpInstanceInput,
+): Promise<ProviderInstanceView> {
+  assertTauriRuntime();
+  return invoke<ProviderInstanceView>("create_direct_http_instance", {
+    params: {
+      instanceId: input.instanceId,
+      displayName: input.displayName ?? null,
+      baseUrl: input.baseUrl ?? null,
+      wireApi: input.wireApi ?? "openai_chat",
+      apiKey: input.apiKey ?? null,
+      defaultModel: input.defaultModel ?? null,
+    },
   });
 }
 

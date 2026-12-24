@@ -1,4 +1,5 @@
 pub mod account;
+pub mod ai;
 pub mod api;
 pub mod asset;
 pub mod completion;
@@ -106,6 +107,9 @@ pub enum Commands {
 
     #[command(alias = "acc", about = "List and verify bound unified accounts")]
     Account(account::AccountArgs),
+
+    #[command(about = "Invoke configured atomic AI business slots")]
+    Ai(ai::AiArgs),
 
     #[command(
         alias = "prov",

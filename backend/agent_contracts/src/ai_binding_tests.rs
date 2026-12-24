@@ -12,8 +12,8 @@ fn every_slot_has_a_stable_round_trippable_id() {
 }
 
 #[test]
-fn there_are_exactly_four_slots() {
-    assert_eq!(AiBusinessSlot::ALL.len(), 4);
+fn there_are_exactly_five_slots() {
+    assert_eq!(AiBusinessSlot::ALL.len(), 5);
     let ids: Vec<_> = AiBusinessSlot::ALL.iter().map(|s| s.as_str()).collect();
     assert_eq!(
         ids,
@@ -21,17 +21,19 @@ fn there_are_exactly_four_slots() {
             "translation.card",
             "prompt.optimization",
             "memory.cognition",
-            "memory.recall"
+            "memory.recall",
+            "external.inference"
         ]
     );
 }
 
 #[test]
-fn the_three_one_shot_slots_share_the_stateless_ephemeral_class() {
+fn the_four_one_shot_slots_share_the_stateless_ephemeral_class() {
     for slot in [
         AiBusinessSlot::TranslationCard,
         AiBusinessSlot::PromptOptimization,
         AiBusinessSlot::MemoryCognition,
+        AiBusinessSlot::ExternalInference,
     ] {
         assert_eq!(slot.workload_class(), AiWorkloadClass::StatelessEphemeral);
         assert_eq!(
@@ -42,12 +44,16 @@ fn the_three_one_shot_slots_share_the_stateless_ephemeral_class() {
 }
 
 #[test]
-fn recall_requires_resume_and_mcp_tools_only() {
+fn recall_requires_agent_session_resume_and_mcp_tools_only() {
     let slot = AiBusinessSlot::MemoryRecall;
     assert_eq!(slot.workload_class(), AiWorkloadClass::StatefulToolSession);
     assert_eq!(
         slot.required_capabilities(),
-        &[Capability::NativeResume, Capability::McpTools]
+        &[
+            Capability::AgentSession,
+            Capability::NativeResume,
+            Capability::McpTools
+        ]
     );
     // Recall must NOT demand session deletion: it legitimately keeps multi-turn context.
     assert!(!slot

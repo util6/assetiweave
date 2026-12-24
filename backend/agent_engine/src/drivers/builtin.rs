@@ -15,6 +15,7 @@ use super::antigravity::{AgyAcpTransportFactory, AntigravityDriver, AntigravityI
 use super::claude::ClaudeDriver;
 use super::codebuddy::CodeBuddyDriver;
 use super::codex::CodexDriver;
+use super::direct_http::DirectHttpDriver;
 use super::generic_acp::GenericAcpDriver;
 use super::opencode::OpenCodeDriver;
 
@@ -46,6 +47,7 @@ pub fn builtin_provider_adapters(
             host_home.clone(),
         )),
         Arc::new(OpenCodeDriver::new(app_data_root, host_home)),
+        Arc::new(DirectHttpDriver::new()),
     ]
 }
 

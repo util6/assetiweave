@@ -93,6 +93,7 @@ pub fn classify_command(command: Option<&Commands>) -> StartupIntent {
         Commands::Conversation(args) => classify_conversation(&args.command),
         Commands::Memory(args) => classify_memory(&args.command),
         Commands::Account(args) => classify_account(&args.command),
+        Commands::Ai(_) => StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
         Commands::Provider(args) => classify_provider(&args.command),
         Commands::Settings(args) => classify_settings(&args.command),
         Commands::Doctor(_) => StartupIntent::WRITABLE,

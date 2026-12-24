@@ -152,6 +152,7 @@ pub(crate) fn command_handler(
         create_gateway_instance,
         start_official_oauth_login,
         create_provider_instance,
+        create_direct_http_instance,
         update_provider_instance,
         delete_provider_instance,
         update_provider_instance_models,

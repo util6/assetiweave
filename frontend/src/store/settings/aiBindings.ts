@@ -22,12 +22,13 @@ import type {
  */
 export const aiBusinessBindingsKey = ["ai-business-bindings"] as const;
 
-/** 四个核心 AI 业务槽位 id（与 Rust `AiBusinessSlot::as_str` 一致）。 */
+/** 五个核心 AI 业务槽位 id（与 Rust `AiBusinessSlot::as_str` 一致）。 */
 export type AiBusinessSlotId =
   | "translation.card"
   | "prompt.optimization"
   | "memory.cognition"
-  | "memory.recall";
+  | "memory.recall"
+  | "external.inference";
 
 /** 工作负载分类 id（与 Rust `AiWorkloadClass::as_str` 一致）。 */
 export type AiWorkloadClassId =
@@ -90,6 +91,14 @@ export const AI_BUSINESS_SLOTS: readonly AiBusinessSlotMeta[] = [
     description: "多轮上下文 + 宿主 MCP 工具的深度召回。",
     workloadClass: "stateful_tool_session",
     group: "stateful",
+  },
+  {
+    id: "external.inference",
+    label: "外部工具调用",
+    description:
+      "供外部工具（如 aiwc ai run 或编辑器插件）直接调用的原子推理槽位。",
+    workloadClass: "stateless_ephemeral",
+    group: "stateless",
   },
 ] as const;
 
@@ -256,6 +265,7 @@ export function defaultAiBusinessBindings(): AiBusinessBindings {
     "prompt.optimization": { providerInstanceId: "", modelId: null },
     "memory.cognition": { providerInstanceId: "", modelId: null },
     "memory.recall": { providerInstanceId: "", modelId: null },
+    "external.inference": { providerInstanceId: "", modelId: null },
   };
 }
 
@@ -329,6 +339,7 @@ export function normalizeAiBusinessBindings(
       "memory.global",
     ],
     "memory.recall": ["memory.recall"],
+    "external.inference": [],
   };
   const legacyServices: Record<AiBusinessSlotId, readonly string[]> = {
     "translation.card": ["cardTranslation"],
@@ -341,6 +352,7 @@ export function normalizeAiBusinessBindings(
       "memory",
     ],
     "memory.recall": ["memory.recall", "memory"],
+    "external.inference": [],
   };
 
   const bindings = defaultAiBusinessBindings();
@@ -352,6 +364,11 @@ export function normalizeAiBusinessBindings(
         providerInstanceId: normalizeIdentifier(entry.providerInstanceId),
         modelId: normalizeModel(entry.modelId),
       };
+      continue;
+    }
+    if (slotId === "external.inference") {
+      // `external.inference` is opt-in and never inherits legacy or `aiRuntime` defaults.
+      bindings[slotId] = { providerInstanceId: "", modelId: null };
       continue;
     }
 

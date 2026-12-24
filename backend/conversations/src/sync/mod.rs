@@ -1,3 +1,4 @@
+pub mod birth_certificates;
 pub mod conversation_last_sync;
 pub mod conversation_storage;
 pub mod conversation_streams;

@@ -642,6 +642,7 @@ fn capabilities() -> ProviderCapabilities {
         // The double really does answer a turn without persisting anything and really does
         // keep a native thread across turns, so it may advertise both.
         supports_ephemeral_session: true,
+        supports_agent_session: true,
         supports_native_resume: true,
         supports_mcp_tools: true,
         ..ProviderCapabilities::default()

@@ -88,8 +88,11 @@ pub struct ProbeSessionReceipt {
     pub driver: DriverKind,
     pub instance_id: ProviderInstanceId,
     pub native_session_id: String,
-    /// Origin tag (`"active_probe"` or `"model_verification"`).
+    /// Origin tag (`"active_probe"`, `"model_verification"`, or `"internal_execution"`).
     pub origin: String,
+    /// Optional internal business purpose when `origin == "internal_execution"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_purpose: Option<String>,
     /// True iff the driver confirmed protocol-level deletion of this temporary session.
     pub session_deleted: bool,
     #[schemars(with = "String")]

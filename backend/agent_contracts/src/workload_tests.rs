@@ -86,6 +86,7 @@ fn stateful_tool_session_does_not_require_session_deletion() {
     let capabilities = caps(
         CapabilityProbeState::Confirmed,
         ProviderCapabilities {
+            supports_agent_session: true,
             supports_native_resume: true,
             supports_mcp_tools: true,
             // Deliberately no session delete: a multi-turn recall session may persist.
@@ -108,6 +109,7 @@ fn every_purpose_maps_to_its_declared_workload_class() {
     for purpose in [
         AgentExecutionPurpose::Translation,
         AgentExecutionPurpose::PromptOptimization,
+        AgentExecutionPurpose::ExternalInference,
         AgentExecutionPurpose::SessionMemory,
         AgentExecutionPurpose::MemoryGeneration,
         AgentExecutionPurpose::ProjectMemory,
@@ -144,6 +146,7 @@ fn missing_capabilities_names_the_denied_items_only() {
     let capabilities = caps(
         CapabilityProbeState::Confirmed,
         ProviderCapabilities {
+            supports_agent_session: true,
             supports_native_resume: true,
             ..ProviderCapabilities::default()
         },

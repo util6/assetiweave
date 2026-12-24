@@ -8,11 +8,14 @@ import { Input } from "../ui/input";
 import { SimpleSelect } from "../ui/select";
 import { notify } from "../../store/notifications/notificationStore";
 import {
+  createDirectHttpInstance,
   createGatewayInstance,
   listGatewayTemplates,
   startOfficialOAuthLogin,
 } from "../../services/agentProviders";
 import type { GatewayTemplateView } from "../../types/accountImport";
+import type { DirectHttpWireApi } from "../../types/agentProviders";
+import { DirectHttpAccountFields } from "./DirectHttpAccountFields";
 
 export interface AddAccountDialogProps {
   onClose: () => void;
@@ -26,12 +29,15 @@ const HOST_LABEL: Record<string, string> = {
   codebuddy: "CodeBuddy",
 };
 
-type AddAccountMode = "gateway" | "oauth";
+type AddAccountMode = "gateway" | "oauth" | "direct_http";
 
 const MODES: PillTabItem<AddAccountMode>[] = [
   { id: "gateway", label: "Coding Plan / 网关" },
   { id: "oauth", label: "官方 OAuth 隔离登录" },
+  { id: "direct_http", label: "直连 API（OpenAI）" },
 ];
+
+const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
 
 /**
  * 后端只对「仓库内有据可查的原生授权入口」放行：Codex `login`、Claude Code `login`、
@@ -49,7 +55,10 @@ const OAUTH_DRIVERS: { label: string; value: string }[] = [
  * 两条真实通路：Coding Plan / 兼容网关模板，以及官方 OAuth 隔离登录。后者提交后立即返回
  * ADR-0017 任务句柄，隔离凭证落盘后由后台任务回填身份与协议能力，绝不顶掉本机默认主号。
  */
-export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) {
+export function AddAccountDialog({
+  onClose,
+  onCreated,
+}: AddAccountDialogProps) {
   const [mode, setMode] = useState<AddAccountMode>("gateway");
   const [templates, setTemplates] = useState<GatewayTemplateView[]>([]);
   const [templateId, setTemplateId] = useState("");
@@ -60,6 +69,9 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
   const [apiKey, setApiKey] = useState("");
   const [defaultModel, setDefaultModel] = useState("");
   const [oauthDriver, setOauthDriver] = useState(OAUTH_DRIVERS[0]!.value);
+  const [directBaseUrl, setDirectBaseUrl] = useState(DEFAULT_OPENAI_BASE_URL);
+  const [directWireApi, setDirectWireApi] =
+    useState<DirectHttpWireApi>("openai_chat");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -144,7 +156,9 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
         driver: oauthDriver,
         displayName: displayName.trim() || null,
       });
-      notify.success("官方 OAuth 隔离登录已在后台启动，请在任务中心查看授权进度");
+      notify.success(
+        "官方 OAuth 隔离登录已在后台启动，请在任务中心查看授权进度",
+      );
       onCreated();
       onClose();
     } catch (error) {
@@ -156,12 +170,52 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
     }
   }, [displayName, instanceId, oauthDriver, onClose, onCreated]);
 
+  const submitDirectHttp = useCallback(async () => {
+    setSubmitting(true);
+    try {
+      await createDirectHttpInstance({
+        instanceId: instanceId.trim(),
+        displayName: displayName.trim() || null,
+        baseUrl: directBaseUrl.trim() || DEFAULT_OPENAI_BASE_URL,
+        wireApi: directWireApi,
+        apiKey: apiKey.trim() || null,
+        defaultModel: defaultModel.trim() || null,
+      });
+      notify.success("直连 API 账号已创建");
+      onCreated();
+      onClose();
+    } catch (error) {
+      notify.error(
+        error instanceof Error ? error.message : "创建直连 API 账号失败",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }, [
+    apiKey,
+    defaultModel,
+    directBaseUrl,
+    directWireApi,
+    displayName,
+    instanceId,
+    onClose,
+    onCreated,
+  ]);
+
   const canSubmit =
     !submitting &&
     instanceId.trim().length > 0 &&
     (mode === "gateway"
       ? Boolean(template) && apiKey.trim().length > 0 && Boolean(host)
-      : Boolean(oauthDriver));
+      : mode === "direct_http"
+        ? directBaseUrl.trim().length > 0
+        : Boolean(oauthDriver));
+
+  const handleSubmit = () => {
+    if (mode === "gateway") void submitGateway();
+    else if (mode === "direct_http") void submitDirectHttp();
+    else void submitOAuth();
+  };
 
   return (
     <DialogFrame
@@ -170,7 +224,9 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
       description={
         mode === "gateway"
           ? "API Key 只写入 0600 敏感环境文件，绝不明文进入控制面数据库。"
-          : "先物化隔离目录并剥离父进程认证变量，再引导原厂授权；绝不顶掉本机默认主号。"
+          : mode === "direct_http"
+            ? "一等 OpenAI 家族无状态 HTTP API 生产方；API Key 仅落盘 0600 敏感环境文件。"
+            : "先物化隔离目录并剥离父进程认证变量，再引导原厂授权；绝不顶掉本机默认主号。"
       }
       footer={
         <>
@@ -184,17 +240,15 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
           </Button>
           <Button
             disabled={!canSubmit}
-            onClick={() =>
-              void (mode === "gateway" ? submitGateway() : submitOAuth())
-            }
+            onClick={handleSubmit}
             size="default"
             variant="default"
           >
             {submitting
               ? "提交中…"
-              : mode === "gateway"
-                ? "创建账号"
-                : "开始官方登录"}
+              : mode === "oauth"
+                ? "开始官方登录"
+                : "创建账号"}
           </Button>
         </>
       }
@@ -246,7 +300,7 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
               />
             </Field>
           </>
-        ) : (
+        ) : mode === "oauth" ? (
           <Field label="引擎">
             <SimpleSelect
               ariaLabel="官方 OAuth 引擎"
@@ -256,12 +310,12 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
               value={oauthDriver}
             />
           </Field>
-        )}
+        ) : null}
 
         <Field label="实例 ID">
           <Input
             onChange={(event) => setInstanceId(event.target.value)}
-            placeholder="glm-work"
+            placeholder={mode === "direct_http" ? "openai-api" : "glm-work"}
             value={instanceId}
           />
         </Field>
@@ -269,10 +323,25 @@ export function AddAccountDialog({ onClose, onCreated }: AddAccountDialogProps) 
         <Field label="显示名（可选）">
           <Input
             onChange={(event) => setDisplayName(event.target.value)}
-            placeholder="GLM 编程套餐"
+            placeholder={
+              mode === "direct_http" ? "OpenAI 直连 API" : "GLM 编程套餐"
+            }
             value={displayName}
           />
         </Field>
+
+        {mode === "direct_http" ? (
+          <DirectHttpAccountFields
+            apiKey={apiKey}
+            baseUrl={directBaseUrl}
+            defaultModel={defaultModel}
+            onApiKeyChange={setApiKey}
+            onBaseUrlChange={setDirectBaseUrl}
+            onDefaultModelChange={setDefaultModel}
+            onWireApiChange={setDirectWireApi}
+            wireApi={directWireApi}
+          />
+        ) : null}
 
         {mode === "gateway" ? (
           <>

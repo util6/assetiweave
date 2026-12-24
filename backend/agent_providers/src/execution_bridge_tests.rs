@@ -748,3 +748,165 @@ async fn driver_target_prefers_resolved_driver_default_over_first_instance() {
         Some(&second.config.instance_id)
     );
 }
+
+#[tokio::test]
+async fn stateless_inference_adapter_executes_without_opening_session_and_rejects_pool_target() {
+    struct DirectInferenceFake {
+        open_calls: std::sync::atomic::AtomicUsize,
+        infer_calls: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl agent_contracts::ProviderAdapter for DirectInferenceFake {
+        fn driver_kind(&self) -> DriverKind {
+            DriverKind::DirectHttp
+        }
+
+        async fn capabilities(
+            &self,
+            _config: &agent_contracts::ProviderInstanceConfig,
+        ) -> Result<agent_contracts::ProviderCapabilities, agent_contracts::ProviderError> {
+            Ok(agent_contracts::ProviderCapabilities {
+                supports_text_generation: true,
+                supports_stateless_inference: true,
+                supports_ephemeral_session: true,
+                supports_streaming: true,
+                probe_state: agent_contracts::CapabilityProbeState::Confirmed,
+                ..agent_contracts::ProviderCapabilities::default()
+            })
+        }
+
+        async fn probe_status(
+            &self,
+            config: &agent_contracts::ProviderInstanceConfig,
+            _mode: agent_contracts::ProbeMode,
+        ) -> Result<agent_contracts::ProviderStatusSnapshot, agent_contracts::ProviderError>
+        {
+            Ok(agent_contracts::ProviderStatusSnapshot {
+                instance_id: config.instance_id.clone(),
+                driver: DriverKind::DirectHttp,
+                display_name: config.display_name.clone(),
+                enabled: true,
+                installed: true,
+                available: true,
+                state: agent_contracts::ProviderHealthState::Ready,
+                auth_status: agent_contracts::ProviderAuthStatus::Authenticated,
+                account_identifier: None,
+                version: Some("openai_chat".to_string()),
+                probed_version: Some("openai_chat".to_string()),
+                probed_config_fingerprint: None,
+                capabilities: self.capabilities(config).await?,
+                models: vec![crate::test_support::model("gpt-4o-mini")],
+                models_retained: false,
+                usage_limits: None,
+                checked_at: chrono::Utc::now(),
+                error_code: None,
+                message: None,
+                retryable: None,
+                cooldown_until: None,
+                model_verifications: Default::default(),
+                last_probe_session: None,
+            })
+        }
+
+        async fn discover_models(
+            &self,
+            _config: &agent_contracts::ProviderInstanceConfig,
+        ) -> Result<Vec<agent_contracts::ModelDescriptor>, agent_contracts::ProviderError> {
+            Ok(vec![crate::test_support::model("gpt-4o-mini")])
+        }
+
+        async fn run_inference(
+            &self,
+            input: agent_contracts::InferenceRequest,
+        ) -> Result<agent_contracts::InferenceResponse, agent_contracts::ProviderError> {
+            self.infer_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(agent_contracts::InferenceResponse {
+                text: format!("ok:{}", input.model),
+                model: Some(input.model),
+                ..agent_contracts::InferenceResponse::default()
+            })
+        }
+
+        async fn open_session(
+            &self,
+            _input: agent_contracts::OpenSessionRequest,
+        ) -> Result<Box<dyn agent_contracts::ProviderSession>, agent_contracts::ProviderError>
+        {
+            self.open_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(agent_contracts::ProviderError::UnsupportedCapability {
+                capability: "agent_session".to_string(),
+                message: "must never be called".to_string(),
+            })
+        }
+    }
+
+    let adapter = Arc::new(DirectInferenceFake {
+        open_calls: std::sync::atomic::AtomicUsize::new(0),
+        infer_calls: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let ts = TestService::new().await;
+    ts.service.register_adapter(adapter.clone());
+    let record = ts
+        .create_instance("openai-main", DriverKind::DirectHttp)
+        .await;
+    ts.service
+        .probe_active(&record.config.instance_id)
+        .await
+        .expect("active probe");
+    let bridge = Arc::new(ts.service.clone()).execution_bridge();
+    bridge.refresh_cache().await.expect("refresh");
+
+    let resp = bridge
+        .execute(execution_request(
+            AgentExecutionTarget::for_instance(record.config.instance_id.clone()),
+            "hello",
+        ))
+        .await
+        .expect("direct inference executes");
+    assert_eq!(resp.text, "ok:gpt-4o-mini");
+    assert_eq!(
+        adapter
+            .infer_calls
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    assert_eq!(
+        adapter.open_calls.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+
+    // MemoryRecall (stateful tool session) must be refused before spawning.
+    let mut recall = execution_request(
+        AgentExecutionTarget::for_instance(record.config.instance_id.clone()),
+        "recall",
+    );
+    recall.purpose = agent_contracts::AgentExecutionPurpose::Recall;
+    recall.recall_tools = Some(agent_contracts::AgentRecallToolScope {
+        recall_session_id: "r1".to_string(),
+        database_path: "/tmp/db".to_string(),
+    });
+    let recall_err = bridge.execute(recall).await.expect_err("recall blocked");
+    assert!(matches!(
+        recall_err,
+        AgentExecutionPortError::UnsupportedCapability { .. }
+    ));
+
+    // FailoverPool target seam returns honest UnsupportedCapability.
+    let pool_id = agent_contracts::FailoverPoolId::parse("pool-main").expect("pool id");
+    let pool_err = bridge
+        .execute(execution_request(
+            AgentExecutionTarget::for_route(agent_contracts::ExecutionRouteTarget::FailoverPool(
+                pool_id,
+            )),
+            "hello",
+        ))
+        .await
+        .expect_err("pool seam unimplemented");
+    assert!(matches!(
+        pool_err,
+        AgentExecutionPortError::UnsupportedCapability { .. }
+    ));
+}
