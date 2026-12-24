@@ -15,3 +15,12 @@ export {
 export {
   reprojectStoredSession,
 } from "./payload-policy/reprojection.mjs";
+export {
+  loadContinuationPolicy,
+  validateSafeRegexPattern,
+} from "./payload-policy/turn-continuation-policy.mjs";
+export {
+  mergeInterruptedTurns,
+  turnAwaitsUserInput,
+  turnHasAnswer,
+} from "./payload-policy/turn-continuation-engine.mjs";
