@@ -128,7 +128,6 @@ function walkHorizontalLayerDirs(dir, rootDir, sliceName, out) {
   if (!fs.existsSync(dir)) return;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
-    if (entry.name === "target" || entry.name === "tests") continue;
     const full = path.join(dir, entry.name);
     if (HORIZONTAL_LAYER_DIR_NAMES.includes(entry.name)) {
       out.push({

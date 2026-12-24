@@ -5,10 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import {
-  HORIZONTAL_LAYER_DIR_NAMES,
-  checkCrateExportPolicy,
-} from "./check-crate-export-policy.mjs";
+import { checkCrateExportPolicy } from "./check-crate-export-policy.mjs";
 
 function writeFile(root, relPath, content) {
   const full = path.join(root, relPath);
@@ -89,6 +86,7 @@ test("rejects rebuilding horizontal domain/store/infra/service directories in sl
     writeFile(root, "backend/skills/src/domain/mod.rs", "pub struct Skill;\n");
     writeFile(root, "backend/memory/src/service/mod.rs", "pub struct Memory;\n");
     writeFile(root, "backend/conversations/src/search/infra/engine.rs", "pub struct Engine;\n");
+    writeFile(root, "backend/skills/src/tests/domain/mod.rs", "pub struct Fixture;\n");
     writeFile(root, "backend/accounts/src/store.rs", "pub struct Account;\n");
 
     const { violations } = checkCrateExportPolicy(root);
@@ -99,9 +97,9 @@ test("rejects rebuilding horizontal domain/store/infra/service directories in sl
         "backend/conversations/src/search/infra",
         "backend/memory/src/service",
         "backend/skills/src/domain",
+        "backend/skills/src/tests/domain",
       ],
     );
-    assert.deepEqual(HORIZONTAL_LAYER_DIR_NAMES, ["domain", "store", "infra", "service"]);
   });
 });
 

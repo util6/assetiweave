@@ -184,6 +184,23 @@ describe("AccountModelManagerPanel", () => {
     expect(screen.getByText(/ACP 实时真值 · 上次刷新/)).toBeTruthy();
   });
 
+  it("shows the unprobed empty state instead of a generic error banner when no status snapshot exists", () => {
+    renderPanel(
+      buildRow({
+        available: false,
+        state: "warning",
+        authStatus: "unknown",
+        capabilities: {},
+        models: [],
+        checkedAt: null,
+      }),
+    );
+    expect(screen.getByText(/尚未探活：未探测账号不预置静态猜测模型/)).toBeTruthy();
+    expect(
+      screen.queryByText("账号连接异常，请重新刷新确认最新可用模型。"),
+    ).toBeNull();
+  });
+
   it("marks the account default model and offers one-click default for the rest", () => {
     const onSetDefaultModel = vi.fn();
     renderPanel(buildRow(), { onSetDefaultModel });

@@ -31,7 +31,7 @@
 | 切片 | `brand_icons` | `asset_core`、`workspace-hack` | `quick-xml`（`plist` 为 Tauri 传递依赖） | 默认私有 + 精选 `pub use` |
 | 切片 | `skills` | `asset_core`、`workspace-hack` | `globset` | 默认私有 + 精选 `pub use` |
 | 切片 | `accounts` | `asset_core`、`agent_engine`、`workspace-hack` | 无（零 `conversations` 依赖；通过端口 trait 与 `*_tx(&mut SqliteConnection)` 原语支持组合根原子编排） | 默认私有 + 精选 `pub use` |
-| 切片 | `conversations` | `asset_core`、`agent_contracts`、`plugin_manager`、`workspace-hack` | `zstd`、`futures`、`sqlx`、`rusqlite`、`reqwest`（`zip` 仅 dev-dep） | 默认私有 + 精选 `pub use` |
+| 切片 | `conversations` | `asset_core`、`agent_contracts`、`plugin_manager`、`workspace-hack` | `zstd`（独占），`futures` / `sqlx` / `rusqlite` / `reqwest`（收口重依赖；`zip` 仅 dev-dep） | 默认私有 + 精选 `pub use` |
 | 切片 | `conversation_search` | `asset_core`、`conversations`、`workspace-hack` | `tantivy`、`tantivy-jieba`（零直接 SQL DML，经 `conversations` 精选仓储原语与 `asset_core::contracts::ConversationSearchPort` 协作） | 默认私有 + 精选 `pub use` |
 | 切片 | `memory` | `asset_core`、`agent_contracts`、`conversations`、`workspace-hack` | `regex`（通过 `SourceRootLookupPort` + `GenerationSkillLibraryPort` 零 `skills` 写耦合） | 默认私有 + 精选 `pub use` |
 | 切片 | `web_bridge` | `asset_core`、`accounts`、`conversations`、`workspace-hack` | `axum`、`base64` | 默认私有 + 精选 `pub use` |
@@ -46,7 +46,7 @@
   - `brand_icons` -> `asset_core`（独占 `quick-xml`，`plist` 为 Tauri 传递依赖）。
   - `skills` -> `asset_core`（合并 `catalog` + `mounting` + `scanner` + `target_catalog`，独占 `globset`）。
   - `accounts` -> `asset_core`、`agent_engine`（零 `conversations` 依赖）。
-  - `conversations` -> `asset_core`、`agent_contracts`、`plugin_manager`（独占 `zstd`、`futures`；`zip` 仅 dev-dep）。
+  - `conversations` -> `asset_core`、`agent_contracts`、`plugin_manager`（独占 `zstd`；`futures`、`sqlx`、`rusqlite`、`reqwest` 收口重依赖；`zip` 仅 dev-dep）。
   - `conversation_search` -> `asset_core`、`conversations`（独占 `tantivy`、`tantivy-jieba`；零直接 SQL DML，通过 `ConversationSearchPort` 接入组合根）。
   - `memory` -> `asset_core`、`agent_contracts`、`conversations`（独占 `regex`；经 `SourceRootLookupPort` + `GenerationSkillLibraryPort` 零 `skills` 写耦合）。
   - `web_bridge` -> `asset_core`、`accounts`、`conversations`（独占 `axum`、`base64`）。
@@ -63,7 +63,7 @@
 ### 3. 切片内部组织与精选导出规则
 
 - 小切片（`brand_icons`、`accounts`、`web_bridge`）内部保持扁平（如 `model.rs`/`store.rs`/`service.rs` 等单文件模块）。
-- 全部 7 个纵切业务 crate 内部统一采用**能力域纵切**（如 `skills` 的 `catalog/`/`mounting/`/`defaults/`/`scanner/`、`conversations` 的 `model/`/`storage/`/`sync/`/`records/`/`pricing/`/`search/`/`adapters/`/`maintenance/`/`translation/`、`memory` 的 `model/`/`storage/`/`recent/`/`recall/`/`workflows/`、`conversation_search` 的 `engine/` 等）；**严禁重建 `domain/`、`store/`、`infra/`、`service/` 四层横切目录**（`service.rs` 等单文件合法，由 `no-horizontal-layer-dirs` 守卫永久锁定）。
+- 大切片（`skills`、`conversations`、`memory`）与 `conversation_search` 内部统一采用**能力域纵切**（如 `skills` 的 `catalog/`/`mounting/`/`defaults/`/`scanner/`、`conversations` 的 `model/`/`storage/`/`sync/`/`records/`/`pricing/`/`search/`/`adapters/`/`maintenance/`/`translation/`、`memory` 的 `model/`/`storage/`/`recent/`/`recall/`/`workflows/`、`conversation_search` 的 `engine/` 等）；**严禁任何纵切业务 crate 重建 `domain/`、`store/`、`infra/`、`service/` 四层横切目录**（`service.rs` 等单文件合法，由 `no-horizontal-layer-dirs` 守卫永久锁定）。
 - 所有切片 crate 与 `asset_service` 默认私有模块 + 精选 `pub use`；**严禁根部扁平 `pub use *` 通配再导出与跨切片 `prelude.rs`**（`LEGACY_PRELUDE_ALLOWLIST = []`）；`asset_service` 仅通过命名空间子模块（`asset_service::{skills, conversations, conversation_search, accounts, memory, brand_icons, web_bridge, workbench, agents, kernel}`）对外暴露类型，并通过强类型领域访问器（`service.skills()` / `conversations()` / `memory()` / `accounts()` / `brand_icons()` / `web_bridge()` / `conversation_search()`）消费切片，禁止回潮纯透传 delegates。
 
 ### 4. ADR-0025 单事务 `*_tx(&mut SqliteConnection)` 与单次 Revision Bump 约定
@@ -152,7 +152,7 @@
 
 ### 3. 根 `[workspace.dependencies]` 统一（#512）
 
-- 根 `Cargo.toml` 新增 `[workspace.dependencies]`，统一钉版 33 项跨 crate 共享第三方依赖（`sqlx` / `reqwest` / `zip` 在根关闭 `default-features`）；14 个成员 `Cargo.toml` 统一改为 `{ workspace = true }` 并保留各自显式 `features`。
+- 根 `Cargo.toml` 新增 `[workspace.dependencies]`，统一钉版 33 项跨 crate 共享第三方依赖（`sqlx` / `reqwest` / `zip` 在根关闭 `default-features`）；全部成员 `Cargo.toml` 统一改为 `{ workspace = true }` 并保留各自显式 `features`。
 - `workspace-hack` 经 `cargo hakari generate` / `manage-deps --yes` 同步，`pnpm workspace-hack:check` 防漂移。
 
 ### 4. `AppService` 强类型访问器与 delegates 收口（#521–#522）

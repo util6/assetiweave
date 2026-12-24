@@ -85,7 +85,9 @@ export function AccountModelManagerPanel({
     connectivity.status === "auth_required" ||
     (!isUnprobed && connectivity.status === "error");
   const isHardFailure =
-    connectivity.status === "auth_required" || connectivity.status === "error";
+    connectivity.status === "auth_required" ||
+    Boolean(row.errorCode) ||
+    (!isUnprobed && connectivity.status === "error");
 
   const prefSyncedKey = useMemo(
     () =>
