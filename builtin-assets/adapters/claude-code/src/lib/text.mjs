@@ -3,6 +3,7 @@
  */
 import path from "node:path";
 import { metadata } from "./protocol.mjs";
+import { hasSubstantiveTurnOutput } from "../domain/protocol-runtime.mjs";
 
 export function textPart(role, text) {
   const trimmed = String(text ?? "").trim();
@@ -33,7 +34,7 @@ export function displayTurns(turns) {
   // 否则 "1 次人类提问 = 1 个 Turn" 和占位子会话都会丢。
   const lastIndex = turns.length - 1;
   return turns
-    .filter((turn, index) => (Array.isArray(turn.parts) && turn.parts.length > 0) || turn.prompt_kind === "system" || index === lastIndex)
+    .filter((turn, index) => hasSubstantiveTurnOutput(turn) || turn.prompt_kind === "system" || index === lastIndex)
     .map((turn, index) => ({
       ...turn,
       turn_index: index,

@@ -24,7 +24,9 @@ import {
 } from "./message-extractors.mjs";
 import { findSubagentsForSession } from "./subagent-files.mjs";
 import { accumulateTurnUsage } from "./turn-usage.mjs";
-import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
+import { classifyPromptText, hasSubstantiveTurnOutput, promptEnvelopePart } from "../domain/protocol-runtime.mjs";
+import { HARNESS_CONFIG_TAGS, routeCodebuddyFrame } from "../domain/protocol-routing.mjs";
+import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
 
 export function handleAgentDispatch({
   entry,
@@ -91,6 +93,7 @@ export function handleAgentDispatch({
     matchedChildPath,
     anchorTurnId: currentTurn.external_id,
     anchorPart,
+    anchorTurn: currentTurn,
     childExternalId,
     parentExternalId,
   });
@@ -205,6 +208,11 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
   const pendingToolCalls = new Map();
   const subagentFiles = findSubagentsForSession(filePath, sessionIdFallback);
   let subagentIndex = 0;
+  let pendingSummaryChildId = null;
+  const keepTurn = (turn) => Boolean(turn) && (
+    hasSubstantiveTurnOutput(turn)
+    || (turn.prompt_kind !== "system" && Boolean(String(turn.user_text ?? "").trim()))
+  );
 
   for (const line of lines) {
     if (!line.trim()) continue;
@@ -222,11 +230,43 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
     }
 
     if (entry.type === "message" && entry.role === "user") {
-      if (entry.providerData?.skipRun === true) continue;
+      const wire = {
+        skipRun: entry.providerData?.skipRun === true,
+        ...(entry.providerData?.startsNewUserRequest === false ? { startsNewUserRequest: false } : {}),
+      };
       const rawText = extractUserContentText(entry);
-      const classification = classifyPromptText(rawText);
+      const classification = classifyPromptText(rawText, wire);
+      if (classification.dropped) continue;
       const prompt = classification.prompt.trim();
       if (!prompt) continue;
+
+      if (entry.providerData?.startsNewUserRequest === false) {
+        // Wire 信号：非新用户请求的续写消息吸收进当前活跃轮，绝不错误拆出新人类轮。
+        if (currentTurn) {
+          currentTurn.parts.push(buildAbsorbedProtocolPart({
+            adapterPrefix: "codebuddy",
+            tag: classification.tag ?? "continuation",
+            plane: classification.plane ?? "harness",
+            text: prompt,
+            metadata: { starts_new_user_request: false, source: "wire" },
+          }));
+          if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+        }
+        continue;
+      }
+
+      const routing = routeCodebuddyFrame({
+        classification,
+        text: prompt,
+        rawText,
+        entry,
+        currentTurn,
+        pendingToolCalls,
+      });
+      if (routing.handled) {
+        if (routing.summaryChildExternalId) pendingSummaryChildId = routing.summaryChildExternalId;
+        continue;
+      }
 
       const isCompactionContinuation = currentTurn && (
         classification.promptTag === "conversation_history_summary"
@@ -237,7 +277,23 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
         continue;
       }
 
-      if (currentTurn && (currentTurn.parts.length > 0 || currentTurn.prompt_kind === "system")) {
+      const tag = String(classification.tag ?? "").toLowerCase();
+      if (classification.promptKind === "system" && (HARNESS_CONFIG_TAGS.has(tag) || classification.plane === "harness" && classification.source === "profile")) {
+        // Harness 上下文 / 压缩 / 恢复帧：吸收进活跃轮，无活跃轮时挂会话前导（丢弃不成轮）。
+        if (currentTurn) {
+          currentTurn.parts.push(buildAbsorbedProtocolPart({
+            adapterPrefix: "codebuddy",
+            tag: tag || "harness-context",
+            plane: "harness",
+            text: prompt,
+            metadata: { route: "process_card", harness: true },
+          }));
+          if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
+        }
+        continue;
+      }
+
+      if (currentTurn && keepTurn(currentTurn)) {
         turns.push(currentTurn);
       }
       currentTurn = buildUserTurn({
@@ -249,12 +305,34 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
         title: classification.title,
         envelope: promptEnvelopePart(classification.envelope),
       });
+      pendingSummaryChildId = null;
       continue;
     }
 
     if (!currentTurn) continue;
 
     accumulateTurnUsage(currentTurn, entry);
+
+    if (pendingSummaryChildId && !(entry.type === "message" && entry.role === "assistant")) {
+      pendingSummaryChildId = null;
+    }
+    if (pendingSummaryChildId && entry.type === "message" && entry.role === "assistant") {
+      if (keepTurn(currentTurn)) turns.push(currentTurn);
+      currentTurn = {
+        external_id: entry.id ?? `turn-${turns.length}`,
+        turn_index: turns.length,
+        user_text: `Subagent report: ${pendingSummaryChildId}`,
+        title: null,
+        started_at: entry.timestamp ? new Date(entry.timestamp).toISOString() : null,
+        ended_at: null,
+        model: entry.providerData?.model || entry.providerData?.requestModelId || null,
+        parts: [],
+        prompt_kind: "system",
+        prompt_tag: "subagent-report",
+        subagent_child_external_id: pendingSummaryChildId,
+      };
+      pendingSummaryChildId = null;
+    }
 
     if (entry.type === "reasoning") {
       const reasoningText = extractReasoningText(entry);
@@ -298,7 +376,7 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
     }
   }
 
-  if (currentTurn && currentTurn.parts.length > 0) {
+  if (currentTurn && keepTurn(currentTurn)) {
     turns.push(currentTurn);
   }
 

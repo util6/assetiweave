@@ -4,25 +4,25 @@
   "packages": [
     {
       "package_id": "com.assetiweave.codex-session",
-      "stable_version": "1.9.10",
+      "stable_version": "1.9.11",
       "beta_version": null,
       "history_url": "history/com.assetiweave.codex-session.json"
     },
     {
       "package_id": "com.assetiweave.opencode-session",
-      "stable_version": "1.7.10",
+      "stable_version": "1.7.12",
       "beta_version": null,
       "history_url": "history/com.assetiweave.opencode-session.json"
     },
     {
       "package_id": "com.assetiweave.claude-code-session",
-      "stable_version": "1.7.8",
+      "stable_version": "1.7.9",
       "beta_version": null,
       "history_url": "history/com.assetiweave.claude-code-session.json"
     },
     {
       "package_id": "com.assetiweave.zcode-session",
-      "stable_version": "0.8.7",
+      "stable_version": "0.8.8",
       "beta_version": null,
       "history_url": "history/com.assetiweave.zcode-session.json"
     },
@@ -46,13 +46,13 @@
     },
     {
       "package_id": "com.assetiweave.antigravity-session",
-      "stable_version": "1.9.6",
+      "stable_version": "1.9.7",
       "beta_version": null,
       "history_url": "history/com.assetiweave.antigravity-session.json"
     },
     {
       "package_id": "com.assetiweave.codebuddy-session",
-      "stable_version": "1.8.9",
+      "stable_version": "1.8.10",
       "beta_version": null,
       "history_url": "history/com.assetiweave.codebuddy-session.json"
     }

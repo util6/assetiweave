@@ -7,13 +7,29 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "0.8.8",
+      "channel": "stable",
+      "released_at": "2026-12-24T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.zcode-session-0.8.8-universal.zip",
+      "artifact_size": 203975,
+      "artifact_sha256": "700d6f5360fc69ee576893f2b22f6908e130eff90fce71ac6620ae39750f8b1f",
+      "changelog_markdown": "## 0.8.8\n\n- Migrate built-in adapter to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, answer budget floor, and substantive-turn output guard (#526).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode"
+      }
+    },
+    {
       "version": "0.8.7",
       "channel": "stable",
       "released_at": "2026-12-20T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.zcode-session-0.8.7-universal.zip",
-      "artifact_size": 201326,
-      "artifact_sha256": "58c2add034976dd801bde649386b644f127721e035f3f6f0aae125db8cdebd97",
+      "artifact_size": 203695,
+      "artifact_sha256": "2fcd3f5718922309148f625792f195d8ee35674e112f724648be770ebeb2a8d9",
       "changelog_markdown": "## 0.8.7\n\n- Tighten read-only git branch optional value-flag handling (--abbrev/--color), reject --textconv in diff/show/log, and treat fatal:/usage: git output as failure even without explicit exit_code (#486 review fix).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

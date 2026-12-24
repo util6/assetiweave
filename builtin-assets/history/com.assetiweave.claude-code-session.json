@@ -7,13 +7,29 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.7.9",
+      "channel": "stable",
+      "released_at": "2026-12-24T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.7.9-universal.zip",
+      "artifact_size": 298242,
+      "artifact_sha256": "d53d13f44aaa8c121843696ec9760207b0a76e5b7a7656969a89606a85efc733",
+      "changelog_markdown": "## 1.7.9\n\n- Migrate built-in adapter to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, answer budget floor, and substantive-turn output guard (#526).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+      }
+    },
+    {
       "version": "1.7.8",
       "channel": "stable",
       "released_at": "2026-12-20T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.7.8-universal.zip",
-      "artifact_size": 289708,
-      "artifact_sha256": "472f5ba19c906dab361d2ed5c4347e7f4740cc0c1092b377c46e488d4998a307",
+      "artifact_size": 297962,
+      "artifact_sha256": "ad66c6840ef37cb286c8761f2efb10afc2af2a812650afda73037014ef82bf49",
       "changelog_markdown": "## 1.7.8\n\n- Tighten read-only git branch optional value-flag handling (--abbrev/--color), reject --textconv in diff/show/log, and treat fatal:/usage: git output as failure even without explicit exit_code (#486 review fix).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

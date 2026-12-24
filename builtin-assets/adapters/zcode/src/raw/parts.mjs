@@ -2,6 +2,7 @@ import { compactJson, compactObject, contentCardMetadata, parseJson, smallMetada
 import { sqliteJson, sqlString } from "../lib/sqlite.mjs";
 import { collectStrings, IGNORED_PART_TYPES, nestedInt, nestedString, toolText } from "./payload-fields.mjs";
 import { formatAmbientToolAction } from "../../payload-policy.mjs";
+import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
 
 export function normalizedPart({
   role,
@@ -37,6 +38,20 @@ export function normalizedPart({
 
 export function normalizeAssistantPart(data, sourceExecutionId = null) {
   const kind = String(data?.type || "text");
+  if (data?.ignored === true) return [];
+  if (data?.synthetic === true && kind === "text") {
+    const syntheticText = typeof data?.text === "string" ? data.text.trim() : "";
+    if (!syntheticText) return [];
+    return [
+      buildAbsorbedProtocolPart({
+        adapterPrefix: "zcode",
+        tag: "synthetic",
+        plane: "agent_tool",
+        text: syntheticText,
+        metadata: { synthetic: true, source: "wire" },
+      }),
+    ];
+  }
   if (IGNORED_PART_TYPES.has(kind)) return [];
   if (kind === "text") {
     const text = data?.text;
@@ -233,9 +248,17 @@ export function loadPartsByMessage(dbPath, sessionId) {
   return grouped;
 }
 
+export function userWireFlags(parts) {
+  const list = Array.isArray(parts) ? parts : [];
+  const allIgnored = list.length > 0 && list.every((part) => part?.data?.ignored === true);
+  const synthetic = list.some((part) => part?.data?.ignored !== true && part?.data?.synthetic === true);
+  return { ignored: allIgnored, synthetic };
+}
+
 export function userText(parts) {
   const texts = parts
     .map((part) => part.data)
+    .filter((part) => part?.ignored !== true)
     .filter((part) => part.type === "text" && typeof part.text === "string" && part.text.trim())
     .map((part) => String(part.text).trim());
   return texts.join("\n\n");

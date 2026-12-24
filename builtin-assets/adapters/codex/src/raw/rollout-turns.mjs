@@ -9,7 +9,10 @@ import {
   skillDocumentFromOutput,
   skillPathFromCommand,
 } from "../domain/skills.mjs";
-import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
+import { classifyPromptText, hasSubstantiveTurnOutput, promptEnvelopePart } from "../domain/protocol-runtime.mjs";
+import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
+import { codexWireFromPayload, isAgentToolNotificationText } from "./wire-signals.mjs";
+import { recordTurnAbort, routeSubagentNotification } from "./turn-routing.mjs";
 import { patchExecutionsFromRollout } from "./patch-executions.mjs";
 import {
   commandFromPayload,
@@ -53,6 +56,7 @@ export function normalizeTurns(text) {
   const droppedControlCallIds = new Set();
   let currentModel = null;
   let currentProvider = DEFAULT_USAGE_PROVIDER;
+  let pendingWireEchoText = null;
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue;
     let parsed;
@@ -77,22 +81,159 @@ export function normalizeTurns(text) {
       const provider = payload.model_provider || parsed.model_provider;
       if (provider) currentProvider = String(provider);
     }
-    if (parsed.type === "event_msg" && payload?.type === "token_count") {
-      accumulateTurnUsage(current, payload.info?.last_token_usage, currentProvider);
+    if (parsed.type === "event_msg") {
+      const eventType = String(payload?.type ?? "");
+      if (eventType === "token_count") {
+        accumulateTurnUsage(current, payload.info?.last_token_usage, currentProvider);
+        continue;
+      }
+      if (eventType === "user_message") {
+        const rawMessage = typeof payload.message === "string"
+          ? payload.message
+          : (typeof payload.text === "string" ? payload.text : contentText(payload.content));
+        const trimmed = String(rawMessage ?? "").trim();
+        if (!trimmed) continue;
+        // 旧 rollout：event_msg.user_message 是真实人类提问标志；若同文本当前轮已建立则不重复开轮。
+        if (current && !hasSubstantiveTurnOutput(current)
+          && (current.user_text === resolvePrompt(trimmed, "User prompt") || pendingWireEchoText === trimmed)) {
+          pendingWireEchoText = null;
+          continue;
+        }
+        const classification = classifyPromptText(trimmed, { oldUserMessageWire: true });
+        if (classification.dropped) continue;
+        if (current) turns.push(current);
+        const envelope = promptEnvelopePart(classification.envelope);
+        current = {
+          external_id: payload.id ?? `turn-${turns.length + 1}`,
+          turn_index: turns.length,
+          user_text: resolvePrompt(classification.prompt, "User prompt"),
+          title: classification.title,
+          started_at: parsed.timestamp ?? payload.timestamp ?? null,
+          ended_at: null,
+          model: currentModel,
+          parts: envelope ? [envelope] : [],
+          ...(classification.promptKind
+            ? { prompt_kind: classification.promptKind, prompt_tag: classification.promptTag }
+            : {}),
+        };
+        pendingWireEchoText = trimmed;
+        continue;
+      }
+      if (eventType === "turn_aborted") {
+        const abortText = payload.reason ?? payload.message ?? payload.content;
+        recordTurnAbort({
+          current,
+          text: typeof abortText === "string" ? abortText : contentText(abortText),
+          timestamp: parsed.timestamp ?? payload.timestamp ?? null,
+        });
+        continue;
+      }
+      if (eventType === "task_started") {
+        if (current) current.started_at = current.started_at ?? parsed.timestamp ?? payload.timestamp ?? null;
+        continue;
+      }
+      if (eventType === "task_complete") {
+        if (current) current.ended_at = parsed.timestamp ?? payload.timestamp ?? current.ended_at;
+        continue;
+      }
+      continue;
+    }
+    if (type === "turn_aborted") {
+      recordTurnAbort({
+        current,
+        text: payload.reason ?? payload.message ?? contentText(payload.content),
+        timestamp: parsed.timestamp ?? payload.timestamp ?? null,
+      });
+      continue;
+    }
+    if (type === "message" && (role === "developer" || role === "system")) {
+      const rawText = contentText(payload.content);
+      if (!rawText.trim()) continue;
+      const wire = codexWireFromPayload(payload);
+      const classification = classifyPromptText(rawText, wire);
+      if (classification.dropped) continue;
+      if (current) {
+        current.parts.push(buildAbsorbedProtocolPart({
+          adapterPrefix: "codex",
+          tag: classification.tag ?? (role === "developer" ? "developer" : "system"),
+          plane: "harness",
+          text: rawText.trim(),
+          metadata: {
+            role,
+            source: "wire",
+            ...(wire.provenanceTypes.length ? { provenance_types: wire.provenanceTypes } : {}),
+          },
+        }));
+        current.ended_at = parsed.timestamp ?? payload.timestamp ?? current.ended_at;
+      }
+      continue;
     }
     if (type === "message" && role === "user") {
       const userText = contentText(payload.content);
+      const trimmedUserText = String(userText ?? "").trim();
+      const wire = codexWireFromPayload(payload);
+      if (pendingWireEchoText && trimmedUserText === pendingWireEchoText
+        && current && !hasSubstantiveTurnOutput(current)) {
+        pendingWireEchoText = null;
+        continue;
+      }
+      pendingWireEchoText = null;
+      if (wire.protocolProvenance) {
+        const classification = classifyPromptText(userText, wire);
+        if (classification.dropped) continue;
+        if (current) {
+          current.parts.push(buildAbsorbedProtocolPart({
+            adapterPrefix: "codex",
+            tag: classification.tag ?? "provenance-frame",
+            plane: "harness",
+            text: trimmedUserText,
+            metadata: { role: "user", source: "wire", provenance_types: wire.provenanceTypes },
+          }));
+          current.ended_at = parsed.timestamp ?? payload.timestamp ?? current.ended_at;
+        }
+        continue;
+      }
       const userMessage = parseUserMessage(userText);
       if (userMessage.skillOnly) {
         if (current) appendSkillParts(current, userMessage.skills);
         continue;
       }
+      const effectiveSource = userMessage.text ?? "";
+      const classification = effectiveSource
+        ? classifyPromptText(effectiveSource, wire)
+        : { prompt: "", promptKind: null, promptTag: null, envelope: null, title: null, tag: null, plane: "human", disposition: "StripAndOpenHumanTurn", dropped: false };
+      if (classification.dropped) continue;
+      if (classification.tag === "subagent_notification" || classification.plane === "subagent") {
+        if (routeSubagentNotification({
+          current,
+          classification,
+          text: effectiveSource || userText,
+          timestamp: parsed.timestamp ?? payload.timestamp ?? null,
+        })) continue;
+      } else if (classification.tag === "turn_aborted") {
+        recordTurnAbort({
+          current,
+          text: effectiveSource || userText,
+          timestamp: parsed.timestamp ?? payload.timestamp ?? null,
+        });
+        continue;
+      } else if (classification.tag === "task-notification" && isAgentToolNotificationText(effectiveSource || userText)) {
+        if (current) {
+          current.parts.push(buildAbsorbedProtocolPart({
+            adapterPrefix: "codex",
+            tag: "task-notification",
+            plane: "agent_tool",
+            text: (effectiveSource || userText).trim(),
+            metadata: { route: "process_card" },
+          }));
+          current.ended_at = parsed.timestamp ?? payload.timestamp ?? current.ended_at;
+        }
+        continue;
+      }
       if (current) turns.push(current);
-      const classification = userMessage.text
-        ? classifyPromptText(userMessage.text)
-        : { prompt: "", promptKind: null, promptTag: null, envelope: null, title: null };
       const effectiveText = resolvePrompt(classification.prompt, "User prompt");
       const envelope = promptEnvelopePart(classification.envelope);
+      const isSubagentAssociated = classification.plane === "subagent";
       current = {
         external_id: payload.id ?? `turn-${turns.length + 1}`,
         turn_index: turns.length,
@@ -105,6 +246,7 @@ export function normalizeTurns(text) {
         ...(classification.promptKind
           ? { prompt_kind: classification.promptKind, prompt_tag: classification.promptTag }
           : {}),
+        ...(isSubagentAssociated ? { subagent_associated: true } : {}),
       };
       appendSkillParts(current, userMessage.skills);
     } else if (current && type === "message" && role === "assistant") {

@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "host": "codex",
+  "wireRules": [
+    {
+      "match": { "humanProvenance": true },
+      "plane": "human",
+      "whenIdle": "StripAndOpenHumanTurn",
+      "whenUnanswered": "StripAndOpenHumanTurn",
+      "whenAnswered": "StripAndOpenHumanTurn"
+    },
+    {
+      "match": { "developerRole": true },
+      "plane": "harness",
+      "whenIdle": "AttachToSession",
+      "whenUnanswered": "AbsorbIntoActiveTurn",
+      "whenAnswered": "AttachToSession"
+    },
+    {
+      "match": { "protocolProvenance": true },
+      "plane": "harness",
+      "whenIdle": "AttachToSession",
+      "whenUnanswered": "AbsorbIntoActiveTurn",
+      "whenAnswered": "AttachToSession"
+    }
+  ],
+  "envelopeTags": [
+    "environment_context",
+    "user_instructions",
+    "recommended_plugins",
+    "skills_instructions",
+    "codex_internal_context",
+    "system_information",
+    "local-command-stdout",
+    "local-command-caveat",
+    "local-command-message",
+    "turn_aborted",
+    "system_message",
+    "context_summary",
+    "system-reminder",
+    "environment_context",
+    "t3_code_instructions",
+    "t3_code_orchestration_instructions",
+    "runtime_info",
+    "ADDITIONAL_METADATA",
+    "USER_SETTINGS_CHANGE",
+    "ide_opened_file",
+    "ide_selection"
+  ],
+  "systemTags": [
+    "system_message",
+    "context_summary",
+    "environment_context",
+    "user_instructions",
+    "recommended_plugins",
+    "skills_instructions",
+    "codex_internal_context",
+    "task-notification",
+    "subagent_notification",
+    "system-reminder",
+    "command-message",
+    "local-command-stdout",
+    "local-command-caveat",
+    "local-command-message",
+    "turn_aborted"
+  ],
+  "requestTags": ["user_request", "user_query"],
+  "markdownSectionHeaders": ["AGENTS.md", "permissions instructions", "codex_internal_context"],
+  "tagDispositions": {
+    "local-command-stdout": {
+      "plane": "harness",
+      "whenIdle": "Drop",
+      "whenUnanswered": "Drop",
+      "whenAnswered": "Drop"
+    },
+    "local-command-caveat": {
+      "plane": "harness",
+      "whenIdle": "Drop",
+      "whenUnanswered": "Drop",
+      "whenAnswered": "Drop"
+    },
+    "local-command-message": {
+      "plane": "harness",
+      "whenIdle": "Drop",
+      "whenUnanswered": "Drop",
+      "whenAnswered": "Drop"
+    },
+    "turn_aborted": {
+      "plane": "harness",
+      "whenIdle": "AttachToSession",
+      "whenUnanswered": "AbsorbIntoActiveTurn",
+      "whenAnswered": "AbsorbIntoActiveTurn"
+    },
+    "subagent_notification": {
+      "plane": "subagent",
+      "whenIdle": "OpenSystemTurn",
+      "whenUnanswered": "AbsorbIntoActiveTurn",
+      "whenAnswered": "OpenSystemTurn"
+    }
+  }
+}

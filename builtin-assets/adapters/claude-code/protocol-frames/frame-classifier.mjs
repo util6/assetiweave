@@ -56,6 +56,16 @@ const WIRE_DEFAULT_RULE = Object.freeze({
 });
 const MAX_REQUEST_DEPTH = 4;
 const profileCache = new WeakMap();
+const noRequestProfileCache = new WeakMap();
+
+function requestlessProfile(profile) {
+  if (!profile || typeof profile !== "object") return profile;
+  const cached = noRequestProfileCache.get(profile);
+  if (cached) return cached;
+  const variant = { ...profile, requestTags: [] };
+  noRequestProfileCache.set(profile, variant);
+  return variant;
+}
 
 function validateStringArray(profile, field) {
   if (profile[field] === undefined) return;
@@ -282,6 +292,37 @@ function requestShell(block) {
   return openEnd > 0 && openEnd < raw.length ? raw.slice(0, openEnd) : raw;
 }
 
+function startsWithRequestTag(text, entry) {
+  const match = String(text ?? "").trimStart().match(/^<\s*([A-Za-z][A-Za-z0-9_.:-]*)/);
+  return Boolean(match && entry.requestTags.has(match[1].toLowerCase()));
+}
+
+/**
+ * 递归剥除“整段仅由请求标签（及纯宿主外壳）包裹”的多层请求壳；
+ * 人类正文中夹带的 `<user_request>` 示例不会被解包。
+ */
+function peelNestedRequestInner(text, entry) {
+  let current = text;
+  const removedOutside = [];
+  for (let guard = 0; guard < MAX_REQUEST_DEPTH; guard += 1) {
+    if (!startsWithRequestTag(current, entry)) break;
+    const probe = scanProtocolBlocks(current, entry.raw);
+    const requestBlocks = probe.blocks.filter((block) => block.kind === "request_tag");
+    if (requestBlocks.length !== 1) break;
+    const requestBlock = requestBlocks[0];
+    const leading = current.length - current.trimStart().length;
+    if (requestBlock.start !== leading) break;
+    const outside = `${current.slice(0, requestBlock.start)} ${current.slice(requestBlock.end)}`.trim();
+    if (outside) {
+      const outsideScan = scanProtocolBlocks(outside, requestlessProfile(entry.raw));
+      if (outsideScan.remainderText.trim()) break;
+      removedOutside.push(outside);
+    }
+    current = requestBlock.innerText;
+  }
+  return { inner: current, removedOutside };
+}
+
 function collectBlocks(blocks, entry, acc, depth) {
   for (const block of blocks) {
     const lower = String(block.name ?? "").toLowerCase();
@@ -290,7 +331,10 @@ function collectBlocks(blocks, entry, acc, depth) {
       const shell = requestShell(block);
       if (shell) acc.requestShells.push(shell);
       if (block.innerText) {
-        const inner = scanProtocolBlocks(block.innerText, entry.raw);
+        // 人类正文中引用的 `<user_request>` 示例必须原样保留，不再递归解包。
+        const peeled = peelNestedRequestInner(block.innerText, entry);
+        for (const outside of peeled.removedOutside) acc.requestShells.push(outside);
+        const inner = scanProtocolBlocks(peeled.inner, requestlessProfile(entry.raw));
         if (inner.remainderText.trim()) acc.humanTexts.push(inner.remainderText.trim());
         collectBlocks(inner.blocks, entry, acc, depth + 1);
       }
@@ -318,7 +362,12 @@ function deriveTitle(block) {
 
 function classifyLexical(event, state, entry) {
   const text = readEventText(event);
-  const scanned = scanProtocolBlocks(text, entry.raw);
+  let scanned = scanProtocolBlocks(text, entry.raw);
+  // 请求标签仅在其外侧不存在其他人类正文时才剥壳；普通提问里引用的
+  // `<user_request>` 示例必须原样保留为人类正文。
+  if (scanned.blocks.some((block) => block.kind === "request_tag") && scanned.remainderText.trim()) {
+    scanned = scanProtocolBlocks(text, requestlessProfile(entry.raw));
+  }
   if (scanned.blocks.length === 0) return humanResult(text);
 
   const acc = {

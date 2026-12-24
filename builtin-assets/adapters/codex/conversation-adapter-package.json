@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.codex-session",
   "name": "Codex Session Parser",
-  "version": "1.9.10",
+  "version": "1.9.11",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.9.11",
+      "date": "2026-12-24",
+      "notes": [
+        "Migrate built-in adapter to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, answer budget floor, and substantive-turn output guard (#526)."
+      ]
+    },
     {
       "version": "1.9.10",
       "date": "2026-12-20",

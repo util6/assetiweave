@@ -9,7 +9,9 @@ import {
 } from "../lib/sqlite.mjs";
 import { normalizePart } from "./part-parser.mjs";
 import { accumulateTurnUsage } from "./turn-usage.mjs";
-import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
+import { classifyPromptText, promptEnvelopePart } from "../domain/protocol-runtime.mjs";
+import { messageWireFromParts, routeProtocolFrame, shouldRouteProtocolFrame } from "../domain/omo-routing.mjs";
+import { markExplicitFinalAnswers } from "../domain/final-answer.mjs";
 
 function messageKey(sessionId, messageId) {
   return `${sessionId}\u0000${messageId}`;
@@ -103,6 +105,12 @@ function queryV2PartsByMessage(dbPath, v2Context, sessionList) {
     execSources.push(jsonExtract(partData, "$.id"), jsonExtract(partData, "$.callID"), jsonExtract(partData, "$.call_id"));
   }
   const sourceExecExpr = execSources.length ? sqlCoalesce(execSources) : "NULL";
+  const syntheticExpr = partData
+    ? `CASE WHEN json_extract(${quoteIdent(partData)}, '$.synthetic') IN (1, 'true') THEN 1 ELSE 0 END`
+    : "0";
+  const ignoredExpr = partData
+    ? `CASE WHEN json_extract(${quoteIdent(partData)}, '$.ignored') IN (1, 'true') THEN 1 ELSE 0 END`
+    : "0";
   const editDiffsExpr = partData
     ? `CASE
          WHEN ${quoteIdent(partData)} IS NOT NULL
@@ -128,7 +136,7 @@ function queryV2PartsByMessage(dbPath, v2Context, sessionList) {
   const orderBy = partOrdinal
     ? `ORDER BY ${quoteIdent(partMessage)} ASC, ${quoteIdent(partOrdinal)} ASC, rowid ASC`
     : "ORDER BY rowid ASC";
-  const sql = `SELECT ${partSession ? quoteIdent(partSession) : "NULL"} AS session_id, ${quoteIdent(partMessage)} AS message_id, ${kindExpr} AS kind, ${textExpr} AS text, NULL AS data, ${commandExpr} AS command, ${cwdExpr} AS cwd, ${statusExpr} AS status, ${exitExpr} AS exit_code, ${toolExpr} AS tool, ${toolInputExpr} AS tool_input, ${titleExpr} AS title, ${descriptionExpr} AS description, ${childSessionExpr} AS child_session_id, ${subagentTypeExpr} AS subagent_type, ${subagentPromptExpr} AS subagent_prompt, ${sourceExecExpr} AS source_execution_id, ${editDiffsExpr} AS edit_diffs FROM session_part ${where} ${orderBy}`;
+  const sql = `SELECT ${partSession ? quoteIdent(partSession) : "NULL"} AS session_id, ${quoteIdent(partMessage)} AS message_id, ${kindExpr} AS kind, ${textExpr} AS text, NULL AS data, ${commandExpr} AS command, ${cwdExpr} AS cwd, ${statusExpr} AS status, ${exitExpr} AS exit_code, ${toolExpr} AS tool, ${toolInputExpr} AS tool_input, ${titleExpr} AS title, ${descriptionExpr} AS description, ${childSessionExpr} AS child_session_id, ${subagentTypeExpr} AS subagent_type, ${subagentPromptExpr} AS subagent_prompt, ${sourceExecExpr} AS source_execution_id, ${syntheticExpr} AS synthetic, ${ignoredExpr} AS ignored, ${editDiffsExpr} AS edit_diffs FROM session_part ${where} ${orderBy}`;
 
   for (const row of sqliteJson(dbPath, sql)) {
     const key = partSession ? messageKey(String(row.session_id), String(row.message_id)) : String(row.message_id);
@@ -217,6 +225,7 @@ export function readV2TurnsBySession(dbPath, v2Context, sessionIds) {
     const role = String(row.role || "").toLowerCase();
     const partKey = hasPartSession ? messageKey(sessionId, String(row.id)) : String(row.id);
     const rawParts = partsByMessage.get(partKey) ?? [];
+    const wire = messageWireFromParts(rawParts);
     let parts = rawParts.flatMap((partRow) => normalizePart(partRow, role) ?? []).filter(Boolean);
 
     if (role === "user") {
@@ -226,11 +235,19 @@ export function readV2TurnsBySession(dbPath, v2Context, sessionIds) {
         .filter(Boolean)
         .join("\n\n");
       const effectiveUserText = resolvePrompt(row.user_text || partText, "User message");
-      const classification = classifyPromptText(effectiveUserText);
-      const envelope = promptEnvelopePart(classification.envelope);
+      const classification = classifyPromptText(effectiveUserText, wire);
+      if (classification.dropped) continue;
       const turns = turnsForSession(turnsBySession, sessionId);
-      const current = currentBySession.get(sessionId);
-      if (current) turns.push(current);
+      const activeTurn = currentBySession.get(sessionId);
+      if (shouldRouteProtocolFrame(classification, wire)) {
+        if (activeTurn) routeProtocolFrame({ current: activeTurn, classification, wire, text: effectiveUserText });
+        continue;
+      }
+      const envelope = promptEnvelopePart(classification.envelope);
+      if (activeTurn) {
+        markExplicitFinalAnswers(activeTurn);
+        turns.push(activeTurn);
+      }
       currentBySession.set(sessionId, {
         external_id: String(row.id),
         turn_index: turns.length,
@@ -273,6 +290,7 @@ export function readV2TurnsBySession(dbPath, v2Context, sessionIds) {
   }
 
   for (const [sessionId, current] of currentBySession) {
+    markExplicitFinalAnswers(current);
     turnsForSession(turnsBySession, sessionId).push(current);
   }
   return turnsBySession;

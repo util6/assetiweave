@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { expandPath } from "../../lib/paths.mjs";
-import { CONTENT_CARD_SCHEMA_VERSION, compactObject, emitWarning, normalizeTimestamp, sanitizeSessionShortTitle } from "../../lib/protocol.mjs";
+import { CONTENT_CARD_SCHEMA_VERSION, compactObject, emitWarning, normalizeTimestamp, sanitizeSessionShortTitle, sessionVersionToken } from "../../lib/protocol.mjs";
 import { readSession as readNativeSession } from "../opencode/opencode-host.mjs";
 import { collectOpencodeDataDbs } from "./instances.mjs";
 import { createNativeLocator } from "./native-locator.mjs";
@@ -379,7 +379,7 @@ export function createT3CodeHost() {
           external_id: makeT3CodeExternalId(thread.threadId, String(child.id)),
           updated_at: child.updated_at == null ? new Date().toISOString() : (normalizeTimestamp(child.updated_at) ?? String(child.updated_at)),
           source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath, String(child.id)),
-          version_token: `${child.message_version ?? 0}:${child.part_version ?? 0}:${child.updated_at ?? ""}`,
+          version_token: sessionVersionToken(child),
         });
       }
     }
