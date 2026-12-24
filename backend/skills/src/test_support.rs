@@ -12,9 +12,9 @@ use asset_core::runtime::KernelRuntime;
 use asset_core::tasks::TaskRuntime;
 
 use crate::defaults::defaults::seed_skill_defaults_with_catalog;
-use crate::mounting::target_catalog::TargetCatalog;
 use crate::runtime::SkillsRuntime;
 use crate::service::SkillsService;
+use crate::target_catalog::TargetCatalog;
 
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

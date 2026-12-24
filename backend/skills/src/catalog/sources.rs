@@ -402,7 +402,7 @@ fn is_protected_source(source: &Source) -> bool {
 
 fn source_from_input(
     source: SourceInput,
-    catalog: &crate::mounting::target_catalog::TargetCatalog,
+    catalog: &crate::target_catalog::TargetCatalog,
 ) -> Source {
     let source = Source {
         id: source.id.unwrap_or_else(|| Uuid::new_v4().to_string()),
@@ -438,14 +438,14 @@ pub fn normalize_source(source: &Source) -> Source {
 
 pub fn normalize_source_with_catalog(
     source: &Source,
-    catalog: &crate::mounting::target_catalog::TargetCatalog,
+    catalog: &crate::target_catalog::TargetCatalog,
 ) -> Source {
     normalize_source_inner(source, Some(catalog))
 }
 
 fn normalize_source_inner(
     source: &Source,
-    catalog: Option<&crate::mounting::target_catalog::TargetCatalog>,
+    catalog: Option<&crate::target_catalog::TargetCatalog>,
 ) -> Source {
     let mut source = source.clone();
     normalize_source_paths(&mut source);

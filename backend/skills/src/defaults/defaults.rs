@@ -6,15 +6,15 @@ use crate::defaults::default_data::{
 };
 use crate::mounting::profile_repo::{load_profiles_sqlx, upsert_profile_sqlx};
 use crate::mounting::shortcut_repo::ensure_default_app_shortcuts_sqlx;
-use crate::mounting::target_catalog::TargetCatalog;
 use crate::mounting::TargetProfile;
 use crate::query_helpers::count_rows as count_rows_sqlx;
+use crate::target_catalog::TargetCatalog;
 use asset_core::contracts::AppResult;
 use sqlx::SqlitePool;
 
 /// Seed skill defaults using the builtin target catalog (tests / isolated bootstrap).
 pub async fn seed_skill_defaults_sqlx(pool: &SqlitePool) -> AppResult<()> {
-    let catalog = crate::mounting::target_catalog::TargetCatalog::builtin()?;
+    let catalog = crate::target_catalog::TargetCatalog::builtin()?;
     seed_skill_defaults_with_catalog(pool, &catalog).await
 }
 

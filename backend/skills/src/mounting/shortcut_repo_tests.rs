@@ -11,7 +11,7 @@ async fn sqlx_app_shortcuts_round_trip_settings_and_enabled_list() {
     let database = asset_core::db::Database::open_async(&db_path)
         .await
         .expect("open database");
-    let catalog = crate::mounting::target_catalog::TargetCatalog::builtin_for_tests()
+    let catalog = crate::target_catalog::TargetCatalog::builtin_for_tests()
         .expect("builtin target descriptors");
     let profiles = crate::defaults::default_data::default_profiles_from_catalog(&catalog)
         .into_iter()

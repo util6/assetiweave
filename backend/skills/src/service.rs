@@ -1,6 +1,6 @@
-use crate::mounting::target_catalog::TargetCatalog;
 use crate::mounting::TargetProfileDescriptor;
 use crate::runtime::SkillsRuntime;
+use crate::target_catalog::TargetCatalog;
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::runtime::KernelRuntime;
 use std::sync::Arc;

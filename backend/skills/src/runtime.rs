@@ -1,4 +1,4 @@
-use crate::mounting::target_catalog::TargetCatalog;
+use crate::target_catalog::TargetCatalog;
 use asset_core::extensions::RegistrySnapshot;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

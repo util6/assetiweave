@@ -1,4 +1,6 @@
-use super::*;
+use super::super::runtime_requirements::{
+    runtime_version_satisfies_constraint, validate_runtime_version_constraint,
+};
 
 #[test]
 fn runtime_semver_preserves_minimum_language() {

@@ -25,7 +25,7 @@ test("rejects *_tx helpers taking Transaction<...> (reproduces #496 H4/A4)", () 
         Ok(())
     }
   `;
-  const violations = scanTxContractInSource(sample, "backend/conversations/src/service/service.rs");
+  const violations = scanTxContractInSource(sample, "backend/conversations/src/service.rs");
   assert.equal(violations.length, 1);
   assert.equal(violations[0].rule, "tx-fn-takes-transaction");
   assert.match(violations[0].message, /SqliteConnection/);
@@ -40,7 +40,7 @@ test("rejects *_tx helpers calling bump_state_revision_sqlx (reproduces #496 H4)
         Ok(())
     }
   `;
-  const violations = scanTxContractInSource(sample, "backend/skills/src/store/mounting/mount_repo.rs");
+  const violations = scanTxContractInSource(sample, "backend/skills/src/mounting/mount_repo.rs");
   assert.equal(violations.length, 1);
   assert.equal(violations[0].rule, "tx-fn-bumps-revision");
   assert.match(violations[0].message, /begin_immediate/);
@@ -58,6 +58,6 @@ test("allows clean *_tx helpers taking SqliteConnection and ignores #[cfg(test)]
         bump_state_revision_sqlx(tx, StateDomain::Skills).await.unwrap();
     }
   `;
-  const violations = scanTxContractInSource(sample, "backend/skills/src/store/clean.rs");
+  const violations = scanTxContractInSource(sample, "backend/skills/src/catalog/clean.rs");
   assert.deepEqual(violations, []);
 });

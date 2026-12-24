@@ -142,7 +142,7 @@ impl AppService {
             if let Some(target_home) = db_path.parent() {
                 let _ = asset_core::runtime::storage_migration::migrate_legacy_skills_library_if_needed(target_home);
             }
-            let _ = crate::conversations::migrate_legacy_default_search_index_dir_if_needed(&db_path);
+            let _ = crate::conversation_search::migrate_legacy_default_search_index_dir_if_needed(&db_path);
             purge_legacy_agent_market_cache_disk_files(&runtime_config.home_dir);
             let profile = match role {
                 RuntimeRole::ResidentHost => store::DatabasePoolProfile::ResidentHost,

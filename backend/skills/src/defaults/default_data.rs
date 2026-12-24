@@ -1,6 +1,6 @@
 use crate::catalog::{AssetKind, Source, SourceKind, SourceOrigin, SourceScannerKind};
-use crate::mounting::target_catalog::TargetCatalog;
 use crate::mounting::{ProfileSafety, RuleSet, TargetProfile};
+use crate::target_catalog::TargetCatalog;
 
 #[allow(dead_code)]
 pub fn is_default_app_profile_id(profile_id: &str) -> bool {

@@ -263,7 +263,7 @@ test("asset_core own tables and owner-scoped transient tables enforce exact file
         },
         _legacy_v1_conversation_sessions: {
           owner_crate: "conversations",
-          allowed_paths_in_owner: ["backend/conversations/src/store/three_tier/migration.rs"],
+          allowed_paths_in_owner: ["backend/conversations/src/maintenance/migration.rs"],
           allowed_paths_in_asset_core: [],
         },
       },
@@ -286,19 +286,19 @@ test("asset_core own tables and owner-scoped transient tables enforce exact file
     );
     writeTempFile(
       root,
-      "backend/conversations/src/store/three_tier/migration.rs",
+      "backend/conversations/src/maintenance/migration.rs",
       'pub fn ok() { sqlx::query("DELETE FROM _legacy_v1_conversation_sessions"); }\n',
     );
     writeTempFile(
       root,
-      "backend/conversations/src/store/other.rs",
+      "backend/conversations/src/storage/other.rs",
       'pub fn bad() { sqlx::query("DELETE FROM _legacy_v1_conversation_sessions"); }\n',
     );
 
     const report = checkTableOwnership(root, ownership);
     const offenders = report.violations.map((v) => `${v.table}:${v.file}`).sort();
     assert.deepEqual(offenders, [
-      "_legacy_v1_conversation_sessions:backend/conversations/src/store/other.rs",
+      "_legacy_v1_conversation_sessions:backend/conversations/src/storage/other.rs",
       "app_settings:backend/asset_core/src/db/other.rs",
       "app_settings:backend/asset_core/src/db/settings_repo.rs.bak.rs",
     ]);

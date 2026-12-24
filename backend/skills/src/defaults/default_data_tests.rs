@@ -1,6 +1,6 @@
 use super::{default_app_shortcuts, default_profiles_from_catalog, default_sources};
-use crate::mounting::target_catalog::TargetCatalog;
 use crate::mounting::TargetProfile;
+use crate::target_catalog::TargetCatalog;
 
 fn default_profiles() -> Vec<TargetProfile> {
     let catalog = TargetCatalog::builtin_for_tests().expect("builtin target descriptors");

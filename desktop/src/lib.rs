@@ -268,7 +268,9 @@ pub fn run() {
     let consumers: Vec<std::sync::Arc<dyn asset_core::events::DomainEventConsumer>> = vec![
         // 事实提交后按变化会话推进唯一派生索引。
         std::sync::Arc::new(
-            asset_service::conversations::SearchIndexAdvanceConsumer::new(runtime.db().clone()),
+            asset_service::conversation_search::SearchIndexAdvanceConsumer::new(
+                runtime.db().clone(),
+            ),
         ),
         std::sync::Arc::new(asset_service::memory::SessionMemoryConsumer),
     ];

@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use asset_service::conversations::{
+use asset_service::conversation_search::{
     cleanup_old_generations_at, conversation_search_index_hash, measure_index_disk_usage,
     reclaim_orphan_index_roots_at, write_index_owner_marker, ORPHAN_INDEX_ROOT_QUIET_TTL,
     ORPHAN_TMP_TTL,

@@ -9,10 +9,9 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
-#[allow(unused_imports)]
-pub use super::runtime_probe::*;
-#[allow(unused_imports)]
-pub use super::runtime_requirements::*;
+use super::runtime_requirements::{
+    configured_runtime_program, runtime_args, LEGACY_JAVASCRIPT_COMMAND_NODE_VERSION,
+};
 #[allow(unused_imports)]
 pub use semver::VersionReq;
 

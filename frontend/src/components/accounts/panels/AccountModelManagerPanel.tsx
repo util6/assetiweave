@@ -79,15 +79,11 @@ export function AccountModelManagerPanel({
   const isUnprobed =
     (row.capabilities.probe_state ?? "unprobed") === "unprobed";
   const isRefreshing = probing || Boolean(activeProbeTask);
-  const showWarningBanner =
-    row.modelsRetained ||
-    Boolean(row.errorCode) ||
-    connectivity.status === "auth_required" ||
-    (!isUnprobed && connectivity.status === "error");
   const isHardFailure =
     connectivity.status === "auth_required" ||
     Boolean(row.errorCode) ||
     (!isUnprobed && connectivity.status === "error");
+  const showWarningBanner = row.modelsRetained || isHardFailure;
 
   const prefSyncedKey = useMemo(
     () =>

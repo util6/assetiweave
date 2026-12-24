@@ -20,7 +20,6 @@ pub mod reconcile;
 pub mod shortcut_repo;
 pub mod shortcuts;
 pub mod skill_batch;
-pub mod target_catalog;
 pub mod targeting;
 pub mod types;
 
@@ -40,11 +39,7 @@ pub use read_models::{
     SkillMountOperationError, TargetReconcileResult,
 };
 pub use shortcuts::AppShortcut;
-#[allow(unused_imports)]
-pub use types::{
-    AssetGroupInput, ExecutionResult, SkillGroupExclusiveMountInput, SourceInput,
-    TargetProfileInput,
-};
+pub use types::{AssetGroupInput, SkillGroupExclusiveMountInput, SourceInput, TargetProfileInput};
 
 #[cfg(test)]
 #[path = "mounts_test_support.rs"]

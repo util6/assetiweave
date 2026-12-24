@@ -37,7 +37,7 @@ pub fn inspect_mount(profile: &TargetProfile, asset: &Asset) -> AppResult<MountI
 pub fn inspect_mount_with_catalog(
     profile: &TargetProfile,
     asset: &Asset,
-    catalog: &crate::mounting::target_catalog::TargetCatalog,
+    catalog: &crate::target_catalog::TargetCatalog,
 ) -> AppResult<MountInspection> {
     if matches!(
         profile.deployment_strategy,
@@ -161,7 +161,7 @@ fn inspect_symlink_mount_at_dir(
 fn target_dir_for_asset(
     profile: &TargetProfile,
     asset: &Asset,
-    catalog: &crate::mounting::target_catalog::TargetCatalog,
+    catalog: &crate::target_catalog::TargetCatalog,
 ) -> AppResult<PathBuf> {
     let descriptor = catalog.require_descriptor(&profile.target_provider_id)?;
     let target_index = descriptor

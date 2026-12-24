@@ -1,8 +1,9 @@
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 //! Conversations vertical slice (ADR-0029 / T11).
 //!
-//! Default-private four sublayers (`domain`, `store`, `infra`, `service`) with
-//! curated re-exports only; no root-level wildcard re-export is allowed.
+//! Default-private capability modules (`adapters`, `maintenance`, `model`, `pricing`,
+//! `records`, `search`, `storage`, `sync`, `translation`) with curated re-exports only;
+//! no root-level wildcard re-export is allowed.
 
 mod adapters;
 mod maintenance;
@@ -87,7 +88,6 @@ pub use pricing::usage_dto::{
 };
 pub use records::{resolve_time_window_bounds, resolve_unified_time};
 pub use runtime::ConversationsRuntime;
-pub use search::corpus::search_corpus_policy_version;
 pub use search::documents::{
     load_all_conversation_search_session_ids_sqlx,
     load_conversation_search_index_documents_for_sessions_sqlx, search_session_ids_by_corpus_sqlx,
@@ -120,7 +120,7 @@ pub use translation::{
     PromptOptimizationRequest, PromptOptimizationResult,
 };
 
-// Curated infra exports
+// Curated adapter runner exports
 pub use adapters::runner::{
     adapter_runtime_content_hash, discover_managed_conversation_adapters_at,
     ensure_reproject_runner_scripts, ensure_shell_command_projector,
@@ -135,7 +135,7 @@ pub use adapters::runner::{
     ExternalAdapterValidateParams, ExternalAdapterValidationResult,
 };
 
-// Curated domain exports
+// Curated model & domain type exports
 pub use adapters::adapter_path::{
     validate_conversation_adapter_entry_path, ConversationAdapterEntryPathError,
 };
@@ -176,7 +176,7 @@ pub use model::{
 };
 pub use pricing::usage::TurnUsage;
 
-// Curated store & ADR-0025 *_tx primitives
+// Curated storage, adapter & ADR-0025 *_tx primitives
 pub use adapters::adapters::{
     list_conversation_adapters_sqlx, load_conversation_adapter_sqlx,
     upsert_conversation_adapter_sqlx,

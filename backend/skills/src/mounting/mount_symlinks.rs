@@ -382,7 +382,7 @@ pub async fn scan_asset_mount_statuses_sqlx(
 pub async fn scan_asset_mount_statuses_with_catalog_sqlx(
     pool: &SqlitePool,
     asset_id: Option<&str>,
-    catalog: Option<&crate::mounting::target_catalog::TargetCatalog>,
+    catalog: Option<&crate::target_catalog::TargetCatalog>,
 ) -> AppResult<Vec<AssetMountStatus>> {
     let (assets, profiles) = load_mount_status_inputs_sqlx(pool).await?;
     inspect_asset_mount_statuses_with_catalog(&assets, &profiles, asset_id, catalog)
@@ -414,7 +414,7 @@ fn inspect_asset_mount_statuses_with_catalog(
     assets: &[Asset],
     profiles: &[TargetProfile],
     asset_id: Option<&str>,
-    catalog: Option<&crate::mounting::target_catalog::TargetCatalog>,
+    catalog: Option<&crate::target_catalog::TargetCatalog>,
 ) -> AppResult<Vec<AssetMountStatus>> {
     let mut statuses = Vec::new();
 

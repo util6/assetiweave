@@ -467,6 +467,32 @@ pub(crate) async fn advance_conversation_search_index(
         .await
 }
 
+async fn resolve_ready_advance_generation(
+    read_pool: &SqlitePool,
+    db_path: &Path,
+    session_count: usize,
+) -> AppResult<Option<String>> {
+    if session_count > MAX_INCREMENTAL_SESSIONS {
+        return Ok(None);
+    }
+    let Some(state) = conversations::load_conversation_search_index_state_sqlx(read_pool).await?
+    else {
+        return Ok(None);
+    };
+    let Some(generation) = state.active_generation.clone() else {
+        return Ok(None);
+    };
+    let _ = migrate_legacy_default_search_index_dir_if_needed(db_path);
+    let root = conversation_search_index_root(db_path);
+    if !state.is_compatible()
+        || state.health.as_str() != "ready"
+        || !root.join(&generation).is_dir()
+    {
+        return Ok(None);
+    }
+    Ok(Some(generation))
+}
+
 pub(crate) async fn advance_conversation_search_index_with_pools(
     read_pool: &SqlitePool,
     write_pool: &SqlitePool,
@@ -477,18 +503,8 @@ pub(crate) async fn advance_conversation_search_index_with_pools(
     if session_ids.is_empty() {
         return Ok(());
     }
-    if session_ids.len() > MAX_INCREMENTAL_SESSIONS {
-        rebuild_conversation_search_index_inner(
-            read_pool,
-            write_pool,
-            db_path,
-            consumer_offset,
-            None,
-        )
-        .await?;
-        return Ok(());
-    }
-    let Some(state) = conversations::load_conversation_search_index_state_sqlx(read_pool).await?
+    let Some(_generation) =
+        resolve_ready_advance_generation(read_pool, db_path, session_ids.len()).await?
     else {
         rebuild_conversation_search_index_inner(
             read_pool,
@@ -500,33 +516,6 @@ pub(crate) async fn advance_conversation_search_index_with_pools(
         .await?;
         return Ok(());
     };
-    let Some(generation) = state.active_generation.clone() else {
-        rebuild_conversation_search_index_inner(
-            read_pool,
-            write_pool,
-            db_path,
-            consumer_offset,
-            None,
-        )
-        .await?;
-        return Ok(());
-    };
-    let _ = migrate_legacy_default_search_index_dir_if_needed(db_path);
-    let root = conversation_search_index_root(db_path);
-    if !state.is_compatible()
-        || state.health.as_str() != "ready"
-        || !root.join(&generation).is_dir()
-    {
-        rebuild_conversation_search_index_inner(
-            read_pool,
-            write_pool,
-            db_path,
-            consumer_offset,
-            None,
-        )
-        .await?;
-        return Ok(());
-    }
 
     let owner = format!("advance-{}", Uuid::new_v4());
     let now = Utc::now();
