@@ -34,7 +34,8 @@ export function displayTurns(turns) {
   // 否则 "1 次人类提问 = 1 个 Turn" 和占位子会话都会丢。
   const lastIndex = turns.length - 1;
   return turns
-    .filter((turn, index) => hasSubstantiveTurnOutput(turn) || turn.prompt_kind === "system" || index === lastIndex)
+    .filter((turn, index) => hasSubstantiveTurnOutput(turn)
+      || (index === lastIndex && turn.prompt_kind !== "system"))
     .map((turn, index) => ({
       ...turn,
       turn_index: index,

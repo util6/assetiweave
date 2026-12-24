@@ -115,5 +115,9 @@
       "whenUnanswered": "AbsorbIntoActiveTurn",
       "whenAnswered": "AbsorbIntoActiveTurn"
     }
-  }
+  },
+  "localCommandPrefixes": [
+    "/provider",
+    "/exit"
+  ]
 }

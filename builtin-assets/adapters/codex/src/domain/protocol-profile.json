@@ -38,7 +38,6 @@
     "system_message",
     "context_summary",
     "system-reminder",
-    "environment_context",
     "t3_code_instructions",
     "t3_code_orchestration_instructions",
     "runtime_info",

@@ -892,3 +892,67 @@ test("claude-code T3 host does not claim non-namespace provider subagent mirror 
     rmSync(sandbox, { force: true, recursive: true });
   }
 });
+
+test("claude-code T3 host continuation policy changes version_token and source_fingerprint and replays losslessly", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "cc-t3-continuation-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    writeSettings(stateRoot, [{ instanceId: "claude", driver: "claude" }]);
+    const db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    const tid = "b0000000-0000-4000-8000-000000000001";
+    const nativeId = "b1000000-0000-4000-8000-000000000001";
+    insertThread(db, { tid, title: "Continuation Thread" });
+    insertProviderThread(db, { tid, ptId: `pt-${tid}`, nativeId });
+    insertTurn(db, { tid, ptId: `pt-${tid}`, nativeId });
+    db.close();
+
+    const defaultRoot = path.join(sandbox, ".claude");
+    writeNativeSession(defaultRoot, "proj-cont", nativeId, [
+      userRow({ timestamp: "2026-11-25T01:00:00Z", text: "检查构建", sessionId: nativeId }),
+      assistantRow({ timestamp: "2026-11-25T01:00:01Z", content: [{ type: "thinking", thinking: "分析构建步骤" }], sessionId: nativeId }),
+      userRow({ timestamp: "2026-11-25T01:00:02Z", text: "继续", sessionId: nativeId }),
+      assistantRow({ timestamp: "2026-11-25T01:00:03Z", text: "构建通过。", sessionId: nativeId }),
+    ]);
+
+    const policyHome = path.join(sandbox, "policy-home");
+    const overridePath = path.join(policyHome, "adapter-rules", "turn-continuation.json");
+    mkdirSync(path.dirname(overridePath), { recursive: true });
+    const sourceLocation = path.join(defaultRoot, "projects");
+    const options = { homeDir: sandbox, env: { ASSETIWEAVE_HOME: policyHome } };
+    const readOnce = () => {
+      const descriptor = descriptorsOf(runAdapter(
+        { method: "list_sessions", source: { location: sourceLocation }, params: {} },
+        options,
+      )).find((entry) => entry.external_id === `t3code:${tid}`);
+      assert.ok(descriptor);
+      const session = sessionsOf(runAdapter({
+        method: "read_session",
+        source: { location: sourceLocation },
+        params: { session_id: descriptor.external_id, source_locator: descriptor.source_locator },
+      }, options)).find((entry) => entry.external_id === `t3code:${tid}`);
+      assert.ok(session);
+      return { descriptor, session };
+    };
+
+    const baseline = readOnce();
+    assert.equal(baseline.session.turns.length, 1);
+    assert.equal(baseline.session.turns[0].user_text, "检查构建");
+    assert.match(baseline.descriptor.version_token, /\|pp15:[0-9a-f]{12}$/);
+    assert.equal(baseline.session.source_fingerprint, baseline.descriptor.version_token);
+
+    writeFileSync(overridePath, JSON.stringify({ schema_version: 1, enabled: false }));
+    const disabled = readOnce();
+    assert.notEqual(disabled.descriptor.version_token, baseline.descriptor.version_token);
+    assert.notEqual(disabled.session.source_fingerprint, baseline.session.source_fingerprint);
+    assert.equal(disabled.session.source_fingerprint, disabled.descriptor.version_token);
+    assert.deepEqual(disabled.session.turns.map((turn) => turn.user_text), ["检查构建", "继续"]);
+
+    rmSync(overridePath);
+    const restored = readOnce();
+    assert.equal(restored.descriptor.version_token, baseline.descriptor.version_token);
+    assert.equal(restored.session.source_fingerprint, baseline.session.source_fingerprint);
+    assert.equal(restored.session.turns.length, 1);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});

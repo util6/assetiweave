@@ -3120,3 +3120,51 @@ test("Codex text budgets keep later final answers non-empty when earlier huge an
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("Codex keeps leading developer/AGENTS.md/system-reminder frames on the first human turn instead of dropping them", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-leading-context-"));
+  try {
+    const rolloutPath = path.join(fixtureRoot, "rollout.jsonl");
+    const provenanceMessage = (role, text, provenanceType) => JSON.stringify({
+      timestamp: "2026-09-12T00:00:01Z",
+      type: "response_item",
+      payload: {
+        type: "message",
+        role,
+        content: [{ type: role === "assistant" ? "output_text" : "input_text", text }],
+        internal_chat_message_metadata_passthrough: {
+          content_item_kinds: ["input_text"],
+          content_item_metadata: [{ provenance: { type: provenanceType } }],
+        },
+      },
+    });
+    writeFileSync(rolloutPath, [
+      event("2026-09-12T00:00:00Z", "developer", "leading developer instructions"),
+      event("2026-09-12T00:00:00Z", "system", "<system-reminder>leading system reminder</system-reminder>"),
+      provenanceMessage("user", "# AGENTS.md instructions for /repo\n\nfollow rules", "agents_md"),
+      event("2026-09-12T00:00:02Z", "user", "真实首个问题"),
+      event("2026-09-12T00:00:03Z", "assistant", "第一个回答"),
+      event("2026-09-12T00:00:04Z", "user", "第二个问题"),
+      event("2026-09-12T00:00:05Z", "assistant", "第二个回答"),
+    ].join("\n"));
+
+    runSqlite(fixtureRoot, [
+      "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT);",
+      `INSERT INTO threads VALUES ('leading-thread', '${sqlString(rolloutPath)}', 'Leading', '2026-09-12T00:00:05Z');`,
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 2, "leading harness frames must not open extra turns");
+    const first = session.turns[0];
+    assert.equal(first.user_text, "真实首个问题");
+    const partTexts = first.parts.map((part) => part.text ?? "").join("\n");
+    assert.match(partTexts, /leading developer instructions/, "leading developer frame must be preserved");
+    assert.match(partTexts, /leading system reminder/, "leading system frame must be preserved");
+    assert.match(partTexts, /AGENTS\.md instructions for \/repo/, "leading provenance frame must be preserved");
+    assert.equal(session.turns[1].user_text, "第二个问题");
+    assert.ok(!session.turns[1].parts.some((part) => /leading developer instructions/.test(part.text ?? "")),
+      "leading context must attach only to the first human turn");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

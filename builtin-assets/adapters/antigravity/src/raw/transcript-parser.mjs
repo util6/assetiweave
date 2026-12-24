@@ -18,6 +18,7 @@ import {
 import { toolCallExecutionId, toolCallParts, toolResultPart } from "../domain/tool-parts.mjs";
 import { classifyPromptText, promptEnvelopePart } from "../domain/protocol-runtime.mjs";
 import { agentToolAmbientPart, isAgentToolNotificationText } from "../domain/protocol-routing.mjs";
+import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
 import {
   applyAskQuestionResult,
   isAckOnlyPlanResult,
@@ -203,7 +204,22 @@ export function buildTurnsFromSteps(steps, options = {}) {
         }
         continue;
       }
-      if (current) continue;
+      if (current) {
+        current.parts.push(buildAbsorbedProtocolPart({
+          adapterPrefix: "antigravity",
+          tag: classification.tag ?? type.toLowerCase(),
+          plane: classification.plane ?? "harness",
+          text: content,
+          metadata: {
+            source: "system_wire",
+            step_type: type,
+            disposition: classification.disposition,
+            route: "process_card",
+          },
+        }));
+        current.ended_at = timestamp ?? current.ended_at;
+        continue;
+      }
       current = {
         external_id: `turn-${turns.length}`,
         turn_index: turns.length,
@@ -239,6 +255,30 @@ export function buildTurnsFromSteps(steps, options = {}) {
           }));
           current.ended_at = timestamp ?? current.ended_at;
         }
+        continue;
+      }
+      if (classification.promptKind === "system" && current) {
+        // 无 tool-use-id 的系统回调（如 task-notification）吸收进当前活跃轮，绝不另开空系统轮。
+        current.parts.push(buildAbsorbedProtocolPart({
+          adapterPrefix: "antigravity",
+          tag: classification.tag ?? "system_callback",
+          plane: classification.plane ?? "agent_tool",
+          text: inputText,
+          metadata: { route: "process_card", wire_source: "user_input", disposition: classification.disposition },
+        }));
+        current.ended_at = timestamp ?? current.ended_at;
+        continue;
+      }
+      if (classification.promptKind === "system" && current) {
+        // 无 tool-use-id 的系统回调（如 task-notification）吸收进当前活跃轮，绝不另开空系统轮。
+        current.parts.push(buildAbsorbedProtocolPart({
+          adapterPrefix: "antigravity",
+          tag: classification.tag ?? "system_callback",
+          plane: classification.plane ?? "agent_tool",
+          text: inputText,
+          metadata: { route: "process_card", wire_source: "user_input", disposition: classification.disposition },
+        }));
+        current.ended_at = timestamp ?? current.ended_at;
         continue;
       }
       if (

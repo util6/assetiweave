@@ -18,6 +18,17 @@ const ORDERED_RULE_KEYS = [
   "reject_if_contains",
 ];
 const loggedMissingPaths = new Set();
+const builtinRulesCache = { statKey: null, parsed: null };
+const overrideCache = new Map();
+
+function fileStatKey(filePath) {
+  try {
+    const stat = fs.statSync(filePath, { bigint: true });
+    return `present:${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+  } catch (error) {
+    return `absent:${error?.code ?? "error"}`;
+  }
+}
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -32,10 +43,16 @@ function logDiagnostic(message) {
 }
 
 function readBuiltinRules() {
+  const statKey = fileStatKey(BUILTIN_RULES_URL);
+  if (builtinRulesCache.statKey === statKey && builtinRulesCache.parsed) {
+    return builtinRulesCache.parsed;
+  }
   const parsed = JSON.parse(fs.readFileSync(BUILTIN_RULES_URL, "utf8"));
   if (!isPlainObject(parsed)) {
     throw new Error("built-in turn continuation rules must be a JSON object");
   }
+  builtinRulesCache.statKey = statKey;
+  builtinRulesCache.parsed = parsed;
   return parsed;
 }
 
@@ -52,6 +69,16 @@ function resolveOverridePath(options) {
 
 function readOverrideRules(overridePath) {
   if (!overridePath) return { applied: false, rules: null, reason: "no-override-path" };
+  const statKey = fileStatKey(overridePath);
+  const cached = overrideCache.get(overridePath);
+  if (cached && cached.statKey === statKey && cached.result.applied) return cached.result;
+  const result = loadOverrideRulesFromDisk(overridePath);
+  if (result.applied) overrideCache.set(overridePath, { statKey, result });
+  else overrideCache.delete(overridePath);
+  return result;
+}
+
+function loadOverrideRulesFromDisk(overridePath) {
   let raw;
   try {
     raw = fs.readFileSync(overridePath, "utf8");

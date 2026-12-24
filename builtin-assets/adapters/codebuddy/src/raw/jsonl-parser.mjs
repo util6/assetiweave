@@ -209,9 +209,11 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
   const subagentFiles = findSubagentsForSession(filePath, sessionIdFallback);
   let subagentIndex = 0;
   let pendingSummaryChildId = null;
-  const keepTurn = (turn) => Boolean(turn) && (
+  const keepTurn = (turn, { trailing = false } = {}) => Boolean(turn) && (
     hasSubstantiveTurnOutput(turn)
-    || (turn.prompt_kind !== "system" && Boolean(String(turn.user_text ?? "").trim()))
+    || (trailing
+      && turn.prompt_kind !== "system"
+      && Boolean(String(turn.user_text ?? "").trim()))
   );
 
   for (const line of lines) {
@@ -376,7 +378,7 @@ export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
     }
   }
 
-  if (currentTurn && keepTurn(currentTurn)) {
+  if (currentTurn && keepTurn(currentTurn, { trailing: true })) {
     turns.push(currentTurn);
   }
 

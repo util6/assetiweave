@@ -256,12 +256,15 @@ function findSectionEnd(text, lineEnd, level, compiled, scanState) {
     const endLine = rawLineEnd < 0 ? length : rawLineEnd;
     let cursor = pos;
     let spaces = 0;
-    while (cursor < lineEnd && text.charCodeAt(cursor) === 32 && spaces < 4) { cursor += 1; spaces += 1; }
+    while (cursor < endLine && text.charCodeAt(cursor) === 32 && spaces < 4) { cursor += 1; spaces += 1; }
     if (spaces <= 3 && cursor < endLine) {
       const first = text.charCodeAt(cursor);
       if (first === 96 || first === 126) {
         const fence = fenceAt(text, cursor);
         if (fence) {
+          // 未缩进围栏属于当前 section 正文（跳过内部内容避免误判标题）；
+          // 1–3 空格缩进的围栏是 envelope 之外的新段落，直接终止 section。
+          if (spaces > 0) return pos;
           const next = skipFence(text, fence);
           if (next >= length) return length;
           pos = next + 1;
@@ -272,8 +275,10 @@ function findSectionEnd(text, lineEnd, level, compiled, scanState) {
         let hashes = 0;
         let probe = cursor;
         while (probe < endLine && text.charCodeAt(probe) === 35) { probe += 1; hashes += 1; }
+        // 未缩进的子标题仍属于当前 section 的 Markdown 层级；但 1–3 空格缩进的标题
+        // 视为 envelope 之外的新段落（含同级/更高级与任意层级），立即终止 section。
         if (hashes <= 6 && (probe >= endLine || text.charCodeAt(probe) === 32 || text.charCodeAt(probe) === 9)
-          && hashes <= level) return pos;
+          && (hashes <= level || spaces > 0)) return pos;
       }
       if (first === 60) {
         if (text.startsWith("<!--", cursor)) return pos;

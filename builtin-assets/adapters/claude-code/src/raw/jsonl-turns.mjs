@@ -12,7 +12,6 @@ import {
 import {
   classifyPromptText,
   hasSubstantiveTurnOutput,
-  isLocalCommandText,
   promptEnvelopePart,
 } from "../domain/protocol-runtime.mjs";
 import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
@@ -87,6 +86,24 @@ export function parseJsonl(text, options = {}) {
   const pendingAnchors = new Map();
   const toolCalls = new Map();
   const sidechain = new Map();
+  const pendingLeadingParts = [];
+
+  const buildContextPart = (classification, userText, wire, metadata = {}) => buildAbsorbedProtocolPart({
+    adapterPrefix: "claude-code",
+    tag: classification.tag ?? "wire-context",
+    plane: classification.plane ?? "harness",
+    text: userText,
+    metadata: {
+      disposition: classification.disposition,
+      ...(wire.isMeta ? { isMeta: true } : {}),
+      ...(wire.isSynthetic ? { isSynthetic: true } : {}),
+      ...(wire.isCompactSummary ? { isCompactSummary: true } : {}),
+      ...(wire.origin?.kind ? { origin_kind: wire.origin.kind } : {}),
+      ...(wire.turnOrigin ? { turn_origin: wire.turnOrigin } : {}),
+      ...(wire.promptSource ? { prompt_source: wire.promptSource } : {}),
+      ...metadata,
+    },
+  });
 
   const handleNotificationFrame = (classification, rawText, timestamp) => {
     if (classification.tag === "subagent_notification") {
@@ -115,7 +132,18 @@ export function parseJsonl(text, options = {}) {
       return true;
     }
     const toolUseId = innerTagText(rawText, "tool-use-id");
-    if (!toolUseId) return false;
+    if (!toolUseId) {
+      if (!current) return false;
+      current.parts.push(buildAbsorbedProtocolPart({
+        adapterPrefix: "claude-code",
+        tag: classification.tag ?? "task-notification",
+        plane: "agent_tool",
+        text: notificationSummary(rawText),
+        metadata: { route: "process_card", missing_tool_use_id: true },
+      }));
+      current.ended_at = timestamp;
+      return true;
+    }
     const call = toolCalls.get(toolUseId);
     if (call && (call.name === "Agent" || call.name === "Task")) {
       const anchor = call.anchor ?? pendingAnchors.get(toolUseId);
@@ -187,22 +215,12 @@ export function parseJsonl(text, options = {}) {
       const classification = classifyPromptText(userText, wire);
       if (classification.dropped) continue;
       if (wire.isMeta || wire.isSynthetic || wire.isCompactSummary) {
+        const part = buildContextPart(classification, userText, wire);
         if (current) {
-          current.parts.push(buildAbsorbedProtocolPart({
-            adapterPrefix: "claude-code",
-            tag: classification.tag ?? "wire-context",
-            plane: classification.plane ?? "harness",
-            text: userText,
-            metadata: {
-              ...(wire.isMeta ? { isMeta: true } : {}),
-              ...(wire.isSynthetic ? { isSynthetic: true } : {}),
-              ...(wire.isCompactSummary ? { isCompactSummary: true } : {}),
-              ...(wire.origin?.kind ? { origin_kind: wire.origin.kind } : {}),
-              ...(wire.turnOrigin ? { turn_origin: wire.turnOrigin } : {}),
-              ...(wire.promptSource ? { prompt_source: wire.promptSource } : {}),
-            },
-          }));
+          current.parts.push(part);
           current.ended_at = timestamp;
+        } else {
+          pendingLeadingParts.push(part);
         }
         continue;
       }
@@ -219,11 +237,22 @@ export function parseJsonl(text, options = {}) {
         }
         continue;
       }
+      if (classification.disposition === "AttachToSession" || classification.disposition === "AbsorbIntoActiveTurn") {
+        const part = buildContextPart(classification, userText, wire, { route: "process_card" });
+        if (current) {
+          current.parts.push(part);
+          current.ended_at = timestamp;
+        } else {
+          pendingLeadingParts.push(part);
+        }
+        continue;
+      }
       if (classification.tag === "task-notification" || classification.tag === "subagent_notification") {
         if (handleNotificationFrame(classification, userText, timestamp)) continue;
       }
-      if (current && (hasSubstantiveTurnOutput(current) || current.prompt_kind === "system")) turns.push(current);
+      if (current && hasSubstantiveTurnOutput(current)) turns.push(current);
       const envelope = promptEnvelopePart(classification.envelope);
+      const leadingParts = pendingLeadingParts.splice(0);
       current = {
         external_id: stringField(payload, ["id", "uuid"]) ?? stringField(value, ["id", "uuid"]) ?? `turn-${turns.length}`,
         turn_index: turns.length,
@@ -232,7 +261,7 @@ export function parseJsonl(text, options = {}) {
         started_at: timestamp,
         ended_at: null,
         model: null,
-        parts: envelope ? [envelope] : [],
+        parts: [...leadingParts, ...(envelope ? [envelope] : [])],
         ...(classification.promptKind
           ? { prompt_kind: classification.promptKind, prompt_tag: classification.promptTag }
           : {}),
@@ -334,7 +363,10 @@ export function parseJsonl(text, options = {}) {
       current.ended_at = timestamp;
     }
   }
-  if (current && (hasSubstantiveTurnOutput(current) || current.prompt_kind === "system")) turns.push(current);
+  if (current && (hasSubstantiveTurnOutput(current)
+    || (current.prompt_kind !== "system" && Boolean(String(current.user_text ?? "").trim())))) {
+    turns.push(current);
+  }
 
   // 没有对应 Agent 工具调用的内联子代理：在它出现的位置补一个锚点，
   // 保证"派发必有锚点"这一契约在纯内联宿主数据上也成立。

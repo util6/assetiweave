@@ -1228,3 +1228,81 @@ test("opencode T3 host handles real T3 v2 msg_t3_turn_ / bare msg_ turns backed 
     rmSync(sandbox, { force: true, recursive: true });
   }
 });
+
+test("OpenCode T3 host continuation policy changes version_token and source_fingerprint and replays losslessly", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "oc-t3-continuation-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(stateRoot, { recursive: true });
+    writeSettings(stateRoot, [{ instanceId: "opencode", environment: [] }]);
+    const t3db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    const repo = path.join(sandbox, "repos", "continuation-app");
+    mkdirSync(repo, { recursive: true });
+    const tid = "0d000000-0000-4000-8000-000000000001";
+    const nativeId = "ses_continuation00000000001";
+    insertThread(t3db, { threadId: tid, title: "OpenCode T3 Continuation", providerInstanceId: "opencode", worktreePath: repo });
+    const ptId = insertOpencodeProviderThread(t3db, { threadId: tid, instanceId: "opencode", nativeId });
+    const nodeId = insertOpencodeTurn(t3db, { threadId: tid, providerThreadId: ptId, nativeId, instanceId: "opencode", ordinal: 1 });
+    insertUserMessage(t3db, { messageId: "msg-cont-1", threadId: tid, ordinal: 1, nodeId, text: "检查构建" });
+    t3db.close();
+
+    const nativeDb = createNativeDb(defaultNativeDbPath(sandbox));
+    insertNativeSession(nativeDb, { sessionId: nativeId, title: "OpenCode Native Continuation", project: repo });
+    const message = (role, created) => JSON.stringify({ role, time: { created } });
+    const textPart = (text) => JSON.stringify({ type: "text", text });
+    const toolPart = JSON.stringify({
+      type: "tool",
+      tool: "read",
+      callID: "read-1",
+      state: { status: "completed", input: { filePath: "src/app.js" }, output: "source" },
+    });
+    nativeDb.prepare("INSERT INTO message (id, session_id, data) VALUES (?, ?, ?)").run("m-u1", nativeId, message("user", "2026-11-25T01:00:00Z"));
+    nativeDb.prepare("INSERT INTO part (id, message_id, session_id, data) VALUES (?, ?, ?, ?)").run("p-u1", "m-u1", nativeId, textPart("检查构建"));
+    nativeDb.prepare("INSERT INTO message (id, session_id, data) VALUES (?, ?, ?)").run("m-a1", nativeId, message("assistant", "2026-11-25T01:00:01Z"));
+    nativeDb.prepare("INSERT INTO part (id, message_id, session_id, data) VALUES (?, ?, ?, ?)").run("p-a1", "m-a1", nativeId, toolPart);
+    nativeDb.prepare("INSERT INTO message (id, session_id, data) VALUES (?, ?, ?)").run("m-u2", nativeId, message("user", "2026-11-25T01:00:02Z"));
+    nativeDb.prepare("INSERT INTO part (id, message_id, session_id, data) VALUES (?, ?, ?, ?)").run("p-u2", "m-u2", nativeId, textPart("继续"));
+    nativeDb.prepare("INSERT INTO message (id, session_id, data) VALUES (?, ?, ?)").run("m-a2", nativeId, message("assistant", "2026-11-25T01:00:03Z"));
+    nativeDb.prepare("INSERT INTO part (id, message_id, session_id, data) VALUES (?, ?, ?, ?)").run("p-a2", "m-a2", nativeId, textPart("构建通过。"));
+    nativeDb.close();
+
+    const policyHome = path.join(sandbox, "policy-home");
+    const overridePath = path.join(policyHome, "adapter-rules", "turn-continuation.json");
+    mkdirSync(path.dirname(overridePath), { recursive: true });
+    const options = { homeDir: sandbox, env: { ASSETIWEAVE_HOME: policyHome } };
+    const source = { kind: "live", location: "" };
+    const readOnce = () => {
+      const descriptor = descriptorsOf(runAdapter({ method: "list_sessions", source, params: {} }, options))
+        .find((entry) => entry.external_id === `t3code:${tid}`);
+      assert.ok(descriptor);
+      const session = sessionsOf(runAdapter({
+        method: "read_session",
+        source,
+        params: { session_id: descriptor.external_id, source_locator: descriptor.source_locator },
+      }, options)).find((entry) => entry.external_id === `t3code:${tid}`);
+      assert.ok(session);
+      return { descriptor, session };
+    };
+
+    const baseline = readOnce();
+    assert.equal(baseline.session.turns.length, 1);
+    assert.equal(baseline.session.turns[0].user_text, "检查构建");
+    assert.match(baseline.descriptor.version_token, /\|pp15:[0-9a-f]{12}$/);
+    assert.equal(baseline.session.source_fingerprint, baseline.descriptor.version_token);
+
+    writeFileSync(overridePath, JSON.stringify({ schema_version: 1, enabled: false }));
+    const disabled = readOnce();
+    assert.notEqual(disabled.descriptor.version_token, baseline.descriptor.version_token);
+    assert.notEqual(disabled.session.source_fingerprint, baseline.session.source_fingerprint);
+    assert.equal(disabled.session.source_fingerprint, disabled.descriptor.version_token);
+    assert.deepEqual(disabled.session.turns.map((turn) => turn.user_text), ["检查构建", "继续"]);
+
+    rmSync(overridePath);
+    const restored = readOnce();
+    assert.equal(restored.descriptor.version_token, baseline.descriptor.version_token);
+    assert.equal(restored.session.source_fingerprint, baseline.session.source_fingerprint);
+    assert.equal(restored.session.turns.length, 1);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});

@@ -104,6 +104,7 @@ function validateProfile(raw) {
     "htmlCommentMarkers",
     "bracketMarkers",
     "unclosedWrapperTags",
+    "localCommandPrefixes",
   ]) {
     validateStringArray(raw, field);
   }
@@ -162,6 +163,7 @@ function profileEntry(profile) {
     envelopeTags: lowerSet(profile.envelopeTags),
     systemTags: lowerSet(profile.systemTags),
     requestTags: lowerSet(profile.requestTags),
+    localCommandPrefixes: lowerSet(profile.localCommandPrefixes),
   };
   profileCache.set(profile, entry);
   return entry;
@@ -360,6 +362,25 @@ function deriveTitle(block) {
   return body.length <= 80 ? body : `${body.slice(0, 77).trim()}...`;
 }
 
+function classifyLocalCommand(event, entry) {
+  if (entry.localCommandPrefixes.size === 0) return null;
+  const trimmed = readEventText(event).trim().toLowerCase();
+  if (!trimmed) return null;
+  const matched = [...entry.localCommandPrefixes].some((prefix) => trimmed === prefix
+    || (trimmed.startsWith(prefix) && /\s/.test(trimmed.charAt(prefix.length))));
+  if (!matched) return null;
+  return {
+    disposition: "Drop",
+    plane: "harness",
+    source: "profile",
+    tag: null,
+    attrs: {},
+    prompt: "",
+    envelope: null,
+    title: null,
+  };
+}
+
 function classifyLexical(event, state, entry) {
   const text = readEventText(event);
   let scanned = scanProtocolBlocks(text, entry.raw);
@@ -468,5 +489,7 @@ export function classifyFrame(event, fsmState, profile) {
   const state = normalizeState(fsmState);
   const wire = classifyWire(event, state, entry);
   if (wire) return wire;
+  const localCommand = classifyLocalCommand(event, entry);
+  if (localCommand) return localCommand;
   return classifyLexical(event, state, entry);
 }

@@ -33,10 +33,6 @@ function emptyClassification(rawText) {
   };
 }
 
-export function isLocalCommandText(text) {
-  return /^\/(?:provider|exit)(?:\s|$)/i.test(String(text ?? "").trim());
-}
-
 export function classifyPromptText(rawText, wire = {}) {
   const raw = typeof rawText === "string" ? rawText : "";
   if (!raw.trim()) return emptyClassification(rawText);

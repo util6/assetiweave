@@ -7,13 +7,29 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.10.0",
+      "channel": "stable",
+      "released_at": "2026-12-25T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.10.0-universal.zip",
+      "artifact_size": 335194,
+      "artifact_sha256": "6e5f94766365a8147a5e8625c43742623403ebead71306f41e8c718df19bb04c",
+      "changelog_markdown": "## 1.10.0\n\n- Resolve #530 dual-axis review findings: fix indented markdown section termination, drop /provider and /exit local command text via declarative profile, unify empty-turn guards and system callback handling, absorb mid-stream system context, preserve leading protocol frames, and harden multi-anchor/unmatched protocol routing.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
       "version": "1.9.0",
       "channel": "stable",
       "released_at": "2026-12-24T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.9.0-universal.zip",
-      "artifact_size": 330183,
-      "artifact_sha256": "99842dbf410fc78e1190c2a648e463e8f3d666239301c8dc2a25475083315292",
+      "artifact_size": 334333,
+      "artifact_sha256": "b2e6db3758edc8d7b80fc6a7842c8879f5c7496dd60ede173bf5396478e8240d",
       "changelog_markdown": "## 1.9.0\n\n- Integrate the data-driven turn-continuation merge engine into the read pipeline (after T3 Code alignment, before content-card finalization and text budgets), mix the payload policy fingerprint into version_token and source_fingerprint for incremental resync, and bump payload policy version to 15 (#528).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

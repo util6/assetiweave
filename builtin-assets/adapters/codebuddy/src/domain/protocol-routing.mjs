@@ -131,7 +131,35 @@ export function routeCodebuddyFrame({ classification, text, rawText, entry, curr
     const isReport = /^res[-_]/i.test(teammateId);
     if (!isLifecycle && !isReport) return { handled: false };
     const anchorEntry = findAnchorEntry(pendingToolCalls, { teammateId, summary });
-    if (!anchorEntry) return { handled: false };
+    if (!anchorEntry) {
+      const reportSummary = summarizeReport(summary || innerTagText(rawText, "summary") || frameText);
+      if (isLifecycle) {
+        // 多锚点/无单一锚点的系统生命周期通知：统一更新全部 pending 锚点状态，绝不回落成人类轮。
+        for (const pending of pendingToolCalls.values()) {
+          if (!pending?.anchorPart) continue;
+          updateSubagentAnchor(pending.anchorPart, {
+            status: statusFromSummary(summary),
+            ...(reportSummary ? { report_summary: reportSummary } : {}),
+          });
+          if (pending.anchorTurn && timestamp) {
+            pending.anchorTurn.ended_at = new Date(timestamp).toISOString();
+          }
+        }
+        return { handled: true };
+      }
+      // 无匹配锚点的 res-* 汇报帧：降级为活跃轮通信过程卡片或安全丢弃，绝不打开人类/系统轮。
+      if (currentTurn) {
+        appendCommunicationCard(currentTurn, {
+          classification,
+          text: frameText || summary,
+          childExternalId: null,
+          teammateId,
+          reportSummary,
+          timestamp,
+        });
+      }
+      return { handled: true };
+    }
     const reportSummary = summarizeReport(summary || innerTagText(rawText, "summary") || frameText);
     if (isLifecycle) {
       updateSubagentAnchor(anchorEntry.anchorPart, {
@@ -161,7 +189,18 @@ export function routeCodebuddyFrame({ classification, text, rawText, entry, curr
   }
   if (tag === "task-notification") {
     const toolUseId = innerTagText(rawText ?? frameText, "tool-use-id");
-    if (!toolUseId) return { handled: false };
+    if (!toolUseId) {
+      if (!currentTurn) return { handled: false };
+      currentTurn.parts.push(buildAbsorbedProtocolPart({
+        adapterPrefix: "codebuddy",
+        tag: "task-notification",
+        plane: "agent_tool",
+        text: frameText,
+        metadata: { route: "process_card", missing_tool_use_id: true },
+      }));
+      if (timestamp) currentTurn.ended_at = new Date(timestamp).toISOString();
+      return { handled: true };
+    }
     const callEntry = pendingToolCalls.get(toolUseId);
     const summary = summarizeReport(innerTagText(frameText, "summary") ?? frameText);
     if (callEntry?.anchorPart || callEntry?.toolName === "Agent" || callEntry?.toolName === "Task") {
@@ -205,8 +244,20 @@ export function routeCodebuddyFrame({ classification, text, rawText, entry, curr
       teammateId,
       summary: innerTagText(frameText, "summary") ?? frameText,
     });
-    if (!anchorEntry) return { handled: false };
     const reportSummary = summarizeReport(innerTagText(frameText, "summary") ?? frameText);
+    if (!anchorEntry) {
+      if (currentTurn) {
+        appendCommunicationCard(currentTurn, {
+          classification,
+          text: frameText,
+          childExternalId: null,
+          teammateId,
+          reportSummary,
+          timestamp,
+        });
+      }
+      return { handled: true };
+    }
     updateSubagentAnchor(anchorEntry.anchorPart, { status: "completed", report_summary: reportSummary });
     const targetTurn = currentTurn ?? anchorEntry.anchorTurn;
     appendCommunicationCard(targetTurn, {

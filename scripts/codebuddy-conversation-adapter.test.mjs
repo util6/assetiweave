@@ -1552,7 +1552,7 @@ test("CodeBuddy classifies system prompts, strips host envelopes, and keeps suba
     const sessions = readFixtureSessions(mainSessionFile);
     const parent = sessions.find((entry) => entry.external_id === parentSessionId);
     assert.ok(parent);
-    assert.equal(parent.turns.length, 4);
+    assert.equal(parent.turns.length, 3, "缺 tool-use-id 的 task-notification 不得另开空系统轮");
     assert.match(parent.turns[0].user_text, /<div>example<\/div>/);
     assert.equal(parent.turns[0].prompt_kind, undefined);
     assert.equal(parent.turns[1].user_text, "重构同步管线。");
@@ -1561,12 +1561,12 @@ test("CodeBuddy classifies system prompts, strips host envelopes, and keeps suba
       parent.turns[1].parts.some((part) => part.content_card?.kind === "prompt_envelope"),
       "CodeBuddy 形态 A 必须保留 prompt_envelope 折叠卡片",
     );
-    assert.equal(parent.turns[2].prompt_kind, "system");
-    assert.equal(parent.turns[2].prompt_tag, "task-notification");
-    assert.match(parent.turns[2].title ?? "", /Rust Option/);
-    assert.equal(parent.turns[3].user_text, "帮我查 <user_request>示例</user_request> 在哪剥壳");
-    assert.equal(parent.turns[3].prompt_kind, undefined);
-    assert.ok(!parent.turns[3].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
+    assert.ok(parent.turns[1].parts.some((part) => part.content_card?.kind === "codebuddy.ambient"
+      && /Rust Option/.test(part.text ?? "")), "task-notification 必须吸收进当前活跃轮");
+    assert.equal(parent.turns.some((turn) => turn.prompt_kind === "system"), false);
+    assert.equal(parent.turns[2].user_text, "帮我查 <user_request>示例</user_request> 在哪剥壳");
+    assert.equal(parent.turns[2].prompt_kind, undefined);
+    assert.ok(!parent.turns[2].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
 
     const child = sessions.find((entry) => entry.execution_origin === "subagent");
     assert.ok(child);
@@ -1633,7 +1633,7 @@ test("CodeBuddy classifies teammate-message callbacks as system turns with attri
     const sessions = readFixtureSessions(mainSessionFile);
     const parent = sessions.find((entry) => entry.external_id === parentSessionId);
     assert.ok(parent);
-    assert.equal(parent.turns.length, 4);
+    assert.equal(parent.turns.length, 3, "无锚点的 system 生命周期通知必须安全丢弃，不得另开系统/人类轮");
 
     assert.equal(parent.turns[0].prompt_kind, undefined);
 
@@ -1643,11 +1643,12 @@ test("CodeBuddy classifies teammate-message callbacks as system turns with attri
 
     assert.equal(parent.turns[2].prompt_kind, "system");
     assert.equal(parent.turns[2].prompt_tag, "teammate-message");
-    assert.equal(parent.turns[2].title, "impl-t4 completed: T4 contract");
-
-    assert.equal(parent.turns[3].prompt_kind, "system");
-    assert.equal(parent.turns[3].prompt_tag, "teammate-message");
-    assert.equal(parent.turns[3].title, "impl-1: First update");
+    assert.equal(parent.turns[2].title, "impl-1: First update");
+    assert.equal(
+      parent.turns.some((turn) => /impl-t4 completed/.test(String(turn.title ?? ""))),
+      false,
+      "无匹配锚点的 system 生命周期帧不得泄漏为独立轮次",
+    );
 
     const child = sessions.find((entry) => entry.execution_origin === "subagent");
     assert.ok(child);
@@ -2298,6 +2299,115 @@ test("CodeBuddy honours startsNewUserRequest=false, drops skipRun, and backfills
         return false;
       }
     }), "communication card must point to the same child_external_id");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy multi-anchor lifecycle updates every pending anchor and unanchored res-* reports never leak as human turns", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-multi-anchor-"));
+  try {
+    const parentSessionId = "session-multi-anchor";
+    const sessionFile = path.join(fixtureRoot, `${parentSessionId}.jsonl`);
+    mkdirSync(path.join(fixtureRoot, parentSessionId, "subagents"), { recursive: true });
+    const userEntry = (id, text, t) => JSON.stringify({
+      id, sessionId: parentSessionId, timestamp: t, type: "message", role: "user",
+      content: [{ type: "input_text", text }], cwd: "/project",
+    });
+    const assistantEntry = (id, text, t) => JSON.stringify({
+      id, sessionId: parentSessionId, timestamp: t, type: "message", role: "assistant",
+      content: [{ type: "text", text }], cwd: "/project",
+    });
+    const functionCall = (id, name, callId, args, t) => JSON.stringify({
+      id, sessionId: parentSessionId, timestamp: t, type: "function_call", name, callId, arguments: args, cwd: "/project",
+    });
+    writeFileSync(sessionFile, [
+      userEntry("u1", "开始并行审计", 1791000000000),
+      assistantEntry("a1", "准备派发", 1791000001000),
+      functionCall("fc1", "Agent", "call_agent_1", { description: "审计模块A", subagent_type: "res-1", prompt: "审计A" }, 1791000002000),
+      functionCall("fc2", "Agent", "call_agent_2", { description: "审计模块B", subagent_type: "res-2", prompt: "审计B" }, 1791000003000),
+      userEntry("u2", '<teammate-message teammate_id="system" summary="all workers completed">[Framework Auto-Notification]</teammate-message>', 1791000004000),
+      userEntry("u3", '<teammate-message teammate_id="res-9" summary="ghost report">ghost report body</teammate-message>', 1791000005000),
+      assistantEntry("a2", "最终汇总。", 1791000006000),
+    ].join("\n"));
+
+    const session = readFixtureSession(sessionFile);
+    assert.equal(session.turns.length, 1, "multi-anchor lifecycle and unanchored report must not split or leak turns");
+    assert.equal(session.turns[0].user_text, "开始并行审计");
+    const anchors = anchorPartsOf(session);
+    assert.equal(anchors.length, 2);
+    for (const anchor of anchors) {
+      const meta = JSON.parse(anchor.metadata_json);
+      assert.equal(meta.status, "completed", "lifecycle with multiple pending anchors must update every anchor");
+      assert.match(meta.report_summary ?? "", /all workers completed/);
+    }
+    const ghostCard = session.turns[0].parts.find((part) => part.content_card?.kind === "codebuddy.ambient"
+      && /ghost report/.test(part.text ?? ""));
+    assert.ok(ghostCard, "unanchored res-* report must degrade into an active-turn communication card");
+    assert.equal(JSON.parse(ghostCard.metadata_json).route, "subagent_anchor");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy safely drops an idle unanchored res-* report and still keeps a trailing unanswered human question", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-idle-report-"));
+  try {
+    const idleSessionId = "session-idle-report";
+    const idleFile = path.join(fixtureRoot, `${idleSessionId}.jsonl`);
+    mkdirSync(path.join(fixtureRoot, idleSessionId, "subagents"), { recursive: true });
+    writeFileSync(idleFile, [
+      JSON.stringify({ id: "ghost", sessionId: idleSessionId, timestamp: 1791000000000, type: "message", role: "user",
+        content: [{ type: "input_text", text: '<teammate-message teammate_id="res-7" summary="stray report">stray body</teammate-message>' }], cwd: "/project" }),
+      JSON.stringify({ id: "u1", sessionId: idleSessionId, timestamp: 1791000001000, type: "message", role: "user",
+        content: [{ type: "input_text", text: "真实问题" }], cwd: "/project" }),
+      JSON.stringify({ id: "a1", sessionId: idleSessionId, timestamp: 1791000002000, type: "message", role: "assistant",
+        content: [{ type: "text", text: "真实回答" }], cwd: "/project" }),
+    ].join("\n"));
+    const idleSession = readFixtureSession(idleFile);
+    assert.equal(idleSession.turns.length, 1);
+    assert.equal(idleSession.turns[0].user_text, "真实问题");
+
+    const trailingSessionId = "session-trailing-question";
+    const trailingFile = path.join(fixtureRoot, `${trailingSessionId}.jsonl`);
+    mkdirSync(path.join(fixtureRoot, trailingSessionId, "subagents"), { recursive: true });
+    writeFileSync(trailingFile, JSON.stringify({
+      id: "u1", sessionId: trailingSessionId, timestamp: 1791000000000, type: "message", role: "user",
+      content: [{ type: "input_text", text: "末尾未回答的人类提问" }], cwd: "/project",
+    }));
+    const trailingSession = readFixtureSession(trailingFile);
+    assert.equal(trailingSession.turns.length, 1, "trailing real unanswered human question must be preserved");
+    assert.equal(trailingSession.turns[0].user_text, "末尾未回答的人类提问");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy absorbs system-reminder-only context without creating an empty system turn or displacing the real question", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-envelope-only-"));
+  try {
+    const sessionId = "session-envelope-only";
+    const sessionFile = path.join(fixtureRoot, `${sessionId}.jsonl`);
+    mkdirSync(path.join(fixtureRoot, sessionId, "subagents"), { recursive: true });
+    const entry = (id, role, text, timestamp) => JSON.stringify({
+      id, sessionId, timestamp, type: "message", role,
+      content: [{ type: role === "user" ? "input_text" : "text", text }], cwd: "/project",
+    });
+    writeFileSync(sessionFile, [
+      entry("u-1", "user", "真实首问", 1791000000000),
+      entry("a-1", "assistant", "首答", 1791000001000),
+      entry("u-ctx", "user", "<system-reminder>mid context only</system-reminder>", 1791000002000),
+      entry("u-2", "user", "第二个问题", 1791000003000),
+      entry("a-2", "assistant", "第二答", 1791000004000),
+    ].join("\n"));
+
+    const session = readFixtureSession(sessionFile);
+    assert.equal(session.turns.length, 2, "context-only system-reminder must not create an empty system turn");
+    assert.equal(session.turns.some((turn) => turn.prompt_kind === "system"), false);
+    assert.equal(session.turns[0].user_text, "真实首问");
+    assert.ok(session.turns[0].parts.some((part) => part.content_card?.kind === "codebuddy.ambient"
+      && /mid context only/.test(part.text ?? "")), "context-only frame must be absorbed into active turn");
+    assert.equal(session.turns[1].user_text, "第二个问题");
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }

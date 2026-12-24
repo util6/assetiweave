@@ -37,8 +37,7 @@ pub fn split_turn_triad(
     //       的最后一条 answer 候选」旧规则，保证旧适配器行为不变。
     let mut final_response_idx: Option<usize> =
         indexed_parts.iter().rev().find_map(|(idx, part)| {
-            (!is_user_part(part)
-                && part.is_final_answer
+            (part.is_final_answer
                 && part
                     .text
                     .or(part.command)

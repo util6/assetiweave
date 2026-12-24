@@ -970,6 +970,7 @@ test("T3 Code host: orders multi-account turns by global runOrdinal and aligns m
     ]);
     writeTranscript(acpRootFor(stateDir, "acct-2"), nativeB, [
       { source: "SYSTEM", type: "SYSTEM_MESSAGE", created_at: "2026-12-03T01:01:50Z", content: "<task-notification><summary>Resumed on acct-2</summary></task-notification>" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-12-03T01:01:55Z", content: "Resume noted." },
       { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-12-03T01:02:00Z", content: "<USER_REQUEST>Raw 2</USER_REQUEST>" },
       { source: "MODEL", type: "PLANNER_RESPONSE", created_at: "2026-12-03T01:02:10Z", content: "Working." },
       { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: "2026-12-03T01:03:00Z", content: "<USER_REQUEST>Steer mid-turn instruction</USER_REQUEST>" },
@@ -1081,6 +1082,73 @@ test("T3 Code host: user-forked threads stay standalone visible sessions without
     assert.equal(forkSession.execution_origin, "antigravity-t3code");
     assert.equal(forkSession.execution_purpose, null);
     assert.equal(forkSession.source_fingerprint, forkDesc.version_token);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+test("antigravity T3 host continuation policy changes version_token and source_fingerprint and replays losslessly", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "ag-t3-continuation-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(stateRoot, { recursive: true });
+    const db = createT3CodeDb(path.join(stateRoot, "statev2.sqlite"));
+    const tid = "0f000000-0000-4000-8000-000000000001";
+    const nativeId = "0f100000-0000-4000-8000-000000000001";
+    insertThread(db, { tid, title: "Antigravity T3 Continuation" });
+    insertProviderThread(db, { tid, ptId: `pt-${tid}`, nativeId });
+    insertTurn(db, { tid, ptId: `pt-${tid}`, nativeId });
+    db.close();
+
+    const acpRoot = acpRootFor(stateRoot, "antigravity");
+    writeTranscript(acpRoot, nativeId, [
+      { step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: "2026-11-25T01:00:00Z", content: "<USER_REQUEST>检查构建</USER_REQUEST>" },
+      { step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-11-25T01:00:01Z", content: "", thinking: "分析构建步骤" },
+      { step_index: 2, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: "2026-11-25T01:00:02Z", content: "<USER_REQUEST>继续</USER_REQUEST>" },
+      { step_index: 3, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-11-25T01:00:03Z", content: "构建通过。" },
+    ]);
+
+    const policyHome = path.join(sandbox, "policy-home");
+    const overridePath = path.join(policyHome, "adapter-rules", "turn-continuation.json");
+    mkdirSync(path.dirname(overridePath), { recursive: true });
+    const options = { homeDir: sandbox, env: { ASSETIWEAVE_HOME: policyHome } };
+    const source = { kind: "live", location: "" };
+    const readOnce = () => {
+      const descriptor = runAdapter({ method: "list_sessions", source, params: {} }, options)
+        .filter((event) => event.type === "item" && event.item?.kind === "session_descriptor")
+        .map((event) => event.item)
+        .find((entry) => entry.external_id === `t3code:${tid}`);
+      assert.ok(descriptor);
+      const session = runAdapter({
+        method: "read_session",
+        source,
+        params: { session_id: descriptor.external_id, source_locator: descriptor.source_locator },
+      }, options)
+        .filter((event) => event.type === "item" && event.item?.kind === "session")
+        .map((event) => event.item.session)
+        .find((entry) => entry.external_id === `t3code:${tid}`);
+      assert.ok(session);
+      return { descriptor, session };
+    };
+
+    const baseline = readOnce();
+    assert.equal(baseline.session.turns.length, 1);
+    assert.equal(baseline.session.turns[0].user_text, "检查构建");
+    assert.match(baseline.descriptor.version_token, /\|pp15:[0-9a-f]{12}$/);
+    assert.equal(baseline.session.source_fingerprint, baseline.descriptor.version_token);
+
+    writeFileSync(overridePath, JSON.stringify({ schema_version: 1, enabled: false }));
+    const disabled = readOnce();
+    assert.notEqual(disabled.descriptor.version_token, baseline.descriptor.version_token);
+    assert.notEqual(disabled.session.source_fingerprint, baseline.session.source_fingerprint);
+    assert.equal(disabled.session.source_fingerprint, disabled.descriptor.version_token);
+    assert.deepEqual(disabled.session.turns.map((turn) => turn.user_text), ["检查构建", "继续"]);
+
+    rmSync(overridePath);
+    const restored = readOnce();
+    assert.equal(restored.descriptor.version_token, baseline.descriptor.version_token);
+    assert.equal(restored.session.source_fingerprint, baseline.session.source_fingerprint);
+    assert.equal(restored.session.turns.length, 1);
   } finally {
     rmSync(sandbox, { force: true, recursive: true });
   }

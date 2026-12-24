@@ -7,13 +7,29 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.11.0",
+      "channel": "stable",
+      "released_at": "2026-12-25T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.11.0-universal.zip",
+      "artifact_size": 433868,
+      "artifact_sha256": "2ffc44131b01ce5048a293707f90460728369e1227f7c483707d80a96175a775",
+      "changelog_markdown": "## 1.11.0\n\n- Resolve #530 dual-axis review findings: fix indented markdown section termination, drop /provider and /exit local command text via declarative profile, unify empty-turn guards and system callback handling, absorb mid-stream system context, preserve leading protocol frames, and harden multi-anchor/unmatched protocol routing.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
+      }
+    },
+    {
       "version": "1.10.0",
       "channel": "stable",
       "released_at": "2026-12-24T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
       "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.10.0-universal.zip",
-      "artifact_size": 428892,
-      "artifact_sha256": "650421032434f7f4554fa728d121ff0ceb4a04ecfca09718ad25403a0f8176a8",
+      "artifact_size": 433010,
+      "artifact_sha256": "9ef369967b42d24ed8f315cd57919106e06fd3f9b3cff5a64c1acdbd73c6f552",
       "changelog_markdown": "## 1.10.0\n\n- Integrate the data-driven turn-continuation merge engine into the read pipeline (after T3 Code alignment, before content-card finalization and text budgets), mix the payload policy fingerprint into version_token and source_fingerprint for incremental resync, and bump payload policy version to 15 (#528).",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",

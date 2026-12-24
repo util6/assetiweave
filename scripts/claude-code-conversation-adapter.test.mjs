@@ -5,6 +5,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { PAYLOAD_POLICY_VERSION } from "../builtin-assets/adapters/claude-code/payload-policy.mjs";
+import { classifyPromptText } from "../builtin-assets/adapters/claude-code/src/domain/protocol-runtime.mjs";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const adapterPath = path.join(repositoryRoot, "builtin-assets/adapters/claude-code/adapter.mjs");
@@ -1178,7 +1179,7 @@ test("Claude Code classifies system prompts, strips host envelopes, and keeps su
     ].join("\n"));
 
     const session = readFixtureSession(fixtureRoot);
-    assert.equal(session.turns.length, 4);
+    assert.equal(session.turns.length, 3, "无实质回答的系统回调不得占独立空系统轮");
 
     assert.match(session.turns[0].user_text, /<div>example<\/div>/);
     assert.equal(session.turns[0].prompt_kind, undefined, "普通 XML 代码示例不得被判为系统轮");
@@ -1188,14 +1189,14 @@ test("Claude Code classifies system prompts, strips host envelopes, and keeps su
     const envelope = session.turns[1].parts.find((part) => part.content_card?.kind === "prompt_envelope");
     assert.ok(envelope, "剥离出的宿主上下文必须落成折叠卡片");
     assert.match(envelope.text, /<system-reminder>/);
+    const absorbedNotification = session.turns[1].parts.find((part) => part.content_card?.kind === "claude-code.ambient"
+      && /Rust Option/.test(part.text ?? ""));
+    assert.ok(absorbedNotification, "无 tool-use-id 的 task-notification 必须吸收进当前活跃轮");
+    assert.equal(session.turns.some((turn) => turn.prompt_kind === "system"), false);
 
-    assert.equal(session.turns[2].prompt_kind, "system");
-    assert.equal(session.turns[2].prompt_tag, "task-notification");
-    assert.match(session.turns[2].title ?? "", /Rust Option/);
-
-    assert.equal(session.turns[3].user_text, "帮我查 <user_request>示例</user_request> 在哪剥壳");
-    assert.equal(session.turns[3].prompt_kind, undefined);
-    assert.ok(!session.turns[3].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
+    assert.equal(session.turns[2].user_text, "帮我查 <user_request>示例</user_request> 在哪剥壳");
+    assert.equal(session.turns[2].prompt_kind, undefined);
+    assert.ok(!session.turns[2].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
 
     const subagentRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-subagent-neutral-"));
     const parentFile = path.join(subagentRoot, "session-parent.jsonl");
@@ -1396,6 +1397,79 @@ test("Claude Code drops local command noise, absorbs top-level isMeta and interr
     assert.match(anchorMeta.report_summary ?? "", /子代理审计完成/);
     assert.equal(first.parts.some((part) => part.prompt_kind === "system"), false);
     assert.ok(first.parts.some((part) => part.content_card?.kind === "claude-code.answer" && /全部处理完毕/.test(part.text)));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Claude Code drops /provider and /exit local command prefixes from the declarative profile", () => {
+  for (const text of ["/provider", "  /PROVIDER  ", "/provider\n", "/Provider foo bar", "/exit", "\t/EXIT now"]) {
+    const classification = classifyPromptText(text);
+    assert.equal(classification.dropped, true, `expected dropped for ${JSON.stringify(text)}`);
+    assert.equal(classification.disposition, "Drop");
+    assert.equal(classification.plane, "harness");
+  }
+  for (const text of ["/providerx", "ask about /provider", "/exiting", "请解释 /exit 的用途"]) {
+    assert.equal(classifyPromptText(text).dropped, false, `expected kept for ${JSON.stringify(text)}`);
+  }
+
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-local-command-"));
+  try {
+    const sessionPath = path.join(fixtureRoot, "session-local-command.jsonl");
+    writeFileSync(sessionPath, [
+      message("2026-08-05T00:00:00Z", "user", [{ type: "text", text: "/provider" }]),
+      message("2026-08-05T00:00:01Z", "assistant", [{ type: "text", text: "provider unchanged" }]),
+      message("2026-08-05T00:00:02Z", "user", [{ type: "text", text: "/exit" }]),
+      message("2026-08-05T00:00:03Z", "assistant", [{ type: "text", text: "bye" }]),
+      message("2026-08-05T00:00:04Z", "user", [{ type: "text", text: "真实人类问题" }]),
+      message("2026-08-05T00:00:05Z", "assistant", [{ type: "text", text: "真实回答" }]),
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 1);
+    assert.equal(session.turns[0].user_text, "真实人类问题");
+    for (const turn of session.turns) {
+      assert.ok(!/^\s*\/(?:provider|exit)(?:\s|$)/i.test(turn.user_text ?? ""), `local command leaked as human turn: ${turn.user_text}`);
+    }
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Claude Code keeps leading protocol context, absorbs context-only frames, and only retains system callbacks with substantive output", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-claude-leading-context-"));
+  try {
+    const sessionPath = path.join(fixtureRoot, "session-leading.jsonl");
+    writeFileSync(sessionPath, [
+      message("2026-08-05T00:00:00Z", "user", [{ type: "text", text: "<system-reminder>leading context</system-reminder>" }]),
+      message("2026-08-05T00:00:00Z", "user", [{ type: "text", text: "leading meta note" }], { isMeta: true }),
+      message("2026-08-05T00:00:01Z", "user", [{ type: "text", text: "第一个真实问题" }]),
+      message("2026-08-05T00:00:02Z", "assistant", [{ type: "text", text: "第一个回答" }]),
+      message("2026-08-05T00:00:03Z", "user", [{ type: "text", text: "<system-reminder>mid context only</system-reminder>" }]),
+      message("2026-08-05T00:00:04Z", "user", [{ type: "text", text: "<system_message>系统触发</system_message>" }]),
+      message("2026-08-05T00:00:05Z", "assistant", [{ type: "text", text: "系统触发的回答" }]),
+      message("2026-08-05T00:00:06Z", "user", [{ type: "text", text: "第二个真实问题" }]),
+      message("2026-08-05T00:00:07Z", "assistant", [{ type: "text", text: "第二个回答" }]),
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 3, "leading/mid context must not create empty system turns");
+    const first = session.turns[0];
+    assert.equal(first.user_text, "第一个真实问题");
+    const ambient = first.parts.filter((part) => part.content_card?.kind === "claude-code.ambient");
+    const leadingBatch = ambient.find((part) => /leading context/.test(part.text ?? ""));
+    assert.ok(leadingBatch, "leading system context must attach to first human turn");
+    assert.ok(/leading context[\s\S]*leading meta note/.test(leadingBatch.text ?? ""),
+      "leading protocol frames must be preserved in original order without dropping isMeta");
+    assert.equal(JSON.parse(leadingBatch.metadata_json).batch_count, 2);
+    assert.ok(ambient.some((part) => /mid context only/.test(part.text ?? "")), "mid context-only frame must absorb into active turn");
+
+    assert.equal(session.turns[1].prompt_kind, "system");
+    assert.equal(session.turns[1].prompt_tag, "system_message");
+    assert.ok(session.turns[1].parts.some((part) => /系统触发的回答/.test(part.text ?? "")),
+      "system callback with substantive answer must be retained");
+    assert.equal(session.turns[2].user_text, "第二个真实问题");
+    assert.equal(session.turns.filter((turn) => turn.prompt_kind === "system").length, 1);
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }

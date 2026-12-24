@@ -169,6 +169,43 @@ test("lexer: markdown section headers stop at the next same-level heading or blo
   assert.ok(remainderText.includes("user text"));
 });
 
+test("lexer: 1-3 space indented headings, fences, protocol tags and bracket markers still terminate markdown sections", () => {
+  const cases = [
+    ["same-level heading", "   ## Next topic"],
+    ["higher-level heading", "   # Next topic"],
+    ["indented fence", "   ```\n<system-reminder>in fence</system-reminder>\n   ```"],
+    ["indented protocol tag", "   <system-reminder>ctx</system-reminder>"],
+    ["indented bracket marker", "   [Request interrupted by user]"],
+  ];
+  for (const [name, terminator] of cases) {
+    const raw = `# AGENTS.md instructions for /repo\n\nUse Rust.\n\n${terminator}\n\n这是真实的人类提问`;
+    const { blocks, remainderText } = scanProtocolBlocks(raw, PROFILE);
+    const section = blocks.find((block) => block.kind === "markdown_section");
+    assert.ok(section, `missing markdown section for ${name}`);
+    assert.ok(section.raw.includes("Use Rust."), `section lost body for ${name}: ${section.raw}`);
+    const headingEnd = raw.indexOf("\n\n", 0);
+    assert.ok(section.end <= raw.indexOf(terminator), `section did not stop at ${name}: ${section.raw}`);
+    assert.ok(headingEnd > 0);
+    assert.ok(!section.raw.includes("这是真实的人类提问"), `section swallowed human text for ${name}`);
+    assert.ok(remainderText.includes("这是真实的人类提问"), `remainder lost human text for ${name}`);
+    const terminatorExposed = remainderText.includes(terminator.trim().split("\n")[0])
+      || blocks.some((block) => block !== section && block.start >= section.end);
+    assert.ok(terminatorExposed, `terminator was swallowed by section for ${name}`);
+  }
+
+  const repro = "# AGENTS.md instructions\n\nUse Rust.\n\n   ## Next topic\n\n这是真实的人类提问";
+  const reproScan = scanProtocolBlocks(repro, PROFILE);
+  const reproSection = reproScan.blocks.find((block) => block.kind === "markdown_section");
+  assert.ok(reproSection);
+  assert.equal(reproSection.raw, "# AGENTS.md instructions\n\nUse Rust.\n\n");
+  assert.ok(reproScan.remainderText.includes("这是真实的人类提问"));
+  const classified = classifyFrame({ text: repro }, "idle", PROFILE);
+  assert.equal(classified.disposition, "StripAndOpenHumanTurn");
+  assert.equal(classified.plane, "human");
+  assert.ok(classified.prompt.includes("这是真实的人类提问"));
+  assert.ok(!String(classified.envelope ?? "").includes("这是真实的人类提问"));
+});
+
 test("lexer: bracket markers match configured phrases and leave other brackets alone", () => {
   const raw = "before [Request interrupted by user] after";
   const { blocks, remainderText } = scanProtocolBlocks(raw, PROFILE);

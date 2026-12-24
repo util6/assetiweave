@@ -57,6 +57,7 @@ export function normalizeTurns(text) {
   let currentModel = null;
   let currentProvider = DEFAULT_USAGE_PROVIDER;
   let pendingWireEchoText = null;
+  const pendingLeadingParts = [];
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue;
     let parsed;
@@ -99,10 +100,11 @@ export function normalizeTurns(text) {
           pendingWireEchoText = null;
           continue;
         }
-        const classification = classifyPromptText(trimmed, { oldUserMessageWire: true });
+        const classification = classifyPromptText(trimmed);
         if (classification.dropped) continue;
         if (current) turns.push(current);
         const envelope = promptEnvelopePart(classification.envelope);
+        const leadingParts = pendingLeadingParts.splice(0);
         current = {
           external_id: payload.id ?? `turn-${turns.length + 1}`,
           turn_index: turns.length,
@@ -111,7 +113,7 @@ export function normalizeTurns(text) {
           started_at: parsed.timestamp ?? payload.timestamp ?? null,
           ended_at: null,
           model: currentModel,
-          parts: envelope ? [envelope] : [],
+          parts: [...leadingParts, ...(envelope ? [envelope] : [])],
           ...(classification.promptKind
             ? { prompt_kind: classification.promptKind, prompt_tag: classification.promptTag }
             : {}),
@@ -152,19 +154,22 @@ export function normalizeTurns(text) {
       const wire = codexWireFromPayload(payload);
       const classification = classifyPromptText(rawText, wire);
       if (classification.dropped) continue;
+      const part = buildAbsorbedProtocolPart({
+        adapterPrefix: "codex",
+        tag: classification.tag ?? (role === "developer" ? "developer" : "system"),
+        plane: "harness",
+        text: rawText.trim(),
+        metadata: {
+          role,
+          source: "wire",
+          ...(wire.provenanceTypes.length ? { provenance_types: wire.provenanceTypes } : {}),
+        },
+      });
       if (current) {
-        current.parts.push(buildAbsorbedProtocolPart({
-          adapterPrefix: "codex",
-          tag: classification.tag ?? (role === "developer" ? "developer" : "system"),
-          plane: "harness",
-          text: rawText.trim(),
-          metadata: {
-            role,
-            source: "wire",
-            ...(wire.provenanceTypes.length ? { provenance_types: wire.provenanceTypes } : {}),
-          },
-        }));
+        current.parts.push(part);
         current.ended_at = parsed.timestamp ?? payload.timestamp ?? current.ended_at;
+      } else {
+        pendingLeadingParts.push(part);
       }
       continue;
     }
@@ -181,15 +186,18 @@ export function normalizeTurns(text) {
       if (wire.protocolProvenance) {
         const classification = classifyPromptText(userText, wire);
         if (classification.dropped) continue;
+        const part = buildAbsorbedProtocolPart({
+          adapterPrefix: "codex",
+          tag: classification.tag ?? "provenance-frame",
+          plane: "harness",
+          text: trimmedUserText,
+          metadata: { role: "user", source: "wire", provenance_types: wire.provenanceTypes },
+        });
         if (current) {
-          current.parts.push(buildAbsorbedProtocolPart({
-            adapterPrefix: "codex",
-            tag: classification.tag ?? "provenance-frame",
-            plane: "harness",
-            text: trimmedUserText,
-            metadata: { role: "user", source: "wire", provenance_types: wire.provenanceTypes },
-          }));
+          current.parts.push(part);
           current.ended_at = parsed.timestamp ?? payload.timestamp ?? current.ended_at;
+        } else {
+          pendingLeadingParts.push(part);
         }
         continue;
       }
@@ -234,6 +242,7 @@ export function normalizeTurns(text) {
       const effectiveText = resolvePrompt(classification.prompt, "User prompt");
       const envelope = promptEnvelopePart(classification.envelope);
       const isSubagentAssociated = classification.plane === "subagent";
+      const leadingParts = pendingLeadingParts.splice(0);
       current = {
         external_id: payload.id ?? `turn-${turns.length + 1}`,
         turn_index: turns.length,
@@ -242,7 +251,7 @@ export function normalizeTurns(text) {
         started_at: parsed.timestamp ?? payload.timestamp ?? null,
         ended_at: null,
         model: currentModel,
-        parts: envelope ? [envelope] : [],
+        parts: [...leadingParts, ...(envelope ? [envelope] : [])],
         ...(classification.promptKind
           ? { prompt_kind: classification.promptKind, prompt_tag: classification.promptTag }
           : {}),

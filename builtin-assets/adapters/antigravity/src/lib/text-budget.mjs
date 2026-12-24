@@ -283,7 +283,8 @@ export function reasoningPart(text) {
 export function displayTurns(turns) {
   const lastIndex = turns.length - 1;
   const kept = turns.filter(
-    (turn, index) => hasSubstantiveTurnOutput(turn) || turn.prompt_kind === "system" || index === lastIndex,
+    (turn, index) => hasSubstantiveTurnOutput(turn)
+      || (index === lastIndex && turn.prompt_kind !== "system"),
   );
   kept.forEach((turn, index) => {
     turn.turn_index = index;

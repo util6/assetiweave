@@ -678,3 +678,77 @@ test("Codex T3 host does not claim non-namespace provider subagent mirror rows",
     sandbox.cleanup();
   }
 });
+
+test("Codex T3 host continuation policy changes version_token and source_fingerprint and replays losslessly", () => {
+  const sandbox = makeSandbox("codex-t3-continuation-");
+  try {
+    const codexHome = path.join(sandbox.home, ".codex");
+    const nativeId = "0c000000-0000-4000-8000-000000000001";
+    const sessionsDir = path.join(codexHome, "sessions");
+    mkdirSync(sessionsDir, { recursive: true });
+    const rolloutPath = path.join(sessionsDir, `rollout-2026-11-25T01-00-00-${nativeId}.jsonl`);
+    const event = (timestamp, payload) => JSON.stringify({ timestamp, type: "response_item", payload });
+    writeFileSync(rolloutPath, [
+      event("2026-11-25T01:00:00Z", { type: "message", role: "user", content: [{ type: "input_text", text: "检查构建" }] }),
+      event("2026-11-25T01:00:01Z", {
+        type: "function_call", name: "update_plan", call_id: "call-plan-1",
+        arguments: JSON.stringify({ plan: [{ step: "检查构建配置", status: "in_progress" }] }),
+      }),
+      event("2026-11-25T01:00:02Z", { type: "function_call_output", call_id: "call-plan-1", output: "Plan updated" }),
+      event("2026-11-25T01:00:03Z", { type: "message", role: "user", content: [{ type: "input_text", text: "继续" }] }),
+      event("2026-11-25T01:00:04Z", { type: "message", role: "assistant", content: [{ type: "output_text", text: "构建通过。" }] }),
+    ].join("\n"));
+    createNativeStateHome(codexHome, [{
+      id: nativeId,
+      rolloutPath,
+      title: "Codex Continuation",
+      updatedAt: "2026-11-25T01:00:04Z",
+      cwd: "/tmp/project",
+    }]);
+
+    const stateRoot = path.join(sandbox.home, ".t3", "userdata");
+    const db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    const tid = "0c100000-0000-4000-8000-000000000001";
+    insertT3Thread(db, { tid, title: "Codex T3 Continuation", payload: { worktreePath: "/tmp/project" } });
+    const ptId = insertProviderThread(db, { tid, nativeId });
+    insertTurn(db, { tid, ptId, nativeSessionId: nativeId, ordinal: 1 });
+    db.close();
+
+    const policyHome = path.join(sandbox.root, "policy-home");
+    const overridePath = path.join(policyHome, "adapter-rules", "turn-continuation.json");
+    mkdirSync(path.dirname(overridePath), { recursive: true });
+    const options = { homeDir: sandbox.home, env: { ASSETIWEAVE_HOME: policyHome } };
+    const readOnce = () => {
+      const descriptor = listSessions({}, options)
+        .filter((entry) => entry.type === "item" && entry.item?.kind === "session_descriptor")
+        .map((entry) => entry.item)
+        .find((entry) => entry.external_id === `t3code:${tid}`);
+      assert.ok(descriptor);
+      const session = readSessions(readSession({}, descriptor.external_id, options))
+        .find((entry) => entry.external_id === `t3code:${tid}`);
+      assert.ok(session);
+      return { descriptor, session };
+    };
+
+    const baseline = readOnce();
+    assert.equal(baseline.session.turns.length, 1);
+    assert.equal(baseline.session.turns[0].user_text, "检查构建");
+    assert.match(baseline.descriptor.version_token, /\|pp15:[0-9a-f]{12}$/);
+    assert.equal(baseline.session.source_fingerprint, baseline.descriptor.version_token);
+
+    writeFileSync(overridePath, JSON.stringify({ schema_version: 1, enabled: false }));
+    const disabled = readOnce();
+    assert.notEqual(disabled.descriptor.version_token, baseline.descriptor.version_token);
+    assert.notEqual(disabled.session.source_fingerprint, baseline.session.source_fingerprint);
+    assert.equal(disabled.session.source_fingerprint, disabled.descriptor.version_token);
+    assert.deepEqual(disabled.session.turns.map((turn) => turn.user_text), ["检查构建", "继续"]);
+
+    rmSync(overridePath);
+    const restored = readOnce();
+    assert.equal(restored.descriptor.version_token, baseline.descriptor.version_token);
+    assert.equal(restored.session.source_fingerprint, baseline.session.source_fingerprint);
+    assert.equal(restored.session.turns.length, 1);
+  } finally {
+    sandbox.cleanup();
+  }
+});
