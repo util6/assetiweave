@@ -83,7 +83,7 @@ export function AccountModelManagerPanel({
     row.modelsRetained ||
     Boolean(row.errorCode) ||
     connectivity.status === "auth_required" ||
-    connectivity.status === "error";
+    (!isUnprobed && connectivity.status === "error");
   const isHardFailure =
     connectivity.status === "auth_required" || connectivity.status === "error";
 

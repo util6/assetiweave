@@ -9,7 +9,7 @@ import { maskRustNonCode } from "./rust-test-files.mjs";
 /**
  * ADR-0029 §3：切片 crate 与组合根导出边界静态守卫。
  *
- * 1. 6 个纵切业务 crate 的 `src/lib.rs` 默认私有 + 精选 `pub use`：
+ * 1. 7 个纵切业务 crate 的 `src/lib.rs` 默认私有 + 精选 `pub use`：
  *    - 禁止 `pub use ...::*;` 通配再导出（`no-root-wildcard-reexport`）
  *    - 禁止 `pub mod <name>`，仅豁免受 `#[cfg(any(test, feature = "test-support"))]`
  *      门控的 `pub mod test_support;`（`no-public-slice-submodule`）
@@ -19,7 +19,10 @@ import { maskRustNonCode } from "./rust-test-files.mjs";
  *    - `src/agents/mod.rs` 与 `src/workbench/mod.rs` 禁止 `pub mod`
  * 3. `prelude.rs` 棘轮：
  *    - 禁止任何 crate 根 `src/prelude.rs`
- *    - 仅允许存量 5 个旧内部 `prelude.rs`（且必须真实存在；删除即收紧）
+ *    - 仅允许存量旧内部 `prelude.rs`（当前 `LEGACY_PRELUDE_ALLOWLIST = []`，删除即收紧）
+ * 4. 纵切业务 crate 禁重建四层横切目录：
+ *    - `backend/<slice>/src/**` 下禁止存在名为 `domain` / `store` / `infra` / `service`
+ *      的目录（`service.rs` 等单文件合法，仅禁目录；`no-horizontal-layer-dirs`）
  */
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -48,8 +51,9 @@ export const ALLOWED_ASSET_SERVICE_PUB_MODS = new Set([
   "conversation_search",
 ]);
 
-export const LEGACY_PRELUDE_ALLOWLIST = [
-];
+export const LEGACY_PRELUDE_ALLOWLIST = [];
+
+export const HORIZONTAL_LAYER_DIR_NAMES = ["domain", "store", "infra", "service"];
 
 function toPosix(relPath) {
   return relPath.split(path.sep).join("/");
@@ -120,6 +124,24 @@ function walkPreludeFiles(dir, rootDir, out) {
   }
 }
 
+function walkHorizontalLayerDirs(dir, rootDir, sliceName, out) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    if (entry.name === "target" || entry.name === "tests") continue;
+    const full = path.join(dir, entry.name);
+    if (HORIZONTAL_LAYER_DIR_NAMES.includes(entry.name)) {
+      out.push({
+        sliceName,
+        relPath: toPosix(path.relative(rootDir, full)),
+        layer: entry.name,
+      });
+      continue;
+    }
+    walkHorizontalLayerDirs(full, rootDir, sliceName, out);
+  }
+}
+
 export function checkCrateExportPolicy(
   rootDir = REPO_ROOT,
   { requireLegacyAllowlistExists = false } = {},
@@ -136,6 +158,21 @@ export function checkCrateExportPolicy(
     const code = maskRustNonCode(raw);
     checkWildcardReexports(code, relPath, violations);
     checkPubMods(raw, code, relPath, { allowGatedTestSupport: true }, violations);
+  }
+
+  // 1b. Slice crates must not rebuild horizontal domain/store/infra/service dirs
+  for (const crateName of SLICE_CRATES) {
+    const srcDir = path.join(resolvedRoot, "backend", crateName, "src");
+    const found = [];
+    walkHorizontalLayerDirs(srcDir, resolvedRoot, crateName, found);
+    for (const hit of found.sort((a, b) => a.relPath.localeCompare(b.relPath))) {
+      violations.push({
+        rule: "no-horizontal-layer-dirs",
+        file: hit.relPath,
+        line: 1,
+        message: `${hit.relPath}: vertical slice \`${hit.sliceName}\` must not rebuild horizontal \`${hit.layer}/\` layer directory (keep capability submodules and \`service.rs\` single files instead; ADR-0029)`,
+      });
+    }
   }
 
   // 2. asset_service composition root
@@ -201,7 +238,7 @@ function main() {
     }
     process.exit(1);
   }
-  console.log("Crate 导出边界守卫通过：切片默认私有 + asset_service 命名空间 + prelude 棘轮");
+  console.log("Crate 导出边界守卫通过：切片默认私有 + asset_service 命名空间 + prelude 棘轮 + 禁四层目录");
 }
 
 const isDirectExecution =

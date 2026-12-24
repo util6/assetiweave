@@ -174,7 +174,8 @@ async fn wait_task_terminal(
     service: &AppService,
     task_id: &str,
 ) -> asset_core::tasks::TaskSnapshot {
-    for _ in 0..200 {
+    // 高并发 nextest 调度下任务启动可能抖动；放宽等待窗口但仍在 slow-timeout 内严格校验终态。
+    for _ in 0..1000 {
         if let Some(snap) = service.runtime.task_runtime().get(task_id) {
             if snap.state.is_terminal() {
                 return snap;

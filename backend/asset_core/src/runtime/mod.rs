@@ -27,4 +27,5 @@ pub use shutdown::{ShutdownReport, ShutdownState};
 pub use storage_migration::*;
 
 #[cfg(test)]
+#[path = "runtime_tests.rs"]
 mod tests;

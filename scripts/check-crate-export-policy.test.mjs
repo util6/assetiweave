@@ -5,7 +5,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { checkCrateExportPolicy } from "./check-crate-export-policy.mjs";
+import {
+  HORIZONTAL_LAYER_DIR_NAMES,
+  checkCrateExportPolicy,
+} from "./check-crate-export-policy.mjs";
 
 function writeFile(root, relPath, content) {
   const full = path.join(root, relPath);
@@ -76,6 +79,44 @@ test("allows cfg-gated test_support in slice crate root", () => {
       "backend/conversations/src/lib.rs",
       'mod domain;\n#[cfg(any(test, feature = "test-support"))]\npub mod test_support;\npub use domain::Id;\n',
     );
+    const { violations } = checkCrateExportPolicy(root);
+    assert.deepEqual(violations, []);
+  });
+});
+
+test("rejects rebuilding horizontal domain/store/infra/service directories in slice crates", () => {
+  withTempRepo((root) => {
+    writeFile(root, "backend/skills/src/domain/mod.rs", "pub struct Skill;\n");
+    writeFile(root, "backend/memory/src/service/mod.rs", "pub struct Memory;\n");
+    writeFile(root, "backend/conversations/src/search/infra/engine.rs", "pub struct Engine;\n");
+    writeFile(root, "backend/accounts/src/store.rs", "pub struct Account;\n");
+
+    const { violations } = checkCrateExportPolicy(root);
+    const dirViolations = violations.filter((v) => v.rule === "no-horizontal-layer-dirs");
+    assert.deepEqual(
+      dirViolations.map((v) => v.file).sort(),
+      [
+        "backend/conversations/src/search/infra",
+        "backend/memory/src/service",
+        "backend/skills/src/domain",
+      ],
+    );
+    assert.deepEqual(HORIZONTAL_LAYER_DIR_NAMES, ["domain", "store", "infra", "service"]);
+  });
+});
+
+test("allows single-file service/store modules and capability dirs in slice crates", () => {
+  withTempRepo((root) => {
+    writeFile(
+      root,
+      "backend/skills/src/lib.rs",
+      "mod catalog;\nmod service;\n#[cfg(any(test, feature = \"test-support\"))]\npub mod test_support;\n",
+    );
+    writeFile(root, "backend/skills/src/service.rs", "pub struct SkillsService;\n");
+    writeFile(root, "backend/skills/src/catalog/model.rs", "pub struct Skill;\n");
+    writeFile(root, "backend/accounts/src/store.rs", "pub struct Account;\n");
+    writeFile(root, "backend/conversations/src/storage/three_tier/mod.rs", "pub struct Tier;\n");
+
     const { violations } = checkCrateExportPolicy(root);
     assert.deepEqual(violations, []);
   });

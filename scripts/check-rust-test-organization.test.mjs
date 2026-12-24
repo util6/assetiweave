@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST,
   checkRustTestOrganization,
   scanInlineUnitTestsInSource,
 } from "./check-rust-test-organization.mjs";
@@ -82,4 +83,20 @@ test("allows #[cfg(test)] helper modules without test functions (e.g. artifact_s
   `;
   const violations = scanInlineUnitTestsInSource(sample, "backend/plugin_manager/src/artifact_swap.rs");
   assert.deepEqual(violations, []);
+});
+
+test("legacy unmirrored tests.rs allowlist is empty (ratchet locked at zero)", () => {
+  assert.deepEqual(LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST, []);
+});
+
+test("rejects directory-module tests.rs even next to a mirrored sibling", () => {
+  withTempRepo((root) => {
+    writeFile(root, "backend/asset_core/src/runtime/runtime_tests.rs", "#[test]\nfn ok() {}\n");
+    writeFile(root, "backend/asset_core/src/runtime/tests.rs", "#[test]\nfn legacy() {}\n");
+    const { violations } = checkRustTestOrganization(root);
+    assert.equal(violations.length, 1);
+    assert.equal(violations[0].rule, "no-new-unmirrored-tests-rs");
+    assert.equal(violations[0].file, "backend/asset_core/src/runtime/tests.rs");
+    assert.match(violations[0].message, /runtime_tests\.rs/);
+  });
 });
