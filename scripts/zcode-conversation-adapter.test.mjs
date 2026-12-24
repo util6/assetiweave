@@ -574,3 +574,93 @@ test("ZCode compacts consecutive read, glob, and safe piped bash into one ambien
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("ZCode routes synthetic and ignored wire parts and drops envelope-only shell turns", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-wire-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "zcode.db");
+    const userMsg = JSON.stringify({ role: "user" });
+    const assistantMsg = JSON.stringify({ role: "assistant", model: "zcode-code-v1" });
+    const textPart = (text, extra = {}) => JSON.stringify({ type: "text", text, ...extra });
+    runSqlite(dbPath, [
+      "CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, time_updated INTEGER, directory TEXT, parent_id TEXT);",
+      "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);",
+      "CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+      "INSERT INTO session VALUES ('sess-wire', 'Wire ZCode', 1761900000000, '/tmp/repo', NULL);",
+      `INSERT INTO message VALUES ('u-1', 'sess-wire', 1000, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('pu-1', 'u-1', 'sess-wire', 1000, '${sqlString(textPart("第一个问题"))}');`,
+      `INSERT INTO message VALUES ('a-1', 'sess-wire', 1100, '${sqlString(assistantMsg)}');`,
+      `INSERT INTO part VALUES ('pa-1', 'a-1', 'sess-wire', 1100, '${sqlString(textPart("第一个回答"))}');`,
+      `INSERT INTO message VALUES ('u-syn', 'sess-wire', 1200, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('pu-syn', 'u-syn', 'sess-wire', 1200, '${sqlString(textPart("<internal>synthetic frame</internal>", { synthetic: true }))}');`,
+      `INSERT INTO message VALUES ('u-ign', 'sess-wire', 1300, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('pu-ign', 'u-ign', 'sess-wire', 1300, '${sqlString(textPart("ignored noise", { ignored: true }))}');`,
+      `INSERT INTO message VALUES ('u-2', 'sess-wire', 1400, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('pu-2', 'u-2', 'sess-wire', 1400, '${sqlString(textPart("第二个问题"))}');`,
+      `INSERT INTO message VALUES ('a-2', 'sess-wire', 1500, '${sqlString(assistantMsg)}');`,
+      `INSERT INTO part VALUES ('pa-2a', 'a-2', 'sess-wire', 1500, '${sqlString(textPart("第二个回答"))}');`,
+      `INSERT INTO part VALUES ('pa-2b', 'a-2', 'sess-wire', 1501, '${sqlString(textPart("<synthetic>assistant frame</synthetic>", { synthetic: true }))}');`,
+      `INSERT INTO message VALUES ('u-sys', 'sess-wire', 1600, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('pu-sys', 'u-sys', 'sess-wire', 1600, '${sqlString(textPart("<system-reminder>only context</system-reminder>"))}');`,
+      `INSERT INTO message VALUES ('u-3', 'sess-wire', 1700, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('pu-3', 'u-3', 'sess-wire', 1700, '${sqlString(textPart("第三个问题"))}');`,
+      `INSERT INTO message VALUES ('a-3', 'sess-wire', 1800, '${sqlString(assistantMsg)}');`,
+      `INSERT INTO part VALUES ('pa-3', 'a-3', 'sess-wire', 1800, '${sqlString(textPart("第三个回答"))}');`,
+    ].join("\n"));
+
+    const session = readFixtureSession(dbPath, { session_id: "sess-wire" });
+    assert.equal(session.turns.length, 3, "envelope-only shell system turn must be dropped");
+    assert.deepEqual(session.turns.map((turn) => turn.user_text), ["第一个问题", "第二个问题", "第三个问题"]);
+    assert.ok(session.turns.every((turn) => turn.prompt_kind === undefined), "synthetic/ignored frames must never open human turns");
+
+    const firstAmbient = session.turns[0].parts.find((part) => part.content_card?.kind === "zcode.ambient");
+    assert.ok(firstAmbient, "synthetic frame must be absorbed into active turn");
+    const firstMeta = JSON.parse(firstAmbient.metadata_json);
+    assert.equal(firstMeta.plane, "agent_tool");
+    assert.equal(firstMeta.synthetic, true);
+    assert.match(firstAmbient.text, /synthetic frame/);
+
+    const secondAmbient = session.turns[1].parts.find((part) => part.content_card?.kind === "zcode.ambient");
+    assert.ok(secondAmbient, "assistant synthetic part must degrade into ambient protocol card");
+    assert.match(secondAmbient.text, /assistant frame/);
+
+    const allText = session.turns.flatMap((turn) => turn.parts.map((part) => String(part.text ?? ""))).join("\n");
+    assert.equal(allText.includes("ignored noise"), false, "ignored wire part must be dropped");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("ZCode preserves human prompt in mixed synthetic user messages and reports post-merge turn_count", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-mixed-syn-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "zcode.db");
+    const userMsg = JSON.stringify({ role: "user" });
+    const assistantMsg = JSON.stringify({ role: "assistant", model: "zcode-code-v1" });
+    const textPart = (text, extra = {}) => JSON.stringify({ type: "text", text, ...extra });
+    runSqlite(dbPath, [
+      "CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, time_updated INTEGER, directory TEXT, parent_id TEXT);",
+      "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);",
+      "CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+      "INSERT INTO session VALUES ('sess-mix', 'Mixed synthetic', 1761809000000, '/tmp/p', NULL);",
+      `INSERT INTO message VALUES ('u1', 'sess-mix', 1000, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('p1s', 'u1', 'sess-mix', 1000, '${sqlString(textPart("inline file context", { synthetic: true }))}');`,
+      `INSERT INTO part VALUES ('p1h', 'u1', 'sess-mix', 1001, '${sqlString(textPart("保留真实问题"))}');`,
+      `INSERT INTO message VALUES ('u2', 'sess-mix', 2000, '${sqlString(userMsg)}');`,
+      `INSERT INTO part VALUES ('p2', 'u2', 'sess-mix', 2000, '${sqlString(textPart("继续"))}');`,
+      `INSERT INTO message VALUES ('a2', 'sess-mix', 3000, '${sqlString(assistantMsg)}');`,
+      `INSERT INTO part VALUES ('pa2', 'a2', 'sess-mix', 3000, '${sqlString(textPart("处理完成"))}');`,
+    ].join("\n"));
+
+    const messages = runAdapter(dbPath, "read_session", { session_id: "sess-mix" });
+    const session = messages.find((m) => m.type === "item" && m.item?.kind === "session")?.item?.session;
+    const complete = messages.find((m) => m.type === "complete");
+    assert.ok(session);
+    assert.equal(session.turns.length, 1);
+    assert.equal(complete.item.turn_count, 1);
+    assert.equal(session.turns[0].user_text, "保留真实问题");
+    assert.ok(session.turns[0].parts.some((p) => p.content_card?.kind === "zcode.ambient" && /inline file context/.test(p.text ?? "")));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

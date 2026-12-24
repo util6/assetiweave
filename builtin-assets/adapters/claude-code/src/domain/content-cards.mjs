@@ -5,8 +5,10 @@
 import {
   captureRawCommands,
   compactAmbientActions,
+  mergeInterruptedTurns,
   normalizeSessionPayload,
 } from "../../payload-policy.mjs";
+import { pruneEmptyTurns } from "../../protocol-frames/index.mjs";
 
 export function executionTextValue(value, depth = 0) {
   if (value == null || depth > 6) return "";
@@ -131,6 +133,8 @@ export function structuredCardRenderer(card) {
 }
 
 export function finalizeStructuredContentCards(session) {
+  mergeInterruptedTurns(session, { adapterPrefix: "claude-code" });
+  pruneEmptyTurns(session);
   for (const turn of Array.isArray(session?.turns) ? session.turns : []) {
     for (const part of Array.isArray(turn?.parts) ? turn.parts : []) {
       const metadataValue = parseStructuredMetadata(part.metadata_json);

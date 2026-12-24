@@ -261,7 +261,7 @@ pub mod conversations {
         resolve_conversation_session_id_prefix_sqlx, resolve_conversation_turn_id_prefix_sqlx,
         resolve_outline_target_sqlx, resolve_time_window_bounds, resolve_turn_id_by_key_sqlx,
         resolve_turn_prompt_sqlx, resolve_unified_time, seed_discovered_conversation_adapters,
-        split_session_id_for_storage, stable_id, strip_prompt_system_shells,
+        split_session_id_for_storage, stable_id,
         update_conversation_adapter_package_version_install_dir_sqlx,
         upsert_birth_certificate_sqlx_tx, upsert_conversation_adapter_catalog_release_sqlx,
         upsert_conversation_adapter_package_sqlx, upsert_conversation_adapter_sqlx,

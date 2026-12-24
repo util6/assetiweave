@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { emitProgress } from "../../lib/protocol.mjs";
@@ -114,7 +115,7 @@ export function createNativeHost() {
             started_at: turns[0]?.started_at ?? null,
             updated_at: turns.at(-1)?.ended_at ?? turns.at(-1)?.started_at ?? null,
             source_locator: targetPath,
-            source_fingerprint: sessionVersionToken(targetPath, externalId),
+            source_fingerprint: appendPolicyFingerprint(sessionVersionToken(targetPath, externalId)),
             execution_origin: flavor,
             turns,
           };
@@ -218,7 +219,7 @@ export function createNativeHost() {
               title: row.title || undefined,
               updated_at: updatedAt,
               source_locator: locator,
-              version_token: sessionVersionToken(locator, row.last_modified_time || id),
+              version_token: appendPolicyFingerprint(sessionVersionToken(locator, row.last_modified_time || id)),
             }, context);
             descriptors.push(descriptor);
           }
@@ -244,7 +245,7 @@ export function createNativeHost() {
                   title: summaryStore.getSummaryTitle(id, [root]) || undefined,
                   updated_at: st.mtime.toISOString(),
                   source_locator: transcript,
-                  version_token: sessionVersionToken(transcript, id),
+                  version_token: appendPolicyFingerprint(sessionVersionToken(transcript, id)),
                 }, context);
                 descriptors.push(descriptor);
               }
@@ -271,7 +272,7 @@ export function createNativeHost() {
                 title: summaryStore.getSummaryTitle(id, [root]) || undefined,
                 updated_at: st.mtime.toISOString(),
                 source_locator: full,
-                version_token: sessionVersionToken(full, id),
+                version_token: appendPolicyFingerprint(sessionVersionToken(full, id)),
               }, context);
               descriptors.push(descriptor);
             }

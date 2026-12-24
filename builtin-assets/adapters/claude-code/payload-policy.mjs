@@ -15,3 +15,14 @@ export {
 export {
   reprojectStoredSession,
 } from "./payload-policy/reprojection.mjs";
+export {
+  appendPolicyFingerprint,
+  loadContinuationPolicy,
+  validateSafeRegexPattern,
+} from "./payload-policy/turn-continuation-policy.mjs";
+export {
+  mergeInterruptedTurns,
+  syncChildParentTurnIndices,
+  turnAwaitsUserInput,
+  turnHasAnswer,
+} from "./payload-policy/turn-continuation-engine.mjs";

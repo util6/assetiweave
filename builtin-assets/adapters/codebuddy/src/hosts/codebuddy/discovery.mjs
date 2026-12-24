@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -315,6 +316,6 @@ export function listSessions(sourceLocation = null) {
     external_id: entry.externalId,
     updated_at: entry.updatedAt,
     source_locator: entry.filePath,
-    version_token: fileVersionToken(entry.filePath),
+    version_token: appendPolicyFingerprint(fileVersionToken(entry.filePath)),
   }));
 }

@@ -16,7 +16,10 @@ import {
   isSupportedAntigravityTool,
 } from "../domain/tool-matching.mjs";
 import { toolCallExecutionId, toolCallParts, toolResultPart } from "../domain/tool-parts.mjs";
-import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
+import { classifyPromptText, promptEnvelopePart } from "../domain/protocol-runtime.mjs";
+import { agentToolAmbientPart, isAgentToolNotificationText } from "../domain/protocol-routing.mjs";
+import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
+import { turnHasAnswer } from "../../payload-policy.mjs";
 import {
   applyAskQuestionResult,
   isAckOnlyPlanResult,
@@ -118,6 +121,7 @@ export function buildTurnsFromSteps(steps, options = {}) {
   const pendingFileOperations = [];
   const pendingToolCalls = [];
   const knownFileContents = new Map();
+  const fsmStateOf = (turn) => (!turn ? "idle" : (turnHasAnswer(turn) ? "active_answered" : "active_unanswered"));
 
   const takeRegistryEntry = (item) => {
     if (registryEntries.length === 0) return null;
@@ -163,6 +167,23 @@ export function buildTurnsFromSteps(steps, options = {}) {
     return part;
   };
 
+  const openSystemTurn = (stepIndex, text, title, timestamp, promptTag) => {
+    const turn = {
+      external_id: `turn-${turns.length}`,
+      turn_index: turns.length,
+      user_text: text,
+      title,
+      started_at: timestamp,
+      ended_at: null,
+      model: currentModel,
+      parts: [],
+      prompt_kind: "system",
+      prompt_tag: promptTag,
+    };
+    if (Number.isInteger(stepIndex)) stepIndexTurns.set(stepIndex, turn);
+    return turn;
+  };
+
   for (const step of steps) {
     if (!step) continue;
     const source = step.source ?? "";
@@ -183,28 +204,40 @@ export function buildTurnsFromSteps(steps, options = {}) {
 
     if (Number.isInteger(step.step_index) && current) stepIndexTurns.set(step.step_index, current);
 
-    // 纯系统触发步：仅当位于会话首部、尚无活跃用户轮次时创建 system Turn；
-    // 轮次中途注入的重启通知、后台任务回报、Plan 模式切换等 SYSTEM_MESSAGE 并入当前轮次，不再劈裂 Turn。
+    // Wire-First：SYSTEM_MESSAGE / CONTEXT_SUMMARY 直接以 isSystemByWire 信号送入协议帧引擎。
+    // 后台任务回报（Agent Tool 平面）在活跃轮内降级为折叠过程卡片，独立出现且无回答时由空轮守卫丢弃；
+    // 其余系统注入仅当尚无活跃用户轮次时创建会话前导 system Turn。
     if (source === "SYSTEM" && (type === "SYSTEM_MESSAGE" || type === "CONTEXT_SUMMARY")) {
-      if (current) continue;
       const content = String(step.content ?? "").trim();
-      if (content) {
-        const classification = classifyPromptText(content);
-        current = {
-          external_id: `turn-${turns.length}`,
-          turn_index: turns.length,
-          user_text: content,
-          title: classification.title,
-          started_at: timestamp,
-          ended_at: null,
-          model: currentModel,
-          parts: [],
-          prompt_kind: "system",
-          prompt_tag: classification.promptTag ?? type.toLowerCase(),
-        };
-        if (Number.isInteger(step.step_index)) stepIndexTurns.set(step.step_index, current);
+      if (!content) continue;
+      const classification = classifyPromptText(content, { isSystemByWire: true }, fsmStateOf(current));
+      if (classification.dropped) continue;
+      if (isAgentToolNotificationText(content)) {
+        if (current) {
+          current.parts.push(agentToolAmbientPart({
+            tag: classification.tag,
+            text: content,
+            metadata: { wire_source: "system", step_type: type },
+          }));
+          current.ended_at = timestamp ?? current.ended_at;
+          continue;
+        }
+        current = openSystemTurn(step.step_index, content, classification.title, timestamp, classification.tag ?? "background-task-completed");
         continue;
       }
+      if (current) {
+        current.parts.push(buildAbsorbedProtocolPart({
+          adapterPrefix: "antigravity",
+          tag: classification.tag ?? type.toLowerCase(),
+          plane: classification.plane ?? "harness",
+          text: content,
+          metadata: { source: "system_wire", step_type: type, disposition: classification.disposition, route: "process_card" },
+        }));
+        current.ended_at = timestamp ?? current.ended_at;
+        continue;
+      }
+      current = openSystemTurn(step.step_index, content, classification.title, timestamp, classification.promptTag ?? type.toLowerCase());
+      continue;
     }
 
     if (source === "SYSTEM" && IGNORED_STEP_TYPES.has(type)) continue;
@@ -215,7 +248,33 @@ export function buildTurnsFromSteps(steps, options = {}) {
       const isUnclosedRequest = /^\s*<USER_REQUEST>/i.test(rawContent) && !/<\/USER_REQUEST>/i.test(rawContent);
       const inputText = isUnclosedRequest ? extractUserRequestText(rawContent) : rawContent;
       if (!inputText) continue;
-      const classification = classifyPromptText(inputText);
+      const classification = classifyPromptText(inputText, {}, fsmStateOf(current));
+      if (classification.dropped) continue;
+      if (isAgentToolNotificationText(inputText)) {
+        if (current) {
+          current.parts.push(agentToolAmbientPart({
+            tag: classification.tag,
+            text: inputText,
+            metadata: { wire_source: "user_input" },
+          }));
+          current.ended_at = timestamp ?? current.ended_at;
+          continue;
+        }
+        current = openSystemTurn(step.step_index, inputText, classification.title, timestamp, classification.tag ?? "background-task-completed");
+        continue;
+      }
+      if (classification.promptKind === "system" && current) {
+        // 无 tool-use-id 的系统回调（如 task-notification）吸收进当前活跃轮，绝不另开空系统轮。
+        current.parts.push(buildAbsorbedProtocolPart({
+          adapterPrefix: "antigravity",
+          tag: classification.tag ?? "system_callback",
+          plane: classification.plane ?? "agent_tool",
+          text: inputText,
+          metadata: { route: "process_card", wire_source: "user_input", disposition: classification.disposition },
+        }));
+        current.ended_at = timestamp ?? current.ended_at;
+        continue;
+      }
       if (
         classification.promptKind !== "system"
         && !classification.envelope

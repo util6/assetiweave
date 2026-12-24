@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint, syncChildParentTurnIndices } from "../../../payload-policy.mjs";
 import path from "node:path";
 import { CONTENT_CARD_SCHEMA_VERSION, sha256, sanitizeSessionShortTitle } from "../../lib/protocol.mjs";
 import { expandPath } from "../../lib/paths.mjs";
@@ -218,6 +219,7 @@ export function createT3CodeHost() {
           includeChildren: true,
           originOverride: origin,
           childExternalIdForParent,
+          finalize: false,
         });
       } catch {
         // 单个原生文件瞬时不可读时降级跳过该段，不阻断整条线程解析。
@@ -271,7 +273,7 @@ export function createT3CodeHost() {
       started_at: stitchedTurns[0]?.started_at ?? thread.createdAt ?? null,
       updated_at: stitchedTurns.at(-1)?.ended_at ?? stitchedTurns.at(-1)?.started_at ?? thread.updatedAt ?? null,
       source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath),
-      source_fingerprint: computeVersionToken(thread, resolvedSegments, subagents, dbProjectPath),
+      source_fingerprint: appendPolicyFingerprint(computeVersionToken(thread, resolvedSegments, subagents, dbProjectPath)),
       execution_origin: origin,
       execution_purpose: delegated
         ? JSON.stringify({
@@ -288,7 +290,7 @@ export function createT3CodeHost() {
       user_visible: true,
       turns: stitchedTurns,
     };
-    return [finalizeSessionPayload(session), ...children];
+    return syncChildParentTurnIndices([session, ...children].map((entry) => finalizeSessionPayload(entry)));
   }
 
   function readSession({ sourceLocation = null, sessionId = null, sourceLocator = null } = {}) {
@@ -326,14 +328,14 @@ export function createT3CodeHost() {
         title: thread.title?.trim() || undefined,
         updated_at: thread.updatedAt ?? thread.createdAt ?? new Date().toISOString(),
         source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath),
-        version_token: computeVersionToken(thread, resolvedSegments, subagents, dbProjectPath),
+        version_token: appendPolicyFingerprint(computeVersionToken(thread, resolvedSegments, subagents, dbProjectPath)),
       });
       for (const sub of subagents) {
         descriptors.push({
           external_id: makeT3CodeExternalId(thread.threadId, sub.childId),
           updated_at: new Date(sub.mtimeMs || Date.now()).toISOString(),
           source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath, sub.childId),
-          version_token: sha256(`${CONTENT_CARD_SCHEMA_VERSION}\0${sub.size}\0${sub.mtimeMs}`),
+          version_token: appendPolicyFingerprint(sha256(`${CONTENT_CARD_SCHEMA_VERSION}\0${sub.size}\0${sub.mtimeMs}`)),
         });
       }
     }

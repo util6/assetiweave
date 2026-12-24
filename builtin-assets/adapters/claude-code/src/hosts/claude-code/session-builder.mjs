@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 /**
  * @file Claude Code 父会话与子代理会话组装器
  */
@@ -53,7 +54,7 @@ export function buildSubagentSession(agentFile, parentExternalId) {
     started_at: turns[0]?.started_at ?? null,
     updated_at: turns.at(-1)?.ended_at ?? turns.at(-1)?.started_at ?? null,
     source_locator: agentFile,
-    source_fingerprint: versionToken,
+    source_fingerprint: appendPolicyFingerprint(versionToken),
     user_visible: false,
     execution_origin: "subagent",
     execution_purpose: JSON.stringify(compactObject({
@@ -175,7 +176,7 @@ export function buildParentSessionWithChildren(filePath, options = {}) {
     started_at: turns[0]?.started_at ?? null,
     updated_at: turns.at(-1)?.ended_at ?? turns.at(-1)?.started_at ?? null,
     source_locator: filePath,
-    source_fingerprint: versionToken,
+    source_fingerprint: appendPolicyFingerprint(versionToken),
     user_visible: true,
     execution_origin: options.originOverride ?? "user",
     execution_purpose: null,

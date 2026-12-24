@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { expandPath, isInternalExecutionPath } from "../../lib/paths.mjs";
@@ -113,7 +114,7 @@ export function listSessions(sourceLocation = null, options = {}) {
         external_id: externalId,
         updated_at: updatedAt,
         source_locator: null,
-        version_token: updatedAt,
+        version_token: appendPolicyFingerprint(updatedAt),
       }];
     }
     const files = rolloutFilesForSession(resolvedPath, externalId, sourceLocation);
@@ -123,14 +124,14 @@ export function listSessions(sourceLocation = null, options = {}) {
         external_id: externalId,
         updated_at: updatedAt,
         source_locator: null,
-        version_token: updatedAt,
+        version_token: appendPolicyFingerprint(updatedAt),
       }];
     }
     return [{
       external_id: externalId,
       updated_at: updatedAt,
       source_locator: files.length > 1 ? files[files.length - 1] : resolvedPath,
-      version_token: filesVersionToken(files, row.updated_at),
+      version_token: appendPolicyFingerprint(filesVersionToken(files, row.updated_at)),
     }];
   });
 }

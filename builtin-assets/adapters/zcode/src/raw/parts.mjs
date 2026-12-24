@@ -2,6 +2,7 @@ import { compactJson, compactObject, contentCardMetadata, parseJson, smallMetada
 import { sqliteJson, sqlString } from "../lib/sqlite.mjs";
 import { collectStrings, IGNORED_PART_TYPES, nestedInt, nestedString, toolText } from "./payload-fields.mjs";
 import { formatAmbientToolAction } from "../../payload-policy.mjs";
+import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
 
 export function normalizedPart({
   role,
@@ -37,6 +38,20 @@ export function normalizedPart({
 
 export function normalizeAssistantPart(data, sourceExecutionId = null) {
   const kind = String(data?.type || "text");
+  if (data?.ignored === true) return [];
+  if (data?.synthetic === true && kind === "text") {
+    const syntheticText = typeof data?.text === "string" ? data.text.trim() : "";
+    if (!syntheticText) return [];
+    return [
+      buildAbsorbedProtocolPart({
+        adapterPrefix: "zcode",
+        tag: "synthetic",
+        plane: "agent_tool",
+        text: syntheticText,
+        metadata: { synthetic: true, source: "wire" },
+      }),
+    ];
+  }
   if (IGNORED_PART_TYPES.has(kind)) return [];
   if (kind === "text") {
     const text = data?.text;
@@ -233,9 +248,26 @@ export function loadPartsByMessage(dbPath, sessionId) {
   return grouped;
 }
 
-export function userText(parts) {
+export function userWireFlags(parts) {
+  const list = Array.isArray(parts) ? parts : [];
+  const active = list.filter((part) => part?.data?.ignored !== true);
+  const allIgnored = list.length > 0 && active.length === 0;
+  const synthetic = active.length > 0 && active.every((part) => part?.data?.synthetic === true);
+  return { ignored: allIgnored, synthetic };
+}
+
+export function userSyntheticTexts(parts) {
+  return parts
+    .map((part) => part.data)
+    .filter((part) => part?.ignored !== true && part?.synthetic === true)
+    .filter((part) => part.type === "text" && typeof part.text === "string" && part.text.trim())
+    .map((part) => String(part.text).trim());
+}
+
+export function userText(parts, { includeSynthetic = false } = {}) {
   const texts = parts
     .map((part) => part.data)
+    .filter((part) => part?.ignored !== true && (includeSynthetic || part?.synthetic !== true))
     .filter((part) => part.type === "text" && typeof part.text === "string" && part.text.trim())
     .map((part) => String(part.text).trim());
   return texts.join("\n\n");

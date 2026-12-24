@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { existsSync } from "node:fs";
 import { expandPath, isInternalExecutionPath } from "../../lib/paths.mjs";
 import { normalizeTimestamp, sessionVersionToken } from "../../lib/protocol.mjs";
@@ -238,6 +239,6 @@ export function listSessions(sourceLocation, options = {}) {
       external_id: String(row.id),
       updated_at: normalizeTimestamp(row.updated_at),
       source_locator: dbPath,
-      version_token: sessionVersionToken(row),
+      version_token: appendPolicyFingerprint(sessionVersionToken(row)),
     }));
 }

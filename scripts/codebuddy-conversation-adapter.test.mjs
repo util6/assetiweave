@@ -1552,7 +1552,7 @@ test("CodeBuddy classifies system prompts, strips host envelopes, and keeps suba
     const sessions = readFixtureSessions(mainSessionFile);
     const parent = sessions.find((entry) => entry.external_id === parentSessionId);
     assert.ok(parent);
-    assert.equal(parent.turns.length, 4);
+    assert.equal(parent.turns.length, 3, "缺 tool-use-id 的 task-notification 不得另开空系统轮");
     assert.match(parent.turns[0].user_text, /<div>example<\/div>/);
     assert.equal(parent.turns[0].prompt_kind, undefined);
     assert.equal(parent.turns[1].user_text, "重构同步管线。");
@@ -1561,12 +1561,12 @@ test("CodeBuddy classifies system prompts, strips host envelopes, and keeps suba
       parent.turns[1].parts.some((part) => part.content_card?.kind === "prompt_envelope"),
       "CodeBuddy 形态 A 必须保留 prompt_envelope 折叠卡片",
     );
-    assert.equal(parent.turns[2].prompt_kind, "system");
-    assert.equal(parent.turns[2].prompt_tag, "task-notification");
-    assert.match(parent.turns[2].title ?? "", /Rust Option/);
-    assert.equal(parent.turns[3].user_text, "帮我查 <user_request>示例</user_request> 在哪剥壳");
-    assert.equal(parent.turns[3].prompt_kind, undefined);
-    assert.ok(!parent.turns[3].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
+    assert.ok(parent.turns[1].parts.some((part) => part.content_card?.kind === "codebuddy.ambient"
+      && /Rust Option/.test(part.text ?? "")), "task-notification 必须吸收进当前活跃轮");
+    assert.equal(parent.turns.some((turn) => turn.prompt_kind === "system"), false);
+    assert.equal(parent.turns[2].user_text, "帮我查 <user_request>示例</user_request> 在哪剥壳");
+    assert.equal(parent.turns[2].prompt_kind, undefined);
+    assert.ok(!parent.turns[2].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
 
     const child = sessions.find((entry) => entry.execution_origin === "subagent");
     assert.ok(child);
@@ -1633,7 +1633,7 @@ test("CodeBuddy classifies teammate-message callbacks as system turns with attri
     const sessions = readFixtureSessions(mainSessionFile);
     const parent = sessions.find((entry) => entry.external_id === parentSessionId);
     assert.ok(parent);
-    assert.equal(parent.turns.length, 4);
+    assert.equal(parent.turns.length, 3, "无锚点的 system 生命周期通知必须安全丢弃，不得另开系统/人类轮");
 
     assert.equal(parent.turns[0].prompt_kind, undefined);
 
@@ -1643,11 +1643,12 @@ test("CodeBuddy classifies teammate-message callbacks as system turns with attri
 
     assert.equal(parent.turns[2].prompt_kind, "system");
     assert.equal(parent.turns[2].prompt_tag, "teammate-message");
-    assert.equal(parent.turns[2].title, "impl-t4 completed: T4 contract");
-
-    assert.equal(parent.turns[3].prompt_kind, "system");
-    assert.equal(parent.turns[3].prompt_tag, "teammate-message");
-    assert.equal(parent.turns[3].title, "impl-1: First update");
+    assert.equal(parent.turns[2].title, "impl-1: First update");
+    assert.equal(
+      parent.turns.some((turn) => /impl-t4 completed/.test(String(turn.title ?? ""))),
+      false,
+      "无匹配锚点的 system 生命周期帧不得泄漏为独立轮次",
+    );
 
     const child = sessions.find((entry) => entry.execution_origin === "subagent");
     assert.ok(child);
@@ -2169,6 +2170,281 @@ test("CodeBuddy duplicate sessions without workbuddy.db prefer larger size then 
     assert.equal(descriptors.length, 2);
     assert.equal(descriptors.find((d) => d.external_id === sizeSessionId)?.source_locator, largeFile);
     assert.equal(descriptors.find((d) => d.external_id === mtimeSessionId)?.source_locator, newerSameFile);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy routes teammate-message system/res-* and Bash vs Agent task-notifications across three planes", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-planes-"));
+  try {
+    const parentSessionId = "session-plane-parent";
+    const mainSessionFile = path.join(fixtureRoot, `${parentSessionId}.jsonl`);
+    mkdirSync(path.join(fixtureRoot, parentSessionId, "subagents"), { recursive: true });
+    const userEntry = (id, text, extra = {}) => JSON.stringify({
+      id, sessionId: parentSessionId, timestamp: 1791000000000 + Number(id.replace(/\D/g, "") || 0), type: "message", role: "user",
+      content: [{ type: "input_text", text }], cwd: "/project", ...extra,
+    });
+    const assistantEntry = (id, text) => JSON.stringify({
+      id, sessionId: parentSessionId, timestamp: 1791000000000 + Number(id.replace(/\D/g, "") || 0), type: "message", role: "assistant",
+      content: [{ type: "text", text }], cwd: "/project",
+    });
+    const functionCall = (id, name, callId, args) => JSON.stringify({
+      id, sessionId: parentSessionId, timestamp: 1791000000000 + Number(id.replace(/\D/g, "") || 0), type: "function_call",
+      name, callId, arguments: args, cwd: "/project",
+    });
+
+    writeFileSync(mainSessionFile, [
+      userEntry("u1", "开始并行审计"),
+      assistantEntry("a1", "准备派发"),
+      functionCall("fc1", "Agent", "call_agent_1", { description: "审计模块A", subagent_type: "res-1", prompt: "审计模块A" }),
+      functionCall("fc2", "Bash", "call_bash_1", { command: "echo done" }),
+      userEntry("u2", "<task-notification><tool-use-id>call_bash_1</tool-use-id><summary>Background task completed.</summary></task-notification>"),
+      assistantEntry("a2", "已启动后台任务。"),
+      userEntry("u3", '<teammate-message teammate_id="system" summary="res-1 completed: 审计完成">[Framework Auto-Notification]</teammate-message>'),
+      userEntry("u4", '<teammate-message teammate_id="res-1" summary="审计发现两个问题">报告正文</teammate-message>'),
+      assistantEntry("a3", "主代理总结：审计完成。"),
+    ].join("\n"));
+
+    const sessions = readFixtureSessions(mainSessionFile);
+    const parent = sessions.find((entry) => entry.external_id === parentSessionId);
+    assert.ok(parent, "parent session must exist");
+    assert.equal(parent.turns.length, 2, "only human turn plus completed callback summary turn may remain");
+
+    const parentTurn = parent.turns[0];
+    const anchor = parentTurn.parts.find((part) => part.kind === "subagent");
+    assert.ok(anchor, "Agent dispatch anchor must exist in parent turn");
+    const anchorMeta = JSON.parse(anchor.metadata_json);
+    assert.equal(anchorMeta.status, "completed");
+    assert.match(anchorMeta.report_summary ?? "", /审计发现两个问题/);
+
+    const ambientParts = parentTurn.parts.filter((part) => part.content_card?.kind === "codebuddy.ambient");
+    assert.ok(ambientParts.some((part) => /Background task completed/.test(part.text ?? "")),
+      "Bash task-notification must degrade into ambient process card");
+    assert.ok(ambientParts.some((part) => {
+      try {
+        const meta = JSON.parse(part.metadata_json);
+        return meta.route === "subagent_anchor" && meta.plane === "subagent";
+      } catch {
+        return false;
+      }
+    }), "res-* report communication card must route on Subagent plane");
+
+    const summaryTurn = parent.turns[1];
+    assert.equal(summaryTurn.prompt_kind, "system");
+    assert.equal(summaryTurn.prompt_tag, "subagent-report");
+    assert.equal(summaryTurn.subagent_child_external_id, anchorMeta.child_external_id);
+    assert.ok(summaryTurn.parts.some((part) => /主代理总结：审计完成/.test(part.text ?? "")));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy honours startsNewUserRequest=false, drops skipRun, and backfills Agent anchors from task-notification", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-wire-flags-"));
+  try {
+    const makeHelpers = (parentSessionId) => ({
+      userEntry: (id, text, extra = {}) => JSON.stringify({
+        id, sessionId: parentSessionId, timestamp: 1791000100000 + Number(id.replace(/\D/g, "") || 0), type: "message", role: "user",
+        content: [{ type: "input_text", text }], cwd: "/project", ...extra,
+      }),
+      assistantEntry: (id, text) => JSON.stringify({
+        id, sessionId: parentSessionId, timestamp: 1791000100000 + Number(id.replace(/\D/g, "") || 0), type: "message", role: "assistant",
+        content: [{ type: "text", text }], cwd: "/project",
+      }),
+      functionCall: (id, name, callId, args) => JSON.stringify({
+        id, sessionId: parentSessionId, timestamp: 1791000100000 + Number(id.replace(/\D/g, "") || 0), type: "function_call",
+        name, callId, arguments: args, cwd: "/project",
+      }),
+    });
+
+    const flagsSessionId = "session-wire-flags";
+    const flagsFile = path.join(fixtureRoot, `${flagsSessionId}.jsonl`);
+    const flagsHelpers = makeHelpers(flagsSessionId);
+    writeFileSync(flagsFile, [
+      flagsHelpers.userEntry("u1", "原始问题"),
+      flagsHelpers.userEntry("u2", "续写补充说明", { providerData: { startsNewUserRequest: false } }),
+      flagsHelpers.userEntry("u3", "skip me please", { providerData: { skipRun: true } }),
+      flagsHelpers.assistantEntry("a1", "最终回答。"),
+    ].join("\n"));
+    const flagsSession = readFixtureSession(flagsFile);
+    assert.equal(flagsSession.turns.length, 1, "startsNewUserRequest=false and skipRun must never open new turns");
+    assert.equal(flagsSession.turns[0].user_text, "原始问题");
+    const continuation = flagsSession.turns[0].parts.find((part) => /续写补充说明/.test(part.text ?? ""));
+    assert.ok(continuation, "continuation frame must be absorbed into active turn");
+    assert.equal(JSON.parse(continuation.metadata_json).starts_new_user_request, false);
+    assert.equal(flagsSession.turns[0].parts.some((part) => /skip me please/.test(part.text ?? "")), false);
+
+    const agentSessionId = "session-agent-notification";
+    const agentFile = path.join(fixtureRoot, `${agentSessionId}.jsonl`);
+    const agentHelpers = makeHelpers(agentSessionId);
+    writeFileSync(agentFile, [
+      agentHelpers.userEntry("u1", "派发代理"),
+      agentHelpers.functionCall("fc1", "Agent", "call_agent_2", { description: "审计模块B", subagent_type: "res-2", prompt: "审计模块B" }),
+      agentHelpers.userEntry("u2", "<task-notification><tool-use-id>call_agent_2</tool-use-id><summary>子代理汇报完成</summary></task-notification>"),
+      agentHelpers.assistantEntry("a1", "最终回答汇总。"),
+    ].join("\n"));
+    const agentSession = readFixtureSession(agentFile);
+    assert.equal(agentSession.turns.length, 1, "Agent task-notification must backfill anchor inside active parent turn");
+    const anchor = agentSession.turns[0].parts.find((part) => part.kind === "subagent");
+    assert.ok(anchor);
+    const meta = JSON.parse(anchor.metadata_json);
+    assert.equal(meta.status, "completed");
+    assert.match(meta.report_summary ?? "", /子代理汇报完成/);
+    assert.ok(agentSession.turns[0].parts.some((part) => {
+      try {
+        const body = JSON.parse(part.metadata_json);
+        return body.route === "subagent_anchor" && body.child_external_id === meta.child_external_id;
+      } catch {
+        return false;
+      }
+    }), "communication card must point to the same child_external_id");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy multi-anchor lifecycle updates every pending anchor and unanchored res-* reports never leak as human turns", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-multi-anchor-"));
+  try {
+    const parentSessionId = "session-multi-anchor";
+    const sessionFile = path.join(fixtureRoot, `${parentSessionId}.jsonl`);
+    mkdirSync(path.join(fixtureRoot, parentSessionId, "subagents"), { recursive: true });
+    const userEntry = (id, text, t) => JSON.stringify({
+      id, sessionId: parentSessionId, timestamp: t, type: "message", role: "user",
+      content: [{ type: "input_text", text }], cwd: "/project",
+    });
+    const assistantEntry = (id, text, t) => JSON.stringify({
+      id, sessionId: parentSessionId, timestamp: t, type: "message", role: "assistant",
+      content: [{ type: "text", text }], cwd: "/project",
+    });
+    const functionCall = (id, name, callId, args, t) => JSON.stringify({
+      id, sessionId: parentSessionId, timestamp: t, type: "function_call", name, callId, arguments: args, cwd: "/project",
+    });
+    writeFileSync(sessionFile, [
+      userEntry("u1", "开始并行审计", 1791000000000),
+      assistantEntry("a1", "准备派发", 1791000001000),
+      functionCall("fc1", "Agent", "call_agent_1", { description: "审计模块A", subagent_type: "res-1", prompt: "审计A" }, 1791000002000),
+      functionCall("fc2", "Agent", "call_agent_2", { description: "审计模块B", subagent_type: "res-2", prompt: "审计B" }, 1791000003000),
+      userEntry("u2", '<teammate-message teammate_id="system" summary="all workers completed">[Framework Auto-Notification]</teammate-message>', 1791000004000),
+      userEntry("u3", '<teammate-message teammate_id="res-9" summary="ghost report">ghost report body</teammate-message>', 1791000005000),
+      assistantEntry("a2", "最终汇总。", 1791000006000),
+    ].join("\n"));
+
+    const session = readFixtureSession(sessionFile);
+    assert.equal(session.turns.length, 1, "multi-anchor lifecycle and unanchored report must not split or leak turns");
+    assert.equal(session.turns[0].user_text, "开始并行审计");
+    const anchors = anchorPartsOf(session);
+    assert.equal(anchors.length, 2);
+    for (const anchor of anchors) {
+      const meta = JSON.parse(anchor.metadata_json);
+      assert.equal(meta.status, "completed", "lifecycle with multiple pending anchors must update every anchor");
+      assert.match(meta.report_summary ?? "", /all workers completed/);
+    }
+    const ghostCard = session.turns[0].parts.find((part) => part.content_card?.kind === "codebuddy.ambient"
+      && /ghost report/.test(part.text ?? ""));
+    assert.ok(ghostCard, "unanchored res-* report must degrade into an active-turn communication card");
+    assert.equal(JSON.parse(ghostCard.metadata_json).route, "subagent_anchor");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy safely drops an idle unanchored res-* report and still keeps a trailing unanswered human question", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-idle-report-"));
+  try {
+    const idleSessionId = "session-idle-report";
+    const idleFile = path.join(fixtureRoot, `${idleSessionId}.jsonl`);
+    mkdirSync(path.join(fixtureRoot, idleSessionId, "subagents"), { recursive: true });
+    writeFileSync(idleFile, [
+      JSON.stringify({ id: "ghost", sessionId: idleSessionId, timestamp: 1791000000000, type: "message", role: "user",
+        content: [{ type: "input_text", text: '<teammate-message teammate_id="res-7" summary="stray report">stray body</teammate-message>' }], cwd: "/project" }),
+      JSON.stringify({ id: "u1", sessionId: idleSessionId, timestamp: 1791000001000, type: "message", role: "user",
+        content: [{ type: "input_text", text: "真实问题" }], cwd: "/project" }),
+      JSON.stringify({ id: "a1", sessionId: idleSessionId, timestamp: 1791000002000, type: "message", role: "assistant",
+        content: [{ type: "text", text: "真实回答" }], cwd: "/project" }),
+    ].join("\n"));
+    const idleSession = readFixtureSession(idleFile);
+    assert.equal(idleSession.turns.length, 1);
+    assert.equal(idleSession.turns[0].user_text, "真实问题");
+
+    const trailingSessionId = "session-trailing-question";
+    const trailingFile = path.join(fixtureRoot, `${trailingSessionId}.jsonl`);
+    mkdirSync(path.join(fixtureRoot, trailingSessionId, "subagents"), { recursive: true });
+    writeFileSync(trailingFile, JSON.stringify({
+      id: "u1", sessionId: trailingSessionId, timestamp: 1791000000000, type: "message", role: "user",
+      content: [{ type: "input_text", text: "末尾未回答的人类提问" }], cwd: "/project",
+    }));
+    const trailingSession = readFixtureSession(trailingFile);
+    assert.equal(trailingSession.turns.length, 1, "trailing real unanswered human question must be preserved");
+    assert.equal(trailingSession.turns[0].user_text, "末尾未回答的人类提问");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy absorbs system-reminder-only context without creating an empty system turn or displacing the real question", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-envelope-only-"));
+  try {
+    const sessionId = "session-envelope-only";
+    const sessionFile = path.join(fixtureRoot, `${sessionId}.jsonl`);
+    mkdirSync(path.join(fixtureRoot, sessionId, "subagents"), { recursive: true });
+    const entry = (id, role, text, timestamp) => JSON.stringify({
+      id, sessionId, timestamp, type: "message", role,
+      content: [{ type: role === "user" ? "input_text" : "text", text }], cwd: "/project",
+    });
+    writeFileSync(sessionFile, [
+      entry("u-1", "user", "真实首问", 1791000000000),
+      entry("a-1", "assistant", "首答", 1791000001000),
+      entry("u-ctx", "user", "<system-reminder>mid context only</system-reminder>", 1791000002000),
+      entry("u-2", "user", "第二个问题", 1791000003000),
+      entry("a-2", "assistant", "第二答", 1791000004000),
+    ].join("\n"));
+
+    const session = readFixtureSession(sessionFile);
+    assert.equal(session.turns.length, 2, "context-only system-reminder must not create an empty system turn");
+    assert.equal(session.turns.some((turn) => turn.prompt_kind === "system"), false);
+    assert.equal(session.turns[0].user_text, "真实首问");
+    assert.ok(session.turns[0].parts.some((part) => part.content_card?.kind === "codebuddy.ambient"
+      && /mid context only/.test(part.text ?? "")), "context-only frame must be absorbed into active turn");
+    assert.equal(session.turns[1].user_text, "第二个问题");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("CodeBuddy attaches leading harness frames and keeps pendingSummaryChildId across reasoning before summary turn", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-leading-summary-"));
+  try {
+    const sessionId = "session-leading-summary";
+    const sessionFile = path.join(fixtureRoot, `${sessionId}.jsonl`);
+    mkdirSync(path.join(fixtureRoot, sessionId, "subagents"), { recursive: true });
+    const entry = (id, role, text, timestamp) => JSON.stringify({
+      id, sessionId, timestamp, type: "message", role,
+      content: [{ type: role === "user" ? "input_text" : "text", text }], cwd: "/project",
+    });
+    writeFileSync(sessionFile, [
+      entry("u-lead", "user", "<system-reminder>leading harness frame</system-reminder>", 1791000000000),
+      entry("u-1", "user", "启动审计", 1791000001000),
+      JSON.stringify({
+        id: "fc-1", sessionId, timestamp: 1791000002000, type: "function_call",
+        name: "Agent", callId: "call_agent_x", arguments: { description: "审计X", subagent_type: "res-x", prompt: "审计X" }, cwd: "/project",
+      }),
+      entry("a-1", "assistant", "已派发子代理。", 1791000003000),
+      entry("u-rep", "user", '<teammate-message teammate_id="res-x" summary="审计完成X">报告内容X</teammate-message>', 1791000004000),
+      JSON.stringify({
+        id: "r-1", sessionId, timestamp: 1791000005000, type: "reasoning",
+        summary: [{ type: "summary_text", text: "整理子代理汇报" }], cwd: "/project",
+      }),
+      entry("a-2", "assistant", "最终总结X。", 1791000006000),
+    ].join("\n"));
+
+    const session = readFixtureSession(sessionFile);
+    assert.equal(session.turns.length, 2);
+    assert.ok(session.turns[0].parts.some((p) => p.content_card?.kind === "codebuddy.ambient" && /leading harness frame/.test(p.text ?? "")));
+    assert.equal(session.turns[1].prompt_kind, "system");
+    assert.equal(session.turns[1].prompt_tag, "subagent-report");
+    assert.ok(session.turns[1].parts.some((p) => /最终总结X/.test(p.text ?? "")));
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }

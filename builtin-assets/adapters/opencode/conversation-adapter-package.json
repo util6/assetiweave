@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.opencode-session",
   "name": "OpenCode Session Parser",
-  "version": "1.7.10",
+  "version": "1.9.1",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,14 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.9.1",
+      "date": "2026-12-25",
+      "notes": [
+        "Migrate to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, explicit final answer markers, and data-driven turn-continuation merge engine with payload policy v15 fingerprint linkage (#525, #526, #527, #528, #530).",
+        "Resolve #530 dual-axis code-review findings: prevent mixed synthetic user parts from swallowing human prompts, match OMO subagent callbacks by anchor identity before fallback, preserve zero-output interrupted turns before continuation merge, sync child parent_turn_index, converge shared protocol runtime helpers, harden lexer/ReDoS guards, and keep historical release checksums immutable."
+      ]
+    },
     {
       "version": "1.7.10",
       "date": "2026-12-20",

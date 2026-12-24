@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.10.1",
+      "channel": "stable",
+      "released_at": "2026-12-25T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.10.1-universal.zip",
+      "artifact_size": 343245,
+      "artifact_sha256": "faf8fef16c00c8955cb22e66de1edd3bd8f660f637c9d2bc05d93250dcb7cd3b",
+      "changelog_markdown": "## 1.10.1\n\n- Migrate to shared protocol-frames engine, declarative protocol profile, three-plane wire routing, and data-driven turn-continuation merge engine with payload policy v15 fingerprint linkage (#525, #526, #527, #528, #530).\n- Resolve #530 dual-axis code-review findings: fix T3 Code pipeline ordering so continuation merge runs after alignment, preserve leading harness context and pendingSummaryChildId across reasoning/tool events, sync child parent_turn_index, converge shared protocol runtime helpers, harden lexer/ReDoS guards, and keep historical release checksums immutable.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
       "version": "1.8.9",
       "channel": "stable",
       "released_at": "2026-12-20T00:00:00Z",

@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { existsSync } from "node:fs";
 import { expandPath, isInternalExecutionPath } from "../../lib/paths.mjs";
 import {
@@ -53,7 +54,7 @@ export function childSessionEntry(childRow, childTurns, dbPath, parentExternalId
       started_at: normalizeTimestamp(turns[0]?.started_at) ?? null,
       updated_at: normalizeTimestamp(turns.at(-1)?.ended_at ?? turns.at(-1)?.started_at ?? childRow.updated_at),
       source_locator: dbPath,
-      source_fingerprint: sessionVersionToken(childRow),
+      source_fingerprint: appendPolicyFingerprint(sessionVersionToken(childRow)),
       user_visible: false,
       execution_origin: "subagent",
       execution_purpose: null,
@@ -111,7 +112,7 @@ export function buildSessionBundles(rootRows, context, dbPath, excludeIds = new 
       started_at: normalizeTimestamp(parentTurns[0]?.started_at) ?? null,
       updated_at: normalizeTimestamp(parentTurns.at(-1)?.ended_at ?? parentTurns.at(-1)?.started_at ?? row.updated_at),
       source_locator: dbPath,
-      source_fingerprint: sessionVersionToken(row),
+      source_fingerprint: appendPolicyFingerprint(sessionVersionToken(row)),
       user_visible: true,
       execution_origin: "opencode",
       execution_purpose: null,

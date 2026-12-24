@@ -1,6 +1,7 @@
 import { normalizeSessionPayload } from "../../payload-policy.mjs";
 import { parseJsonValue } from "./json-text.mjs";
 import { metadata } from "./protocol.mjs";
+import { hasSubstantiveTurnOutput } from "../domain/protocol-runtime.mjs";
 
 /** 单条 Part 节点的文本最大字符数上限 (96KB)，超长则触发截断规则 */
 export const MAX_PART_TEXT_CHARS = 96 * 1024;
@@ -13,6 +14,9 @@ export const MAX_COMPACTED_TOOL_TEXT_CHARS = 24 * 1024;
 
 /** 为标准 Part 节点预留的最少保证文本字符数 (96KB) */
 export const MIN_STANDARD_SESSION_TEXT_CHARS = 96 * 1024;
+
+/** 每条最终回答的独立保底字符配额：不与 reasoning / prompt_envelope 争抢，绝不截断为 ""。 */
+export const MIN_ANSWER_CHARS = 2048;
 
 /** 在压缩终端输出日志时，头部与尾部各自保留的完整行数 */
 export const BROWSE_OUTPUT_EDGE_LINES = 24;
@@ -109,43 +113,86 @@ export function contentCardType(part) {
 }
 
 /**
- * 判断 Part 节点是否为高优先级浏览节点 (例如助手回答 answer、生成的代码块 code 或计划卡片 plan)
+ * 三层文本预算优先级：
+ *   answer    最终回答层（独立保底配额，不与 reasoning / prompt_envelope 争抢）
+ *   secondary 计划 / 代码 / 思考层（reasoning 与 prompt_envelope 明确降出回答层）
+ *   standard  标准工具输出层
  * @param {object} part - Part 节点
- * @returns {boolean} 是否为高优先级
+ * @returns {"answer"|"secondary"|"standard"}
  */
-export function isHighPriorityBrowsePart(part) {
+export function budgetTier(part) {
+  const metadataValue = parseJsonValue(part?.metadata_json) ?? {};
+  if (metadataValue.is_final_answer === true) return "answer";
   const type = contentCardType(part);
-  return part.role === "assistant"
-    || type === "answer"
-    || type === "code"
-    || type === "plan"
-    || part?.content_card?.semantic_role === "plan";
+  const semanticRole = part?.content_card?.semantic_role
+    ?? metadataValue?.content_card?.semantic_role
+    ?? null;
+  const cardKind = part?.content_card?.kind ?? metadataValue?.content_card?.kind ?? "";
+  if (semanticRole === "reasoning" || type === "reasoning" || metadataValue.type === "reasoning") {
+    return "secondary";
+  }
+  if (cardKind === "prompt_envelope" || metadataValue.prompt_envelope === true || type === "prompt_envelope") {
+    return "secondary";
+  }
+  if (semanticRole === "plan" || type === "plan" || type === "code") return "secondary";
+  if (cardKind.endsWith(".answer")) return "answer";
+  if (part?.role === "assistant" && (type === "answer" || (part.kind === "text" && !part.content_card && !type))) {
+    return "answer";
+  }
+  return "standard";
 }
 
 /**
- * 【智能文本配额分配器】：计算 Session 内高优先级 Part (AI回答) 与标准 Part (工具输出) 的可分配字符配额
- * @param {object} session - Session 目标对象
- * @returns {{ highPriority: number, standard: number }} 算好的配额字典对象
+ * 判断 Part 节点是否为最高优先级最终回答节点。
+ * @param {object} part - Part 节点
+ * @returns {boolean}
  */
-export function highPriorityTextBudget(session) {
-  let highPriorityTotal = 0;
-  let standardTotal = 0;
-  for (const turn of session.turns) {
-    for (const part of turn.parts) {
-      if (typeof part.text !== "string" || !part.text) continue;
-      if (isHighPriorityBrowsePart(part)) {
-        highPriorityTotal += Math.min(MAX_PART_TEXT_CHARS, part.text.length);
-      } else {
-        standardTotal += Math.min(MAX_PART_TEXT_CHARS, part.text.length);
-      }
-    }
+export function isHighPriorityBrowsePart(part) {
+  return budgetTier(part) === "answer";
+}
+
+function assignAnswerBudgets(entries) {
+  const answers = entries.filter((entry) => entry.tier === "answer");
+  if (answers.length === 0) return 0;
+  const floorCap = Math.min(MIN_ANSWER_CHARS, Math.max(1, Math.floor(MAX_SESSION_TEXT_CHARS / answers.length)));
+  let reserved = 0;
+  for (const entry of answers) {
+    entry.budget = Math.min(entry.length, floorCap);
+    reserved += entry.budget;
   }
-  const standardFloor = Math.min(standardTotal, MIN_STANDARD_SESSION_TEXT_CHARS, MAX_SESSION_TEXT_CHARS);
-  const highPriorityBudget = Math.min(highPriorityTotal, MAX_SESSION_TEXT_CHARS - standardFloor);
-  return {
-    highPriority: highPriorityBudget,
-    standard: Math.min(standardTotal, MAX_SESSION_TEXT_CHARS - highPriorityBudget),
-  };
+  return reserved;
+}
+
+function allocateBudget(entries) {
+  const answerReserved = assignAnswerBudgets(entries);
+  let remaining = Math.max(0, MAX_SESSION_TEXT_CHARS - answerReserved);
+  const standardTotal = entries
+    .filter((entry) => entry.tier === "standard")
+    .reduce((sum, entry) => sum + Math.min(MAX_PART_TEXT_CHARS, entry.length), 0);
+  const standardReserve = Math.min(standardTotal, MIN_STANDARD_SESSION_TEXT_CHARS, remaining);
+  remaining -= standardReserve;
+  // 回答层额外配额优先于计划/思考层。
+  for (const entry of entries) {
+    if (entry.tier !== "answer") continue;
+    const cap = Math.min(MAX_PART_TEXT_CHARS, entry.length);
+    const extra = Math.min(Math.max(0, cap - entry.budget), remaining);
+    entry.budget += extra;
+    remaining -= extra;
+  }
+  let standardRemaining = standardReserve;
+  for (const entry of entries) {
+    if (entry.tier !== "standard") continue;
+    const cap = Math.min(MAX_PART_TEXT_CHARS, entry.length);
+    entry.budget = Math.min(cap, standardRemaining);
+    standardRemaining -= entry.budget;
+  }
+  let secondaryRemaining = remaining;
+  for (const entry of entries) {
+    if (entry.tier !== "secondary") continue;
+    const cap = Math.min(MAX_PART_TEXT_CHARS, entry.length);
+    entry.budget = Math.min(cap, secondaryRemaining);
+    secondaryRemaining -= entry.budget;
+  }
 }
 
 /**
@@ -250,27 +297,22 @@ export function compactLowSignalToolOutput(session) {
  */
 export function applyTextBudgets(session) {
   compactLowSignalToolOutput(session);
-  const budgets = highPriorityTextBudget(session);
-  let highPriorityRemaining = budgets.highPriority;
-  let standardRemaining = budgets.standard;
+  const entries = [];
   for (const turn of session.turns) {
     for (const part of turn.parts) {
       if (typeof part.text !== "string" || !part.text) continue;
       if (part.content_card?.renderer === "diff") continue;
-      const original = part.text;
-      const highPriority = isHighPriorityBrowsePart(part);
-      const available = highPriority ? highPriorityRemaining : standardRemaining;
-      const maxChars = Math.max(0, Math.min(MAX_PART_TEXT_CHARS, available));
-      const truncated = truncateText(original, maxChars);
-      part.text = truncated.text;
-      if (highPriority) {
-        highPriorityRemaining = Math.max(0, highPriorityRemaining - part.text.length);
-      } else {
-        standardRemaining = Math.max(0, standardRemaining - part.text.length);
-      }
-      if (truncated.truncated || original.length !== part.text.length) {
-        markPartTruncated(part, truncated.originalChars, maxChars);
-      }
+      entries.push({ part, tier: budgetTier(part), length: part.text.length, budget: 0 });
+    }
+  }
+  allocateBudget(entries);
+  for (const entry of entries) {
+    const original = entry.part.text;
+    const maxChars = Math.max(0, Math.min(MAX_PART_TEXT_CHARS, entry.budget));
+    const truncated = truncateText(original, maxChars);
+    entry.part.text = truncated.text;
+    if (truncated.truncated || original.length !== entry.part.text.length) {
+      markPartTruncated(entry.part, truncated.originalChars, maxChars);
     }
   }
   return normalizeSessionPayload(session);
@@ -284,12 +326,11 @@ export function resolvePrompt(...candidates) {
 }
 
 export function displayTurns(turns) {
-  // 宿主注入的上下文行（如 "Repository context only"）没有内容事实，若后面还有
-  // 真实提问轮次就不能占一个物理轮次号；但最后一轮即使是尚未回答的提问也要保留，
-  // 否则 "1 次人类提问 = 1 个 Turn" 和占位子会话都会丢。
-  const lastIndex = turns.length - 1;
+  // 合并前保留全部非空人类轮次（含 0 输出中断轮），由 mergeInterruptedTurns
+  // 折叠后再通过 pruneEmptyTurns 统一清理未被合并的空轮与空系统轮。
   return turns
-    .filter((turn, index) => (Array.isArray(turn.parts) && turn.parts.length > 0) || index === lastIndex)
+    .filter((turn) => hasSubstantiveTurnOutput(turn)
+      || (turn?.prompt_kind !== "system" && Boolean(String(turn?.user_text ?? turn?.prompt ?? "").trim())))
     .map((turn, index) => ({
       ...turn,
       turn_index: index,

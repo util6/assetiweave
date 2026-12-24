@@ -10,6 +10,7 @@ import shellProjector from "./shell-projector.cjs";
 import { emit, emitProgress, fail } from "./src/lib/protocol.mjs";
 import { expandPath } from "./src/lib/paths.mjs";
 import { finalizeStructuredContentCards } from "./src/domain/content-cards.mjs";
+import { syncChildParentTurnIndices } from "./payload-policy.mjs";
 import { createOpencodeHost } from "./src/hosts/opencode/opencode-host.mjs";
 import { collectOpencodeDataDbs } from "./src/hosts/t3code/instances.mjs";
 import {
@@ -148,18 +149,21 @@ try {
     } else {
       sessions = readNativeSessions({ sessionId, excludeIds: claimedNativeIds() });
     }
-    for (let i = 0; i < sessions.length; i += 1) {
-      const session = sessions[i];
+    const finalizedSessions = syncChildParentTurnIndices(
+      sessions.map((session) => finalizeStructuredContentCards(session)),
+    );
+    for (let i = 0; i < finalizedSessions.length; i += 1) {
+      const session = finalizedSessions[i];
       emitProgress({
         stage: "reading",
         operation: "read_session",
         current: i + 1,
-        total: sessions.length,
+        total: finalizedSessions.length,
         path: session.external_id,
       });
-      emit("item", { item: { kind: "session", session: finalizeStructuredContentCards(session) } });
+      emit("item", { item: { kind: "session", session } });
     }
-    emit("complete", { item: { session_count: sessions.length } });
+    emit("complete", { item: { session_count: finalizedSessions.length } });
   } else {
     fail(`unsupported method: ${input.method}`);
   }

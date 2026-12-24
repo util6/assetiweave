@@ -2665,18 +2665,18 @@ test("Antigravity classifies system prompts, strips host envelopes, and keeps su
     const transcriptPath = path.join(brainDir, mainId, ".system_generated", "logs", "transcript_full.jsonl");
     const { session } = runFixtureAdapter({ method: "read_session", source: { location: transcriptPath }, params: {} });
     assert.ok(session);
-    assert.equal(session.turns.length, 4);
+    assert.equal(session.turns.length, 3, "无实质回答的系统回调不得占独立空系统轮");
     assert.match(session.turns[0].user_text, /<div>example<\/div>/);
     assert.equal(session.turns[0].prompt_kind, undefined);
     assert.equal(session.turns[1].user_text, "重构同步管线。");
     assert.equal(session.turns[1].prompt_kind, undefined);
     assert.ok(session.turns[1].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
-    assert.equal(session.turns[2].prompt_kind, "system");
-    assert.equal(session.turns[2].prompt_tag, "task-notification");
-    assert.match(session.turns[2].title ?? "", /Rust Vec/);
-    assert.equal(session.turns[3].user_text, "帮我查 <user_request>示例</user_request> 在哪剥壳");
-    assert.equal(session.turns[3].prompt_kind, undefined);
-    assert.ok(!session.turns[3].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
+    assert.ok(session.turns[1].parts.some((part) => part.content_card?.kind === "antigravity.ambient"
+      && /Rust Vec/.test(part.text ?? "")), "task-notification 必须吸收进当前活跃轮");
+    assert.equal(session.turns.some((turn) => turn.prompt_kind === "system"), false);
+    assert.equal(session.turns[2].user_text, "帮我查 <user_request>示例</user_request> 在哪剥壳");
+    assert.equal(session.turns[2].prompt_kind, undefined);
+    assert.ok(!session.turns[2].parts.some((part) => part.content_card?.kind === "prompt_envelope"));
 
     const parent2 = "14000000-0000-4000-8000-000000000003";
     const child2 = "14000000-0000-4000-8000-000000000004";
@@ -3289,6 +3289,153 @@ test("Antigravity SQLite .db parser decodes step_type 15 thinking and step_type 
     assert.ok(parts.some((p) => p.content_card?.kind === "antigravity.file-change" && p.text.includes("+export const db = 1;")));
     assert.equal(parts.some((p) => /mcp_t3-code_read_issue|\{"issue":1\}/.test(String(p.text ?? ""))), false);
     assert.ok(parts.some((p) => p.status === "error" && String(p.text ?? "").includes("file does not exist")));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Antigravity routes Background task completed through Agent Tool plane and drops independent notices", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-background-"));
+  try {
+    const brainDir = path.join(fixtureRoot, "brain");
+    const mainId = "15000000-0000-4000-8000-000000000001";
+    writeConversation(brainDir, mainId, {
+      steps: [
+        userStep(0, "启动后台任务"),
+        step(1, "MODEL", "PLANNER_RESPONSE", { content: "开始处理。" }),
+        step(2, "SYSTEM", "SYSTEM_MESSAGE", { content: "Background task completed." }),
+        step(3, "MODEL", "PLANNER_RESPONSE", { content: "后台任务已完成处理。" }),
+      ],
+    });
+    const transcriptPath = path.join(brainDir, mainId, ".system_generated", "logs", "transcript_full.jsonl");
+    const { session } = runFixtureAdapter({ method: "read_session", source: { location: transcriptPath }, params: {} });
+    assert.ok(session);
+    assert.equal(session.turns.length, 1, "agent tool callback must be absorbed into active turn");
+    const ambient = session.turns[0].parts.find((part) => /Background task completed/.test(part.text ?? ""));
+    assert.ok(ambient, "background task notice must degrade into folded process card");
+    assert.ok(ambient.content_card?.kind === "antigravity.ambient" || ambient.content_card?.semantic_role === "ambient");
+    assert.ok(session.turns[0].parts.some((part) => /后台任务已完成处理/.test(part.text ?? "")));
+
+    const standaloneId = "15000000-0000-4000-8000-000000000002";
+    writeConversation(brainDir, standaloneId, {
+      steps: [
+        step(0, "SYSTEM", "SYSTEM_MESSAGE", { content: "Background task completed." }),
+        step(1, "USER_EXPLICIT", "USER_INPUT", { content: "<USER_REQUEST>直接提问</USER_REQUEST>" }),
+        step(2, "MODEL", "PLANNER_RESPONSE", { content: "直接回答。" }),
+      ],
+    });
+    const standalonePath = path.join(brainDir, standaloneId, ".system_generated", "logs", "transcript_full.jsonl");
+    const standalone = runFixtureAdapter({ method: "read_session", source: { location: standalonePath }, params: {} }).session;
+    assert.ok(standalone);
+    assert.equal(standalone.turns.length, 1, "independent 0-answer background frame must be dropped");
+    assert.equal(standalone.turns[0].user_text, "直接提问");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Antigravity text budgets keep later final answers non-empty under huge prior reasoning and prompt envelopes", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-answer-floor-"));
+  try {
+    const brainDir = path.join(fixtureRoot, "brain");
+    const mainId = "16000000-0000-4000-8000-000000000001";
+    const hugeThinking = "思考".repeat(100000);
+    writeConversation(brainDir, mainId, {
+      steps: [
+        userStep(0, `<system-reminder>${"context ".repeat(30000)}</system-reminder>\n\n第一个问题`),
+        step(1, "MODEL", "PLANNER_RESPONSE", { content: "", thinking: hugeThinking }),
+        step(2, "MODEL", "PLANNER_RESPONSE", { content: "", thinking: hugeThinking }),
+        step(3, "MODEL", "PLANNER_RESPONSE", { content: "", thinking: hugeThinking }),
+        userStep(4, "第二个问题"),
+        step(5, "MODEL", "PLANNER_RESPONSE", { content: "这是后续轮次的最终回答，必须保底非空。" }),
+      ],
+    });
+    const transcriptPath = path.join(brainDir, mainId, ".system_generated", "logs", "transcript_full.jsonl");
+    const { session } = runFixtureAdapter({ method: "read_session", source: { location: transcriptPath }, params: {} });
+    assert.ok(session);
+    assert.equal(session.turns.length, 2);
+    const finalAnswer = session.turns[1].parts.find(
+      (part) => part.role === "assistant" && part.kind === "text" && part.content_card?.kind === "antigravity.answer",
+    );
+    assert.ok(finalAnswer, "later answer part must exist");
+    assert.match(finalAnswer.text, /后续轮次的最终回答，必须保底非空/);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Antigravity absorbs mid-stream SYSTEM_MESSAGE and CONTEXT_SUMMARY into the active turn without empty system turns", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-mid-system-"));
+  try {
+    const brainDir = path.join(fixtureRoot, "brain");
+    const mainId = "17000000-0000-4000-8000-000000000001";
+    writeConversation(brainDir, mainId, {
+      steps: [
+        userStep(0, "第一个问题"),
+        step(1, "MODEL", "PLANNER_RESPONSE", { content: "第一个回答" }),
+        step(2, "SYSTEM", "SYSTEM_MESSAGE", { content: "<system_message>internal mid context</system_message>" }),
+        step(3, "SYSTEM", "CONTEXT_SUMMARY", { content: "<context_summary>summary mid context</context_summary>" }),
+        userStep(4, "第二个问题"),
+        step(5, "MODEL", "PLANNER_RESPONSE", { content: "第二个回答" }),
+      ],
+    });
+    const transcriptPath = path.join(brainDir, mainId, ".system_generated", "logs", "transcript_full.jsonl");
+    const { session } = runFixtureAdapter({ method: "read_session", source: { location: transcriptPath }, params: {} });
+    assert.ok(session);
+    assert.equal(session.turns.length, 2, "mid-stream system context must not open empty system turns");
+    assert.equal(session.turns.some((turn) => turn.prompt_kind === "system"), false);
+    const first = session.turns[0];
+    assert.ok(first.parts.some((part) => /internal mid context/.test(part.text ?? "")),
+      "SYSTEM_MESSAGE must be absorbed into active turn");
+    assert.ok(first.parts.some((part) => /summary mid context/.test(part.text ?? "")),
+      "CONTEXT_SUMMARY must be absorbed into active turn");
+    assert.ok(first.parts.some((part) => part.role === "assistant" && /第一个回答/.test(part.text ?? "")));
+    assert.equal(session.turns[1].user_text, "第二个问题");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Antigravity drops an unanswered idle system preamble and keeps the following real human turn", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-idle-system-"));
+  try {
+    const brainDir = path.join(fixtureRoot, "brain");
+    const mainId = "17000000-0000-4000-8000-000000000002";
+    writeConversation(brainDir, mainId, {
+      steps: [
+        step(0, "SYSTEM", "SYSTEM_MESSAGE", { content: "idle context only" }),
+        userStep(1, "真实人类问题"),
+        step(2, "MODEL", "PLANNER_RESPONSE", { content: "真实回答" }),
+      ],
+    });
+    const transcriptPath = path.join(brainDir, mainId, ".system_generated", "logs", "transcript_full.jsonl");
+    const { session } = runFixtureAdapter({ method: "read_session", source: { location: transcriptPath }, params: {} });
+    assert.ok(session);
+    assert.equal(session.turns.length, 1);
+    assert.equal(session.turns[0].user_text, "真实人类问题");
+    assert.equal(session.turns.some((turn) => turn.prompt_kind === "system"), false);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Antigravity retains standalone Background task completed turn when it triggers a substantive answer", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-bg-answer-"));
+  try {
+    const brainDir = path.join(fixtureRoot, "brain");
+    const mainId = "17000000-0000-4000-8000-000000000003";
+    writeConversation(brainDir, mainId, {
+      steps: [
+        step(0, "SYSTEM", "SYSTEM_MESSAGE", { content: "Background task completed." }),
+        step(1, "MODEL", "PLANNER_RESPONSE", { content: "后台任务已完成，总结如下。" }),
+      ],
+    });
+    const transcriptPath = path.join(brainDir, mainId, ".system_generated", "logs", "transcript_full.jsonl");
+    const { session } = runFixtureAdapter({ method: "read_session", source: { location: transcriptPath }, params: {} });
+    assert.ok(session);
+    assert.equal(session.turns.length, 1);
+    assert.equal(session.turns[0].prompt_kind, "system");
+    assert.ok(session.turns[0].parts.some((part) => /后台任务已完成，总结如下/.test(part.text ?? "")));
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }

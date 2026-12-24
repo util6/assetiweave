@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint, syncChildParentTurnIndices } from "../../../payload-policy.mjs";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { expandPath, isInternalExecutionPath } from "../../lib/paths.mjs";
@@ -35,6 +36,7 @@ export function buildSessionsFromFile(filePath, {
   originOverride = null,
   mainExternalId = null,
   childExternalIdForParent = null,
+  finalize = true,
 } = {}) {
   if (isInternalExecutionPath(filePath)) return [];
   const { text, versionToken } = readStableFile(filePath);
@@ -89,7 +91,7 @@ export function buildSessionsFromFile(filePath, {
     started_at: parsed.turns[0]?.started_at ?? null,
     updated_at: parsed.turns.at(-1)?.ended_at ?? parsed.turns.at(-1)?.started_at ?? null,
     source_locator: filePath,
-    source_fingerprint: versionToken,
+    source_fingerprint: appendPolicyFingerprint(versionToken),
     execution_origin: origin,
     execution_purpose: isChild
       ? subagentPurpose({ parentExternalId: parentId, agentRole: null, spawnAnchor: null })
@@ -106,13 +108,17 @@ export function buildSessionsFromFile(filePath, {
         includeChildren: false,
         dbTitles,
         childExternalIdForParent,
+        finalize: false,
       })) {
         if (!children.some((entry) => entry.external_id === child.external_id)) children.push(child);
       }
     }
     linkChildrenToAnchors(session.turns, children);
   }
-  return [session, ...children].map((entry) => finalizeSessionPayload(entry));
+  const bundle = [session, ...children];
+  return finalize
+    ? syncChildParentTurnIndices(bundle.map((entry) => finalizeSessionPayload(entry)))
+    : bundle;
 }
 
 export function readSession({ sourceLocation = null, sessionId = null, sourceLocator = null } = {}) {

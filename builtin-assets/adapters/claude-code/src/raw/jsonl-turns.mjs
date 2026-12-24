@@ -1,5 +1,5 @@
 /**
- * @file Claude Code JSONL 事件流解析（轮次切分与内联子代理捕获）
+ * @file Claude Code JSONL 事件流解析（轮次切分、Wire 路由与内联子代理捕获）
  */
 import { stringField } from "../lib/json.mjs";
 import { sanitizeSessionShortTitle } from "../lib/text.mjs";
@@ -10,6 +10,13 @@ import {
   updateSubagentAnchor,
 } from "../domain/subagents.mjs";
 import {
+  classifyPromptText,
+  hasSubstantiveTurnOutput,
+  promptEnvelopePart,
+} from "../domain/protocol-runtime.mjs";
+import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
+import { turnHasAnswer } from "../../payload-policy.mjs";
+import {
   contentItemsOfType,
   eventPayload,
   extractText,
@@ -18,23 +25,54 @@ import {
   realUserText,
   roleOf,
   toolText,
+  wireFlagsFromRecord,
 } from "./payload-fields.mjs";
 import { assistantMessageParts, toolPart, toolResultPart } from "./tool-parts.mjs";
 import { accumulateTurnUsage, FALLBACK_USAGE_MODEL } from "./turn-usage.mjs";
-import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
+
+function innerTagText(text, tag) {
+  const match = String(text ?? "").match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"));
+  return match ? match[1].trim() : null;
+}
+
+function notificationSummary(text) {
+  return innerTagText(text, "summary") ?? innerTagText(text, "result") ?? String(text ?? "").trim();
+}
+
+function parseAnchorMetadata(part) {
+  try {
+    const parsed = JSON.parse(part?.metadata_json ?? "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function findAnchor(toolCalls, pendingAnchors, teammateId) {
+  const candidates = [];
+  for (const call of toolCalls.values()) {
+    if (call?.anchor) candidates.push(call.anchor);
+  }
+  for (const anchor of pendingAnchors.values()) {
+    if (anchor && !candidates.includes(anchor)) candidates.push(anchor);
+  }
+  if (!teammateId) return candidates[0] ?? null;
+  return candidates.find((anchor) => {
+    const metadata = parseAnchorMetadata(anchor);
+    const childId = String(metadata.child_external_id ?? "");
+    return childId === teammateId
+      || childId.endsWith(`:${teammateId}`)
+      || metadata.spawn_anchor === teammateId;
+  }) ?? null;
+}
 
 /**
  * 解析一段会话事件流为交互轮次。
  *
- * 与 ADR-0022 之前的实现相比：派发子代理不再切分轮次，也不再生成
- * `continuation` 续接伪轮次；Agent/Task 工具调用处只落一个锚点 Part，
- * 主代理在子代理返回后的所有动作都留在同一个父轮次里。
- * @param {string} text - 事件流行文本
- * @param {object} [options]
- * @param {string|null} [options.parentExternalId] - 父会话 external_id（用于锚点 id）
- * @param {Map<string, object>} [options.subagentMetaByToolUseId] - toolUseId → 子代理元数据
- * @param {string[]} [options.inlineAgentIds] - 内联子代理流标识（按出现顺序）
- * @returns {{turns: object[], projectPath: string|null, sidechain: Map<string, object>}}
+ * Wire-First：顶层 `origin.kind` / `turnOrigin` / `promptSource` / `isMeta` /
+ * `isSynthetic` / `isCompactSummary` 与协议帧标签统一交给共享协议帧引擎分类；
+ * 本地命令噪声 Drop，`[Request interrupted by user]` 吸收进当前活跃轮，
+ * `<task-notification>` / `<subagent_notification>` 按来源路由到子代理锚点或 Agent Tool 过程卡片。
  */
 export function parseJsonl(text, options = {}) {
   const parentExternalId = options.parentExternalId ?? null;
@@ -47,7 +85,94 @@ export function parseJsonl(text, options = {}) {
   let pendingSubagentCallId = null;
   let pendingInlineAnchor = null;
   const pendingAnchors = new Map();
+  const toolCalls = new Map();
   const sidechain = new Map();
+  const pendingLeadingParts = [];
+  const fsmStateOf = (turn) => (!turn ? "idle" : (turnHasAnswer(turn) ? "active_answered" : "active_unanswered"));
+
+  const buildContextPart = (classification, userText, wire, metadata = {}) => buildAbsorbedProtocolPart({
+    adapterPrefix: "claude-code",
+    tag: classification.tag ?? "wire-context",
+    plane: classification.plane ?? "harness",
+    text: userText,
+    metadata: {
+      disposition: classification.disposition,
+      ...(wire.isMeta ? { isMeta: true } : {}),
+      ...(wire.isSynthetic ? { isSynthetic: true } : {}),
+      ...(wire.isCompactSummary ? { isCompactSummary: true } : {}),
+      ...(wire.origin?.kind ? { origin_kind: wire.origin.kind } : {}),
+      ...(wire.turnOrigin ? { turn_origin: wire.turnOrigin } : {}),
+      ...(wire.promptSource ? { prompt_source: wire.promptSource } : {}),
+      ...metadata,
+    },
+  });
+
+  const handleNotificationFrame = (classification, rawText, timestamp) => {
+    if (classification.tag === "subagent_notification") {
+      const teammateId = classification.attrs?.teammate_id ?? null;
+      const anchor = findAnchor(toolCalls, pendingAnchors, teammateId);
+      if (anchor) {
+        updateSubagentAnchor(anchor, {
+          status: "completed",
+          report_summary: summarizeReport(notificationSummary(rawText)),
+        });
+        if (current) current.ended_at = timestamp;
+        return true;
+      }
+      if (!current) return false;
+      current.parts.push(buildAbsorbedProtocolPart({
+        adapterPrefix: "claude-code",
+        tag: "subagent_notification",
+        plane: "subagent",
+        text: rawText,
+        metadata: {
+          route: "subagent_anchor",
+          ...(teammateId ? { teammate_id: teammateId } : {}),
+        },
+      }));
+      current.ended_at = timestamp;
+      return true;
+    }
+    const toolUseId = innerTagText(rawText, "tool-use-id");
+    if (!toolUseId) {
+      if (!current) return false;
+      current.parts.push(buildAbsorbedProtocolPart({
+        adapterPrefix: "claude-code",
+        tag: classification.tag ?? "task-notification",
+        plane: "agent_tool",
+        text: notificationSummary(rawText),
+        metadata: { route: "process_card", missing_tool_use_id: true },
+      }));
+      current.ended_at = timestamp;
+      return true;
+    }
+    const call = toolCalls.get(toolUseId);
+    if (call && (call.name === "Agent" || call.name === "Task")) {
+      const anchor = call.anchor ?? pendingAnchors.get(toolUseId);
+      if (anchor) {
+        updateSubagentAnchor(anchor, {
+          status: "completed",
+          report_summary: summarizeReport(notificationSummary(rawText)),
+        });
+      }
+      if (current) current.ended_at = timestamp;
+      return true;
+    }
+    if (current) {
+      current.parts.push(buildAbsorbedProtocolPart({
+        adapterPrefix: "claude-code",
+        tag: "task-notification",
+        plane: "agent_tool",
+        text: notificationSummary(rawText),
+        metadata: {
+          tool_use_id: toolUseId,
+          ...(call?.name ? { tool_name: call.name } : {}),
+        },
+      }));
+      current.ended_at = timestamp;
+    }
+    return true;
+  };
 
   for (const line of String(text ?? "").split(/\r?\n/)) {
     if (!line.trim()) continue;
@@ -86,11 +211,59 @@ export function parseJsonl(text, options = {}) {
     }
     if (value?.isSidechain === true && !ignoreSidechain) continue;
 
-    // 1. 真实人类提问或系统触发 = 轮次边界
+    // 1. 真实人类提问 / 协议帧（Wire 优先；但携带 isSynthetic/isMeta 的通知帧仍先解析 tool-use-id 回填锚点）
     if (userText) {
-      if (current && (current.parts.length > 0 || current.prompt_kind === "system")) turns.push(current);
-      const classification = classifyPromptText(userText);
+      const wire = wireFlagsFromRecord(value);
+      const fsmState = fsmStateOf(current);
+      const classification = classifyPromptText(userText, wire, fsmState);
+      if (classification.dropped) continue;
+      const notificationCandidate = (classification.tag === "task-notification" || classification.tag === "subagent_notification")
+        ? classification
+        : (/<(?:task-notification|subagent_notification)\b/i.test(userText)
+          ? classifyPromptText(userText, {}, fsmState)
+          : null);
+      if (notificationCandidate && (notificationCandidate.tag === "task-notification" || notificationCandidate.tag === "subagent_notification")) {
+        if (handleNotificationFrame(notificationCandidate, userText, timestamp)) continue;
+      }
+      if (wire.isMeta || wire.isSynthetic || wire.isCompactSummary) {
+        const part = buildContextPart(classification, userText, wire);
+        if (current) {
+          current.parts.push(part);
+          current.ended_at = timestamp;
+        } else {
+          pendingLeadingParts.push(part);
+        }
+        continue;
+      }
+      if (classification.tag === "request interrupted by user") {
+        if (current) {
+          current.parts.push(buildAbsorbedProtocolPart({
+            adapterPrefix: "claude-code",
+            tag: "request interrupted by user",
+            plane: "harness",
+            text: userText,
+            metadata: { interrupted: true, route: "interrupt" },
+          }));
+          current.ended_at = timestamp;
+        }
+        continue;
+      }
+      if (classification.disposition === "AttachToSession" || classification.disposition === "AbsorbIntoActiveTurn") {
+        const part = buildContextPart(classification, userText, wire, { route: "process_card" });
+        if (current) {
+          current.parts.push(part);
+          current.ended_at = timestamp;
+        } else {
+          pendingLeadingParts.push(part);
+        }
+        continue;
+      }
+      if (current && (hasSubstantiveTurnOutput(current)
+        || (current.prompt_kind !== "system" && Boolean(String(current.user_text ?? "").trim())))) {
+        turns.push(current);
+      }
       const envelope = promptEnvelopePart(classification.envelope);
+      const leadingParts = pendingLeadingParts.splice(0);
       current = {
         external_id: stringField(payload, ["id", "uuid"]) ?? stringField(value, ["id", "uuid"]) ?? `turn-${turns.length}`,
         turn_index: turns.length,
@@ -99,7 +272,7 @@ export function parseJsonl(text, options = {}) {
         started_at: timestamp,
         ended_at: null,
         model: null,
-        parts: envelope ? [envelope] : [],
+        parts: [...leadingParts, ...(envelope ? [envelope] : [])],
         ...(classification.promptKind
           ? { prompt_kind: classification.promptKind, prompt_tag: classification.promptTag }
           : {}),
@@ -142,9 +315,15 @@ export function parseJsonl(text, options = {}) {
     }
 
     if (role === "assistant") {
-      const agentTool = Array.isArray(payload?.content)
-        ? payload.content.find((item) => item?.type === "tool_use" && (item.name === "Agent" || item.name === "Task"))
-        : null;
+      const contentItems = Array.isArray(payload?.content) ? payload.content : [];
+      for (const item of contentItems) {
+        if (item?.type === "tool_use" && item.id) {
+          toolCalls.set(item.id, { name: item.name ?? null, anchor: null });
+        }
+      }
+      const agentTool = contentItems.find(
+        (item) => item?.type === "tool_use" && (item.name === "Agent" || item.name === "Task"),
+      );
 
       if (agentTool) {
         const preItems = payload.content.filter((item) => item !== agentTool);
@@ -174,6 +353,7 @@ export function parseJsonl(text, options = {}) {
         if (spawnAnchor) {
           pendingAnchors.set(spawnAnchor, anchor);
           pendingSubagentCallId = spawnAnchor;
+          toolCalls.set(spawnAnchor, { name: agentTool.name, anchor });
         }
         // 没有 meta.json 时子代理身份只能从随后的内联流里得知
         if (!meta) pendingInlineAnchor = anchor;
@@ -194,7 +374,10 @@ export function parseJsonl(text, options = {}) {
       current.ended_at = timestamp;
     }
   }
-  if (current && current.parts.length > 0) turns.push(current);
+  if (current && (hasSubstantiveTurnOutput(current)
+    || (current.prompt_kind !== "system" && Boolean(String(current.user_text ?? "").trim())))) {
+    turns.push(current);
+  }
 
   // 没有对应 Agent 工具调用的内联子代理：在它出现的位置补一个锚点，
   // 保证"派发必有锚点"这一契约在纯内联宿主数据上也成立。

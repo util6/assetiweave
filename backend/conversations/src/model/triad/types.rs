@@ -119,6 +119,8 @@ pub struct TriadRawPart<'a> {
     pub tool_name: Option<&'a str>,
     pub file_path: Option<&'a str>,
     pub metadata_json: Option<&'a str>,
+    /// 适配器显式声明的最终回答标记，来自 `metadata_json.is_final_answer === true`。
+    pub is_final_answer: bool,
     pub translated_text: Option<&'a str>,
     pub semantic_role: Option<Cow<'a, str>>,
     pub renderer: Option<Cow<'a, str>>,
@@ -142,6 +144,7 @@ impl<'a> Default for TriadRawPart<'a> {
             tool_name: None,
             file_path: None,
             metadata_json: None,
+            is_final_answer: false,
             translated_text: None,
             semantic_role: None,
             renderer: None,
@@ -207,6 +210,19 @@ fn extract_part_custom_fields<'a>(
     (custom_kind, semantic_role, renderer)
 }
 
+/// 仅当 `metadata_json` 是 JSON 对象且顶层 `is_final_answer` 严格为布尔 `true` 时返回 `true`。
+fn extract_is_final_answer(metadata_json: Option<&str>) -> bool {
+    let Some(raw) = metadata_json else {
+        return false;
+    };
+    match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(serde_json::Value::Object(map)) => {
+            map.get("is_final_answer").and_then(|v| v.as_bool()) == Some(true)
+        }
+        _ => false,
+    }
+}
+
 impl<'a> From<&'a NormalizedConversationPart> for TriadRawPart<'a> {
     fn from(p: &'a NormalizedConversationPart) -> Self {
         let (custom_kind, semantic_role, renderer) =
@@ -227,6 +243,7 @@ impl<'a> From<&'a NormalizedConversationPart> for TriadRawPart<'a> {
             tool_name: None,
             file_path: None,
             metadata_json: p.metadata_json.as_deref(),
+            is_final_answer: extract_is_final_answer(p.metadata_json.as_deref()),
             translated_text: None,
             semantic_role,
             renderer,
@@ -254,6 +271,7 @@ impl<'a> From<&'a ConversationPart> for TriadRawPart<'a> {
             tool_name: p.tool_name.as_deref(),
             file_path: p.file_path.as_deref(),
             metadata_json: p.metadata_json.as_deref(),
+            is_final_answer: extract_is_final_answer(p.metadata_json.as_deref()),
             translated_text: p.translated_text.as_deref(),
             semantic_role,
             renderer,

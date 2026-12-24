@@ -11,7 +11,11 @@ import { attachSummaryDiff } from "../domain/summary-diff.mjs";
 import { normalizePart, valueText } from "./part-parser.mjs";
 import { readV2TurnsBySession } from "./session-turns-v2.mjs";
 import { accumulateTurnUsage } from "./turn-usage.mjs";
-import { classifyPromptText, promptEnvelopePart } from "../domain/prompt-classification.mjs";
+import { classifyPromptText, promptEnvelopePart } from "../domain/protocol-runtime.mjs";
+import { messageWireFromParts, routeProtocolFrame, shouldRouteProtocolFrame, wireFlagTrue } from "../domain/omo-routing.mjs";
+import { markExplicitFinalAnswers } from "../domain/final-answer.mjs";
+import { buildAbsorbedProtocolPart } from "../../protocol-frames/index.mjs";
+import { turnHasAnswer } from "../../payload-policy.mjs";
 
 export function messageKey(sessionId, messageId) {
   return `${sessionId}\u0000${messageId}`;
@@ -151,6 +155,12 @@ function readV1TurnsBySession(dbPath, messageColumns, partColumns, sessionIds) {
       jsonExtract(partData, "$.prompt"),
     ])
     : "NULL";
+  const partSyntheticExpr = partData
+    ? `CASE WHEN json_extract(${quoteIdent(partData)}, '$.synthetic') IN (1, 'true') THEN 1 ELSE 0 END`
+    : "0";
+  const partIgnoredExpr = partData
+    ? `CASE WHEN json_extract(${quoteIdent(partData)}, '$.ignored') IN (1, 'true') THEN 1 ELSE 0 END`
+    : "0";
   const sourceExecutionExpressions = partData
     ? [
       jsonExtract(partData, "$.callID"),
@@ -165,7 +175,7 @@ function readV1TurnsBySession(dbPath, messageColumns, partColumns, sessionIds) {
     ? sqlCoalesce(sourceExecutionExpressions)
     : "NULL";
   const partSql = partMessage
-    ? `SELECT ${partSession ? quoteIdent(partSession) : "NULL"} AS session_id, ${quoteIdent(partMessage)} AS message_id, ${partKindExpr} AS kind, ${partTextExpr} AS text, NULL AS data, ${partCommandExpr} AS command, ${partCwdExpr} AS cwd, ${partStatusExpr} AS status, ${partExitExpr} AS exit_code, ${partToolExpr} AS tool, ${partToolInputExpr} AS tool_input, ${partTitleExpr} AS title, ${partDescriptionExpr} AS description, ${partChildSessionExpr} AS child_session_id, ${partSubagentTypeExpr} AS subagent_type, ${partSubagentPromptExpr} AS subagent_prompt, ${sourceExecutionExpr} AS source_execution_id FROM part ${partWhere} ORDER BY rowid ASC`
+    ? `SELECT ${partSession ? quoteIdent(partSession) : "NULL"} AS session_id, ${quoteIdent(partMessage)} AS message_id, ${partKindExpr} AS kind, ${partTextExpr} AS text, NULL AS data, ${partCommandExpr} AS command, ${partCwdExpr} AS cwd, ${partStatusExpr} AS status, ${partExitExpr} AS exit_code, ${partToolExpr} AS tool, ${partToolInputExpr} AS tool_input, ${partTitleExpr} AS title, ${partDescriptionExpr} AS description, ${partChildSessionExpr} AS child_session_id, ${partSubagentTypeExpr} AS subagent_type, ${partSubagentPromptExpr} AS subagent_prompt, ${sourceExecutionExpr} AS source_execution_id, ${partSyntheticExpr} AS synthetic, ${partIgnoredExpr} AS ignored FROM part ${partWhere} ORDER BY rowid ASC`
     : "";
   const partsByMessage = new Map();
   if (partSql) {
@@ -223,25 +233,71 @@ function readV1TurnsBySession(dbPath, messageColumns, partColumns, sessionIds) {
     const partKey = partSession
       ? messageKey(sessionId, String(message.id))
       : String(message.id);
-    const parts = (partsByMessage.get(partKey) ?? [])
-      .flatMap((row) => normalizePart(row, role) ?? [])
-      .filter(Boolean);
+    const rawPartRows = partsByMessage.get(partKey) ?? [];
+    const wire = messageWireFromParts(rawPartRows);
     if (String(role).toLowerCase() === "user") {
       const summaryDiffs = parseJson(message.summary_diffs);
       if (Array.isArray(summaryDiffs) && summaryDiffs.length > 0) {
         summaryDiffsBySession.set(sessionId, summaryDiffs);
       }
+      const syntheticContextParts = [];
+      const effectiveRows = wire.synthetic
+        ? rawPartRows
+        : rawPartRows.filter((row) => {
+          if (wireFlagTrue(row?.ignored) || wireFlagTrue(row?.data?.ignored)) return false;
+          if (wireFlagTrue(row?.synthetic) || wireFlagTrue(row?.data?.synthetic)) {
+            const rawText = String(row?.text ?? "").trim();
+            if (rawText) {
+              syntheticContextParts.push(buildAbsorbedProtocolPart({
+                adapterPrefix: "opencode",
+                tag: "synthetic",
+                plane: "agent_tool",
+                text: rawText,
+                metadata: { synthetic: true, source: "wire" },
+              }));
+            }
+            return false;
+          }
+          return true;
+        });
+      const parts = effectiveRows
+        .flatMap((row) => normalizePart(row, role) ?? [])
+        .filter(Boolean);
       const userText = parts
         .filter((part) => part.role === "user" && part.kind === "text")
         .map((part) => part.text)
         .filter(Boolean)
         .join("\n\n");
       const effectiveUserText = resolvePrompt(userText, "User message");
-      const classification = classifyPromptText(effectiveUserText);
-      const envelope = promptEnvelopePart(classification.envelope);
       const turns = turnsForSession(turnsBySession, sessionId);
-      const current = currentBySession.get(sessionId);
-      if (current) turns.push(current);
+      const activeTurn = currentBySession.get(sessionId);
+      const fsmState = !activeTurn ? "idle" : (turnHasAnswer(activeTurn) ? "active_answered" : "active_unanswered");
+      const classification = classifyPromptText(effectiveUserText, wire, fsmState);
+      if (classification.dropped) continue;
+      if (shouldRouteProtocolFrame(classification, wire)) {
+        if (activeTurn) {
+          routeProtocolFrame({ current: activeTurn, classification, wire, text: effectiveUserText });
+        } else {
+          currentBySession.set(sessionId, {
+            external_id: String(message.id),
+            turn_index: turns.length,
+            user_text: effectiveUserText,
+            title: classification.title,
+            started_at: normalizeTimestamp(timestamp),
+            ended_at: null,
+            model: null,
+            parts: [],
+            prompt_kind: "system",
+            prompt_tag: classification.tag ?? (wire.synthetic ? "synthetic" : "omo_internal_initiator"),
+          });
+        }
+        continue;
+      }
+      const envelope = promptEnvelopePart(classification.envelope);
+      if (activeTurn) {
+        markExplicitFinalAnswers(activeTurn);
+        turns.push(activeTurn);
+      }
       currentBySession.set(sessionId, {
         external_id: String(message.id),
         turn_index: turns.length,
@@ -252,6 +308,7 @@ function readV1TurnsBySession(dbPath, messageColumns, partColumns, sessionIds) {
         model: null,
         parts: [
           ...(envelope ? [envelope] : []),
+          ...syntheticContextParts,
           ...parts.filter((part) => part.role !== "user"),
         ],
         ...(classification.promptKind
@@ -259,6 +316,9 @@ function readV1TurnsBySession(dbPath, messageColumns, partColumns, sessionIds) {
           : {}),
       });
     } else if (currentBySession.has(sessionId)) {
+      const parts = rawPartRows
+        .flatMap((row) => normalizePart(row, role) ?? [])
+        .filter(Boolean);
       const current = currentBySession.get(sessionId);
       accumulateTurnUsage(current, data);
       if (model && !current.model) {
@@ -272,6 +332,7 @@ function readV1TurnsBySession(dbPath, messageColumns, partColumns, sessionIds) {
     }
   }
   for (const [sessionId, current] of currentBySession) {
+    markExplicitFinalAnswers(current);
     turnsForSession(turnsBySession, sessionId).push(current);
   }
   return turnsBySession;

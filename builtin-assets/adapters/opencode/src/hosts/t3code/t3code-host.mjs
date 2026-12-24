@@ -1,8 +1,9 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { expandPath } from "../../lib/paths.mjs";
-import { CONTENT_CARD_SCHEMA_VERSION, compactObject, emitWarning, normalizeTimestamp, sanitizeSessionShortTitle } from "../../lib/protocol.mjs";
+import { CONTENT_CARD_SCHEMA_VERSION, compactObject, emitWarning, normalizeTimestamp, sanitizeSessionShortTitle, sessionVersionToken } from "../../lib/protocol.mjs";
 import { readSession as readNativeSession } from "../opencode/opencode-host.mjs";
 import { collectOpencodeDataDbs } from "./instances.mjs";
 import { createNativeLocator } from "./native-locator.mjs";
@@ -325,7 +326,7 @@ export function createT3CodeHost() {
       started_at: normalizeTimestamp(stitchedTurns[0]?.started_at ?? thread.createdAt) ?? null,
       updated_at: normalizeTimestamp(stitchedTurns.at(-1)?.ended_at ?? stitchedTurns.at(-1)?.started_at ?? thread.updatedAt) ?? null,
       source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath),
-      source_fingerprint: computeVersionToken(thread, resolvedSegments, childRows, dbProjectPath),
+      source_fingerprint: appendPolicyFingerprint(computeVersionToken(thread, resolvedSegments, childRows, dbProjectPath)),
       execution_origin: ORIGIN,
       execution_purpose: buildDelegatePurpose(thread),
       user_visible: true,
@@ -372,14 +373,14 @@ export function createT3CodeHost() {
         title: thread.title?.trim() || undefined,
         updated_at: normalizeTimestamp(thread.updatedAt ?? thread.createdAt) ?? new Date().toISOString(),
         source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath),
-        version_token: computeVersionToken(thread, resolvedSegments, childRows, dbProjectPath),
+        version_token: appendPolicyFingerprint(computeVersionToken(thread, resolvedSegments, childRows, dbProjectPath)),
       });
       for (const child of childRows) {
         descriptors.push({
           external_id: makeT3CodeExternalId(thread.threadId, String(child.id)),
           updated_at: child.updated_at == null ? new Date().toISOString() : (normalizeTimestamp(child.updated_at) ?? String(child.updated_at)),
           source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath, String(child.id)),
-          version_token: `${child.message_version ?? 0}:${child.part_version ?? 0}:${child.updated_at ?? ""}`,
+          version_token: appendPolicyFingerprint(sessionVersionToken(child)),
         });
       }
     }

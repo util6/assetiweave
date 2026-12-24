@@ -5,6 +5,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import {
+  appendPolicyFingerprint,
   normalizeSessionPayload,
   PAYLOAD_POLICY_VERSION,
 } from "../builtin-assets/adapters/codex/payload-policy.mjs";
@@ -2185,7 +2186,7 @@ test("Codex adapter emits a shell subagent session when its rollout was cleaned 
     assert.equal(child.user_visible, false);
     assert.equal(child.execution_origin, "subagent");
     assert.equal(child.source_locator, null);
-    assert.equal(child.source_fingerprint, "2026-09-14T00:00:09Z", "壳会话指纹使用 updated_at");
+    assert.equal(child.source_fingerprint, appendPolicyFingerprint("2026-09-14T00:00:09Z"), "壳会话指纹使用 updated_at 并混入策略指纹");
     assert.equal(child.turns.length, 1, "壳会话只保留单轮摘要");
     assert.match(child.turns[0].parts[0].text, /已清理/);
     assert.equal(JSON.parse(child.execution_purpose).parent_external_id, "main-shell");
@@ -2987,6 +2988,227 @@ test("Codex classifies system prompts, strips host envelopes, and keeps subagent
     assert.equal(child.execution_origin, "subagent");
     assert.equal(child.turns[0].prompt_kind, undefined);
     assert.equal(child.turns[0].prompt_tag, undefined);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Codex decodes developer/provenance wire frames, routes subagent notifications, and records turn_aborted", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-wire-frames-"));
+  try {
+    const rolloutPath = path.join(fixtureRoot, "rollout-wire.jsonl");
+    const provenanceMessage = (role, text, provenanceType) => JSON.stringify({
+      timestamp: "2026-09-12T00:00:03Z",
+      type: "response_item",
+      payload: {
+        type: "message",
+        role,
+        content: [{ type: role === "assistant" ? "output_text" : "input_text", text }],
+        internal_chat_message_metadata_passthrough: {
+          content_item_kinds: ["input_text"],
+          content_item_metadata: [{ provenance: { type: provenanceType } }],
+        },
+      },
+    });
+    writeFileSync(rolloutPath, [
+      event("2026-09-12T00:00:00Z", "user", "真实问题"),
+      JSON.stringify({
+        timestamp: "2026-09-12T00:00:01Z",
+        type: "response_item",
+        payload: { type: "message", role: "developer", content: [{ type: "input_text", text: "developer instructions" }] },
+      }),
+      event("2026-09-12T00:00:02Z", "assistant", "中间回答一"),
+      provenanceMessage("user", "# AGENTS.md instructions for /repo\n\nfollow rules", "agents_md"),
+      event("2026-09-12T00:00:04Z", "assistant", "中间回答二"),
+      event("2026-09-12T00:00:05Z", "user", `<subagent_notification teammate_id="res-1" summary="子任务完成">done</subagent_notification>`),
+      event("2026-09-12T00:00:06Z", "assistant", "中间回答三"),
+      JSON.stringify({
+        timestamp: "2026-09-12T00:00:07Z",
+        type: "event_msg",
+        payload: { type: "turn_aborted", reason: "user interrupted" },
+      }),
+      event("2026-09-12T00:00:08Z", "assistant", "第一个回答"),
+      provenanceMessage("user", "第二个问题", "user.text"),
+      event("2026-09-12T00:00:10Z", "assistant", "第二个回答"),
+    ].join("\n"));
+
+    runSqlite(fixtureRoot, [
+      "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT);",
+      `INSERT INTO threads VALUES ('wire-thread', '${sqlString(rolloutPath)}', 'Wire', '2026-09-12T00:00:08Z');`,
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 2, "protocol wire frames must never open extra human turns");
+    const [first, second] = session.turns;
+    assert.equal(first.user_text, "真实问题");
+    assert.equal(second.user_text, "第二个问题");
+
+    const firstParts = first.parts;
+    const developerPart = firstParts.find((part) => /developer instructions/.test(part.text ?? ""));
+    assert.ok(developerPart, "role=developer wire frame must be absorbed into active turn");
+    assert.equal(developerPart.content_card?.kind, "codex.ambient");
+    const provenancePart = firstParts.find((part) => /AGENTS\.md/.test(part.text ?? ""));
+    assert.ok(provenancePart, "agents_md provenance frame must be absorbed as protocol frame");
+    assert.deepEqual(JSON.parse(provenancePart.metadata_json).provenance_types, ["agents_md", "input_text"]);
+    const subagentPart = firstParts.find((part) => JSON.parse(part.metadata_json ?? "{}").plane === "subagent");
+    assert.ok(subagentPart, "subagent_notification must route on the Subagent plane");
+    assert.equal(JSON.parse(subagentPart.metadata_json).route, "subagent_anchor");
+    const abortPart = firstParts.find((part) => JSON.parse(part.metadata_json ?? "{}").aborted === true);
+    assert.ok(abortPart, "turn_aborted must be recorded inside the active turn");
+    assert.equal(first.aborted, true);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Codex decodes legacy event_msg.user_message as the human marker and deduplicates response_item echo", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-legacy-user-message-"));
+  try {
+    const rolloutPath = path.join(fixtureRoot, "rollout-legacy.jsonl");
+    writeFileSync(rolloutPath, [
+      JSON.stringify({
+        timestamp: "2026-09-12T00:01:00Z",
+        type: "event_msg",
+        payload: { type: "user_message", message: "旧日志真实提问" },
+      }),
+      event("2026-09-12T00:01:00Z", "user", "旧日志真实提问"),
+      JSON.stringify({ timestamp: "2026-09-12T00:01:01Z", type: "event_msg", payload: { type: "task_started" } }),
+      event("2026-09-12T00:01:02Z", "assistant", "旧日志回答"),
+      JSON.stringify({ timestamp: "2026-09-12T00:01:03Z", type: "event_msg", payload: { type: "task_complete" } }),
+    ].join("\n"));
+
+    runSqlite(fixtureRoot, [
+      "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT);",
+      `INSERT INTO threads VALUES ('legacy-thread', '${sqlString(rolloutPath)}', 'Legacy', '2026-09-12T00:01:03Z');`,
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 1, "legacy user_message marker and response_item echo must collapse into one turn");
+    assert.equal(session.turns[0].user_text, "旧日志真实提问");
+    assert.ok(session.turns[0].parts.some((part) => /旧日志回答/.test(part.text ?? "")));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Codex text budgets keep later final answers non-empty when earlier huge answers exhaust the session budget", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-answer-floor-"));
+  try {
+    const rolloutPath = path.join(fixtureRoot, "rollout-budget.jsonl");
+    const hugeAnswer = "A".repeat(100000);
+    writeFileSync(rolloutPath, [
+      event("2026-09-12T00:02:00Z", "user", "生成大量回答"),
+      event("2026-09-12T00:02:01Z", "assistant", hugeAnswer),
+      event("2026-09-12T00:02:02Z", "assistant", hugeAnswer),
+      event("2026-09-12T00:02:03Z", "assistant", hugeAnswer),
+      event("2026-09-12T00:02:04Z", "assistant", hugeAnswer),
+      event("2026-09-12T00:02:05Z", "user", "第二个问题"),
+      event("2026-09-12T00:02:06Z", "assistant", "最后回答必须保留，不可被前序大文本挤空。"),
+    ].join("\n"));
+
+    runSqlite(fixtureRoot, [
+      "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT);",
+      `INSERT INTO threads VALUES ('budget-thread', '${sqlString(rolloutPath)}', 'Budget', '2026-09-12T00:02:06Z');`,
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 2);
+    const finalAnswer = session.turns[1].parts.find((part) => part.role === "assistant" && part.kind === "text");
+    assert.ok(finalAnswer, "later final answer part must exist");
+    assert.match(finalAnswer.text ?? "", /最后回答必须保留，不可被前序大文本挤空/);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Codex keeps leading developer/AGENTS.md/system-reminder frames on the first human turn instead of dropping them", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-leading-context-"));
+  try {
+    const rolloutPath = path.join(fixtureRoot, "rollout.jsonl");
+    const provenanceMessage = (role, text, provenanceType) => JSON.stringify({
+      timestamp: "2026-09-12T00:00:01Z",
+      type: "response_item",
+      payload: {
+        type: "message",
+        role,
+        content: [{ type: role === "assistant" ? "output_text" : "input_text", text }],
+        internal_chat_message_metadata_passthrough: {
+          content_item_kinds: ["input_text"],
+          content_item_metadata: [{ provenance: { type: provenanceType } }],
+        },
+      },
+    });
+    writeFileSync(rolloutPath, [
+      event("2026-09-12T00:00:00Z", "developer", "leading developer instructions"),
+      event("2026-09-12T00:00:00Z", "system", "<system-reminder>leading system reminder</system-reminder>"),
+      provenanceMessage("user", "# AGENTS.md instructions for /repo\n\nfollow rules", "agents_md"),
+      event("2026-09-12T00:00:02Z", "user", "真实首个问题"),
+      event("2026-09-12T00:00:03Z", "assistant", "第一个回答"),
+      event("2026-09-12T00:00:04Z", "user", "第二个问题"),
+      event("2026-09-12T00:00:05Z", "assistant", "第二个回答"),
+    ].join("\n"));
+
+    runSqlite(fixtureRoot, [
+      "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT);",
+      `INSERT INTO threads VALUES ('leading-thread', '${sqlString(rolloutPath)}', 'Leading', '2026-09-12T00:00:05Z');`,
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 2, "leading harness frames must not open extra turns");
+    const first = session.turns[0];
+    assert.equal(first.user_text, "真实首个问题");
+    const partTexts = first.parts.map((part) => part.text ?? "").join("\n");
+    assert.match(partTexts, /leading developer instructions/, "leading developer frame must be preserved");
+    assert.match(partTexts, /leading system reminder/, "leading system frame must be preserved");
+    assert.match(partTexts, /AGENTS\.md instructions for \/repo/, "leading provenance frame must be preserved");
+    assert.equal(session.turns[1].user_text, "第二个问题");
+    assert.ok(!session.turns[1].parts.some((part) => /leading developer instructions/.test(part.text ?? "")),
+      "leading context must attach only to the first human turn");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Codex preserves mixed provenance human prompts and opens summary turn for subagent_notification after task_complete", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-mixed-prov-"));
+  try {
+    const rolloutPath = path.join(fixtureRoot, "rollout-mixed.jsonl");
+    const mixedMessage = JSON.stringify({
+      timestamp: "2026-09-12T00:00:01Z",
+      type: "response_item",
+      payload: {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "混合来源的真实问题" }],
+        internal_chat_message_metadata_passthrough: {
+          content_item_kinds: ["input_text"],
+          content_item_metadata: [
+            { provenance: { type: "agents_md" } },
+            { provenance: { type: "user" } },
+          ],
+        },
+      },
+    });
+    writeFileSync(rolloutPath, [
+      mixedMessage,
+      event("2026-09-12T00:00:02Z", "assistant", "第一轮已完成。"),
+      JSON.stringify({ timestamp: "2026-09-12T00:00:03Z", type: "event_msg", payload: { type: "task_complete" } }),
+      event("2026-09-12T00:00:04Z", "user", '<subagent_notification teammate_id="res-1" summary="审计完成">done</subagent_notification>'),
+      event("2026-09-12T00:00:05Z", "assistant", "主代理总结子任务结论。"),
+    ].join("\n"));
+
+    runSqlite(fixtureRoot, [
+      "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT);",
+      `INSERT INTO threads VALUES ('mixed-thread', '${sqlString(rolloutPath)}', 'Mixed', '2026-09-12T00:00:05Z');`,
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 2);
+    assert.equal(session.turns[0].user_text, "混合来源的真实问题");
+    assert.equal(session.turns[1].prompt_kind, "system");
+    assert.equal(session.turns[1].prompt_tag, "subagent_notification");
+    assert.equal(session.turns[1].subagent_associated, true);
+    assert.ok(session.turns[1].parts.some((p) => /主代理总结子任务结论/.test(p.text ?? "")));
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }

@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint, syncChildParentTurnIndices } from "../../../payload-policy.mjs";
 /**
  * @file T3 Code 独立源宿主：认领屏蔽、多账号目录聚合与多段原生会话缝合。
  */
@@ -265,7 +266,7 @@ export function createT3CodeHost() {
       started_at: stitchedTurns[0]?.started_at ?? thread.createdAt ?? null,
       updated_at: stitchedTurns.at(-1)?.ended_at ?? stitchedTurns.at(-1)?.started_at ?? thread.updatedAt ?? null,
       source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath),
-      source_fingerprint: computeVersionToken(thread, resolvedSegments, subagents, dbProjectPath),
+      source_fingerprint: appendPolicyFingerprint(computeVersionToken(thread, resolvedSegments, subagents, dbProjectPath)),
       user_visible: true,
       execution_origin: T3CODE_ORIGIN,
       execution_purpose: buildDelegatePurpose(thread),
@@ -273,7 +274,9 @@ export function createT3CodeHost() {
     };
 
     return {
-      sessions: [mainSession, ...children].map((session) => finalizeStructuredContentCards(session)),
+      sessions: syncChildParentTurnIndices(
+        [mainSession, ...children].map((session) => finalizeStructuredContentCards(session)),
+      ),
       skipReason: null,
     };
   }
@@ -291,14 +294,14 @@ export function createT3CodeHost() {
         title: thread.title?.trim() || undefined,
         updated_at: thread.updatedAt ?? thread.createdAt ?? new Date().toISOString(),
         source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath),
-        version_token: computeVersionToken(thread, resolvedSegments, subagents, dbProjectPath),
+        version_token: appendPolicyFingerprint(computeVersionToken(thread, resolvedSegments, subagents, dbProjectPath)),
       });
       for (const sub of subagents) {
         descriptors.push({
           external_id: makeT3CodeExternalId(thread.threadId, sub.childId),
           updated_at: new Date(sub.mtimeMs || Date.now()).toISOString(),
           source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath, sub.childId),
-          version_token: `${sub.size}:${sub.mtimeMs}`,
+          version_token: appendPolicyFingerprint(`${sub.size}:${sub.mtimeMs}`),
         });
       }
     }
