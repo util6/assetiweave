@@ -1,6 +1,7 @@
 import {
   captureRawCommands,
   compactAmbientActions,
+  mergeInterruptedTurns,
   normalizeSessionPayload,
 } from "../../payload-policy.mjs";
 import { convergePlanChecklistParts } from "./plan-and-question.mjs";
@@ -194,6 +195,7 @@ function deduplicateEditPartsWithFileChange(turn) {
 }
 
 export function finalizeStructuredContentCards(session) {
+  mergeInterruptedTurns(session, { adapterPrefix: "antigravity" });
   for (const turn of Array.isArray(session?.turns) ? session.turns : []) {
     deduplicateEditPartsWithFileChange(turn);
     for (const part of Array.isArray(turn?.parts) ? turn.parts : []) {

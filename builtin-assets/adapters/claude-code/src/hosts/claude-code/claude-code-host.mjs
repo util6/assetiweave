@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 /**
  * @file Claude Code 宿主会话发现与读取门面（原生目录 + T3 认领屏蔽）
  */
@@ -34,14 +35,14 @@ function descriptorForFile(filePath, skipNativeIds) {
       external_id: subagentExternalId(parentExternalId, agentIdFromFilePath(filePath)),
       updated_at: updatedAt,
       source_locator: filePath,
-      version_token: fileVersionToken(filePath),
+      version_token: appendPolicyFingerprint(fileVersionToken(filePath)),
     };
   }
   return {
     external_id: parentNativeIdForFile(filePath),
     updated_at: updatedAt,
     source_locator: filePath,
-    version_token: fileVersionToken(filePath),
+    version_token: appendPolicyFingerprint(fileVersionToken(filePath)),
   };
 }
 

@@ -642,6 +642,133 @@ async fn empty_turn_currency_conflict_drops_cost_but_keeps_tokens() {
 }
 
 #[tokio::test]
+async fn full_reparse_with_changed_fingerprint_does_not_resurrect_tail_turns() {
+    let (database, db_path) = open_pool("policy-fingerprint-tail").await;
+    let pool = database.pool();
+    let adapter = adapter("snapshot-policy-tail");
+    let source = source(&adapter.id);
+    upsert_conversation_adapter_sqlx(pool, &adapter)
+        .await
+        .unwrap();
+    upsert_conversation_stream_sqlx(pool, &source)
+        .await
+        .unwrap();
+    let policy_version = crate::adapters::runner::CONVERSATION_PAYLOAD_POLICY_VERSION;
+
+    let first = usage_session(
+        "policy-tail-session",
+        "fp-v1",
+        vec![
+            turn(0, "q1", "answer one"),
+            turn(1, "q2", "ghost tail two"),
+            turn(2, "q3", "ghost tail three"),
+            turn(3, "q4", "ghost tail four"),
+        ],
+    );
+    import_conversation_sessions_advanced_sqlx(
+        pool,
+        &source,
+        &[first],
+        None,
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+        policy_version,
+        None,
+        crate::model::ConversationSyncMode::Full,
+        false,
+        None,
+        &mut |_, _| {},
+    )
+    .await
+    .expect("initial full import");
+
+    let session_id =
+        crate::model::stable_id("conversation-session", &[&source.id, "policy-tail-session"]);
+
+    // force_reparse + 指纹变化：本次重算只剩 2 轮，尾部旧轮绝不允许被复活拼接。
+    let second = usage_session(
+        "policy-tail-session",
+        "fp-v2",
+        vec![turn(0, "q1", "answer one"), turn(1, "q2", "fresh answer")],
+    );
+    import_conversation_sessions_advanced_sqlx(
+        pool,
+        &source,
+        &[second],
+        None,
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+        policy_version,
+        None,
+        crate::model::ConversationSyncMode::Full,
+        false,
+        None,
+        &mut |_, _| {},
+    )
+    .await
+    .expect("full import with changed fingerprint");
+
+    let after = load_conversation_session_detail_sqlx(pool, &session_id)
+        .await
+        .expect("load detail after fingerprint change");
+    assert_eq!(
+        after.turns.len(),
+        2,
+        "changed source_fingerprint must bypass tail preservation"
+    );
+    let responses: Vec<String> = after
+        .turns
+        .iter()
+        .filter_map(|detail| detail.turn.response.clone())
+        .collect();
+    assert!(
+        responses.iter().all(|response| !response.contains("ghost tail")),
+        "tail turns from previous fingerprint must not be resurrected: {responses:?}"
+    );
+    assert!(responses.iter().any(|response| response.contains("fresh answer")));
+
+    // 对照：相同指纹下 force_reparse 产出更少轮次时，尾部保护仍按既有契约生效。
+    let third = usage_session(
+        "policy-tail-session",
+        "fp-v2",
+        vec![turn(0, "q1", "answer one")],
+    );
+    import_conversation_sessions_advanced_sqlx(
+        pool,
+        &source,
+        &[third],
+        None,
+        Vec::new(),
+        Vec::new(),
+        None,
+        None,
+        policy_version,
+        None,
+        crate::model::ConversationSyncMode::Full,
+        false,
+        None,
+        &mut |_, _| {},
+    )
+    .await
+    .expect("full import with identical fingerprint");
+    let guarded = load_conversation_session_detail_sqlx(pool, &session_id)
+        .await
+        .expect("load detail after identical fingerprint");
+    assert_eq!(
+        guarded.turns.len(),
+        2,
+        "identical fingerprint keeps the existing tail-preservation guardrail"
+    );
+
+    drop(database);
+    cleanup(&db_path);
+}
+
+#[tokio::test]
 async fn resync_inherits_stored_usage_only_for_unchanged_prompts() {
     let (database, db_path) = open_pool("usage-resync").await;
     let pool = database.pool();

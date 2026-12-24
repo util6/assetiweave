@@ -1,6 +1,7 @@
 import {
   captureRawCommands,
   compactAmbientActions,
+  mergeInterruptedTurns,
   normalizeSessionPayload,
 } from "../../payload-policy.mjs";
 import { ADAPTER_ID } from "../lib/protocol.mjs";
@@ -110,6 +111,7 @@ export function extractAssistantMessageParts(entry) {
 }
 
 export function finalizeSessionPayload(session) {
+  mergeInterruptedTurns(session, { adapterPrefix: "codebuddy" });
   const rawCommands = captureRawCommands(session);
   const normalized = normalizeSessionPayload(session);
   return compactAmbientActions(normalized, { adapterPrefix: "codebuddy", rawCommands });

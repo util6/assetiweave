@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
@@ -325,7 +326,7 @@ export function createT3CodeHost() {
       started_at: normalizeTimestamp(stitchedTurns[0]?.started_at ?? thread.createdAt) ?? null,
       updated_at: normalizeTimestamp(stitchedTurns.at(-1)?.ended_at ?? stitchedTurns.at(-1)?.started_at ?? thread.updatedAt) ?? null,
       source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath),
-      source_fingerprint: computeVersionToken(thread, resolvedSegments, childRows, dbProjectPath),
+      source_fingerprint: appendPolicyFingerprint(computeVersionToken(thread, resolvedSegments, childRows, dbProjectPath)),
       execution_origin: ORIGIN,
       execution_purpose: buildDelegatePurpose(thread),
       user_visible: true,
@@ -372,14 +373,14 @@ export function createT3CodeHost() {
         title: thread.title?.trim() || undefined,
         updated_at: normalizeTimestamp(thread.updatedAt ?? thread.createdAt) ?? new Date().toISOString(),
         source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath),
-        version_token: computeVersionToken(thread, resolvedSegments, childRows, dbProjectPath),
+        version_token: appendPolicyFingerprint(computeVersionToken(thread, resolvedSegments, childRows, dbProjectPath)),
       });
       for (const child of childRows) {
         descriptors.push({
           external_id: makeT3CodeExternalId(thread.threadId, String(child.id)),
           updated_at: child.updated_at == null ? new Date().toISOString() : (normalizeTimestamp(child.updated_at) ?? String(child.updated_at)),
           source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath, String(child.id)),
-          version_token: sessionVersionToken(child),
+          version_token: appendPolicyFingerprint(sessionVersionToken(child)),
         });
       }
     }
