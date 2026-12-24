@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { sha256 } from "../../lib/protocol.mjs";
 import { expandPath, toPortableProjectPath } from "../../lib/paths.mjs";
 import { titleFromUserText } from "../../lib/text-budget.mjs";
@@ -82,7 +83,7 @@ export function createAionUiOverlay() {
       if (shouldPreferAionUiTitle(meta)) {
         updated.title = meta.title;
       }
-      updated.version_token = mixVersionToken(descriptor.version_token, meta);
+      updated.version_token = appendPolicyFingerprint(mixVersionToken(descriptor.version_token, meta));
       return updated;
     },
 
@@ -114,7 +115,7 @@ export function createAionUiOverlay() {
         }
       }
 
-      session.source_fingerprint = mixVersionToken(session.source_fingerprint, meta);
+      session.source_fingerprint = appendPolicyFingerprint(mixVersionToken(session.source_fingerprint, meta));
       return session;
     },
   };

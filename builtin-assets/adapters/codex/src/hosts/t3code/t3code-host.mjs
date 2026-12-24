@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -295,7 +296,7 @@ function finalizeMainSession(thread, stitched, index, source) {
     started_at: stitchedTurns[0]?.started_at ?? thread.createdAt ?? null,
     updated_at: stitchedTurns.at(-1)?.ended_at ?? stitchedTurns.at(-1)?.started_at ?? thread.updatedAt ?? null,
     source_locator: makeT3CodeLocator(thread.threadId, source?.dbPath ?? null),
-    source_fingerprint: computeVersionToken(thread, segments, index),
+    source_fingerprint: appendPolicyFingerprint(computeVersionToken(thread, segments, index)),
     user_visible: true,
     execution_origin: "codex-t3code",
     execution_purpose: buildDelegatePurpose(thread),
@@ -320,7 +321,7 @@ export function listT3CodeDescriptors(source, index) {
       title: thread.title?.trim() || undefined,
       updated_at: updatedAt == null ? new Date().toISOString() : String(updatedAt),
       source_locator: makeT3CodeLocator(thread.threadId, source.dbPath),
-      version_token: versionToken,
+      version_token: appendPolicyFingerprint(versionToken),
     });
 
     const listedChildren = new Set();
@@ -338,7 +339,7 @@ export function listT3CodeDescriptors(source, index) {
           external_id: `${mainId}${SUBAGENT_MARKER}${childId}`,
           updated_at: childUpdatedAt == null ? new Date().toISOString() : String(childUpdatedAt),
           source_locator: makeT3CodeLocator(thread.threadId, source.dbPath, childId),
-          version_token: fileToken(rowFiles(childEntry)),
+          version_token: appendPolicyFingerprint(fileToken(rowFiles(childEntry))),
         });
       }
     }

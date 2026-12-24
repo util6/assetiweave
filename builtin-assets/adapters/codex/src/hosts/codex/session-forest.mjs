@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { existsSync } from "node:fs";
 import { isInternalExecutionPath } from "../../lib/paths.mjs";
 import { emit } from "../../lib/protocol.mjs";
@@ -69,7 +70,7 @@ export function buildShellChildSession(row, spawn, parentExternalId) {
     updated_at: updatedAt,
     source_locator: null,
     // rollout 不存在时以 threads.updated_at 作为稳定指纹，重同步不会抖动。
-    source_fingerprint: updatedAt,
+    source_fingerprint: appendPolicyFingerprint(updatedAt),
     user_visible: false,
     execution_origin: "subagent",
     execution_purpose: subagentPurpose({
@@ -121,7 +122,7 @@ export function buildChildSessionFromRollout(row, parsed, turns, rollout, spawn,
     started_at: childTurn.started_at,
     updated_at: childTurn.ended_at,
     source_locator: rollout.files.length > 1 ? rollout.files[rollout.files.length - 1] : rollout.rolloutPath,
-    source_fingerprint: rollout.versionToken,
+    source_fingerprint: appendPolicyFingerprint(rollout.versionToken),
     user_visible: false,
     execution_origin: "subagent",
     execution_purpose: subagentPurpose({
@@ -144,7 +145,7 @@ export function placeholderChildSession(row, spawn, parentExternalId) {
     started_at: updatedAt,
     updated_at: updatedAt,
     source_locator: null,
-    source_fingerprint: updatedAt,
+    source_fingerprint: appendPolicyFingerprint(updatedAt),
     user_visible: false,
     execution_origin: "subagent",
     execution_purpose: subagentPurpose({
@@ -252,7 +253,7 @@ export function buildSessionForest({ roots, hierarchy, sourceLocation = null }) 
         session.source_locator = rollout.files.length > 1
           ? rollout.files[rollout.files.length - 1]
           : rollout.rolloutPath;
-        session.source_fingerprint = rollout.versionToken;
+        session.source_fingerprint = appendPolicyFingerprint(rollout.versionToken);
       } else if (isSubagent) {
         session = buildChildSessionFromRollout(row, rollout.parsed, turns, rollout, spawn, parentExternalId);
       } else {
@@ -270,7 +271,7 @@ export function buildSessionForest({ roots, hierarchy, sourceLocation = null }) 
           started_at: turns[0]?.started_at ?? null,
           updated_at: turns.at(-1)?.ended_at ?? turns.at(-1)?.started_at ?? (row.updated_at == null ? null : String(row.updated_at)),
           source_locator: rollout.files.length > 1 ? rollout.files[rollout.files.length - 1] : rollout.rolloutPath,
-          source_fingerprint: rollout.versionToken,
+          source_fingerprint: appendPolicyFingerprint(rollout.versionToken),
           user_visible: true,
           execution_origin: "user",
           execution_purpose: null,

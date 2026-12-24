@@ -1,6 +1,7 @@
 import {
   captureRawCommands,
   compactAmbientActions,
+  mergeInterruptedTurns,
   normalizeSessionPayload,
 } from "../../payload-policy.mjs";
 import { compactObject, metadata } from "../lib/protocol.mjs";
@@ -208,6 +209,7 @@ export function compactTurnAmbientParts(turn) {
  * @returns {object} 契约归一化后的 Session
  */
 export function finalizeStructuredContentCards(session) {
+  mergeInterruptedTurns(session, { adapterPrefix: "codex" });
   for (const turn of Array.isArray(session?.turns) ? session.turns : []) {
     for (const part of Array.isArray(turn?.parts) ? turn.parts : []) {
       const metadataValue = parseStructuredMetadata(part.metadata_json);

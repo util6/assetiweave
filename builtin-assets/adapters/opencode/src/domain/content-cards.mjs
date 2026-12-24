@@ -1,6 +1,7 @@
 import {
   captureRawCommands,
   compactAmbientActions,
+  mergeInterruptedTurns,
   normalizeSessionPayload,
 } from "../../payload-policy.mjs";
 import { metadata } from "../lib/protocol.mjs";
@@ -144,6 +145,7 @@ export function structuredCardRenderer(card) {
 }
 
 export function finalizeStructuredContentCards(session) {
+  mergeInterruptedTurns(session, { adapterPrefix: "opencode" });
   for (const turn of Array.isArray(session?.turns) ? session.turns : []) {
     for (const part of Array.isArray(turn?.parts) ? turn.parts : []) {
       const metadataValue = parseStructuredMetadata(part.metadata_json);

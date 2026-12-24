@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { expandPath, isInternalExecutionPath } from "../../lib/paths.mjs";
@@ -89,7 +90,7 @@ export function buildSessionsFromFile(filePath, {
     started_at: parsed.turns[0]?.started_at ?? null,
     updated_at: parsed.turns.at(-1)?.ended_at ?? parsed.turns.at(-1)?.started_at ?? null,
     source_locator: filePath,
-    source_fingerprint: versionToken,
+    source_fingerprint: appendPolicyFingerprint(versionToken),
     execution_origin: origin,
     execution_purpose: isChild
       ? subagentPurpose({ parentExternalId: parentId, agentRole: null, spawnAnchor: null })

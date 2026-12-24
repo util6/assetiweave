@@ -5,6 +5,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import {
+  appendPolicyFingerprint,
   normalizeSessionPayload,
   PAYLOAD_POLICY_VERSION,
 } from "../builtin-assets/adapters/codex/payload-policy.mjs";
@@ -2185,7 +2186,7 @@ test("Codex adapter emits a shell subagent session when its rollout was cleaned 
     assert.equal(child.user_visible, false);
     assert.equal(child.execution_origin, "subagent");
     assert.equal(child.source_locator, null);
-    assert.equal(child.source_fingerprint, "2026-09-14T00:00:09Z", "壳会话指纹使用 updated_at");
+    assert.equal(child.source_fingerprint, appendPolicyFingerprint("2026-09-14T00:00:09Z"), "壳会话指纹使用 updated_at 并混入策略指纹");
     assert.equal(child.turns.length, 1, "壳会话只保留单轮摘要");
     assert.match(child.turns[0].parts[0].text, /已清理/);
     assert.equal(JSON.parse(child.execution_purpose).parent_external_id, "main-shell");

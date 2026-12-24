@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { PAYLOAD_POLICY_VERSION } from "./diff-and-meta.mjs";
 
 const BUILTIN_RULES_URL = new URL("./turn-continuation-rules.json", import.meta.url);
 const MAX_REGEX_LENGTH = 160;
@@ -335,4 +336,12 @@ export function loadContinuationPolicy(options = {}) {
       fallbackReason: override.applied ? null : (override.reason ?? null),
     },
   };
+}
+
+export function appendPolicyFingerprint(token) {
+  if (token === null || token === undefined) return null;
+  const value = String(token);
+  if (!value.trim()) return null;
+  const { policyHash } = loadContinuationPolicy();
+  return `${value}|pp${PAYLOAD_POLICY_VERSION}:${policyHash}`;
 }

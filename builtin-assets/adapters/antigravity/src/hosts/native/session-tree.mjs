@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import path from "node:path";
 import { compactObject, emitWarning, firstNonEmptyString } from "../../lib/protocol.mjs";
 import { isInternalExecutionPath } from "../../lib/paths.mjs";
@@ -154,7 +155,7 @@ export function buildSessionTree(options) {
     started_at: turns[0]?.started_at ?? null,
     updated_at: turns.at(-1)?.ended_at ?? turns.at(-1)?.started_at ?? null,
     source_locator: transcriptPath,
-    source_fingerprint: sessionVersionToken(transcriptPath, externalId),
+    source_fingerprint: appendPolicyFingerprint(sessionVersionToken(transcriptPath, externalId)),
     user_visible: !hidden,
     execution_origin: hidden
       ? "subagent"

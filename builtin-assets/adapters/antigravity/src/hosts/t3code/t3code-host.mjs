@@ -1,3 +1,4 @@
+import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { CONTENT_CARD_SCHEMA_VERSION, emitProgress, emitWarning, sha256 } from "../../lib/protocol.mjs";
@@ -309,7 +310,7 @@ export function createT3CodeHost() {
       started_at: stitchedTurns[0]?.started_at ?? thread.createdAt ?? null,
       updated_at: stitchedTurns.at(-1)?.ended_at ?? stitchedTurns.at(-1)?.started_at ?? thread.updatedAt ?? null,
       source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath),
-      source_fingerprint: versionToken,
+      source_fingerprint: appendPolicyFingerprint(versionToken),
       user_visible: true,
       execution_origin: "antigravity-t3code",
       execution_purpose: buildDelegatePurpose(thread),
@@ -392,7 +393,7 @@ export function createT3CodeHost() {
           title: (!isSyntheticWorkOrderText(thread.title) && thread.title?.trim()) ? thread.title.trim() : undefined,
           updated_at: thread.updatedAt ?? thread.createdAt ?? new Date().toISOString(),
           source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath),
-          version_token: versionToken,
+          version_token: appendPolicyFingerprint(versionToken),
         });
 
         for (const sub of allSubagents) {
@@ -400,7 +401,7 @@ export function createT3CodeHost() {
             external_id: makeT3CodeExternalId(thread.threadId, sub.childId),
             updated_at: new Date(sub.mtimeMs || Date.now()).toISOString(),
             source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath, sub.childId),
-            version_token: `${sub.size}:${sub.mtimeMs}`,
+            version_token: appendPolicyFingerprint(`${sub.size}:${sub.mtimeMs}`),
           });
         }
       }

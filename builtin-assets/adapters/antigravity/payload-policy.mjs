@@ -16,6 +16,7 @@ export {
   reprojectStoredSession,
 } from "./payload-policy/reprojection.mjs";
 export {
+  appendPolicyFingerprint,
   loadContinuationPolicy,
   validateSafeRegexPattern,
 } from "./payload-policy/turn-continuation-policy.mjs";
