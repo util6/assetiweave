@@ -29,18 +29,34 @@ pub fn split_turn_triad(
         }
     }
 
-    // 3. 确定最终响应（response）：位于所有命令/工具执行之后（或末尾）的最后一条 answer 候选
-    let mut final_response_idx: Option<usize> = None;
-    for (idx, part) in indexed_parts.iter().rev() {
-        if is_answer_candidate(adapter_id, part) {
-            if let Some(last_tool) = last_command_or_tool_idx {
-                if *idx > last_tool {
+    // 3. 确定最终响应（response）：两级优先级
+    //    1) 显式声明优先：倒序取最后一个携带 `metadata_json.is_final_answer === true`
+    //       且内容非空的非 user 零件，不受命令/工具位置限制，避免被尾随交互工具或
+    //       中断工具结果误降级为思考卡片。
+    //    2) 兼容回退：本轮无显式声明时，完整沿用「位于所有命令/工具执行之后（或末尾）
+    //       的最后一条 answer 候选」旧规则，保证旧适配器行为不变。
+    let mut final_response_idx: Option<usize> =
+        indexed_parts.iter().rev().find_map(|(idx, part)| {
+            (!is_user_part(part)
+                && part.is_final_answer
+                && part
+                    .text
+                    .or(part.command)
+                    .is_some_and(|s| !s.trim().is_empty()))
+            .then_some(*idx)
+        });
+    if final_response_idx.is_none() {
+        for (idx, part) in indexed_parts.iter().rev() {
+            if is_answer_candidate(adapter_id, part) {
+                if let Some(last_tool) = last_command_or_tool_idx {
+                    if *idx > last_tool {
+                        final_response_idx = Some(*idx);
+                        break;
+                    }
+                } else {
                     final_response_idx = Some(*idx);
                     break;
                 }
-            } else {
-                final_response_idx = Some(*idx);
-                break;
             }
         }
     }

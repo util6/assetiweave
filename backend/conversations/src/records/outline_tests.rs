@@ -1428,7 +1428,7 @@ async fn test_conversation_outline_layer_exploration() {
 }
 
 #[tokio::test]
-async fn outline_strips_shells_and_applies_48k_adaptive_qa_budget() {
+async fn outline_preserves_prompt_verbatim_and_applies_48k_adaptive_qa_budget() {
     let (service, root) = setup_fixture_service("outline-491").await;
     let pool = service.pool();
 
@@ -1545,11 +1545,17 @@ async fn outline_strips_shells_and_applies_48k_adaptive_qa_budget() {
         .expect("small outline");
     match small_outline {
         ConversationOutline::Session(s) => {
-            assert_eq!(s.turns.rows[0].prompt(), "Real question");
+            assert_eq!(
+                s.turns.rows[0].prompt(),
+                "# AGENTS.md instructions for /Users/dev/repo\n\n<INSTRUCTIONS>\nUse Rust.\n</INSTRUCTIONS>\n\nReal question",
+                "Rust outline 层必须原样保留已入库 Prompt，不做宿主标签剥离"
+            );
             assert_eq!(s.turns.rows[0].answer().unwrap().chars().count(), 2_000);
-            assert!(s.turns.rows[1]
-                .prompt()
-                .starts_with("[folded: codex_internal_context ("));
+            assert_eq!(
+                s.turns.rows[1].prompt(),
+                "<codex_internal_context source=\"goal\">\nKeep going\n</codex_internal_context>",
+                "纯宿主壳 Prompt 也必须原样保留，不得折叠为 [folded: ...] 占位"
+            );
         }
         _ => panic!("expected session outline"),
     }
