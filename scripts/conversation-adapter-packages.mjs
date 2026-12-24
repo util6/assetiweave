@@ -36,6 +36,10 @@ const generatedCopies = [
       "builtin-assets/adapters/common/payload-policy",
       `builtin-assets/adapters/${adapterId}/payload-policy`,
     ],
+    [
+      "builtin-assets/adapters/common/protocol-frames",
+      `builtin-assets/adapters/${adapterId}/protocol-frames`,
+    ],
   ]),
   ...T3CODE_ADAPTERS.map((adapterId) => [
     "builtin-assets/adapters/common/t3code-alignment.mjs",
