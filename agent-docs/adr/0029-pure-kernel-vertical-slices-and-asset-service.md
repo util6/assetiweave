@@ -4,6 +4,7 @@
 - **日期**: 2026-12-22
 - **关联议题**: [#496](https://github.com/util6/assetiweave/issues/496)（子任务 #497–#510）
 - **修订关系**:
+  - **2026-12-24 终态修订（Spec #511 / #512–#523）**：切片内部四层横切改为能力纵切并禁重建四层目录；抽离独立 `conversation_search` crate 独占 `tantivy`/`tantivy-jieba`；根 `Cargo.toml` 统一 `[workspace.dependencies]`；`AppService` 收敛为强类型领域访问器并移除纯透传 delegates。详见文末「修订记录」。
   - 取代 [ADR-0016](./0016-domain-oriented-backend-module-boundaries.md) 中的单 crate 四层横切决策（`application`/`domain`/`store`/`infrastructure`）；保留其单向分层与禁止反向依赖的精神，并升级为物理 crate 边界
   - 延续 [ADR-0004](./0004-engine-stdio-protocol-and-appservice-authority.md)（`AppService` 唯一业务编排边界）、[ADR-0017](./0017-background-pipeline-task-framework.md)（后台流水线）、[ADR-0025](./0025-declarative-plugin-enablement-and-cross-process-state-sync.md)（`plugin_enablements` 与单事务 `state_revisions`）、[ADR-0026](./0026-browser-companion-local-web-bridge.md)（本地网页桥接）、[ADR-0027](./0027-single-machine-cockpit-de-tenantization.md)（单机本地 Cockpit 无租户）、[ADR-0028](./0028-skill-domain-schema-git-portability-and-mount-drivers.md)（Skill 域收敛）
 
@@ -30,11 +31,12 @@
 | 切片 | `brand_icons` | `asset_core`、`workspace-hack` | `quick-xml`（`plist` 为 Tauri 传递依赖） | 默认私有 + 精选 `pub use` |
 | 切片 | `skills` | `asset_core`、`workspace-hack` | `globset` | 默认私有 + 精选 `pub use` |
 | 切片 | `accounts` | `asset_core`、`agent_engine`、`workspace-hack` | 无（零 `conversations` 依赖；通过端口 trait 与 `*_tx(&mut SqliteConnection)` 原语支持组合根原子编排） | 默认私有 + 精选 `pub use` |
-| 切片 | `conversations` | `asset_core`、`agent_contracts`、`plugin_manager`、`workspace-hack` | `tantivy`、`tantivy-jieba`、`zstd`、`futures`（`zip` 仅 dev-dep） | 默认私有 + 精选 `pub use` |
+| 切片 | `conversations` | `asset_core`、`agent_contracts`、`plugin_manager`、`workspace-hack` | `zstd`、`futures`、`sqlx`、`rusqlite`、`reqwest`（`zip` 仅 dev-dep） | 默认私有 + 精选 `pub use` |
+| 切片 | `conversation_search` | `asset_core`、`conversations`、`workspace-hack` | `tantivy`、`tantivy-jieba`（零直接 SQL DML，经 `conversations` 精选仓储原语与 `asset_core::contracts::ConversationSearchPort` 协作） | 默认私有 + 精选 `pub use` |
 | 切片 | `memory` | `asset_core`、`agent_contracts`、`conversations`、`workspace-hack` | `regex`（通过 `SourceRootLookupPort` + `GenerationSkillLibraryPort` 零 `skills` 写耦合） | 默认私有 + 精选 `pub use` |
 | 切片 | `web_bridge` | `asset_core`、`accounts`、`conversations`、`workspace-hack` | `axum`、`base64` | 默认私有 + 精选 `pub use` |
-| 组合根 | `asset_service` | `asset_core` + 6 个业务切片 + `agent_contracts` + `agent_engine` + `plugin_manager` + `workspace-hack`（`agent_providers` 仅 dev-dep） | 持有 `navigation_state` / `rail_menu_items` / `header_tab_items` / `sub_nav_items` 4 张工作台导航表 | 命名空间子模块导出：`asset_service::{skills, conversations, accounts, memory, brand_icons, web_bridge, workbench, agents, kernel}`，**严禁根部扁平 `pub use *`** |
-| 宿主 | `desktop`、`backend/cli` | `asset_service`（及共享内核/契约、`agent_providers`、`agent_engine`、`plugin_manager`；`cli` 生产禁 `sqlx`） | 禁直连 6 个业务切片 crate | `deny.toml` `wrappers` + `scripts/workspace-dep-policy.json` 锁死 |
+| 组合根 | `asset_service` | `asset_core` + 7 个业务切片 + `agent_contracts` + `agent_engine` + `plugin_manager` + `workspace-hack`（`agent_providers` 仅 dev-dep） | 持有 `navigation_state` / `rail_menu_items` / `header_tab_items` / `sub_nav_items` 4 张工作台导航表 | 命名空间子模块导出：`asset_service::{skills, conversations, conversation_search, accounts, memory, brand_icons, web_bridge, workbench, agents, kernel}`，**严禁根部扁平 `pub use *`** |
+| 宿主 | `desktop`、`backend/cli` | `asset_service`（及共享内核/契约、`agent_providers`、`agent_engine`、`plugin_manager`；`cli` 生产禁 `sqlx`） | 禁直连 7 个业务切片 crate | `deny.toml` `wrappers` + `scripts/workspace-dep-policy.json` 锁死 |
 
 - **横切底座（零业务切片依赖）**：
   - `agent_contracts`：吸收 `AgentSessionRef`、`AgentInfoView`、`AgentSessionContextView`、`AgentSessionTerminalView`。
@@ -44,11 +46,12 @@
   - `brand_icons` -> `asset_core`（独占 `quick-xml`，`plist` 为 Tauri 传递依赖）。
   - `skills` -> `asset_core`（合并 `catalog` + `mounting` + `scanner` + `target_catalog`，独占 `globset`）。
   - `accounts` -> `asset_core`、`agent_engine`（零 `conversations` 依赖）。
-  - `conversations` -> `asset_core`、`agent_contracts`、`plugin_manager`（独占 `tantivy`、`tantivy-jieba`、`zstd`、`futures`；`zip` 仅 dev-dep）。
+  - `conversations` -> `asset_core`、`agent_contracts`、`plugin_manager`（独占 `zstd`、`futures`；`zip` 仅 dev-dep）。
+  - `conversation_search` -> `asset_core`、`conversations`（独占 `tantivy`、`tantivy-jieba`；零直接 SQL DML，通过 `ConversationSearchPort` 接入组合根）。
   - `memory` -> `asset_core`、`agent_contracts`、`conversations`（独占 `regex`；经 `SourceRootLookupPort` + `GenerationSkillLibraryPort` 零 `skills` 写耦合）。
   - `web_bridge` -> `asset_core`、`accounts`、`conversations`（独占 `axum`、`base64`）。
 - **既有独立切片**：`agent_engine`、`agent_providers`。
-- **顶层进程内组合根**：`asset_service` -> `asset_core` + 6 个业务切片 + `agent_contracts` + `agent_engine` + `plugin_manager`（`agent_providers` 仅 dev-dep）；持有 `navigation_state` / `rail_menu_items` / `header_tab_items` / `sub_nav_items` 4 张工作台导航表。
+- **顶层进程内组合根**：`asset_service` -> `asset_core` + 7 个业务切片 + `agent_contracts` + `agent_engine` + `plugin_manager`（`agent_providers` 仅 dev-dep）；持有 `navigation_state` / `rail_menu_items` / `header_tab_items` / `sub_nav_items` 4 张工作台导航表。
 - **外围宿主**：`desktop`、`backend/cli`（生产禁 `sqlx`）及未来 `server` / `mobile`，仅经 `asset_service` 消费业务切片能力。
 
 ### 2. 命名规范与保留名禁令
@@ -59,9 +62,9 @@
 
 ### 3. 切片内部组织与精选导出规则
 
-- 小切片（<5k 行：`brand_icons`、`accounts`、`web_bridge`）内部保持扁平（如 `domain.rs`、`store.rs`、`service.rs`）。
-- 大切片（≥10k 行：`skills`、`conversations`、`memory`）内部保留 `domain/`、`store/`、`infra/`、`service/` 四子层。
-- 所有切片 crate 与 `asset_service` 默认私有模块 + 精选 `pub use`；**严禁根部扁平 `pub use *` 通配再导出与跨切片 `prelude.rs`**；`asset_service` 仅通过命名空间子模块（`asset_service::{skills, conversations, accounts, memory, brand_icons, web_bridge, workbench, agents, kernel}`）对外暴露类型。
+- 小切片（`brand_icons`、`accounts`、`web_bridge`）内部保持扁平（如 `model.rs`/`store.rs`/`service.rs` 等单文件模块）。
+- 全部 7 个纵切业务 crate 内部统一采用**能力域纵切**（如 `skills` 的 `catalog/`/`mounting/`/`defaults/`/`scanner/`、`conversations` 的 `model/`/`storage/`/`sync/`/`records/`/`pricing/`/`search/`/`adapters/`/`maintenance/`/`translation/`、`memory` 的 `model/`/`storage/`/`recent/`/`recall/`/`workflows/`、`conversation_search` 的 `engine/` 等）；**严禁重建 `domain/`、`store/`、`infra/`、`service/` 四层横切目录**（`service.rs` 等单文件合法，由 `no-horizontal-layer-dirs` 守卫永久锁定）。
+- 所有切片 crate 与 `asset_service` 默认私有模块 + 精选 `pub use`；**严禁根部扁平 `pub use *` 通配再导出与跨切片 `prelude.rs`**（`LEGACY_PRELUDE_ALLOWLIST = []`）；`asset_service` 仅通过命名空间子模块（`asset_service::{skills, conversations, conversation_search, accounts, memory, brand_icons, web_bridge, workbench, agents, kernel}`）对外暴露类型，并通过强类型领域访问器（`service.skills()` / `conversations()` / `memory()` / `accounts()` / `brand_icons()` / `web_bridge()` / `conversation_search()`）消费切片，禁止回潮纯透传 delegates。
 
 ### 4. ADR-0025 单事务 `*_tx(&mut SqliteConnection)` 与单次 Revision Bump 约定
 
@@ -127,3 +130,36 @@
 - `desktop` / `cli` 只读启动零写盘不变量不变（`bootstrap_readonly_runtime` 零建目录、零写盘、零迁移、零种子）。
 - 迁移文件留在 `asset_core/migrations/`，并经 `MigrationHook` 接收 `conversations` 的 Pre/Post 钩子。
 - 本 ADR 仅固化目标架构与边界约束，实施按 T01–T14 分阶段推进，每阶段必须保持主干绿灯与既有行为兼容。
+
+## 修订记录（2026-12-24）
+
+本修订对应治理 Spec #511（T01–T12，工单 #512–#523），将 ADR-0029 从「切片间隔离」推进到「切片内部与工作区依赖治理」终态：
+
+### 1. Phase 1：切片内部能力纵切（#513–#519）
+
+- `skills`、`memory`、`conversations` 三个大切片移除 `domain/`、`store/`、`infra/`、`service/` 四层横切目录，按能力域重组：
+  - `skills` -> `catalog/`、`mounting/`、`defaults/`、`scanner/` + 根级 `service.rs` / `runtime.rs` / `ports.rs` / `sql.rs` / `query_helpers.rs` / `target_catalog.rs`。
+  - `memory` -> `model/`、`storage/`、`recent/`、`recall/`、`workflows/` + 根级 `service.rs` / `runtime.rs` / `params.rs` / `types.rs` / `public.rs` / `tasks.rs` / `event_handlers.rs`。
+  - `conversations` -> `model/`、`storage/`（含 `conversation_repo/`、`three_tier/`、`web_record_repo/`）、`sync/`、`records/`、`pricing/`、`search/`（后抽离）、`adapters/`（含 `runner/`、`conversation_script_catalog/`）、`maintenance/`、`translation/` + 根级 `service.rs` / `runtime.rs` / `params.rs`。
+- 全部旧内部 `prelude.rs` 物理删除并改为显式导入，`LEGACY_PRELUDE_ALLOWLIST = []`；`scripts/check-crate-export-policy.mjs` 新增 `no-horizontal-layer-dirs` 规则，永久禁止 7 个纵切 crate 重建四层目录（`service.rs` 单文件合法）。
+- 测试文件统一镜像命名（`dir/mod.rs` -> `dir/<dir>_tests.rs`），`asset_core` 最后 2 个历史 `tests.rs` 迁移后 `LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST = []`。
+
+### 2. Phase 2：`conversation_search` 独立切片（#520）
+
+- 抽离 `backend/conversation_search` 独立 crate，独占 `tantivy` 与 `tantivy-jieba`；`conversations` 不再直接依赖检索索引引擎，仅保留切面类型与通过精选仓储原语/`ConversationSearchPort` 协作的查询编排。
+- 在 `asset_core::contracts` 新增窄端口 `ConversationSearchPort`（及 `NoopConversationSearchPort`），`asset_service` 组合根负责端口绑定。
+- `deny.toml` 的 `wrappers`、`scripts/workspace-dep-policy.json` 工作区 DAG、`scripts/change-impact.mjs` 业务域映射（`conversation_search` 归入 `conversations` 域）同步更新。
+
+### 3. 根 `[workspace.dependencies]` 统一（#512）
+
+- 根 `Cargo.toml` 新增 `[workspace.dependencies]`，统一钉版 33 项跨 crate 共享第三方依赖（`sqlx` / `reqwest` / `zip` 在根关闭 `default-features`）；14 个成员 `Cargo.toml` 统一改为 `{ workspace = true }` 并保留各自显式 `features`。
+- `workspace-hack` 经 `cargo hakari generate` / `manage-deps --yes` 同步，`pnpm workspace-hack:check` 防漂移。
+
+### 4. `AppService` 强类型访问器与 delegates 收口（#521–#522）
+
+- 小域与其余纯透传 delegates（`accounts`、`brand_icons`、`web_bridge`、`skills`、`conversations_*`、`memory_*`）全部移除，调用方统一经强类型领域访问器（`service.accounts()`、`service.skills()`、`service.conversations()`、`service.memory()`、`service.brand_icons()`、`service.web_bridge()`、`service.conversation_search()`）消费切片能力。
+- `delegates/` 仅保留真正的跨切片编排（`agents.rs`、`ai_translation.rs`），并由 `scripts/check-asset-service-delegates.mjs` 守卫永久防回潮（行数预算 ≤400、禁止 `self.<slice>.<method>(...)` 纯透传）。
+
+### 5. 终态验证基线
+
+- 全量回归命令：`pnpm workspace-hack:check`、`pnpm rust:fmt`、`pnpm rust:clippy`、`pnpm rust:deny`、`pnpm guards:test`、`pnpm check:boundaries`、`pnpm test:boundaries`、`pnpm rust:guards:test`、`pnpm plugin-guards:check`、`pnpm check:surface-matrix`、`pnpm rust:test:full`（`ASSETIWEAVE_ALLOW_FULL_CHECK=1`）、`pnpm lint`、`pnpm typecheck`、`pnpm test`。

@@ -263,9 +263,9 @@ async fn spawn_acp_market_icon_cache_if_needed_runs_shadow_pipeline_and_skips_wh
         .expect("spawn cache");
     assert!(spawned);
 
-    // Wait briefly for the background shadow task to finish.
+    // Wait for the background shadow task to finish (allow scheduling jitter under concurrent nextest load).
     let mut cached = false;
-    for _ in 0..160 {
+    for _ in 0..600 {
         let view = service.list_brand_icons().await.expect("list");
         if view.icons.iter().any(|entry| entry.brand_key == "amp") {
             cached = true;

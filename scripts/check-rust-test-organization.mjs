@@ -20,16 +20,13 @@ import {
  *    不含测试函数的轻量故障注入模块（如 `artifact_swap.rs::faults`）允许保留。
  * 2. `no-new-unmirrored-tests-rs`：禁止在 `backend/<crate>/src/**` 或 `desktop/src/**`
  *    新增 `tests.rs`（目录模块 `dir/mod.rs` 应镜像为 `dir/<dir>_tests.rs`）；
- *    存量 4 个历史文件写入棘轮白名单，只准减少不准新增。
+ *    历史白名单已清零（`LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST = []`），只准减少不准新增。
  */
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "..");
 
-export const LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST = [
-  "backend/asset_core/src/maintenance/backup/tests.rs",
-  "backend/asset_core/src/runtime/tests.rs",
-];
+export const LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST = [];
 
 function toPosix(relPath) {
   return relPath.split(path.sep).join("/");

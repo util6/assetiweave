@@ -523,4 +523,5 @@ fn push_unique_path(paths: &mut Vec<PathBuf>, seen: &mut BTreeSet<String>, path:
 }
 
 #[cfg(test)]
+#[path = "backup_tests.rs"]
 mod tests;
