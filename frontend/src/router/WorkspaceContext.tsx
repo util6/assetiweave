@@ -20,11 +20,16 @@ export interface WorkspaceContextValue {
     headerTabId: string;
     subNavId?: string;
   }) => void;
+  focusSkillInCatalog?: (skillId: string) => void;
 }
 
 export const WorkspaceContext = createContext<WorkspaceContextValue | null>(
   null,
 );
+
+export function useOptionalWorkspaceContext(): WorkspaceContextValue | null {
+  return useContext(WorkspaceContext);
+}
 
 export function useWorkspaceContext(): WorkspaceContextValue {
   const context = useContext(WorkspaceContext);

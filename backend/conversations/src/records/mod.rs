@@ -2,6 +2,7 @@ pub mod export;
 pub mod export_raw;
 pub mod outline;
 pub mod sessions;
+pub mod skill_mentions;
 pub mod time_window;
 pub mod turns;
 

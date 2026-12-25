@@ -3,7 +3,13 @@
 use crate::service::SkillsService;
 use asset_core::contracts::generation_skill::GenerationSkillLibraryPort;
 use asset_core::contracts::ports::SourceRootLookupPort;
-use asset_core::contracts::AppErrorView;
+use asset_core::contracts::skill_invocation_ports::{
+    TrackedSkillCatalogPort, TrackedSkillCatalogSnapshot, TrackedSkillDescriptor,
+};
+use asset_core::contracts::{AppError, AppErrorView, AppResult};
+use asset_core::host::symlink_path::resolve_real_path_lossy;
+use sqlx::Row;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -21,6 +27,83 @@ impl SkillsSourceRootLookup {
 impl SourceRootLookupPort for SkillsSourceRootLookup {
     async fn list_registered_repo_roots(&self) -> Result<Vec<String>, AppErrorView> {
         self.skills.list_registered_repo_roots().await
+    }
+}
+
+#[derive(Clone)]
+pub struct SkillsTrackedCatalog {
+    skills: SkillsService,
+}
+
+impl SkillsTrackedCatalog {
+    pub fn new(skills: SkillsService) -> Self {
+        Self { skills }
+    }
+}
+
+#[async_trait::async_trait]
+impl TrackedSkillCatalogPort for SkillsTrackedCatalog {
+    async fn load_tracked_skill_catalog(&self) -> AppResult<TrackedSkillCatalogSnapshot> {
+        let pool = self.skills.kernel.read_pool();
+        let mount_rows = sqlx::query(
+            "SELECT m.skill_id, t.provider_id \
+             FROM skill_mounts m \
+             INNER JOIN skill_mount_targets t ON t.id = m.target_id \
+             WHERE m.enabled = 1 AND t.enabled = 1",
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(AppError::external)?;
+
+        let mut mounts_by_skill: HashMap<String, Vec<String>> = HashMap::new();
+        for row in mount_rows {
+            let skill_id: String = row.try_get("skill_id").map_err(AppError::external)?;
+            let provider_id: String = row.try_get("provider_id").map_err(AppError::external)?;
+            let entry = mounts_by_skill.entry(skill_id).or_default();
+            if !entry.contains(&provider_id) {
+                entry.push(provider_id);
+            }
+        }
+
+        let skill_rows = sqlx::query(
+            "SELECT s.id, s.slug, s.name, s.source_id, src.name AS source_name, \
+                    src.origin_type, s.relative_path, s.stored_path, s.entry_file, \
+                    src.git_remote_url \
+             FROM skills s \
+             INNER JOIN skill_sources src ON src.id = s.source_id \
+             WHERE src.enabled = 1 \
+             ORDER BY src.priority ASC, src.name ASC, s.id ASC",
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(AppError::external)?;
+
+        let mut skills = Vec::with_capacity(skill_rows.len());
+        for row in skill_rows {
+            let skill_id: String = row.try_get("id").map_err(AppError::external)?;
+            let stored_path: String = row.try_get("stored_path").map_err(AppError::external)?;
+            let resolved_real_path = resolve_real_path_lossy(&stored_path).canonical_path;
+            let mounted_provider_ids = mounts_by_skill.remove(&skill_id).unwrap_or_default();
+            skills.push(TrackedSkillDescriptor {
+                skill_id,
+                slug: row.try_get("slug").map_err(AppError::external)?,
+                name: row.try_get("name").map_err(AppError::external)?,
+                source_id: row.try_get("source_id").map_err(AppError::external)?,
+                source_name: row.try_get("source_name").map_err(AppError::external)?,
+                origin_type: row.try_get("origin_type").map_err(AppError::external)?,
+                relative_path: row.try_get("relative_path").map_err(AppError::external)?,
+                stored_path,
+                entry_file: row.try_get("entry_file").map_err(AppError::external)?,
+                resolved_real_path,
+                git_remote_url: row.try_get("git_remote_url").map_err(AppError::external)?,
+                mounted_provider_ids,
+            });
+        }
+
+        Ok(TrackedSkillCatalogSnapshot {
+            skills,
+            remappings: Vec::new(),
+        })
     }
 }
 

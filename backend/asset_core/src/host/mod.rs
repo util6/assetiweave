@@ -11,6 +11,7 @@ pub mod logs;
 pub mod logs_error;
 pub mod path_utils;
 pub mod project_path;
+pub mod symlink_path;
 
 pub use filesystem::*;
 pub use host_filesystem::*;
@@ -22,3 +23,4 @@ pub use logs::*;
 pub use logs_error::*;
 pub use path_utils::*;
 pub use project_path::*;
+pub use symlink_path::*;

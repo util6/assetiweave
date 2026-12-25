@@ -12,5 +12,9 @@ export function useExpandedAssets() {
     });
   }
 
-  return { expandedIds, toggleAsset };
+  function focusAsset(id: string) {
+    setExpandedIds(new Set([id]));
+  }
+
+  return { expandedIds, focusAsset, toggleAsset };
 }

@@ -407,6 +407,7 @@ impl AppService {
             Arc::new(TestConversationSearchPort {
                 kernel: Arc::clone(&kernel),
             }),
+            Arc::new(asset_core::contracts::NoopTrackedSkillCatalogPort),
         );
         Self {
             runtime: Arc::clone(runtime),

@@ -514,6 +514,107 @@ describe("ConversationTurn system prompts", () => {
     expect(details?.querySelector("summary")?.textContent).toBe("宿主上下文");
     expect(container.textContent).not.toContain("翻查记录");
   });
+
+  it("renders inline Skill pills twice without remarkMath interference, keeps /compact plain, renders fallback pills, and copies dynamic Markdown links", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const prompt = "先用 $to-spec，再用 $to-spec 和 /compact";
+    const firstStart = prompt.indexOf("$to-spec");
+    const secondStart = prompt.lastIndexOf("$to-spec");
+    const skillTurnDetail: ConversationTurnDetail = {
+      turn: {
+        ...firstTurn,
+        prompt,
+      },
+      parts: [],
+      projected_content_nodes: [],
+      resolved_skill_mentions: [
+        {
+          turn_index: 0,
+          occurrence_index: 0,
+          char_start: firstStart,
+          char_end: firstStart + 8,
+          skill_slug: "to-spec",
+          syntax_kind: "dollar",
+          raw_token: "$to-spec",
+          status: "resolved",
+          skill_id: "skill-to-spec",
+          skill_name: "To Spec",
+          source_id: "src-a",
+          source_name: "team-skills",
+          origin_type: "git_repo",
+          display_path: "skills/to-spec/SKILL.md",
+        },
+        {
+          turn_index: 0,
+          occurrence_index: 1,
+          char_start: secondStart,
+          char_end: secondStart + 8,
+          skill_slug: "to-spec",
+          syntax_kind: "dollar",
+          raw_token: "$to-spec",
+          status: "resolved",
+          skill_id: "skill-to-spec",
+          skill_name: "To Spec",
+          source_id: "src-a",
+          source_name: "team-skills",
+          origin_type: "git_repo",
+          display_path: "skills/to-spec/SKILL.md",
+        },
+        {
+          turn_index: 0,
+          occurrence_index: 2,
+          char_start: null,
+          char_end: null,
+          skill_slug: "xml-only",
+          syntax_kind: "codex_xml",
+          raw_token: "",
+          status: "resolved",
+          skill_id: "skill-xml",
+          skill_name: "XML Skill",
+          source_id: "src-a",
+          source_name: "team-skills",
+          origin_type: "git_repo",
+          display_path: "skills/xml-only/SKILL.md",
+        },
+      ],
+    };
+
+    const { container } = render(
+      <ConversationTurn
+        controller={contentController()}
+        recordKind="session"
+        t={t}
+        turnDetail={skillTurnDetail}
+        visibility={allVisible}
+      />,
+    );
+
+    expect(
+      container.querySelectorAll('[data-skill-pill-slug="to-spec"]'),
+    ).toHaveLength(2);
+    expect(
+      container.querySelector('[data-skill-pill-fallback-row="true"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-skill-pill-slug="xml-only"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('[data-skill-pill-slug="compact"]')).toBeNull();
+    expect(container.textContent).toContain("/compact");
+    expect(container.querySelector(".katex")).toBeNull();
+
+    const copyBtn = container.querySelector(
+      'button[aria-label="复制 Prompt"]',
+    ) as HTMLButtonElement | null;
+    expect(copyBtn).not.toBeNull();
+    fireEvent.click(copyBtn!);
+    expect(writeText).toHaveBeenCalledWith(
+      "先用 [$to-spec](skills/to-spec/SKILL.md)，再用 [$to-spec](skills/to-spec/SKILL.md) 和 /compact",
+    );
+  });
 });
 
 const allVisible = {

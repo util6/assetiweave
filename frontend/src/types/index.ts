@@ -555,10 +555,46 @@ export interface ConversationContentNode {
   file_path?: string | null;
 }
 
+export type SkillInvocationResolutionStatus =
+  | "resolved"
+  | "ambiguous_multi_source"
+  | "needs_remapping"
+  | "unmatched";
+
+export interface ResolvedSkillCandidate {
+  skill_id: string;
+  skill_name: string;
+  slug: string;
+  source_id: string;
+  source_name: string;
+  origin_type: string;
+  display_path: string;
+}
+
+export interface ResolvedSkillInvocation {
+  turn_index: number;
+  occurrence_index: number;
+  char_start?: number | null;
+  char_end?: number | null;
+  skill_slug: string;
+  syntax_kind: string;
+  raw_token: string;
+  raw_skill_path?: string | null;
+  status: SkillInvocationResolutionStatus;
+  skill_id?: string | null;
+  skill_name?: string | null;
+  source_id?: string | null;
+  source_name?: string | null;
+  origin_type?: string | null;
+  display_path?: string | null;
+  candidates?: ResolvedSkillCandidate[];
+}
+
 export interface ConversationTurnDetail {
   turn: ConversationTurn;
   parts: ConversationPart[];
   projected_content_nodes: ConversationContentNode[];
+  resolved_skill_mentions?: ResolvedSkillInvocation[];
 }
 
 export interface ConversationSessionDetail {

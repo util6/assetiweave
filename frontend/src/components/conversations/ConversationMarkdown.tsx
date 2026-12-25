@@ -3,12 +3,16 @@ import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import type { Translator } from "../../i18n/I18nProvider";
+import type { ResolvedSkillInvocation } from "../../types";
 import type { MemoryNavigationTarget } from "../../types/memory";
 import {
   CodeBlockRenderer,
   InlineCodeRenderer,
   rehypeLatexMathDataAttr,
 } from "./ConversationMarkdownRenderers";
+import { PromptSkillPill } from "./PromptSkillPill";
+import { parseAiwcSkillMentionUri } from "./promptSkillMentions";
 
 const AIWC_SESSION_URI_REGEX =
   /^aiwc:\/\/session\/([a-zA-Z0-9_-]+)(?:\/turn\/(\d+))?/;
@@ -294,9 +298,17 @@ const rehypePlugins: any[] = [
 export function MarkdownContent({
   value,
   onNavigateSession,
+  onOpenSkillDetail,
+  onRequestRemap,
+  skillMentions,
+  t,
 }: {
   value: string;
   onNavigateSession?: (target: MemoryNavigationTarget) => void;
+  onOpenSkillDetail?: (skillId: string) => void;
+  onRequestRemap?: (mention: ResolvedSkillInvocation) => void;
+  skillMentions?: readonly ResolvedSkillInvocation[];
+  t?: Translator;
 }) {
   const normalizedValue = useMemo(
     () => normalizeMarkdownSource(value),
@@ -307,6 +319,21 @@ export function MarkdownContent({
     return {
       ...markdownComponents,
       a: ({ href, children, node, ...props }: any) => {
+        const mentionIndex = href ? parseAiwcSkillMentionUri(href) : null;
+        if (mentionIndex !== null && skillMentions?.[mentionIndex] && t) {
+          const labelText = Array.isArray(children)
+            ? children.map((child) => String(child ?? "")).join("")
+            : String(children ?? "");
+          return (
+            <PromptSkillPill
+              label={labelText}
+              mention={skillMentions[mentionIndex]}
+              onOpenSkillDetail={onOpenSkillDetail}
+              onRequestRemap={onRequestRemap}
+              t={t}
+            />
+          );
+        }
         const aiwcMatch = href ? parseAiwcSessionUri(href) : null;
         if (aiwcMatch && onNavigateSession) {
           return (
@@ -346,7 +373,7 @@ export function MarkdownContent({
         );
       },
     };
-  }, [onNavigateSession]);
+  }, [onNavigateSession, onOpenSkillDetail, onRequestRemap, skillMentions, t]);
 
   if (!normalizedValue.trim()) {
     return (

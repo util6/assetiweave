@@ -199,6 +199,12 @@ impl ConversationsService {
 
         crate::pricing::session_model_tags::hydrate_session_detail_model_tags(pool, &mut detail)
             .await?;
+        crate::records::skill_mentions::hydrate_session_detail_skill_mentions(
+            pool,
+            self.tracked_skills.as_ref(),
+            &mut detail,
+        )
+        .await?;
         hydrate_session_detail_short_id(pool, ConversationRecordKind::Session, &mut detail).await?;
         Ok(detail)
     }

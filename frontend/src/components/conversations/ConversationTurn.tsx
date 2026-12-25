@@ -29,6 +29,12 @@ import type {
 
 import { ShortIdChip } from "../common/ShortIdChip";
 import { MarkdownContent } from "./ConversationMarkdown";
+import { PromptSkillPill } from "./PromptSkillPill";
+import {
+  formatPromptAsMarkdownWithSkillLinks,
+  injectSkillMentionAnchors,
+} from "./promptSkillMentions";
+import { useOptionalWorkspaceContext } from "../../router/WorkspaceContext";
 import type { ConversationCommandProjection } from "../../services/conversationCommandProjection";
 import {
   collectSubagentPortals,
@@ -393,6 +399,7 @@ export const ConversationTurn = memo(function ConversationTurn({
   );
 
   const [promptExpanded, setPromptExpanded] = useState(false);
+  const workspaceContext = useOptionalWorkspaceContext();
   const promptSource = model?.turn.prompt ?? "";
   const isSystemPrompt = model?.turn.prompt_kind === "system";
   const systemPromptTag = isSystemPrompt
@@ -407,6 +414,21 @@ export const ConversationTurn = memo(function ConversationTurn({
     () => (promptCollapsed ? truncatePrompt(promptSource) : promptSource),
     [promptSource, promptCollapsed],
   );
+  const skillProjection = useMemo(
+    () =>
+      promptCollapsed
+        ? {
+            markdownSource: promptPreview,
+            inlineMentions: [],
+            fallbackMentions: [],
+          }
+        : injectSkillMentionAnchors(
+            promptPreview,
+            turnDetail.resolved_skill_mentions,
+          ),
+    [promptCollapsed, promptPreview, turnDetail.resolved_skill_mentions],
+  );
+  const onOpenSkillDetail = workspaceContext?.focusSkillInCatalog;
 
   if (!model) return null;
 
@@ -414,7 +436,12 @@ export const ConversationTurn = memo(function ConversationTurn({
     try {
       if (!navigator.clipboard?.writeText)
         throw new Error("Clipboard API is unavailable");
-      await navigator.clipboard.writeText(turnDetail.turn.prompt);
+      await navigator.clipboard.writeText(
+        formatPromptAsMarkdownWithSkillLinks(
+          turnDetail.turn.prompt,
+          turnDetail.resolved_skill_mentions,
+        ),
+      );
       if (copiedTimerRef.current !== null)
         window.clearTimeout(copiedTimerRef.current);
       setCopied(true);
@@ -531,7 +558,31 @@ export const ConversationTurn = memo(function ConversationTurn({
           <div
             className={isSystemPrompt ? "text-on-surface-variant" : undefined}
           >
-            <MarkdownContent value={promptPreview} />
+            <MarkdownContent
+              onOpenSkillDetail={onOpenSkillDetail}
+              skillMentions={skillProjection.inlineMentions}
+              t={t}
+              value={skillProjection.markdownSource}
+            />
+            {skillProjection.fallbackMentions.length > 0 ? (
+              <div
+                className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-theme-card-border/50 pt-2"
+                data-skill-pill-fallback-row="true"
+              >
+                <span className="text-caption text-on-surface-muted">
+                  {t("conversation.skillPill.relatedLabel")}
+                </span>
+                {skillProjection.fallbackMentions.map((mention) => (
+                  <PromptSkillPill
+                    key={`${mention.turn_index}-${mention.occurrence_index}-${mention.skill_slug}`}
+                    label={mention.raw_token || mention.skill_slug}
+                    mention={mention}
+                    onOpenSkillDetail={onOpenSkillDetail}
+                    t={t}
+                  />
+                ))}
+              </div>
+            ) : null}
           </div>
         )}
         {isLongSystemPrompt && !promptHighlighted ? (

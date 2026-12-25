@@ -257,10 +257,18 @@ export function AppRouter() {
     void catalog.saveNavigationModel(nextNavigationModel);
   }
 
+  function focusSkillInCatalog(skillId: string) {
+    catalog.setQuery("");
+    catalog.focusAsset(skillId);
+    useConversationUiStore.getState().clearCrossPageReturnOrigins();
+    navigateToWorkspaceRoute({ headerTabId: "skills", subNavId: "overview" });
+  }
+
   const workspaceContextValue: WorkspaceContextValue = {
     activeSubNavId,
     catalog,
     conversationNavigationTarget,
+    focusSkillInCatalog,
     handleMemoryNavigation,
     navigateToWorkspaceRoute,
     onManualOpen: openCurrentManual,
