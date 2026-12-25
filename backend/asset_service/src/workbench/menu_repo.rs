@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::sql;
 
-const RETIRED_HEADER_TABS: &[&str] = &["accounts", "agent", "runtime", "team"];
+const RETIRED_HEADER_TABS: &[&str] = &["accounts", "agent", "runtime", "team", "rules", "profiles"];
+const RETIRED_SUB_NAV_ROUTE_KEYS: &[&str] = &["prompts.templates", "prompts.targets"];
 
 fn migrate_retired_active_route(
     header_tab_id: &str,
@@ -22,6 +23,8 @@ fn migrate_retired_active_route(
         ("accounts", _) => Some(("ai-providers", "accounts")),
         ("agent", _) => Some(("ai-capabilities", "chat")),
         ("team", _) => Some(("ai-capabilities", "team")),
+        ("rules", _) | ("profiles", _) => Some(("skills", "overview")),
+        ("prompts", "templates" | "targets") => Some(("prompts", "overview")),
         _ => None,
     }
 }
@@ -50,6 +53,9 @@ pub async fn ensure_navigation_model_items_sqlx(
         .retain(|tab| !RETIRED_HEADER_TABS.contains(&tab.id.as_str()));
     for retired in RETIRED_HEADER_TABS {
         current.sub_nav_items.remove(*retired);
+    }
+    for items in current.sub_nav_items.values_mut() {
+        items.retain(|item| !RETIRED_SUB_NAV_ROUTE_KEYS.contains(&item.route_key.as_str()));
     }
     for item in &defaults.rail_items {
         if !current

@@ -381,3 +381,135 @@ async fn legacy_runtime_accounts_agent_tabs_migrate_to_m2n_idempotently() {
         let _ = std::fs::remove_file(db_path.with_extension("sqlite-shm"));
     }
 }
+
+#[tokio::test]
+async fn retired_rules_profiles_and_prompt_stubs_are_removed_idempotently() {
+    let cases = [
+        ("rules", "overview", "skills", "overview"),
+        ("rules", "policies", "skills", "overview"),
+        ("profiles", "plans", "skills", "overview"),
+        ("prompts", "templates", "prompts", "overview"),
+        ("prompts", "targets", "prompts", "overview"),
+    ];
+
+    for (old_tab, old_sub, expected_tab, expected_sub) in cases {
+        let db_path = std::env::temp_dir().join(format!(
+            "assetiweave-navigation-retire-{old_tab}-{old_sub}-{}.sqlite",
+            Uuid::new_v4()
+        ));
+        let database = asset_core::db::Database::open_async(&db_path)
+            .await
+            .expect("open database");
+        let defaults = crate::workbench::default_navigation_model();
+        let mut legacy = defaults.clone();
+        legacy.header_tabs.push(HeaderTabItem {
+            id: "rules".to_string(),
+            label: "Rules".to_string(),
+            labels: None,
+            asset_kind: Some("rule".to_string()),
+            enabled: true,
+        });
+        legacy.header_tabs.push(HeaderTabItem {
+            id: "profiles".to_string(),
+            label: "Profiles".to_string(),
+            labels: None,
+            asset_kind: Some("profile".to_string()),
+            enabled: true,
+        });
+        legacy.sub_nav_items.insert(
+            "rules".to_string(),
+            vec![
+                SubNavItem {
+                    id: "overview".to_string(),
+                    label: "Rule Overview".to_string(),
+                    labels: None,
+                    route_key: "rules.overview".to_string(),
+                    enabled: true,
+                },
+                SubNavItem {
+                    id: "policies".to_string(),
+                    label: "Policies".to_string(),
+                    labels: None,
+                    route_key: "rules.policies".to_string(),
+                    enabled: true,
+                },
+            ],
+        );
+        legacy.sub_nav_items.insert(
+            "profiles".to_string(),
+            vec![SubNavItem {
+                id: "plans".to_string(),
+                label: "Deployment Plans".to_string(),
+                labels: None,
+                route_key: "profiles.plans".to_string(),
+                enabled: true,
+            }],
+        );
+        legacy
+            .sub_nav_items
+            .entry("prompts".to_string())
+            .or_default()
+            .extend([
+                SubNavItem {
+                    id: "templates".to_string(),
+                    label: "Templates".to_string(),
+                    labels: None,
+                    route_key: "prompts.templates".to_string(),
+                    enabled: true,
+                },
+                SubNavItem {
+                    id: "targets".to_string(),
+                    label: "Target Apps".to_string(),
+                    labels: None,
+                    route_key: "prompts.targets".to_string(),
+                    enabled: true,
+                },
+            ]);
+        legacy.active_header_tab_id = old_tab.to_string();
+        legacy.active_sub_nav_id = old_sub.to_string();
+
+        save_navigation_model_sqlx(database.pool(), &legacy)
+            .await
+            .expect("save legacy");
+        ensure_navigation_model_items_sqlx(database.pool(), &defaults)
+            .await
+            .expect("migrate once");
+        let after_first = load_navigation_model_sqlx(database.pool())
+            .await
+            .expect("load after first");
+
+        assert_eq!(after_first.active_header_tab_id, expected_tab);
+        assert_eq!(after_first.active_sub_nav_id, expected_sub);
+        assert!(!after_first.header_tabs.iter().any(|tab| tab.id == "rules"));
+        assert!(
+            !after_first
+                .header_tabs
+                .iter()
+                .any(|tab| tab.id == "profiles")
+        );
+        assert!(!after_first.sub_nav_items.contains_key("rules"));
+        assert!(!after_first.sub_nav_items.contains_key("profiles"));
+        assert!(after_first.header_tabs.iter().any(|tab| tab.id == "mcp"));
+        assert_eq!(after_first.sub_nav_items["mcp"].len(), 3);
+        assert_eq!(
+            after_first.sub_nav_items["prompts"]
+                .iter()
+                .map(|item| item.route_key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["prompts.overview"]
+        );
+
+        ensure_navigation_model_items_sqlx(database.pool(), &defaults)
+            .await
+            .expect("migrate twice");
+        let after_second = load_navigation_model_sqlx(database.pool())
+            .await
+            .expect("load after second");
+        assert_eq!(after_first, after_second);
+
+        drop(database);
+        let _ = std::fs::remove_file(&db_path);
+        let _ = std::fs::remove_file(db_path.with_extension("sqlite-wal"));
+        let _ = std::fs::remove_file(db_path.with_extension("sqlite-shm"));
+    }
+}

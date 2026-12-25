@@ -17,9 +17,24 @@ export type AppRouteId =
 const retiredRouteKeys = new Set([
   "conversations.sources",
   "conversations.adapters",
+  "prompts.templates",
+  "prompts.targets",
+  "rules.overview",
+  "rules.policies",
+  "rules.conflicts",
+  "profiles.overview",
+  "profiles.templates",
+  "profiles.plans",
 ]);
 
-const retiredHeaderTabs = new Set(["accounts", "agent", "runtime", "team"]);
+const retiredHeaderTabs = new Set([
+  "accounts",
+  "agent",
+  "runtime",
+  "team",
+  "rules",
+  "profiles",
+]);
 
 const canonicalM2nHeaderTabs: HeaderTabItem[] = [
   {
@@ -104,6 +119,15 @@ function migrateLegacyActiveRoute(
   }
   if (headerTabId === "team") {
     return ["ai-capabilities", "team"];
+  }
+  if (headerTabId === "rules" || headerTabId === "profiles") {
+    return ["skills", "overview"];
+  }
+  if (
+    headerTabId === "prompts" &&
+    (subNavId === "templates" || subNavId === "targets")
+  ) {
+    return ["prompts", "overview"];
   }
   return [headerTabId, subNavId];
 }

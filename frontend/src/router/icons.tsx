@@ -1,6 +1,5 @@
 import {
   Archive,
-  Boxes,
   Brain,
   Command,
   Cpu,
@@ -13,7 +12,6 @@ import {
   Plug,
   Rocket,
   Settings,
-  ShieldCheck,
   Sparkles,
   ListTodo,
   Users,
@@ -22,7 +20,6 @@ import type { NavigationIcon } from "./types";
 
 const iconRegistry = {
   archive: Archive,
-  boxes: Boxes,
   brain: Brain,
   command: Command,
   cpu: Cpu,
@@ -35,7 +32,6 @@ const iconRegistry = {
   plug: Plug,
   rocket: Rocket,
   settings: Settings,
-  shield: ShieldCheck,
   sparkles: Sparkles,
   tasks: ListTodo,
   users: Users,

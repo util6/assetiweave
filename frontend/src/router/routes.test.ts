@@ -107,4 +107,89 @@ describe("app route resolution", () => {
       normalized.subNavItems.conversations.map((item) => item.routeKey),
     ).toEqual(["conversations.sessions", "conversations.web-records"]);
   });
+
+  it("retires rules, profiles, and unimplemented prompt sub-tabs while keeping mcp intact", () => {
+    const cases: [string, string, string, string][] = [
+      ["rules", "overview", "skills", "overview"],
+      ["rules", "policies", "skills", "overview"],
+      ["profiles", "plans", "skills", "overview"],
+      ["prompts", "templates", "prompts", "overview"],
+      ["prompts", "targets", "prompts", "overview"],
+    ];
+
+    for (const [oldTab, oldSub, nextTab, nextSub] of cases) {
+      const normalized = normalizeNavigationModelRoutes({
+        ...fallbackNavigationModel,
+        activeHeaderTabId: oldTab,
+        activeSubNavId: oldSub,
+        headerTabs: [
+          ...fallbackNavigationModel.headerTabs,
+          { id: "rules", label: "Rules", assetKind: "rule", enabled: true },
+          {
+            id: "profiles",
+            label: "Profiles",
+            assetKind: "profile",
+            enabled: true,
+          },
+        ],
+        subNavItems: {
+          ...fallbackNavigationModel.subNavItems,
+          rules: [
+            {
+              id: "overview",
+              label: "Rule Overview",
+              routeKey: "rules.overview",
+              enabled: true,
+            },
+          ],
+          profiles: [
+            {
+              id: "plans",
+              label: "Deployment Plans",
+              routeKey: "profiles.plans",
+              enabled: true,
+            },
+          ],
+          prompts: [
+            {
+              id: "overview",
+              label: "Prompt Overview",
+              routeKey: "prompts.overview",
+              enabled: true,
+            },
+            {
+              id: "templates",
+              label: "Templates",
+              routeKey: "prompts.templates",
+              enabled: true,
+            },
+            {
+              id: "targets",
+              label: "Target Apps",
+              routeKey: "prompts.targets",
+              enabled: true,
+            },
+          ],
+        },
+      });
+
+      expect(normalized.activeHeaderTabId).toBe(nextTab);
+      expect(normalized.activeSubNavId).toBe(nextSub);
+      expect(normalized.headerTabs.map((tab) => tab.id)).not.toContain("rules");
+      expect(normalized.headerTabs.map((tab) => tab.id)).not.toContain(
+        "profiles",
+      );
+      expect(normalized.headerTabs.map((tab) => tab.id)).toContain("mcp");
+      expect(normalized.subNavItems.mcp.map((item) => item.routeKey)).toEqual([
+        "mcp.overview",
+        "mcp.servers",
+        "mcp.configs",
+      ]);
+      expect(
+        normalized.subNavItems.prompts.map((item) => item.routeKey),
+      ).toEqual(["prompts.overview"]);
+      expect(normalized.subNavItems.rules).toBeUndefined();
+      expect(normalized.subNavItems.profiles).toBeUndefined();
+    }
+  });
 });

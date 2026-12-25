@@ -116,5 +116,34 @@ describe("navigationPath", () => {
       activeHeaderTabId: "mcp",
     };
     expect(navigationPath(mcpModel, "servers")).toBe("/under-construction");
+
+    const rulesModel = {
+      ...fallbackNavigationModel,
+      activeHeaderTabId: "rules",
+    };
+    expect(navigationPath(rulesModel, "overview")).toBe("/under-construction");
+    expect(navigationPath(rulesModel, "policies")).toBe("/under-construction");
+    expect(navigationPath(rulesModel, "conflicts")).toBe("/under-construction");
+
+    const profilesModel = {
+      ...fallbackNavigationModel,
+      activeHeaderTabId: "profiles",
+    };
+    expect(navigationPath(profilesModel, "overview")).toBe(
+      "/under-construction",
+    );
+    expect(navigationPath(profilesModel, "templates")).toBe(
+      "/under-construction",
+    );
+    expect(navigationPath(profilesModel, "plans")).toBe("/under-construction");
+
+    const promptsModel = {
+      ...fallbackNavigationModel,
+      activeHeaderTabId: "prompts",
+    };
+    expect(navigationPath(promptsModel, "templates")).toBe(
+      "/under-construction",
+    );
+    expect(navigationPath(promptsModel, "targets")).toBe("/under-construction");
   });
 });

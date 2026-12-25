@@ -362,7 +362,7 @@ export const catalogEn = {
   "mount.description": "Choose which apps/profiles should mount this asset.",
   "mount.selected": "{{count}} selected",
   "mount.empty":
-    "No available profiles. Add a target app in Profile Management first.",
+    "No available profiles. Add a target app in Mounts first.",
   "mount.unmount": "Unmount from {{profile}}",
   "mount.mountTo": "Mount to {{profile}}",
   "mount.supported": "Supports this asset type",

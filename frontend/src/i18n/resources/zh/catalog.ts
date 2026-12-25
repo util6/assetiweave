@@ -351,7 +351,7 @@ export const catalogZh = {
   "mount.title": "挂载目标",
   "mount.description": "选择这个资产要挂载到哪些应用或配置。",
   "mount.selected": "已选 {{count}}",
-  "mount.empty": "暂无可用配置。先在目标配置中添加应用。",
+  "mount.empty": "暂无可用配置。先在挂载管理中添加应用。",
   "mount.unmount": "取消挂载 {{profile}}",
   "mount.mountTo": "挂载到 {{profile}}",
   "mount.supported": "支持此资产类型",

@@ -18,8 +18,6 @@ pub fn default_navigation_model() -> NavigationModel {
             header_tab("skills", "Skills", Some("skill")),
             header_tab("mcp", "MCP", Some("mcp")),
             header_tab("prompts", "Prompts", Some("prompt")),
-            header_tab("rules", "Rules", Some("rule")),
-            header_tab("profiles", "Profiles", Some("profile")),
             header_tab("conversations", "Conversations", None),
             header_tab("memory", "Memory", None),
             localized_header_tab("ai-providers", "AI 接入", "AI Providers"),
@@ -45,27 +43,7 @@ pub fn default_navigation_model() -> NavigationModel {
             ),
             (
                 "prompts".to_string(),
-                vec![
-                    sub_nav("overview", "Prompt 总览", "prompts.overview"),
-                    sub_nav("templates", "模板管理", "prompts.templates"),
-                    sub_nav("targets", "目标 App", "prompts.targets"),
-                ],
-            ),
-            (
-                "rules".to_string(),
-                vec![
-                    sub_nav("overview", "规则总览", "rules.overview"),
-                    sub_nav("policies", "启用策略", "rules.policies"),
-                    sub_nav("conflicts", "冲突检测", "rules.conflicts"),
-                ],
-            ),
-            (
-                "profiles".to_string(),
-                vec![
-                    sub_nav("overview", "App 总览", "profiles.overview"),
-                    sub_nav("templates", "Profile 模板", "profiles.templates"),
-                    sub_nav("plans", "部署计划", "profiles.plans"),
-                ],
+                vec![sub_nav("overview", "Prompt 总览", "prompts.overview")],
             ),
             (
                 "conversations".to_string(),

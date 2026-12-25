@@ -2,7 +2,6 @@ import type { AssetKind } from "../types";
 
 export type NavigationIcon =
   | "archive"
-  | "boxes"
   | "brain"
   | "command"
   | "cpu"
@@ -15,7 +14,6 @@ export type NavigationIcon =
   | "plug"
   | "rocket"
   | "settings"
-  | "shield"
   | "sparkles"
   | "tasks"
   | "users";

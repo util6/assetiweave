@@ -39,6 +39,14 @@ const legacyRouteRedirects: Record<string, string> = {
 const retiredRouteKeys = new Set([
   "conversations.sources",
   "conversations.adapters",
+  "prompts.templates",
+  "prompts.targets",
+  "rules.overview",
+  "rules.policies",
+  "rules.conflicts",
+  "profiles.overview",
+  "profiles.templates",
+  "profiles.plans",
 ]);
 
 export function navigationPath(

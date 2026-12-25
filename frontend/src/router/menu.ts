@@ -34,8 +34,6 @@ export const navigationModel: NavigationModel = {
     { id: "skills", label: "Skills", assetKind: "skill", enabled: true },
     { id: "mcp", label: "MCP", assetKind: "mcp", enabled: true },
     { id: "prompts", label: "Prompts", assetKind: "prompt", enabled: true },
-    { id: "rules", label: "Rules", assetKind: "rule", enabled: true },
-    { id: "profiles", label: "Profiles", assetKind: "profile", enabled: true },
     { id: "conversations", label: "Conversations", enabled: true },
     { id: "memory", label: "Memory", enabled: true },
     {
@@ -103,58 +101,6 @@ export const navigationModel: NavigationModel = {
         id: "overview",
         label: "Prompt Overview",
         routeKey: "prompts.overview",
-        enabled: true,
-      },
-      {
-        id: "templates",
-        label: "Templates",
-        routeKey: "prompts.templates",
-        enabled: true,
-      },
-      {
-        id: "targets",
-        label: "Target Apps",
-        routeKey: "prompts.targets",
-        enabled: true,
-      },
-    ],
-    rules: [
-      {
-        id: "overview",
-        label: "Rule Overview",
-        routeKey: "rules.overview",
-        enabled: true,
-      },
-      {
-        id: "policies",
-        label: "Policies",
-        routeKey: "rules.policies",
-        enabled: true,
-      },
-      {
-        id: "conflicts",
-        label: "Conflict Detection",
-        routeKey: "rules.conflicts",
-        enabled: true,
-      },
-    ],
-    profiles: [
-      {
-        id: "overview",
-        label: "App Overview",
-        routeKey: "profiles.overview",
-        enabled: true,
-      },
-      {
-        id: "templates",
-        label: "Profile Templates",
-        routeKey: "profiles.templates",
-        enabled: true,
-      },
-      {
-        id: "plans",
-        label: "Deployment Plans",
-        routeKey: "profiles.plans",
         enabled: true,
       },
     ],

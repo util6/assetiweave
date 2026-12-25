@@ -410,10 +410,6 @@ function headerTabIcon(tab: HeaderTabItem): NavigationIcon {
       return "grid";
     case "prompt":
       return "file-code";
-    case "rule":
-      return "shield";
-    case "profile":
-      return "boxes";
     default:
       return "archive";
   }
