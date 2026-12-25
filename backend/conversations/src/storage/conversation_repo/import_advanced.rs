@@ -20,6 +20,7 @@ const MICRO_BATCH_MAX_MUTATED_TURNS: usize = 80;
 struct ExistingSessionMeta {
     session_id: SessionIdBytes,
     source_fingerprint: Option<String>,
+    user_visible: bool,
     state_sig: (i64, i64),
 }
 
@@ -28,6 +29,7 @@ struct PreparedSessionWrite {
     session: ConversationSession,
     expected_existing_fp: Option<Option<String>>,
     expected_state_sig: (i64, i64),
+    flipped_visible: bool,
     diff: IncrementalTurnDiff,
     last_cwd: Option<String>,
 }
@@ -43,7 +45,7 @@ async fn load_existing_session_meta_batch_conn(
     }
     let ext_json = serde_json::to_string(external_ids).map_err(StoreError::external)?;
     let rows = sqlx::query(
-        "SELECT session_id, external_id, source_fingerprint, turn_count, \
+        "SELECT session_id, external_id, source_fingerprint, user_visible, turn_count, \
                 qa_chars + detail_chars AS payload_chars \
          FROM conversation_sessions \
          WHERE source_id = ?1 AND external_id IN (SELECT value FROM json_each(?2))",
@@ -62,6 +64,7 @@ async fn load_existing_session_meta_batch_conn(
         let source_fingerprint: Option<String> = row
             .try_get("source_fingerprint")
             .map_err(StoreError::external)?;
+        let user_visible: i64 = row.try_get("user_visible").map_err(StoreError::external)?;
         let turn_count: i64 = row.try_get("turn_count").map_err(StoreError::external)?;
         let payload_chars: i64 = row.try_get("payload_chars").map_err(StoreError::external)?;
         out.insert(
@@ -69,6 +72,7 @@ async fn load_existing_session_meta_batch_conn(
             ExistingSessionMeta {
                 session_id,
                 source_fingerprint,
+                user_visible: user_visible != 0,
                 state_sig: (turn_count, payload_chars),
             },
         );
@@ -408,8 +412,6 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                 let normalized = chunk[idx].clone();
                 let session = built_sessions[idx].clone();
                 let meta = existing_metas.get(&normalized.external_id).cloned();
-                let expected_existing_fp = meta.as_ref().map(|m| m.source_fingerprint.clone());
-                let expected_state_sig = meta.as_ref().map_or((0, 0), |m| m.state_sig);
                 let (sid_bytes, _) = split_session_id_for_storage(
                     &session.id,
                     &prep_source_id,
@@ -417,32 +419,17 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                 );
                 let hashes = existing_hashes.get(&sid_bytes).cloned().unwrap_or_default();
                 let existing = existing_snapshots.get(&session.id).cloned();
-                (
-                    idx,
-                    normalized,
-                    session,
-                    sid_bytes,
-                    expected_existing_fp,
-                    expected_state_sig,
-                    hashes,
-                    existing,
-                )
+                (idx, normalized, session, sid_bytes, meta, hashes, existing)
             })
             .collect();
 
         let prepared_writes = tokio::task::spawn_blocking(move || {
             let mut out = Vec::with_capacity(prep_inputs.len());
-            for (
-                idx,
-                normalized,
-                session,
-                sid_bytes,
-                expected_existing_fp,
-                expected_state_sig,
-                hashes,
-                existing_opt,
-            ) in prep_inputs
-            {
+            for (idx, normalized, session, sid_bytes, meta, hashes, existing_opt) in prep_inputs {
+                let expected_existing_fp = meta.as_ref().map(|m| m.source_fingerprint.clone());
+                let expected_state_sig = meta.as_ref().map_or((0, 0), |m| m.state_sig);
+                let flipped_visible =
+                    session.user_visible && meta.as_ref().is_some_and(|m| !m.user_visible);
                 let mut prepared = prepare_session_snapshot(
                     ConversationRecordKind::Session,
                     &prep_source_id,
@@ -487,6 +474,7 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                     session,
                     expected_existing_fp,
                     expected_state_sig,
+                    flipped_visible,
                     diff,
                     last_cwd,
                 });
@@ -645,6 +633,7 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                             }
                         };
                         if force_reparse
+                            || item.flipped_visible
                             || current_fp != item.expected_existing_fp
                             || matches!(item.expected_existing_fp, Some(None))
                             || current_state_sig != item.expected_state_sig
@@ -688,13 +677,12 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                                 &item.diff,
                             )
                             .await?;
-                            if !item.session.user_visible {
-                                crate::storage::skill_invocations::delete_session_skill_invocations_tx(
-                                    &mut batch_tx,
-                                    item.diff.session_id,
-                                )
-                                .await?;
-                            }
+                            crate::storage::skill_invocations::delete_if_hidden_tx(
+                                &mut batch_tx,
+                                item.diff.session_id,
+                                item.session.user_visible,
+                            )
+                            .await?;
                             update_conversation_session_last_cwd_sqlx_tx(
                                 &mut batch_tx,
                                 &item.session.id,

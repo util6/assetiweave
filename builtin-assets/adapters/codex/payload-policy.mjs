@@ -30,4 +30,5 @@ export {
   createPromptSkillExtractorRegistry,
   extractSessionSkillMentions,
   extractTurnSkillMentions,
+  maskNonPromptSkillRegions,
 } from "./payload-policy/skill-mentions.mjs";

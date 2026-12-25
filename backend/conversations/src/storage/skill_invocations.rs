@@ -175,6 +175,30 @@ pub(crate) async fn delete_session_skill_invocations_tx(
     Ok(())
 }
 
+pub(crate) async fn load_session_user_visible_tx(
+    conn: &mut sqlx::SqliteConnection,
+    session_id: SessionIdBytes,
+) -> StoreResult<Option<bool>> {
+    let visible: Option<i64> =
+        sqlx::query_scalar("SELECT user_visible FROM conversation_sessions WHERE session_id = ?1")
+            .bind(session_id.as_slice())
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(StoreError::external)?;
+    Ok(visible.map(|value| value != 0))
+}
+
+pub(crate) async fn delete_if_hidden_tx(
+    conn: &mut sqlx::SqliteConnection,
+    session_id: SessionIdBytes,
+    user_visible: bool,
+) -> StoreResult<()> {
+    if user_visible {
+        return Ok(());
+    }
+    delete_session_skill_invocations_tx(&mut *conn, session_id).await
+}
+
 pub(crate) async fn replace_session_skill_invocations_tx(
     conn: &mut sqlx::SqliteConnection,
     session_id: SessionIdBytes,
@@ -182,6 +206,37 @@ pub(crate) async fn replace_session_skill_invocations_tx(
 ) -> StoreResult<()> {
     delete_session_skill_invocations_tx(&mut *conn, session_id).await?;
     insert_turn_skill_invocations_tx(&mut *conn, rows).await?;
+    Ok(())
+}
+
+/// Replaces invocations for a session while preserving rows belonging to `preserve_turn_indices`
+/// (used when `force_reparse` keeps existing tail turns for an identical `source_fingerprint`).
+pub(crate) async fn replace_session_skill_invocations_except_tx(
+    conn: &mut sqlx::SqliteConnection,
+    session_id: SessionIdBytes,
+    preserve_turn_indices: &[i64],
+    rows: &[PreparedSkillInvocation],
+) -> StoreResult<()> {
+    if preserve_turn_indices.is_empty() {
+        return replace_session_skill_invocations_tx(&mut *conn, session_id, rows).await;
+    }
+    let preserve_json =
+        serde_json::to_string(preserve_turn_indices).map_err(StoreError::external)?;
+    sqlx::query(
+        "DELETE FROM conversation_skill_invocations \
+         WHERE session_id = ?1 AND turn_index NOT IN (SELECT value FROM json_each(?2))",
+    )
+    .bind(session_id.as_slice())
+    .bind(&preserve_json)
+    .execute(&mut *conn)
+    .await
+    .map_err(StoreError::external)?;
+    let filtered: Vec<PreparedSkillInvocation> = rows
+        .iter()
+        .filter(|row| !preserve_turn_indices.contains(&row.turn_index))
+        .cloned()
+        .collect();
+    insert_turn_skill_invocations_tx(&mut *conn, &filtered).await?;
     Ok(())
 }
 

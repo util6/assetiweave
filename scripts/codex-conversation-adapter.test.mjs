@@ -3213,3 +3213,59 @@ test("Codex preserves mixed provenance human prompts and opens summary turn for 
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("Codex ignores skill links inside code blocks and attaches codex_link to the matching occurrence", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-skill-review-fixes-"));
+  try {
+    const rolloutPath = path.join(fixtureRoot, "rollout.jsonl");
+    const prompt1 = "看示例代码：\n```md\n[$fake-skill](/repo/skills/fake-skill/SKILL.md)\n```\n普通正文提到 $fake-skill";
+    const prompt2 = "先讨论 $to-spec，再执行 [$to-spec](/repo/skills/to-spec/SKILL.md)";
+    writeFileSync(rolloutPath, [
+      event("2026-09-12T00:00:01Z", "user", prompt1),
+      event("2026-09-12T00:00:02Z", "assistant", "收到示例。"),
+      event("2026-09-12T00:00:03Z", "user", prompt2),
+      event("2026-09-12T00:00:04Z", "assistant", "开始执行。"),
+    ].join("\n"));
+
+    runSqlite(fixtureRoot, [
+      "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT);",
+      `INSERT INTO threads VALUES ('skill-review', '${sqlString(rolloutPath)}', 'Skill review', '2026-09-12T00:00:04Z');`,
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 2);
+    assert.equal(session.turns[0].user_text, prompt1);
+    assert.deepEqual(session.turns[0].skill_mentions, [
+      {
+        slug: "fake-skill",
+        syntax_kind: "dollar",
+        raw_token: "$fake-skill",
+        char_start: prompt1.lastIndexOf("$fake-skill"),
+        char_end: prompt1.lastIndexOf("$fake-skill") + "$fake-skill".length,
+        explicit_path: null,
+      },
+    ]);
+    const clean2 = "先讨论 $to-spec，再执行 $to-spec";
+    assert.equal(session.turns[1].user_text, clean2);
+    assert.deepEqual(session.turns[1].skill_mentions, [
+      {
+        slug: "to-spec",
+        syntax_kind: "dollar",
+        raw_token: "$to-spec",
+        char_start: clean2.indexOf("$to-spec"),
+        char_end: clean2.indexOf("$to-spec") + "$to-spec".length,
+        explicit_path: null,
+      },
+      {
+        slug: "to-spec",
+        syntax_kind: "codex_link",
+        raw_token: "$to-spec",
+        char_start: clean2.lastIndexOf("$to-spec"),
+        char_end: clean2.lastIndexOf("$to-spec") + "$to-spec".length,
+        explicit_path: "/repo/skills/to-spec/SKILL.md",
+      },
+    ]);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

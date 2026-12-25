@@ -172,6 +172,29 @@ pub async fn import_conversation_sessions_with_control_sqlx(
                 &normalized.turns,
                 &now,
             );
+            let (sid_bytes, _) = crate::model::id::split_session_id_for_storage(
+                &session.id,
+                &source.id,
+                &session.external_id,
+            );
+            let existing_user_visible =
+                crate::storage::skill_invocations::load_session_user_visible_tx(&mut tx, sid_bytes)
+                    .await?;
+            let flipped_visible = session.user_visible && existing_user_visible == Some(false);
+            let rebuilt_invocations = flipped_visible.then(|| {
+                let mut rows = Vec::new();
+                for entry in &prepared {
+                    rows.extend(
+                        crate::storage::skill_invocations::prepare_turn_skill_invocations(
+                            sid_bytes,
+                            entry.turn.turn_index,
+                            &entry.turn.prompt,
+                            &entry.skill_mentions,
+                        ),
+                    );
+                }
+                rows
+            });
             let diff = compute_incremental_turn_diff(
                 ConversationRecordKind::Session,
                 &existing_turns,
@@ -184,14 +207,16 @@ pub async fn import_conversation_sessions_with_control_sqlx(
                 &diff,
             )
             .await?;
-            if !session.user_visible {
-                let (sid_bytes, _) = crate::model::id::split_session_id_for_storage(
-                    &session.id,
-                    &source.id,
-                    &session.external_id,
-                );
-                crate::storage::skill_invocations::delete_session_skill_invocations_tx(
-                    &mut tx, sid_bytes,
+            if let Some(rows) = rebuilt_invocations {
+                crate::storage::skill_invocations::replace_session_skill_invocations_tx(
+                    &mut tx, sid_bytes, &rows,
+                )
+                .await?;
+            } else {
+                crate::storage::skill_invocations::delete_if_hidden_tx(
+                    &mut tx,
+                    sid_bytes,
+                    session.user_visible,
                 )
                 .await?;
             }

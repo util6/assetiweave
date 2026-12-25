@@ -7,14 +7,14 @@
   "record_kind": "session",
   "releases": [
     {
-      "version": "1.11.0",
+      "version": "1.11.1",
       "channel": "stable",
       "released_at": "2026-12-26T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.11.0-universal.zip",
-      "artifact_size": 356165,
-      "artifact_sha256": "b279e2136af4608f22f78745cc7ef101935cec846014c4261695a441f0a163e7",
-      "changelog_markdown": "## 1.11.0\n\n- Extract deterministic Prompt skill_mentions via shared payload-policy strategy registry after shell stripping and T3 Code alignment (#534, #535).",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.11.1-universal.zip",
+      "artifact_size": 358838,
+      "artifact_sha256": "f465a847bdcfbe4a76da42a5ae43af81c5e021457be8f34146f3359b10ed313e",
+      "changelog_markdown": "## 1.11.1\n\n- 同步公共 Prompt Skill 抽取器审查修复（HTML 闭合标签与行内代码反引号配对）",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",
       "source": {

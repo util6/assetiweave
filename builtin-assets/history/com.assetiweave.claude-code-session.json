@@ -7,14 +7,14 @@
   "record_kind": "session",
   "releases": [
     {
-      "version": "1.10.0",
+      "version": "1.10.1",
       "channel": "stable",
       "released_at": "2026-12-26T00:00:00Z",
       "core_compatibility": ">=0.5.2, <1.0.0",
-      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.10.0-universal.zip",
-      "artifact_size": 358713,
-      "artifact_sha256": "b98e0a6dac6eb2aaed96379f9eb31d75c601b8df2c0d29f71f16c35da5835740",
-      "changelog_markdown": "## 1.10.0\n\n- Extract deterministic Prompt skill_mentions via shared payload-policy strategy registry after shell stripping and T3 Code alignment (#534, #535).",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.10.1-universal.zip",
+      "artifact_size": 361386,
+      "artifact_sha256": "f857d5e93a2b16cc47b753f3a8eea39a57b00cb12d7b68cf1b6d78c2c6a9f75b",
+      "changelog_markdown": "## 1.10.1\n\n- 同步公共 Prompt Skill 抽取器审查修复（HTML 闭合标签与行内代码反引号配对）",
       "breaking_change": false,
       "runtime_protocol": "stdio-ndjson-v1",
       "source": {

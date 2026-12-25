@@ -1,5 +1,7 @@
 //! #535 [T01]: End-to-end `AppService` integration tests for `conversation_skill_invocations`.
 
+#![cfg(unix)]
+
 use asset_service::conversations::{
     derive_session_id_parts, import_web_record_sessions_sqlx, upsert_birth_certificate_sqlx_tx,
     ConversationAdapterLocalRegisterParams, ConversationAdapterPackageOrigin,
@@ -558,4 +560,114 @@ async fn app_service_incremental_sync_force_reparse_and_birth_certificate_hide()
         .await
         .unwrap()
         .is_empty());
+
+    // 5. Visibility flip (false -> true) with unchanged content_hash repopulates invocations.
+    let state_v4 = serde_json::json!({
+        "sessions": [{
+            "external_id": "flip-1",
+            "title": "Flip visibility",
+            "source_fingerprint": "flip-fp-1",
+            "user_visible": false,
+            "turns": [
+                {
+                    "external_id": "ft0",
+                    "turn_index": 0,
+                    "user_text": "先用 $tdd 写测试",
+                    "parts": [{ "role": "assistant", "kind": "text", "text": "好的" }]
+                }
+            ]
+        }]
+    });
+    fs::write(&state_path, serde_json::to_string(&state_v4).unwrap()).unwrap();
+    run_sync(&service, &source_id, ConversationSyncMode::Incremental).await;
+    let flip_id = canonical_session_id(&source_id, "flip-1");
+    assert!(service
+        .conversations()
+        .list_session_skill_invocations(&flip_id)
+        .await
+        .unwrap()
+        .is_empty());
+
+    let state_v5 = serde_json::json!({
+        "sessions": [{
+            "external_id": "flip-1",
+            "title": "Flip visibility",
+            "source_fingerprint": "flip-fp-2",
+            "user_visible": true,
+            "turns": state_v4["sessions"][0]["turns"]
+        }]
+    });
+    fs::write(&state_path, serde_json::to_string(&state_v5).unwrap()).unwrap();
+    run_sync(&service, &source_id, ConversationSyncMode::Incremental).await;
+    let flipped = service
+        .conversations()
+        .list_session_skill_invocations(&flip_id)
+        .await
+        .unwrap();
+    assert_eq!(flipped.len(), 1);
+    assert_eq!(flipped[0].skill_slug, "tdd");
+
+    // 6. force_reparse with identical source_fingerprint yielding fewer turns preserves tail invocations.
+    let state_v6 = serde_json::json!({
+        "sessions": [{
+            "external_id": "tail-1",
+            "title": "Tail preserve",
+            "source_fingerprint": "tail-fp-1",
+            "user_visible": true,
+            "turns": [
+                {
+                    "external_id": "tt0",
+                    "turn_index": 0,
+                    "user_text": "第0轮 /tdd",
+                    "parts": [{ "role": "assistant", "kind": "text", "text": "ok0" }]
+                },
+                {
+                    "external_id": "tt1",
+                    "turn_index": 1,
+                    "user_text": "第1轮 $to-spec",
+                    "parts": [{ "role": "assistant", "kind": "text", "text": "ok1" }]
+                }
+            ]
+        }]
+    });
+    fs::write(&state_path, serde_json::to_string(&state_v6).unwrap()).unwrap();
+    run_sync(&service, &source_id, ConversationSyncMode::Incremental).await;
+    let tail_id = canonical_session_id(&source_id, "tail-1");
+    let before_tail = service
+        .conversations()
+        .list_session_skill_invocations(&tail_id)
+        .await
+        .unwrap();
+    assert_eq!(before_tail.len(), 2);
+
+    let state_v7 = serde_json::json!({
+        "sessions": [{
+            "external_id": "tail-1",
+            "title": "Tail preserve",
+            "source_fingerprint": "tail-fp-1",
+            "user_visible": true,
+            "turns": [
+                {
+                    "external_id": "tt0",
+                    "turn_index": 0,
+                    "user_text": "第0轮 /tdd 更新",
+                    "parts": [{ "role": "assistant", "kind": "text", "text": "ok0" }]
+                }
+            ]
+        }]
+    });
+    fs::write(&state_path, serde_json::to_string(&state_v7).unwrap()).unwrap();
+    run_sync(&service, &source_id, ConversationSyncMode::Full).await;
+    let after_tail = service
+        .conversations()
+        .list_session_skill_invocations(&tail_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        after_tail
+            .iter()
+            .map(|r| (r.turn_index, r.skill_slug.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(0, "tdd"), (1, "to-spec")]
+    );
 }

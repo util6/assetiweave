@@ -291,3 +291,121 @@ async fn insert_replace_delete_list_and_cascade_work_end_to_end() {
         .unwrap()
         .is_empty());
 }
+
+#[tokio::test]
+async fn replace_except_preserves_selected_turn_indices_and_visibility_helpers_work() {
+    let (_temp, pool) = open_db("replace-except").await;
+    let (canonical_id, sid_bytes) = seed_three_tier_session_sqlx(
+        &pool,
+        &SeedSessionRow {
+            source_id: "src-codex",
+            adapter_id: "codex",
+            external_id: "ext-replace-except",
+            title: "Replace Except",
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    for (idx, prompt) in [(0, "第0轮 /tdd"), (1, "第1轮 $to-spec")] {
+        seed_three_tier_turn_sqlx(
+            &pool,
+            &SeedTurnRow {
+                session_id: sid_bytes,
+                canonical_session_id: &canonical_id,
+                turn_index: idx,
+                prompt,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let first = prepare_turn_skill_invocations(
+        sid_bytes,
+        0,
+        "第0轮 /tdd",
+        &[NormalizedSkillMention {
+            slug: "tdd".to_string(),
+            syntax_kind: "slash".to_string(),
+            raw_token: Some("/tdd".to_string()),
+            char_start: Some(4),
+            char_end: Some(8),
+            explicit_path: None,
+        }],
+    );
+    let second = prepare_turn_skill_invocations(
+        sid_bytes,
+        1,
+        "第1轮 $to-spec",
+        &[NormalizedSkillMention {
+            slug: "to-spec".to_string(),
+            syntax_kind: "dollar".to_string(),
+            raw_token: Some("$to-spec".to_string()),
+            char_start: Some(4),
+            char_end: Some(12),
+            explicit_path: None,
+        }],
+    );
+    let mut tx = asset_core::db::begin_immediate(&pool).await.unwrap();
+    insert_turn_skill_invocations_tx(&mut tx, &first)
+        .await
+        .unwrap();
+    insert_turn_skill_invocations_tx(&mut tx, &second)
+        .await
+        .unwrap();
+    assert_eq!(
+        load_session_user_visible_tx(&mut tx, sid_bytes)
+            .await
+            .unwrap(),
+        Some(true)
+    );
+    let updated_first = prepare_turn_skill_invocations(
+        sid_bytes,
+        0,
+        "第0轮 $review",
+        &[NormalizedSkillMention {
+            slug: "review".to_string(),
+            syntax_kind: "dollar".to_string(),
+            raw_token: Some("$review".to_string()),
+            char_start: Some(4),
+            char_end: Some(11),
+            explicit_path: None,
+        }],
+    );
+    replace_session_skill_invocations_except_tx(&mut tx, sid_bytes, &[1], &updated_first)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let rows = list_session_skill_invocations_sqlx(&pool, &canonical_id)
+        .await
+        .unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|r| (r.turn_index, r.skill_slug.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(0, "review"), (1, "to-spec")]
+    );
+
+    let mut tx = asset_core::db::begin_immediate(&pool).await.unwrap();
+    delete_if_hidden_tx(&mut tx, sid_bytes, true).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        list_session_skill_invocations_sqlx(&pool, &canonical_id)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+
+    let mut tx = asset_core::db::begin_immediate(&pool).await.unwrap();
+    delete_if_hidden_tx(&mut tx, sid_bytes, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(list_session_skill_invocations_sqlx(&pool, &canonical_id)
+        .await
+        .unwrap()
+        .is_empty());
+}

@@ -1,4 +1,9 @@
+import { extractTurnSkillMentions, maskNonPromptSkillRegions } from "../../payload-policy.mjs";
 import { parseJsonValue, xmlTagValue } from "../lib/json-text.mjs";
+
+function xmlHintDedupeKey(slug, explicitPath) {
+  return `${slug}\0${explicitPath ?? ""}`;
+}
 
 function deriveSkillSlug(rawName, skillPath) {
   const trimmedName = String(rawName ?? "").trim().replace(/^\$/, "");
@@ -13,10 +18,11 @@ function deriveSkillSlug(rawName, skillPath) {
 
 /**
  * 【Skill 依赖解析器】：剥离用户提问中的 `<skill>...</skill>` 显式 XML 注入块并留存路径线索；
- * 对 Markdown 软链接 `[$name](...SKILL.md)` 还原为干净 `$name` 留在正文中并透传 `explicit_path`。
+ * 对正文（代码块/行内代码/URL 之外）的 Markdown 软链接 `[$name](...SKILL.md)` 还原为干净 `$name`
+ * 并透传 `explicit_path` 与同轮同 slug 出现序号 `target_occurrence`。
  *
  * @param {string|null} content - 用户输入文本
- * @returns {{ skills: Array<{slug: string, syntax_kind: string, raw_token: string|null, explicit_path: string}>, text: string, skillOnly: boolean }}
+ * @returns {{ skills: Array<{slug: string, syntax_kind: string, raw_token: string|null, explicit_path: string, target_occurrence?: number|null}>, text: string, skillOnly: boolean }}
  */
 export function parseUserMessage(content) {
   const original = String(content ?? "");
@@ -35,26 +41,71 @@ export function parseUserMessage(content) {
     }
     return "";
   });
+  const masked = maskNonPromptSkillRegions(withoutSkillBlocks);
+  const replacedLinkPositions = [];
+  let outputOffsetDelta = 0;
   const textWithCleanMentions = withoutSkillBlocks.replace(
     /\[\$([^\]\r\n]+)\]\(([^)\r\n]*SKILL\.md)\)/gi,
-    (_match, name, skillPath) => {
+    (match, name, skillPath, offset) => {
+      if (masked[offset] !== "[" || masked[offset + 1] !== "$") {
+        return match;
+      }
       const cleanName = String(name).trim().replace(/^\$/, "");
       const normalizedPath = normalizeSkillPath(skillPath);
       const slug = deriveSkillSlug(cleanName, normalizedPath);
+      const replacement = `$${cleanName}`;
+      const newStart = offset + outputOffsetDelta;
+      outputOffsetDelta += replacement.length - match.length;
       if (normalizedPath && slug) {
-        skills.push({
+        const hint = {
           slug,
           syntax_kind: "codex_link",
-          raw_token: `$${cleanName}`,
+          raw_token: replacement,
           explicit_path: normalizedPath,
-        });
+          target_occurrence: null,
+        };
+        skills.push(hint);
+        replacedLinkPositions.push({ hint, start: newStart });
       }
-      return `$${cleanName}`;
+      return replacement;
     },
   );
+  const finalText = textWithCleanMentions.replace(/[ \t]+\n/g, "\n").trim();
+  if (replacedLinkPositions.length > 0) {
+    const leadingTrimmed = textWithCleanMentions.length - textWithCleanMentions.trimStart().length;
+    const inlineHits = extractTurnSkillMentions({ user_text: textWithCleanMentions });
+    const slugOccurrenceByStart = new Map();
+    const slugCounts = new Map();
+    for (const hit of inlineHits) {
+      const occ = slugCounts.get(hit.slug) ?? 0;
+      slugCounts.set(hit.slug, occ + 1);
+      slugOccurrenceByStart.set(`${hit.slug}\0${hit.char_start}`, occ);
+    }
+    for (const { hint, start } of replacedLinkPositions) {
+      // Map `start` accounting for trailing spaces dropped before `\n` (not affecting prefix length in common case).
+      const occ = slugOccurrenceByStart.get(`${hint.slug}\0${start}`);
+      if (Number.isInteger(occ)) {
+        hint.target_occurrence = occ;
+      } else {
+        const shiftedStart = start - leadingTrimmed;
+        if (shiftedStart >= 0) {
+          const finalHits = extractTurnSkillMentions({ user_text: finalText });
+          const counts = new Map();
+          for (const hit of finalHits) {
+            const finalOcc = counts.get(hit.slug) ?? 0;
+            counts.set(hit.slug, finalOcc + 1);
+            if (hit.slug === hint.slug && hit.char_start === shiftedStart) {
+              hint.target_occurrence = finalOcc;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
   return {
     skills: uniqueSkillHints(skills),
-    text: textWithCleanMentions.replace(/[ \t]+\n/g, "\n").trim(),
+    text: finalText,
     skillOnly: skills.length > 0 && !withoutSkillBlocks.trim(),
   };
 }
@@ -71,15 +122,15 @@ export function normalizeSkillPath(value) {
 }
 
 /**
- * 对 Skill 线索去重：`codex_xml` 按 `(slug, explicit_path)` 去重，`codex_link` 保留同轮出现顺序以支持 FIFO 对齐。
- * @param {Array<{slug: string, syntax_kind: string, raw_token: string|null, explicit_path: string}>} skills
+ * 对 Skill 线索去重：`codex_xml` 按 `(slug, explicit_path)` 去重，`codex_link` 保留同轮出现顺序。
+ * @param {Array<{slug: string, syntax_kind: string, raw_token: string|null, explicit_path: string, target_occurrence?: number|null}>} skills
  */
 export function uniqueSkillHints(skills) {
   const seenXml = new Set();
   return skills.filter((skill) => {
     if (!skill?.slug || !skill?.explicit_path) return false;
     if (skill.syntax_kind === "codex_xml") {
-      const key = `${skill.slug}\0${skill.explicit_path}`;
+      const key = xmlHintDedupeKey(skill.slug, skill.explicit_path);
       if (seenXml.has(key)) return false;
       seenXml.add(key);
     }
@@ -91,7 +142,7 @@ export function uniqueSkillHints(skills) {
  * 将 Codex 早期解析出的 Skill 路径线索暂存到 `turn.skill_mentions`，不再生成独立 `codex.skill` 卡片。
  * 最终 UTF-16 字符区间由公共 `extractSessionSkillMentions` 在正文对齐完成后统一计算并合并。
  * @param {object} turn - 目标 Turn 节点
- * @param {Array<{slug: string, syntax_kind: string, raw_token: string|null, explicit_path: string}>} skills
+ * @param {Array<{slug: string, syntax_kind: string, raw_token: string|null, explicit_path: string, target_occurrence?: number|null}>} skills
  */
 export function appendSkillHints(turn, skills) {
   if (!turn || !Array.isArray(skills) || skills.length === 0) return;
@@ -99,13 +150,13 @@ export function appendSkillHints(turn, skills) {
   const seenXml = new Set(
     existing
       .filter((entry) => entry?.syntax_kind === "codex_xml")
-      .map((entry) => `${entry.slug}\0${entry.explicit_path ?? ""}`),
+      .map((entry) => xmlHintDedupeKey(entry.slug, entry.explicit_path)),
   );
   const next = [...existing];
   for (const skill of skills) {
     if (!skill?.slug || !skill?.explicit_path) continue;
     if (skill.syntax_kind === "codex_xml") {
-      const key = `${skill.slug}\0${skill.explicit_path}`;
+      const key = xmlHintDedupeKey(skill.slug, skill.explicit_path);
       if (seenXml.has(key)) continue;
       seenXml.add(key);
     }
@@ -116,6 +167,9 @@ export function appendSkillHints(turn, skills) {
       char_start: null,
       char_end: null,
       explicit_path: skill.explicit_path,
+      ...(Number.isInteger(skill.target_occurrence)
+        ? { target_occurrence: skill.target_occurrence }
+        : {}),
     });
   }
   if (next.length > 0) {

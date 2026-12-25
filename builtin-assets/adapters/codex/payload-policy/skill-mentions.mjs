@@ -1,7 +1,8 @@
-const SKILL_SLUG_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,126}[a-zA-Z0-9]$/;
+const SKILL_SLUG_BODY = "[A-Za-z0-9][A-Za-z0-9_-]{0,126}[A-Za-z0-9]";
+const SKILL_SLUG_PATTERN = new RegExp(`^${SKILL_SLUG_BODY}$`);
 const HAS_ASCII_LETTER = /[a-zA-Z]/;
 const ALL_CAPS_ENV_VAR = /^[A-Z][A-Z0-9_]*$/;
-const SLASH_LEFT_FORBIDDEN = /[A-Za-z0-9_./\\:-]/;
+const SLASH_LEFT_FORBIDDEN = /[A-Za-z0-9_./\\:<-]/;
 const DOLLAR_LEFT_FORBIDDEN = /[A-Za-z0-9_$/\\]/;
 const AT_LEFT_FORBIDDEN = /[A-Za-z0-9_.-]/;
 const RIGHT_IDENT_CONTINUATION = /[A-Za-z0-9_-]/;
@@ -53,7 +54,7 @@ export function maskNonPromptSkillRegions(text) {
     cursor = lineEnd < text.length ? lineEnd + 1 : text.length;
   }
 
-  // 2. Inline code spans
+  // 2. Inline code spans (CommonMark §6.1: match a closing run of exact length `tickCount`)
   const afterFences = chars.join("");
   let codePos = 0;
   while (codePos < afterFences.length) {
@@ -67,19 +68,27 @@ export function maskNonPromptSkillRegions(text) {
     }
     const tickCount = tickEnd - codePos;
     const closeTicks = "`".repeat(tickCount);
-    const closeIdx = afterFences.indexOf(closeTicks, tickEnd);
-    if (closeIdx !== -1) {
+    let searchFrom = tickEnd;
+    let matchedEnd = -1;
+    while (searchFrom < afterFences.length) {
+      const closeIdx = afterFences.indexOf(closeTicks, searchFrom);
+      if (closeIdx === -1) break;
       let actualEnd = closeIdx + tickCount;
       while (actualEnd < afterFences.length && afterFences[actualEnd] === "`") {
         actualEnd += 1;
       }
       if (actualEnd - closeIdx === tickCount) {
-        maskRange(chars, codePos, actualEnd);
-        codePos = actualEnd;
-        continue;
+        matchedEnd = actualEnd;
+        break;
       }
+      searchFrom = actualEnd;
     }
-    codePos = tickEnd;
+    if (matchedEnd !== -1) {
+      maskRange(chars, codePos, matchedEnd);
+      codePos = matchedEnd;
+    } else {
+      codePos = tickEnd;
+    }
   }
 
   // 3. Markdown link targets: ](...)
@@ -159,11 +168,15 @@ function scanPrefixedToken(maskedText, { pattern, syntaxKind, leftForbidden, rej
   return hits;
 }
 
+const AT_SKILL_PATTERN = new RegExp(`@skill:(${SKILL_SLUG_BODY})`, "gi");
+const DOLLAR_SKILL_PATTERN = new RegExp(`\\$(${SKILL_SLUG_BODY})`, "g");
+const SLASH_SKILL_PATTERN = new RegExp(`\\/(${SKILL_SLUG_BODY})`, "g");
+
 export const AtSkillStrategy = {
   syntaxKind: "at_skill",
   scan(maskedText) {
     return scanPrefixedToken(maskedText, {
-      pattern: /@skill:([A-Za-z0-9][A-Za-z0-9_-]{0,126}[A-Za-z0-9])/gi,
+      pattern: AT_SKILL_PATTERN,
       syntaxKind: "at_skill",
       leftForbidden: AT_LEFT_FORBIDDEN,
     });
@@ -174,7 +187,7 @@ export const DollarSkillStrategy = {
   syntaxKind: "dollar",
   scan(maskedText) {
     return scanPrefixedToken(maskedText, {
-      pattern: /\$([A-Za-z0-9][A-Za-z0-9_-]{0,126}[A-Za-z0-9])/g,
+      pattern: DOLLAR_SKILL_PATTERN,
       syntaxKind: "dollar",
       leftForbidden: DOLLAR_LEFT_FORBIDDEN,
       rejectSlug: (slug) => ALL_CAPS_ENV_VAR.test(slug),
@@ -186,7 +199,7 @@ export const SlashSkillStrategy = {
   syntaxKind: "slash",
   scan(maskedText) {
     return scanPrefixedToken(maskedText, {
-      pattern: /\/([A-Za-z0-9][A-Za-z0-9_-]{0,126}[A-Za-z0-9])/g,
+      pattern: SLASH_SKILL_PATTERN,
       syntaxKind: "slash",
       leftForbidden: SLASH_LEFT_FORBIDDEN,
     });
@@ -259,6 +272,30 @@ function pushQueue(map, key, value) {
   list.push(value);
 }
 
+function xmlDedupeKey(slug, explicitPath) {
+  return `${slug}\0${explicitPath ?? ""}`;
+}
+
+function consumeMatchingCodexLinkHint(hints, hit, slugOccurrence) {
+  if (!hints || hints.length === 0) return null;
+  let matchIndex = hints.findIndex(
+    (entry) => !entry.consumed && Number.isInteger(entry.char_start) && entry.char_start === hit.char_start,
+  );
+  if (matchIndex === -1) {
+    matchIndex = hints.findIndex(
+      (entry) => !entry.consumed && Number.isInteger(entry.target_occurrence) && entry.target_occurrence === slugOccurrence,
+    );
+  }
+  if (matchIndex === -1 && hit.syntax_kind === "dollar") {
+    matchIndex = hints.findIndex(
+      (entry) => !entry.consumed && !Number.isInteger(entry.char_start) && !Number.isInteger(entry.target_occurrence),
+    );
+  }
+  if (matchIndex === -1) return null;
+  hints[matchIndex].consumed = true;
+  return hints[matchIndex];
+}
+
 /**
  * Extracts deterministic Prompt skill mentions from a finalized turn and merges
  * optional adapter-provided `explicit_path` hints (Codex link/XML).
@@ -272,7 +309,8 @@ export function extractTurnSkillMentions(turn, { registry = DEFAULT_SKILL_EXTRAC
 
   const existing = Array.isArray(turn.skill_mentions) ? turn.skill_mentions : [];
   const codexLinkHints = new Map();
-  const inlineExplicitHints = new Map();
+  const codexLinkOrder = [];
+  const explicitPathHints = new Map();
   const codexXmlHints = new Map();
   const codexXmlOrder = [];
   const seenXml = new Set();
@@ -284,16 +322,29 @@ export function extractTurnSkillMentions(turn, { registry = DEFAULT_SKILL_EXTRAC
     const explicitPath = normalizeHintPath(hint.explicit_path);
     const kind = typeof hint.syntax_kind === "string" ? hint.syntax_kind : "";
     if (kind === "codex_link") {
-      if (explicitPath) pushQueue(codexLinkHints, slug, explicitPath);
+      if (!explicitPath) continue;
+      const entry = {
+        slug,
+        explicit_path: explicitPath,
+        char_start: Number.isInteger(hint.char_start) ? hint.char_start : null,
+        target_occurrence: Number.isInteger(hint.target_occurrence) ? hint.target_occurrence : null,
+        consumed: false,
+      };
+      pushQueue(codexLinkHints, slug, entry);
+      codexLinkOrder.push(entry);
     } else if (kind === "codex_xml") {
-      const dedupeKey = `${slug}\0${explicitPath ?? ""}`;
+      const dedupeKey = xmlDedupeKey(slug, explicitPath);
       if (seenXml.has(dedupeKey)) continue;
       seenXml.add(dedupeKey);
-      const entry = { slug, explicit_path: explicitPath };
+      const entry = { slug, explicit_path: explicitPath, key: dedupeKey };
       pushQueue(codexXmlHints, slug, entry);
       codexXmlOrder.push(entry);
     } else if (explicitPath) {
-      pushQueue(inlineExplicitHints, slug, explicitPath);
+      pushQueue(explicitPathHints, slug, {
+        explicit_path: explicitPath,
+        char_start: Number.isInteger(hint.char_start) ? hint.char_start : null,
+        consumed: false,
+      });
     }
   }
 
@@ -305,67 +356,75 @@ export function extractTurnSkillMentions(turn, { registry = DEFAULT_SKILL_EXTRAC
   const inlineHits = registry.extract(promptText);
   const inlineMatchedSlugs = new Set();
   const inlineExplicitMatchedSlugs = new Set();
+  const attachedExplicitKeys = new Set();
+  const consumedXmlKeys = new Set();
+  const slugOccurrences = new Map();
   const merged = [];
 
   for (const hit of inlineHits) {
+    const occurrence = slugOccurrences.get(hit.slug) ?? 0;
+    slugOccurrences.set(hit.slug, occurrence + 1);
     inlineMatchedSlugs.add(hit.slug);
-    const linkQueue = codexLinkHints.get(hit.slug);
-    if (linkQueue && linkQueue.length > 0) {
-      const explicitPath = linkQueue.shift();
-      inlineExplicitMatchedSlugs.add(hit.slug);
-      merged.push({
-        slug: hit.slug,
-        syntax_kind: "codex_link",
-        raw_token: hit.raw_token,
-        char_start: hit.char_start,
-        char_end: hit.char_end,
-        explicit_path: explicitPath,
-      });
-      continue;
+
+    let syntaxKind = hit.syntax_kind;
+    let explicitPath = null;
+
+    const matchedLink = consumeMatchingCodexLinkHint(codexLinkHints.get(hit.slug), hit, occurrence);
+    if (matchedLink) {
+      syntaxKind = "codex_link";
+      explicitPath = matchedLink.explicit_path;
+    } else {
+      const explicitPathQueue = explicitPathHints.get(hit.slug);
+      const exactInline = explicitPathQueue?.find(
+        (entry) => !entry.consumed && Number.isInteger(entry.char_start) && entry.char_start === hit.char_start,
+      );
+      const fallbackInline = !exactInline
+        ? explicitPathQueue?.find((entry) => !entry.consumed && !Number.isInteger(entry.char_start))
+        : null;
+      const chosenInline = exactInline ?? fallbackInline;
+      if (chosenInline) {
+        chosenInline.consumed = true;
+        explicitPath = chosenInline.explicit_path;
+      } else {
+        const xmlQueue = codexXmlHints.get(hit.slug);
+        if (xmlQueue && xmlQueue.length > 0 && !inlineExplicitMatchedSlugs.has(hit.slug)) {
+          const xmlEntry = xmlQueue.shift();
+          consumedXmlKeys.add(xmlEntry.key);
+          explicitPath = xmlEntry.explicit_path;
+        }
+      }
     }
 
-    const otherQueue = inlineExplicitHints.get(hit.slug);
-    if (otherQueue && otherQueue.length > 0) {
-      const explicitPath = otherQueue.shift();
+    if (explicitPath) {
       inlineExplicitMatchedSlugs.add(hit.slug);
-      merged.push({
-        slug: hit.slug,
-        syntax_kind: hit.syntax_kind,
-        raw_token: hit.raw_token,
-        char_start: hit.char_start,
-        char_end: hit.char_end,
-        explicit_path: explicitPath,
-      });
-      continue;
-    }
-
-    const xmlQueue = codexXmlHints.get(hit.slug);
-    if (xmlQueue && xmlQueue.length > 0 && !inlineExplicitMatchedSlugs.has(hit.slug)) {
-      const explicitPath = xmlQueue.shift().explicit_path;
-      inlineExplicitMatchedSlugs.add(hit.slug);
-      merged.push({
-        slug: hit.slug,
-        syntax_kind: hit.syntax_kind,
-        raw_token: hit.raw_token,
-        char_start: hit.char_start,
-        char_end: hit.char_end,
-        explicit_path: explicitPath,
-      });
-      continue;
+      attachedExplicitKeys.add(xmlDedupeKey(hit.slug, explicitPath));
     }
 
     merged.push({
       slug: hit.slug,
-      syntax_kind: hit.syntax_kind,
+      syntax_kind: syntaxKind,
       raw_token: hit.raw_token,
       char_start: hit.char_start,
       char_end: hit.char_end,
-      explicit_path: null,
+      explicit_path: explicitPath,
+    });
+  }
+
+  for (const linkEntry of codexLinkOrder) {
+    if (linkEntry.consumed) continue;
+    merged.push({
+      slug: linkEntry.slug,
+      syntax_kind: "codex_link",
+      raw_token: null,
+      char_start: null,
+      char_end: null,
+      explicit_path: linkEntry.explicit_path,
     });
   }
 
   for (const xmlEntry of codexXmlOrder) {
-    if (inlineMatchedSlugs.has(xmlEntry.slug)) continue;
+    if (consumedXmlKeys.has(xmlEntry.key) || attachedExplicitKeys.has(xmlEntry.key)) continue;
+    if (inlineMatchedSlugs.has(xmlEntry.slug) && !xmlEntry.explicit_path) continue;
     merged.push({
       slug: xmlEntry.slug,
       syntax_kind: "codex_xml",

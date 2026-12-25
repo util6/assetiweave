@@ -78,6 +78,10 @@ pub(super) async fn import_single_session_sqlx_tx(
         &normalized.turns,
         now,
     );
+    let reparsed_len = prepared.len();
+    let same_source_content = force_reparse
+        && existing_source_fp.is_some()
+        && existing_source_fp == session.source_fingerprint;
     preserve_qa_and_translations(
         existing_source_fp.as_deref(),
         session.source_fingerprint.as_deref(),
@@ -85,12 +89,26 @@ pub(super) async fn import_single_session_sqlx_tx(
         &existing_turns,
         &mut prepared,
     );
+    let preserved_tail_indices: Vec<i64> =
+        if same_source_content && reparsed_len < existing_turns.len() {
+            prepared[reparsed_len..]
+                .iter()
+                .map(|entry| entry.turn.turn_index)
+                .collect()
+        } else {
+            Vec::new()
+        };
     let (sid_bytes, _) = crate::model::id::split_session_id_for_storage(
         &session.id,
         &source.id,
         &session.external_id,
     );
-    let force_reparse_invocations = (session.user_visible && force_reparse).then(|| {
+    let existing_user_visible =
+        crate::storage::skill_invocations::load_session_user_visible_tx(&mut *conn, sid_bytes)
+            .await?;
+    let rebuild_invocations =
+        session.user_visible && (force_reparse || existing_user_visible == Some(false));
+    let rebuilt_invocations = rebuild_invocations.then(|| {
         let mut all_invocations = Vec::new();
         for entry in &prepared {
             all_invocations.extend(
@@ -110,16 +128,19 @@ pub(super) async fn import_single_session_sqlx_tx(
     upsert_conversation_session_sqlx_tx(&mut *conn, session).await?;
     apply_incremental_session_snapshot_sqlx_tx(&mut *conn, ConversationRecordKind::Session, &diff)
         .await?;
-    if !session.user_visible {
-        crate::storage::skill_invocations::delete_session_skill_invocations_tx(
-            &mut *conn, sid_bytes,
-        )
-        .await?;
-    } else if let Some(all_invocations) = force_reparse_invocations {
-        crate::storage::skill_invocations::replace_session_skill_invocations_tx(
+    if let Some(all_invocations) = rebuilt_invocations {
+        crate::storage::skill_invocations::replace_session_skill_invocations_except_tx(
             &mut *conn,
             sid_bytes,
+            &preserved_tail_indices,
             &all_invocations,
+        )
+        .await?;
+    } else {
+        crate::storage::skill_invocations::delete_if_hidden_tx(
+            &mut *conn,
+            sid_bytes,
+            session.user_visible,
         )
         .await?;
     }

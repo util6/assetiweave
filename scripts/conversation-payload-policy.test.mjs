@@ -1655,3 +1655,127 @@ test("createPromptSkillExtractorRegistry supports custom pluggable strategies", 
   extractSessionSkillMentions(session, { registry });
   assert.deepEqual(session.turns[0].skill_mentions, extracted);
 });
+
+test("extractTurnSkillMentions ignores HTML/XML closing tags, nested inline backticks, and preserves unmatched codex_link and second distinct codex_xml", () => {
+  // 1. HTML/XML closing tags must not be mistaken for slash skills.
+  assert.deepEqual(
+    extractTurnSkillMentions({
+      user_text: "帮我看下 <div>内容</div> 和 </details> 以及 </skill> 和真实 /tdd",
+    }).map((item) => [item.syntax_kind, item.raw_token]),
+    [["slash", "/tdd"]],
+  );
+
+  // 2. CommonMark inline code spans wrapping longer backtick runs must stay synced.
+  assert.deepEqual(
+    extractTurnSkillMentions({
+      user_text: "行内代码 `prefix ``$to-spec`` suffix` 和 `/tdd` 以及真实 $implement-spec",
+    }).map((item) => [item.syntax_kind, item.raw_token]),
+    [["dollar", "$implement-spec"]],
+  );
+
+  // 3. target_occurrence pins codex_link to the second $to-spec; idempotent on re-run.
+  const dupPrompt = "先讨论 $to-spec，再执行 $to-spec";
+  const linkTurn = {
+    user_text: dupPrompt,
+    skill_mentions: [
+      {
+        slug: "to-spec",
+        syntax_kind: "codex_link",
+        raw_token: "$to-spec",
+        char_start: null,
+        char_end: null,
+        explicit_path: "/repo/skills/to-spec/SKILL.md",
+        target_occurrence: 1,
+      },
+    ],
+  };
+  const firstLinkPass = structuredClone(extractTurnSkillMentions(linkTurn));
+  assert.deepEqual(firstLinkPass, [
+    {
+      slug: "to-spec",
+      syntax_kind: "dollar",
+      raw_token: "$to-spec",
+      char_start: dupPrompt.indexOf("$to-spec"),
+      char_end: dupPrompt.indexOf("$to-spec") + "$to-spec".length,
+      explicit_path: null,
+    },
+    {
+      slug: "to-spec",
+      syntax_kind: "codex_link",
+      raw_token: "$to-spec",
+      char_start: dupPrompt.lastIndexOf("$to-spec"),
+      char_end: dupPrompt.lastIndexOf("$to-spec") + "$to-spec".length,
+      explicit_path: "/repo/skills/to-spec/SKILL.md",
+    },
+  ]);
+  assert.deepEqual(extractTurnSkillMentions(linkTurn), firstLinkPass);
+
+  // 4. Unmatched codex_link (e.g. after T3 text rewrite) must be preserved with null offsets.
+  const unmatchedTurn = {
+    user_text: "帮我按刚说的流程处理",
+    skill_mentions: [
+      {
+        slug: "to-spec",
+        syntax_kind: "codex_link",
+        raw_token: "$to-spec",
+        char_start: null,
+        char_end: null,
+        explicit_path: "/repo/skills/to-spec/SKILL.md",
+        target_occurrence: 0,
+      },
+    ],
+  };
+  assert.deepEqual(extractTurnSkillMentions(unmatchedTurn), [
+    {
+      slug: "to-spec",
+      syntax_kind: "codex_link",
+      raw_token: null,
+      char_start: null,
+      char_end: null,
+      explicit_path: "/repo/skills/to-spec/SKILL.md",
+    },
+  ]);
+
+  // 5. Two distinct codex_xml paths for the same slug must both survive and stay idempotent.
+  const dualXmlTurn = {
+    user_text: "用 $tdd 推进",
+    skill_mentions: [
+      {
+        slug: "tdd",
+        syntax_kind: "codex_xml",
+        raw_token: null,
+        char_start: null,
+        char_end: null,
+        explicit_path: "/project/.agents/skills/tdd/SKILL.md",
+      },
+      {
+        slug: "tdd",
+        syntax_kind: "codex_xml",
+        raw_token: null,
+        char_start: null,
+        char_end: null,
+        explicit_path: "/home/.agents/skills/tdd/SKILL.md",
+      },
+    ],
+  };
+  const firstDualPass = structuredClone(extractTurnSkillMentions(dualXmlTurn));
+  assert.deepEqual(firstDualPass, [
+    {
+      slug: "tdd",
+      syntax_kind: "dollar",
+      raw_token: "$tdd",
+      char_start: 2,
+      char_end: 6,
+      explicit_path: "/project/.agents/skills/tdd/SKILL.md",
+    },
+    {
+      slug: "tdd",
+      syntax_kind: "codex_xml",
+      raw_token: null,
+      char_start: null,
+      char_end: null,
+      explicit_path: "/home/.agents/skills/tdd/SKILL.md",
+    },
+  ]);
+  assert.deepEqual(extractTurnSkillMentions(dualXmlTurn), firstDualPass);
+});
