@@ -58,6 +58,15 @@ fn top_level_auth_method_is_honored_and_invalid_methods_fail() {
 }
 
 #[test]
+fn legacy_top_level_oauth_normalizes_to_oauth_personal_in_config() {
+    assert_eq!(AntigravityAuthMethod::parse("oauth"), None);
+    let mut config = instance_config();
+    config.auth_method = Some("oauth".to_string());
+    let auth = AntigravityAuthConfig::from_instance_config(&config).expect("normalizes legacy");
+    assert_eq!(auth.auth_method, AntigravityAuthMethod::OAuthPersonal);
+}
+
+#[test]
 fn gemini_api_key_env_override_supplies_the_credential() {
     let mut config = instance_config();
     config.auth_method = Some("gemini-api-key".to_string());

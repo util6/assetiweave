@@ -49,10 +49,69 @@ pub struct SystemRuntimeProbe;
 
 impl RuntimeProbe for SystemRuntimeProbe {
     fn locate(&self, driver: &DriverKind) -> Option<PathBuf> {
-        runtime_binary_candidates(driver)
+        let candidates = runtime_binary_candidates(driver);
+        candidates
             .iter()
             .find_map(|candidate| which::which(candidate).ok())
+            .or_else(|| locate_in_dirs(&candidates, &standard_host_bin_dirs()))
     }
+}
+
+/// Standard host binary directories checked after `PATH` so GUI launches without login-shell
+/// `PATH` (for example macOS Finder launches missing `/opt/homebrew/bin`) still discover local
+/// CLIs.
+fn standard_host_bin_dirs() -> Vec<PathBuf> {
+    if cfg!(windows) {
+        return Vec::new();
+    }
+    let mut dirs = vec![
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+        PathBuf::from("/opt/local/bin"),
+    ];
+    if let Some(home) = dirs::home_dir() {
+        dirs.extend([
+            home.join(".local").join("bin"),
+            home.join(".npm-global").join("bin"),
+            home.join(".pnpm-global").join("bin"),
+            home.join(".bun").join("bin"),
+            home.join(".cargo").join("bin"),
+        ]);
+    }
+    dirs
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn locate_in_dirs(candidates: &[String], dirs: &[PathBuf]) -> Option<PathBuf> {
+    for candidate in candidates {
+        for dir in dirs {
+            if dir.as_os_str().is_empty() {
+                continue;
+            }
+            let path = dir.join(candidate);
+            if is_executable_file(&path) {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
 
 /// Local engines AssetIWeave provisions from the host `PATH` without any marketplace

@@ -72,6 +72,25 @@ fn native_login_arguments(driver: &DriverKind) -> Option<&'static [&'static str]
     }
 }
 
+/// Builds the full launch argument list for one isolated official OAuth flow.
+///
+/// Antigravity requires `--gemini-dir <overlay>` and `--app-data-dir antigravity-acp` so
+/// `agy acp --login` stores its credential file inside the instance overlay rather than the
+/// default `antigravity-cli` subdirectory.
+fn login_command_arguments(plan: &OAuthLoginPlan) -> Option<Vec<String>> {
+    let mut args: Vec<String> = native_login_arguments(&plan.driver)?
+        .iter()
+        .map(|arg| (*arg).to_string())
+        .collect();
+    if plan.driver == DriverKind::Antigravity {
+        args.push("--gemini-dir".to_string());
+        args.push(plan.overlay_dir.to_string_lossy().into_owned());
+        args.push("--app-data-dir".to_string());
+        args.push("antigravity-acp".to_string());
+    }
+    Some(args)
+}
+
 /// Extracts the first `https://` URL a vendor printed, refusing anything oversized.
 fn authorization_url(line: &str) -> Option<String> {
     let trimmed = line.trim();
@@ -174,7 +193,7 @@ impl OAuthLoginHost for EngineOAuthHost {
     /// child then completes its own loopback callback while the control plane watches for the
     /// isolated credential.
     async fn authorize(&self, plan: &OAuthLoginPlan) -> Result<Option<String>, String> {
-        let arguments = native_login_arguments(&plan.driver).ok_or_else(|| {
+        let arguments = login_command_arguments(plan).ok_or_else(|| {
             format!(
                 "driver '{}' 没有仓库内可证的官方授权入口，本工单不猜测命令",
                 plan.driver.as_str()
@@ -196,21 +215,45 @@ impl OAuthLoginHost for EngineOAuthHost {
             .stdout
             .take()
             .ok_or_else(|| "无法读取授权子进程输出".to_string())?;
+        let stderr = child.stderr.take();
 
-        let mut lines = BufReader::new(stdout).lines();
+        let (line_tx, mut line_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let stdout_tx = line_tx.clone();
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stdout).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if stdout_tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        if let Some(stderr) = stderr {
+            let stderr_tx = line_tx.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stderr).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if stderr_tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(line_tx);
+
         let deadline = tokio::time::Instant::now() + AUTHORIZATION_URL_TIMEOUT;
         let mut surfaced_url = None;
-        while tokio::time::Instant::now() < deadline {
-            let Ok(Ok(Some(line))) =
-                tokio::time::timeout(AUTHORIZATION_URL_TIMEOUT, lines.next_line()).await
-            else {
-                break;
-            };
-            if let Some(url) = authorization_url(&line) {
-                surfaced_url = Some(url);
-                break;
+        while let Some(remaining) = deadline.checked_duration_since(tokio::time::Instant::now()) {
+            match tokio::time::timeout(remaining, line_rx.recv()).await {
+                Ok(Some(line)) => {
+                    if let Some(url) = authorization_url(&line) {
+                        surfaced_url = Some(url);
+                        break;
+                    }
+                }
+                Ok(None) | Err(_) => break,
             }
         }
+        drop(line_rx);
 
         // The vendor completes its own callback; reap the child in the background so a flow
         // that never finishes cannot leak a process.

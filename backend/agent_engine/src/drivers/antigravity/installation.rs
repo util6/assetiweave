@@ -168,6 +168,7 @@ impl Drop for AntigravityRuntimeLease {
 #[derive(Clone, Debug, Default)]
 pub struct AntigravityInstallation {
     managed_root: PathBuf,
+    fallback_search_dirs: Vec<PathBuf>,
     leases: Arc<Mutex<LeaseState>>,
 }
 
@@ -176,8 +177,32 @@ impl AntigravityInstallation {
     pub fn new(managed_root: PathBuf) -> Self {
         Self {
             managed_root,
+            fallback_search_dirs: Vec::new(),
             leases: Arc::default(),
         }
+    }
+
+    /// Configures host directories checked when `PATH` does not contain `agy` (for example,
+    /// macOS GUI launches started without Homebrew in `PATH`).
+    pub fn with_fallback_search_dirs(mut self, dirs: Vec<PathBuf>) -> Self {
+        self.fallback_search_dirs = dirs;
+        self
+    }
+
+    /// Returns standard host binary directories to probe after `PATH`.
+    pub fn default_host_search_dirs(platform: AntigravityPlatform) -> Vec<PathBuf> {
+        if platform.is_windows() {
+            return Vec::new();
+        }
+        let mut dirs = vec![
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
+            PathBuf::from("/opt/local/bin"),
+        ];
+        if let Some(home) = dirs::home_dir() {
+            dirs.push(home.join(".local").join("bin"));
+        }
+        dirs
     }
 
     /// Returns the managed runtime root.
@@ -185,7 +210,7 @@ impl AntigravityInstallation {
         &self.managed_root
     }
 
-    /// Resolves an override, the active managed release, or `agy` on `PATH`.
+    /// Resolves an override, the active managed release, or `agy` on `PATH` (then fallback dirs).
     pub fn resolve(
         &self,
         override_path: Option<&Path>,
@@ -210,7 +235,9 @@ impl AntigravityInstallation {
         if active_path.exists() {
             return self.resolve_managed(&active_path, platform);
         }
-        if let Some(found) = find_on_path(environment, platform) {
+        if let Some(found) = find_on_path(environment, platform)
+            .or_else(|| find_in_dirs(&self.fallback_search_dirs, platform))
+        {
             return Ok(AntigravityExecutable {
                 executable_path: found,
                 source: AntigravityExecutableSource::Path,
@@ -346,15 +373,8 @@ impl AntigravityInstallation {
     }
 }
 
-fn find_on_path(
-    environment: &BTreeMap<String, String>,
-    platform: AntigravityPlatform,
-) -> Option<PathBuf> {
-    let path_value = environment
-        .iter()
-        .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
-        .map(|(_, value)| value.as_str())?;
-    for entry in std::env::split_paths(path_value) {
+fn find_in_dirs(dirs: &[PathBuf], platform: AntigravityPlatform) -> Option<PathBuf> {
+    for entry in dirs {
         if entry.as_os_str().is_empty() {
             continue;
         }
@@ -366,6 +386,18 @@ fn find_on_path(
         }
     }
     None
+}
+
+fn find_on_path(
+    environment: &BTreeMap<String, String>,
+    platform: AntigravityPlatform,
+) -> Option<PathBuf> {
+    let path_value = environment
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
+        .map(|(_, value)| value.as_str())?;
+    let dirs: Vec<PathBuf> = std::env::split_paths(path_value).collect();
+    find_in_dirs(&dirs, platform)
 }
 
 /// Builds the managed runtime root used by the control plane.

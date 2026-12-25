@@ -9,7 +9,8 @@ use std::{
 use agent_contracts::ProviderError;
 
 use super::{
-    config::AntigravityAuthConfig, platform::AntigravityPlatform,
+    config::{AntigravityAuthConfig, AntigravityAuthMethod},
+    platform::AntigravityPlatform,
     storage::AntigravityInstanceDirectories,
 };
 
@@ -88,10 +89,14 @@ fn write_private_file(path: &Path, contents: &str) -> Result<(), ProviderError> 
             path.display()
         )));
     }
-    let temp_path = path.with_extension("json.tmp");
+    let stem = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "profile".to_string());
+    let temp_path = path.with_file_name(format!("{stem}.{}.tmp", uuid::Uuid::new_v4()));
     {
         let mut options = fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
+        options.write(true).create_new(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt as _;
@@ -116,12 +121,14 @@ fn write_private_file(path: &Path, contents: &str) -> Result<(), ProviderError> 
             ))
         })?;
     }
-    fs::rename(&temp_path, path).map_err(|error| {
-        profile_error(format!(
+    if let Err(error) = fs::rename(&temp_path, path) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(profile_error(format!(
             "could not publish the Antigravity profile settings {}: {error}",
             path.display()
-        ))
-    })
+        )));
+    }
+    Ok(())
 }
 
 /// Materializes a managed overlay profile and writes the auth-method settings file.
@@ -150,45 +157,135 @@ pub fn prepare_profile(
     super::overlay::materialize_antigravity_overlay(native_home, &profile.gemini_home)?;
     ensure_private_directory(&profile.temp_directory)?;
     write_private_file(&profile.settings_path, &auth.profile_settings_json())?;
-    mirror_standalone_cli_token(&profile)?;
+    normalize_and_mirror_cli_tokens(&profile, auth)?;
     Ok(profile)
 }
 
-/// Self-heals imported overlays that only wrote `antigravity-acp/antigravity-oauth-token`
-/// by mirroring a normalized `jetski-standalone-oauth-token` at `GEMINI_HOME`.
-fn mirror_standalone_cli_token(profile: &AntigravityProfile) -> Result<(), ProviderError> {
-    let standalone = profile.gemini_home.join("jetski-standalone-oauth-token");
-    if fs::symlink_metadata(&standalone).is_ok() {
-        return Ok(());
+/// Internal `auth_method` expected inside `agy` CLI's Go token files for personal Google OAuth.
+///
+/// ACP `settings.json` uses `"oauth-personal"`, whereas the Go CLI token store (`browser.go`)
+/// rejects `"oauth-personal"` and only recognizes `"consumer"`.
+const CLI_TOKEN_PERSONAL_AUTH_METHOD: &str = "consumer";
+
+fn is_regular_non_symlink(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|meta| !meta.file_type().is_symlink() && meta.is_file())
+        .unwrap_or(false)
+}
+
+fn needs_personal_auth_method_fix(raw: Option<&serde_json::Value>) -> bool {
+    match raw.and_then(serde_json::Value::as_str).map(str::trim) {
+        None | Some("") | Some("oauth-personal") | Some("oauth") => true,
+        Some(_) => false,
     }
-    let Ok(meta) = fs::symlink_metadata(&profile.cli_token_path) else {
+}
+
+fn needs_token_type_fix(token: &serde_json::Map<String, serde_json::Value>) -> bool {
+    token
+        .get("token_type")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .is_none_or(str::is_empty)
+}
+
+fn token_file_needs_normalization(value: &serde_json::Value, is_personal: bool) -> bool {
+    let Some(root) = value.as_object() else {
+        return false;
+    };
+    let Some(token) = root.get("token").and_then(serde_json::Value::as_object) else {
+        return false;
+    };
+    needs_token_type_fix(token)
+        || (is_personal && needs_personal_auth_method_fix(root.get("auth_method")))
+}
+
+fn normalize_cli_token_value(value: &mut serde_json::Value, is_personal: bool) -> bool {
+    let Some(root) = value.as_object_mut() else {
+        return false;
+    };
+    let Some(token) = root
+        .get_mut("token")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return false;
+    };
+    let mut changed = false;
+    if needs_token_type_fix(token) {
+        token.insert(
+            "token_type".to_string(),
+            serde_json::Value::String("Bearer".to_string()),
+        );
+        changed = true;
+    }
+    if is_personal && needs_personal_auth_method_fix(root.get("auth_method")) {
+        root.insert(
+            "auth_method".to_string(),
+            serde_json::Value::String(CLI_TOKEN_PERSONAL_AUTH_METHOD.to_string()),
+        );
+        changed = true;
+    }
+    changed
+}
+
+/// Self-heals legacy or mis-tagged CLI OAuth tokens in place and mirrors them between
+/// `antigravity-acp/antigravity-oauth-token` (read by `agy acp`) and
+/// `jetski-standalone-oauth-token` at `GEMINI_HOME`.
+///
+/// Never follows symlinks and preserves every other field (`id_token_email`, `id_token`,
+/// `writer_id`, and any non-legacy `auth_method`).
+fn normalize_and_mirror_cli_tokens(
+    profile: &AntigravityProfile,
+    auth: &AntigravityAuthConfig,
+) -> Result<(), ProviderError> {
+    let standalone = profile.gemini_home.join("jetski-standalone-oauth-token");
+    let is_personal = auth.auth_method == AntigravityAuthMethod::OAuthPersonal;
+
+    let cli_exists = fs::symlink_metadata(&profile.cli_token_path).is_ok();
+    let standalone_exists = fs::symlink_metadata(&standalone).is_ok();
+
+    let source_path = if cli_exists && is_regular_non_symlink(&profile.cli_token_path) {
+        &profile.cli_token_path
+    } else if !cli_exists && standalone_exists && is_regular_non_symlink(&standalone) {
+        &standalone
+    } else {
         return Ok(());
     };
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return Ok(());
-    }
-    let Ok(bytes) = fs::read(&profile.cli_token_path) else {
+
+    let Ok(bytes) = fs::read(source_path) else {
         return Ok(());
     };
     let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
         return Ok(());
     };
-    let Some(root) = value.as_object_mut() else {
-        return Ok(());
-    };
-    if let Some(token) = root
-        .get_mut("token")
-        .and_then(serde_json::Value::as_object_mut)
+    if value
+        .as_object()
+        .and_then(|root| root.get("token"))
+        .and_then(serde_json::Value::as_object)
+        .is_none()
     {
-        token
-            .entry("token_type".to_string())
-            .or_insert_with(|| serde_json::Value::String("Bearer".to_string()));
-    } else {
         return Ok(());
     }
-    root.entry("auth_method".to_string())
-        .or_insert_with(|| serde_json::Value::String("oauth-personal".to_string()));
-    if let Ok(rendered) = serde_json::to_string_pretty(&value) {
+
+    let changed = normalize_cli_token_value(&mut value, is_personal);
+    let Ok(rendered) = serde_json::to_string_pretty(&value) else {
+        return Ok(());
+    };
+
+    if !cli_exists || (source_path == &profile.cli_token_path && changed) {
+        write_private_file(&profile.cli_token_path, &rendered)?;
+    }
+
+    let should_write_standalone = if !standalone_exists {
+        true
+    } else if is_regular_non_symlink(&standalone) {
+        fs::read(&standalone)
+            .ok()
+            .and_then(|existing| serde_json::from_slice::<serde_json::Value>(&existing).ok())
+            .is_some_and(|existing| token_file_needs_normalization(&existing, is_personal))
+    } else {
+        false
+    };
+    if should_write_standalone {
         write_private_file(&standalone, &rendered)?;
     }
     Ok(())

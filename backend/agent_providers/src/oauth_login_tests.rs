@@ -484,3 +484,55 @@ async fn probe_official_oauth_login_skips_usage_refresh_for_manual_only_driver()
         "ManualOnly drivers must not be hit with an automatic usage read during OAuth login"
     );
 }
+
+#[test]
+fn antigravity_oauth_login_pins_file_storage_and_oauth_personal_auth_method() {
+    let host = BTreeMap::from([
+        ("PATH".to_string(), "/usr/bin".to_string()),
+        ("HOME".to_string(), "/Users/example".to_string()),
+        ("GEMINI_API_KEY".to_string(), "host-gemini-key".to_string()),
+        ("GOOGLE_API_KEY".to_string(), "host-google-key".to_string()),
+        (
+            "ANTIGRAVITY_CSRF_TOKEN".to_string(),
+            "parent-csrf".to_string(),
+        ),
+        (
+            "GEMINI_HOME".to_string(),
+            "/Users/example/.gemini".to_string(),
+        ),
+    ]);
+
+    let env = sanitized_environment(&host, &DriverKind::Antigravity, Path::new("/overlay/ag"));
+    assert_eq!(
+        env.get("GEMINI_HOME").map(String::as_str),
+        Some("/overlay/ag")
+    );
+    assert_eq!(
+        env.get("AGY_CLI_FORCE_FILE_TOKEN_STORAGE")
+            .map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        env.get("AGY_ACP_FORCE_FILE_STORAGE").map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        env.get("AGY_CLI_DISABLE_AUTO_UPDATE").map(String::as_str),
+        Some("true")
+    );
+    assert!(!env.contains_key("SSH_CONNECTION"));
+    for withheld in ["GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTIGRAVITY_CSRF_TOKEN"] {
+        assert!(
+            !env.contains_key(withheld),
+            "{withheld} must be stripped from Antigravity login env"
+        );
+    }
+
+    let config = build_config(&OAuthLoginRequest {
+        instance_id: ProviderInstanceId::parse("ag-personal").expect("id"),
+        driver: DriverKind::Antigravity,
+        display_name: None,
+    })
+    .expect("build config");
+    assert_eq!(config.auth_method.as_deref(), Some("oauth-personal"));
+}

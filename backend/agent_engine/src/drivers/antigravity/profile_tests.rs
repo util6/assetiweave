@@ -192,12 +192,57 @@ fn prepare_profile_mirrors_cli_token_to_jetski_standalone_token() {
         AntigravityPlatform::MacOs,
     )
     .expect("profile");
+    let cli_parsed: serde_json::Value =
+        serde_json::from_slice(&fs::read(&profile.cli_token_path).expect("read cli token"))
+            .expect("json");
+    assert_eq!(cli_parsed["auth_method"], "consumer");
+    assert_eq!(cli_parsed["token"]["token_type"], "Bearer");
+    assert_eq!(cli_parsed["token"]["access_token"], "tok");
+
     let standalone = profile.gemini_home.join("jetski-standalone-oauth-token");
     assert!(standalone.is_file());
     let parsed: serde_json::Value =
         serde_json::from_slice(&fs::read(&standalone).expect("read standalone")).expect("json");
-    assert_eq!(parsed["auth_method"], "oauth-personal");
+    assert_eq!(parsed["auth_method"], "consumer");
     assert_eq!(parsed["token"]["token_type"], "Bearer");
     assert_eq!(parsed["token"]["access_token"], "tok");
     assert!(has_saved_sign_in(&profile));
+}
+
+#[test]
+fn prepare_profile_heals_legacy_oauth_personal_in_both_cli_token_files() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dirs = directories(root.path());
+    fs::create_dir_all(dirs.acp_directory()).expect("acp dir");
+    fs::write(
+        dirs.cli_token_path(),
+        r#"{"token":{"access_token":"tok","refresh_token":"ref","expiry":"2099-01-01T00:00:00Z"},"id_token_email":"dev@example.com"}"#,
+    )
+    .expect("legacy cli token");
+    let standalone = dirs.profile.join("jetski-standalone-oauth-token");
+    fs::write(
+        &standalone,
+        r#"{"auth_method":"oauth-personal","token":{"access_token":"tok","refresh_token":"ref","token_type":"Bearer","expiry":"2099-01-01T00:00:00Z"}}"#,
+    )
+    .expect("stale standalone token");
+
+    let profile = prepare_profile(
+        &dirs,
+        &AntigravityAuthConfig::personal(),
+        AntigravityPlatform::MacOs,
+    )
+    .expect("profile");
+
+    let cli_parsed: serde_json::Value =
+        serde_json::from_slice(&fs::read(&profile.cli_token_path).expect("read cli token"))
+            .expect("json");
+    assert_eq!(cli_parsed["auth_method"], "consumer");
+    assert_eq!(cli_parsed["token"]["token_type"], "Bearer");
+    assert_eq!(cli_parsed["id_token_email"], "dev@example.com");
+
+    let standalone_parsed: serde_json::Value =
+        serde_json::from_slice(&fs::read(&standalone).expect("read standalone")).expect("json");
+    assert_eq!(standalone_parsed["auth_method"], "consumer");
+    assert_eq!(standalone_parsed["token"]["token_type"], "Bearer");
+    assert_eq!(standalone_parsed["id_token_email"], "dev@example.com");
 }

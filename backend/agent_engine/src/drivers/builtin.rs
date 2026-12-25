@@ -11,7 +11,9 @@ use std::sync::Arc;
 
 use agent_contracts::ProviderAdapter;
 
-use super::antigravity::{AgyAcpTransportFactory, AntigravityDriver, AntigravityInstallation};
+use super::antigravity::{
+    AgyAcpTransportFactory, AntigravityDriver, AntigravityInstallation, AntigravityPlatform,
+};
 use super::claude::ClaudeDriver;
 use super::codebuddy::CodeBuddyDriver;
 use super::codex::CodexDriver;
@@ -39,7 +41,10 @@ pub fn builtin_provider_adapters(
         Arc::new(AntigravityDriver::new(
             antigravity_state_dir,
             antigravity_accounts_root,
-            AntigravityInstallation::new(antigravity_managed_root.into()),
+            AntigravityInstallation::new(antigravity_managed_root.into())
+                .with_fallback_search_dirs(AntigravityInstallation::default_host_search_dirs(
+                    AntigravityPlatform::current(),
+                )),
             Arc::new(AgyAcpTransportFactory),
         )),
         Arc::new(CodeBuddyDriver::new(

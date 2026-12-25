@@ -71,8 +71,23 @@ const HEALABLE_LEGACY_PRIVATE_SYMLINKS: [&str; 4] = [
 ];
 
 /// `antigravity-acp` entries owned privately by an overlay.
-const PRIVATE_ACP_ENTRY_NAMES: [&str; 3] =
-    ["acp_token.json", "antigravity-oauth-token", "settings.json"];
+///
+/// Alongside the credential/settings files, `agy` refuses symlinked `daemon/` paths and
+/// writes per-process runtime state under `log/`, `cache/`, and `crashes/`.
+const PRIVATE_ACP_ENTRY_NAMES: [&str; 7] = [
+    "acp_token.json",
+    "antigravity-oauth-token",
+    "settings.json",
+    "daemon",
+    "log",
+    "cache",
+    "crashes",
+];
+
+/// Newly privatized `antigravity-acp` runtime directories whose legacy symlinks back into
+/// `native_home/antigravity-acp` are safely removed during materialization so existing overlays
+/// self-heal on upgrade.
+const HEALABLE_LEGACY_PRIVATE_ACP_SYMLINKS: [&str; 4] = ["daemon", "log", "cache", "crashes"];
 
 /// Entries that stay local to the overlay instead of being projected.
 const OVERLAY_LOCAL_ENTRY_NAMES: [&str; 1] = [".DS_Store"];
@@ -373,6 +388,21 @@ pub fn materialize_antigravity_overlay(
                 overlay.join(existing)
             };
             if resolved == native_home.join(entry) {
+                remove_path(&link)?;
+            }
+        }
+    }
+
+    // Self-heal legacy symlinks pointing into `native_acp` for the newly privatized runtime dirs.
+    for entry in HEALABLE_LEGACY_PRIVATE_ACP_SYMLINKS {
+        let link = overlay_acp.join(entry);
+        if let LinkState::Symlink(existing) = read_link_state(&link)? {
+            let resolved = if existing.is_absolute() {
+                existing
+            } else {
+                overlay_acp.join(existing)
+            };
+            if resolved == native_acp.join(entry) {
                 remove_path(&link)?;
             }
         }

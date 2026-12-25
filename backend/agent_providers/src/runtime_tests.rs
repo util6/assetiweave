@@ -141,3 +141,34 @@ fn opencode_and_codebuddy_are_recorded_with_their_acp_flags() {
         Vec::<String>::new()
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn locate_in_dirs_finds_executable_or_symlinked_homebrew_binary_and_skips_non_executable() {
+    use std::os::unix::fs::{symlink, PermissionsExt as _};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let caskroom = dir.path().join("caskroom");
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&caskroom).expect("caskroom");
+    std::fs::create_dir_all(&bin).expect("bin");
+
+    let non_exec = bin.join("agy");
+    std::fs::write(&non_exec, b"not executable").expect("non exec");
+    std::fs::set_permissions(&non_exec, std::fs::Permissions::from_mode(0o644)).expect("mode");
+    assert_eq!(
+        locate_in_dirs(&["agy".to_string()], std::slice::from_ref(&bin)),
+        None
+    );
+
+    let real = caskroom.join("agy");
+    std::fs::write(&real, b"#!/bin/sh\n").expect("real");
+    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    std::fs::remove_file(&non_exec).expect("remove non exec");
+    symlink(&real, &non_exec).expect("symlink");
+
+    assert_eq!(
+        locate_in_dirs(&["agy".to_string()], std::slice::from_ref(&bin)),
+        Some(non_exec)
+    );
+}

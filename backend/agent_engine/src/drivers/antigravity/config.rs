@@ -94,7 +94,15 @@ impl AntigravityAuthConfig {
             .and_then(|object| object.get("auth_method"))
             .and_then(|value| value.as_str())
             .map(str::to_string)
-            .or_else(|| config.auth_method.clone())
+            .or_else(|| {
+                config.auth_method.as_deref().map(|raw| {
+                    if raw.trim() == "oauth" {
+                        AntigravityAuthMethod::OAuthPersonal.as_str().to_string()
+                    } else {
+                        raw.to_string()
+                    }
+                })
+            })
             .unwrap_or_else(|| AntigravityAuthMethod::OAuthPersonal.as_str().to_string());
         let Some(auth_method) = AntigravityAuthMethod::parse(&raw_method) else {
             return Err(ProviderError::Validation {

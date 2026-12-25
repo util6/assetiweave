@@ -289,6 +289,14 @@ fn antigravity_oauth_client(secret: &Value) -> Option<Value> {
     Some(Value::Object(client))
 }
 
+/// Internal auth-method value expected inside `agy` CLI's Go token files
+/// (`antigravity-oauth-token` / `jetski-standalone-oauth-token`).
+///
+/// ACP `settings.json` and `initialize.authMethods` use `"oauth-personal"`, whereas the CLI's
+/// Go token store (`browser.go` / `keyring.go`) rejects `"oauth-personal"` and only recognizes
+/// `"consumer"` for personal Google OAuth.
+const ANTIGRAVITY_CLI_TOKEN_AUTH_METHOD: &str = "consumer";
+
 /// The file-based fallback `AntigravityCliTokenFile` and `jetski-standalone-oauth-token` read.
 fn antigravity_cli_token(secret: &Value) -> Option<Value> {
     let access = pick(secret, &["access_token", "accessToken"])?;
@@ -321,7 +329,7 @@ fn antigravity_cli_token(secret: &Value) -> Option<Value> {
     root.insert("token".to_string(), Value::Object(token));
     root.insert(
         "auth_method".to_string(),
-        Value::String("oauth-personal".to_string()),
+        Value::String(ANTIGRAVITY_CLI_TOKEN_AUTH_METHOD.to_string()),
     );
     if let Some(id_token) = pick(secret, &["id_token", "idToken"]) {
         root.insert("id_token".to_string(), Value::String(id_token.to_string()));

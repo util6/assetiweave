@@ -18,7 +18,7 @@ use futures_util::stream::{self, StreamExt};
 use crate::{
     acp_market::effective_runtime_driver,
     coordinator::MaintenanceScope,
-    domain::{ProviderInstanceRecord, ProviderRuntimeRecord},
+    domain::{ProviderInstanceRecord, ProviderRuntimeRecord, RuntimeForm, RuntimeSource},
     error::ProviderServiceError,
     runtime::ProgressCallback,
 };
@@ -368,13 +368,19 @@ impl ProviderService {
         runtime: Option<&ProviderRuntimeRecord>,
     ) -> Result<ProviderInstanceRecord, ProviderServiceError> {
         let mut effective = instance.clone();
-        if !matches!(
+        let is_antigravity_override = effective.config.driver == DriverKind::Antigravity
+            && runtime.is_some_and(|record| {
+                record.form == Some(RuntimeForm::CustomCommand)
+                    || record.source == RuntimeSource::Managed
+            });
+        if (!matches!(
             effective.config.driver,
             DriverKind::GenericAcp
                 | DriverKind::OpenCode
                 | DriverKind::CodeBuddy
                 | DriverKind::Custom(_)
-        ) || effective.config.binary_override_path.is_some()
+        ) && !is_antigravity_override)
+            || effective.config.binary_override_path.is_some()
         {
             self.inject_sensitive_env(&mut effective.config)?;
             return Ok(effective);

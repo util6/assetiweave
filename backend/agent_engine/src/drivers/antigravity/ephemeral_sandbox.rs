@@ -101,6 +101,82 @@ pub struct DisposableAntigravitySandbox {
     root: PathBuf,
     acp_dir: PathBuf,
     runtime_temp: PathBuf,
+    /// When `Some`, refreshed credential files that `agy` atomically replaced in the sandbox
+    /// (turning the initial symlink into a real regular file) are synced back on teardown.
+    /// Kept `None` for `NativePrimary` so the user's host `~/.gemini` is never mutated.
+    sync_back_profile: Option<AntigravityProfile>,
+}
+
+fn has_credential_material(bytes: &[u8]) -> bool {
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_slice::<serde_json::Value>(bytes)
+    else {
+        return false;
+    };
+    let non_empty = |value: Option<&serde_json::Value>| {
+        value
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|text| !text.trim().is_empty())
+    };
+    if non_empty(map.get("refresh_token")) {
+        return true;
+    }
+    map.get("token")
+        .and_then(serde_json::Value::as_object)
+        .is_some_and(|token| {
+            non_empty(token.get("access_token")) || non_empty(token.get("refresh_token"))
+        })
+}
+
+fn read_replaced_credential(sandbox_path: &Path) -> Option<Vec<u8>> {
+    let metadata = fs::symlink_metadata(sandbox_path).ok()?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return None;
+    }
+    let bytes = fs::read(sandbox_path).ok()?;
+    has_credential_material(&bytes).then_some(bytes)
+}
+
+fn write_private_credential_if_safe(target_path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if fs::symlink_metadata(target_path)
+        .map(|metadata| metadata.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return Err(format!(
+            "refusing to overwrite symlinked credential file {}",
+            target_path.display()
+        ));
+    }
+    let parent = target_path
+        .parent()
+        .ok_or_else(|| format!("credential path has no parent: {}", target_path.display()))?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("create parent {}: {error}", parent.display()))?;
+    let stem = target_path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "credential".to_string());
+    let temp_path = parent.join(format!("{stem}.{}.tmp", uuid::Uuid::new_v4()));
+    {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(&temp_path)
+            .map_err(|error| format!("open temp {}: {error}", temp_path.display()))?;
+        file.write_all(bytes)
+            .map_err(|error| format!("write temp {}: {error}", temp_path.display()))?;
+        file.sync_all()
+            .map_err(|error| format!("flush temp {}: {error}", temp_path.display()))?;
+    }
+    if let Err(error) = fs::rename(&temp_path, target_path) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(format!("publish {}: {error}", target_path.display()));
+    }
+    Ok(())
 }
 
 impl DisposableAntigravitySandbox {
@@ -108,11 +184,13 @@ impl DisposableAntigravitySandbox {
     pub fn prepare(
         real_profile: &AntigravityProfile,
         auth: &AntigravityAuthConfig,
+        persist_refreshed_tokens: bool,
     ) -> Result<Self, ProviderError> {
         Self::prepare_in(
             &crate::sandbox::app_cache_root().join("disposable-profiles"),
             real_profile,
             auth,
+            persist_refreshed_tokens,
         )
     }
 
@@ -121,6 +199,7 @@ impl DisposableAntigravitySandbox {
         base_dir: &Path,
         real_profile: &AntigravityProfile,
         auth: &AntigravityAuthConfig,
+        persist_refreshed_tokens: bool,
     ) -> Result<Self, ProviderError> {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -136,6 +215,7 @@ impl DisposableAntigravitySandbox {
             root,
             acp_dir,
             runtime_temp,
+            sync_back_profile: persist_refreshed_tokens.then(|| real_profile.clone()),
         };
 
         for rel in [
@@ -192,10 +272,75 @@ impl DisposableAntigravitySandbox {
             settings_path: self.acp_dir.join("settings.json"),
         }
     }
+
+    /// Persists credential files that `agy` atomically replaced inside this sandbox back into
+    /// the owning `AuthOverlay` profile. No-op for `NativePrimary` (`sync_back_profile == None`).
+    pub fn sync_refreshed_credentials(&self) {
+        let Some(target) = self.sync_back_profile.as_ref() else {
+            return;
+        };
+        let target_standalone = target.gemini_home.join("jetski-standalone-oauth-token");
+        let mut synced_cli_bytes: Option<Vec<u8>> = None;
+        let mut standalone_replaced = false;
+
+        for (sandbox_path, target_path, kind) in [
+            (
+                self.acp_dir.join("antigravity-oauth-token"),
+                target.cli_token_path.as_path(),
+                "cli",
+            ),
+            (
+                self.acp_dir.join("acp_token.json"),
+                target.token_path.as_path(),
+                "acp",
+            ),
+            (
+                self.root.join("jetski-standalone-oauth-token"),
+                target_standalone.as_path(),
+                "standalone",
+            ),
+        ] {
+            let Some(bytes) = read_replaced_credential(&sandbox_path) else {
+                continue;
+            };
+            match write_private_credential_if_safe(target_path, &bytes) {
+                Ok(()) => {
+                    if kind == "cli" {
+                        synced_cli_bytes = Some(bytes);
+                    } else if kind == "standalone" {
+                        standalone_replaced = true;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        action = "antigravity.disposable_sandbox.credential_sync_failed",
+                        path = %target_path.display(),
+                        error = %error,
+                        "failed to persist refreshed Antigravity credential back to overlay"
+                    );
+                }
+            }
+        }
+
+        if let Some(cli_bytes) = synced_cli_bytes {
+            if !standalone_replaced {
+                if let Err(error) = write_private_credential_if_safe(&target_standalone, &cli_bytes)
+                {
+                    tracing::warn!(
+                        action = "antigravity.disposable_sandbox.standalone_mirror_failed",
+                        path = %target_standalone.display(),
+                        error = %error,
+                        "failed to mirror refreshed Antigravity CLI credential to standalone token"
+                    );
+                }
+            }
+        }
+    }
 }
 
 impl Drop for DisposableAntigravitySandbox {
     fn drop(&mut self) {
+        self.sync_refreshed_credentials();
         if let Err(error) = fs::remove_dir_all(&self.root) {
             if error.kind() != std::io::ErrorKind::NotFound {
                 tracing::warn!(

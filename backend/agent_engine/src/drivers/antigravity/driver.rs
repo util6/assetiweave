@@ -327,7 +327,7 @@ impl AntigravityDriver {
         } else {
             AntigravityProfile::from_directories(&directories)
         };
-        let sandbox = DisposableAntigravitySandbox::prepare(&real_profile, &auth)?;
+        let sandbox = DisposableAntigravitySandbox::prepare(&real_profile, &auth, isolated)?;
         let sandbox_profile = sandbox.profile();
         let override_path = executable_override(config);
         let (executable, lease) = self.installation.acquire(
@@ -468,6 +468,7 @@ impl AntigravityDriver {
             }
         }
         transport.shutdown().await;
+        sandbox.sync_refreshed_credentials();
         drop(prepared.lease);
         drop(sandbox);
         drop(scratch);
@@ -518,6 +519,7 @@ impl ProviderAdapter for AntigravityDriver {
             .initialize(client_info(prepared.executable.version.as_deref()))
             .await;
         transport.shutdown().await;
+        sandbox.sync_refreshed_credentials();
         drop(prepared.lease);
         drop(sandbox);
         drop(scratch);
@@ -644,11 +646,12 @@ impl ProviderAdapter for AntigravityDriver {
                     snapshot.state = ProviderHealthState::Error;
                     snapshot.available = false;
                     snapshot.error_code = Some("model_catalog_empty".to_string());
-                    snapshot.retryable = Some(false);
+                    snapshot.retryable = Some(true);
                     snapshot.cooldown_until = None;
                     snapshot.message = Some(
                         "The Antigravity ACP handshake completed but advertised no models. \
-                         Sign in again or check the account plan."
+                         This may be caused by a transient network/TLS timeout, an expired login, \
+                         or the account plan."
                             .to_string(),
                     );
                 }

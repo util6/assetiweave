@@ -254,3 +254,30 @@ fn a_symlink_to_something_that_is_not_an_executable_file_is_rejected() {
         )
         .is_err());
 }
+
+#[test]
+fn fallback_search_dirs_locate_agy_when_path_is_empty() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let fallback = root.path().join("homebrew/bin");
+    fs::create_dir_all(&fallback).expect("fallback dir");
+    let agy = fallback.join("agy");
+    fs::write(&agy, b"#!/bin/sh\n").expect("agy");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(&agy, fs::Permissions::from_mode(0o755)).expect("mode");
+    }
+
+    let without_fallback = AntigravityInstallation::new(root.path().join("managed"));
+    assert!(without_fallback
+        .resolve(None, &BTreeMap::new(), AntigravityPlatform::MacOs)
+        .is_err());
+
+    let with_fallback = AntigravityInstallation::new(root.path().join("managed"))
+        .with_fallback_search_dirs(vec![fallback]);
+    let resolved = with_fallback
+        .resolve(None, &BTreeMap::new(), AntigravityPlatform::MacOs)
+        .expect("resolved from fallback dir");
+    assert_eq!(resolved.source, AntigravityExecutableSource::Path);
+    assert_eq!(resolved.executable_path, agy);
+}

@@ -210,6 +210,17 @@ fn is_withheld_name(name: &str) -> bool {
         .any(|fragment| upper.contains(fragment))
 }
 
+/// Canonical top-level `auth_method` persisted for official OAuth accounts.
+///
+/// Antigravity's `AntigravityAuthMethod::parse` rejects the generic `"oauth"` identifier and
+/// expects `"oauth-personal"`.
+fn oauth_auth_method_for_driver(driver: &DriverKind) -> &'static str {
+    match driver {
+        DriverKind::Antigravity => "oauth-personal",
+        _ => "oauth",
+    }
+}
+
 /// Rebuilds the authorization child's environment.
 ///
 /// The host environment is inherited (a provider CLI needs the real `HOME`, the real XDG roots,
@@ -233,6 +244,20 @@ fn sanitized_environment(
             overlay_dir.to_string_lossy().into_owned(),
         );
     }
+    if *driver == DriverKind::Antigravity {
+        // Force file-based storage so `agy acp --login` writes inside `GEMINI_HOME` instead of
+        // overwriting the host OS Keychain entry. Intentionally do not fabricate
+        // `SSH_CONNECTION`, so local loopback browser OAuth remains active.
+        env.insert(
+            "AGY_CLI_FORCE_FILE_TOKEN_STORAGE".to_string(),
+            "1".to_string(),
+        );
+        env.insert("AGY_ACP_FORCE_FILE_STORAGE".to_string(), "1".to_string());
+        env.insert(
+            "AGY_CLI_DISABLE_AUTO_UPDATE".to_string(),
+            "true".to_string(),
+        );
+    }
     env
 }
 
@@ -246,7 +271,7 @@ fn build_config(
     let mut config =
         ProviderInstanceConfig::new(request.instance_id.clone(), request.driver.clone());
     config.display_name = request.display_name.clone();
-    config.auth_method = Some("oauth".to_string());
+    config.auth_method = Some(oauth_auth_method_for_driver(&request.driver).to_string());
     config.storage_layout = StorageLayout::AuthOverlay;
     config.shared_home_dir = Some(
         native_home_anchor(&request.driver)
@@ -427,7 +452,7 @@ impl crate::service::ProviderService {
                     });
                 }
                 let mut config = record.config;
-                config.auth_method = Some("oauth".to_string());
+                config.auth_method = Some(oauth_auth_method_for_driver(&plan.driver).to_string());
                 if config.display_name.is_none() {
                     config.display_name = plan.config.display_name.clone();
                 }

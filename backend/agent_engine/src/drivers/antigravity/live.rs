@@ -155,7 +155,11 @@ impl LiveLink {
         let pending = self.connection.send_request(request).block_task();
         match tokio::time::timeout(REQUEST_TIMEOUT, pending).await {
             Ok(Ok(response)) => Ok(response),
-            Ok(Err(error)) => Err(request_error(operation, error)),
+            Ok(Err(error)) => Err(request_error_with_stderr(
+                operation,
+                error,
+                &self.process.stderr_tail(),
+            )),
             Err(_) => Err(ProviderError::Timeout {
                 message: format!("Antigravity {operation} timed out"),
             }),
@@ -325,7 +329,13 @@ impl AntigravityTransport for AgyAcpTransport {
         let pending = link.connection.send_request(request).block_task();
         let response = match tokio::time::timeout(INITIALIZE_TIMEOUT, pending).await {
             Ok(Ok(response)) => response,
-            Ok(Err(error)) => return Err(request_error("initialize", error)),
+            Ok(Err(error)) => {
+                return Err(request_error_with_stderr(
+                    "initialize",
+                    error,
+                    &link.process.stderr_tail(),
+                ))
+            }
             Err(_) => {
                 return Err(ProviderError::Timeout {
                     message: "Antigravity did not answer the ACP initialize handshake".to_string(),
@@ -547,6 +557,37 @@ impl AntigravityTransport for AgyAcpTransport {
         link.terminate();
         // Wait for the child to really be gone before the caller reclaims its scratch directory.
         let _ = tokio::time::timeout(PROCESS_EXIT_TIMEOUT, link.process.wait()).await;
+    }
+}
+
+fn request_error_with_stderr(
+    operation: &str,
+    error: agent_client_protocol::Error,
+    stderr_tail: &str,
+) -> ProviderError {
+    let base = request_error(operation, error);
+    match base {
+        ProviderError::Protocol {
+            operation,
+            mut message,
+            retryable,
+        } => {
+            let trimmed = stderr_tail.trim();
+            if !trimmed.is_empty() && !message.contains(trimmed) {
+                let tail: String = {
+                    let chars: Vec<char> = trimmed.chars().collect();
+                    let start = chars.len().saturating_sub(400);
+                    chars[start..].iter().collect()
+                };
+                message = format!("{message} (stderr: {tail})");
+            }
+            ProviderError::Protocol {
+                operation,
+                message,
+                retryable,
+            }
+        }
+        other => other,
     }
 }
 

@@ -128,16 +128,28 @@ fn antigravity_without_an_oauth_client_falls_back_to_the_cli_token_file() {
     assert!(files.contains(&overlay.join("antigravity-acp/antigravity-oauth-token")));
     assert!(files.contains(&overlay.join("jetski-standalone-oauth-token")));
     assert!(files.contains(&overlay.join("oauth_creds.json")));
+    let cli_token: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(overlay.join("antigravity-acp/antigravity-oauth-token")).expect("read"),
+    )
+    .expect("json");
     let token: serde_json::Value = serde_json::from_slice(
         &std::fs::read(overlay.join("jetski-standalone-oauth-token")).expect("read"),
     )
     .expect("json");
+    assert_eq!(cli_token["auth_method"], json!("consumer"));
+    assert_eq!(cli_token["token"]["token_type"], json!("Bearer"));
     assert_eq!(token["token"]["access_token"], json!("a"));
     assert_eq!(token["token"]["token_type"], json!("Bearer"));
-    assert_eq!(token["auth_method"], json!("oauth-personal"));
+    assert_eq!(token["auth_method"], json!("consumer"));
     assert_eq!(token["id_token_email"], json!("dev@example.com"));
     assert_eq!(token["id_token"], json!("id-tok"));
     assert!(token["token"]["expiry"].is_string());
+
+    let settings: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(overlay.join("antigravity-acp/settings.json")).expect("read"),
+    )
+    .expect("json");
+    assert_eq!(settings["auth"]["type"], json!("oauth-personal"));
 
     let creds: serde_json::Value =
         serde_json::from_slice(&std::fs::read(overlay.join("oauth_creds.json")).expect("read"))

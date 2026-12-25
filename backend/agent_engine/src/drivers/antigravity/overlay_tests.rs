@@ -259,3 +259,28 @@ fn newly_privatized_root_symlinks_to_native_home_are_healed() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn acp_runtime_directories_are_not_projected_and_legacy_symlinks_are_healed() {
+    let dir = temp();
+    let native = dir.path().join("native");
+    let overlay = dir.path().join("overlay");
+    let native_acp = native.join("antigravity-acp");
+    let overlay_acp = overlay.join("antigravity-acp");
+    fs::create_dir_all(&native_acp).expect("native acp");
+    fs::create_dir_all(&overlay_acp).expect("overlay acp");
+    for name in ["daemon", "log", "cache", "crashes"] {
+        fs::create_dir_all(native_acp.join(name)).expect("native runtime dir");
+        std::os::unix::fs::symlink(native_acp.join(name), overlay_acp.join(name))
+            .expect("legacy runtime link");
+    }
+
+    materialize_antigravity_overlay(&native, &overlay).expect("heals runtime symlinks");
+    for name in ["daemon", "log", "cache", "crashes"] {
+        assert!(
+            fs::symlink_metadata(overlay_acp.join(name)).is_err(),
+            "{name} legacy symlink must be removed and never re-projected"
+        );
+    }
+}

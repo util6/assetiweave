@@ -62,6 +62,44 @@ fn only_engines_with_an_evidenced_native_login_entry_point_are_launchable() {
 }
 
 #[test]
+fn login_command_arguments_scope_antigravity_to_overlay_and_leave_others_unchanged() {
+    let plan_for = |driver: DriverKind| OAuthLoginPlan {
+        instance_id: ProviderInstanceId::parse("acct-1").expect("id"),
+        config: ProviderInstanceConfig::new(
+            ProviderInstanceId::parse("acct-1").expect("id"),
+            driver.clone(),
+        ),
+        driver,
+        overlay_dir: PathBuf::from("/tmp/overlay/acct-1"),
+        native_home: PathBuf::from("/tmp/native"),
+        environment: std::collections::BTreeMap::new(),
+    };
+    assert_eq!(
+        login_command_arguments(&plan_for(DriverKind::Antigravity)),
+        Some(vec![
+            "acp".to_string(),
+            "--login".to_string(),
+            "--gemini-dir".to_string(),
+            "/tmp/overlay/acct-1".to_string(),
+            "--app-data-dir".to_string(),
+            "antigravity-acp".to_string(),
+        ])
+    );
+    assert_eq!(
+        login_command_arguments(&plan_for(DriverKind::Codex)),
+        Some(vec!["login".to_string()])
+    );
+    assert_eq!(
+        login_command_arguments(&plan_for(DriverKind::Claude)),
+        Some(vec!["login".to_string()])
+    );
+    assert_eq!(
+        login_command_arguments(&plan_for(DriverKind::OpenCode)),
+        None
+    );
+}
+
+#[test]
 fn an_authorization_url_is_read_out_of_a_vendor_line() {
     assert_eq!(
         authorization_url("Open this URL to sign in: https://vendor.example/auth?state=abc"),
