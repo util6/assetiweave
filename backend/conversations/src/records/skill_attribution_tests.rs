@@ -1,5 +1,10 @@
+use asset_core::contracts::skill_invocation_ports::{
+    SkillLocalPathRemappingEntry, TrackedSkillCatalogSnapshot,
+};
+
 use super::*;
 
+#[allow(clippy::too_many_arguments)]
 fn skill(
     id: &str,
     slug: &str,
@@ -7,6 +12,7 @@ fn skill(
     origin_type: &str,
     relative_path: &str,
     stored_path: &str,
+    entry_file: &str,
     mounted_provider_ids: &[&str],
 ) -> TrackedSkillDescriptor {
     TrackedSkillDescriptor {
@@ -18,7 +24,7 @@ fn skill(
         origin_type: origin_type.to_string(),
         relative_path: relative_path.to_string(),
         stored_path: stored_path.to_string(),
-        entry_file: "SKILL.md".to_string(),
+        entry_file: entry_file.to_string(),
         resolved_real_path: Some(stored_path.to_string()),
         git_remote_url: (origin_type == "git_repo")
             .then(|| format!("https://github.com/util6/{source_name}.git")),
@@ -30,7 +36,85 @@ fn skill(
 }
 
 #[test]
-fn three_tier_slug_disambiguation_handles_host_unique_global_unique_and_ambiguous() {
+fn format_display_path_handles_scanner_relative_short_empty_and_absolute_entry_files() {
+    let git_scanner = skill(
+        "g1",
+        "canvas-design",
+        "my-skills",
+        "git_repo",
+        "skills/canvas-design",
+        "/repos/my-skills/skills/canvas-design",
+        "skills/canvas-design/SKILL.md",
+        &[],
+    );
+    assert_eq!(
+        format_tracked_skill_display_path(&git_scanner),
+        "skills/canvas-design/SKILL.md"
+    );
+
+    let git_short = skill(
+        "g2",
+        "to-spec",
+        "my-skills",
+        "git_repo",
+        "skills/to-spec",
+        "/repos/my-skills/skills/to-spec",
+        "SKILL.md",
+        &[],
+    );
+    assert_eq!(
+        format_tracked_skill_display_path(&git_short),
+        "skills/to-spec/SKILL.md"
+    );
+
+    let lib_scanner = skill(
+        "l1",
+        "foo",
+        "Library",
+        "library",
+        "skills/foo",
+        "/library/skills/foo",
+        "skills/foo/SKILL.md",
+        &[],
+    );
+    assert_eq!(
+        format_tracked_skill_display_path(&lib_scanner),
+        "/library/skills/foo/SKILL.md"
+    );
+
+    let lib_empty = skill(
+        "l2",
+        "bar",
+        "Library",
+        "library",
+        "bar",
+        "/library/bar",
+        "",
+        &[],
+    );
+    assert_eq!(
+        format_tracked_skill_display_path(&lib_empty),
+        "/library/bar/SKILL.md"
+    );
+
+    let abs_entry = skill(
+        "l3",
+        "baz",
+        "Local",
+        "local_folder",
+        "baz",
+        "/other/baz",
+        "/abs/baz/SKILL.md",
+        &[],
+    );
+    assert_eq!(
+        format_tracked_skill_display_path(&abs_entry),
+        "/abs/baz/SKILL.md"
+    );
+}
+
+#[test]
+fn three_tier_slug_disambiguation_handles_host_unique_global_unique_and_all_candidates() {
     let snapshot = TrackedSkillCatalogSnapshot {
         skills: vec![
             skill(
@@ -40,6 +124,7 @@ fn three_tier_slug_disambiguation_handles_host_unique_global_unique_and_ambiguou
                 "git_repo",
                 "skills/tdd",
                 "/repos/a/skills/tdd/SKILL.md",
+                "SKILL.md",
                 &["claude"],
             ),
             skill(
@@ -49,6 +134,7 @@ fn three_tier_slug_disambiguation_handles_host_unique_global_unique_and_ambiguou
                 "git_repo",
                 "skills/tdd",
                 "/repos/b/skills/tdd/SKILL.md",
+                "SKILL.md",
                 &[],
             ),
             skill(
@@ -58,6 +144,7 @@ fn three_tier_slug_disambiguation_handles_host_unique_global_unique_and_ambiguou
                 "git_repo",
                 "teach/SKILL.md",
                 "/repos/c/teach/SKILL.md",
+                "SKILL.md",
                 &[],
             ),
             skill(
@@ -67,6 +154,37 @@ fn three_tier_slug_disambiguation_handles_host_unique_global_unique_and_ambiguou
                 "git_repo",
                 "teach",
                 "/repos/d/teach/SKILL.md",
+                "SKILL.md",
+                &[],
+            ),
+            skill(
+                "s5",
+                "dup3",
+                "repo-1",
+                "git_repo",
+                "dup3",
+                "/repos/1/dup3",
+                "dup3/SKILL.md",
+                &["codex"],
+            ),
+            skill(
+                "s6",
+                "dup3",
+                "repo-2",
+                "git_repo",
+                "dup3",
+                "/repos/2/dup3",
+                "dup3/SKILL.md",
+                &["codex"],
+            ),
+            skill(
+                "s7",
+                "dup3",
+                "repo-3",
+                "git_repo",
+                "dup3",
+                "/repos/3/dup3",
+                "dup3/SKILL.md",
                 &[],
             ),
         ],
@@ -84,10 +202,12 @@ fn three_tier_slug_disambiguation_handles_host_unique_global_unique_and_ambiguou
         None,
     );
     assert_eq!(tier1.status, SkillInvocationResolutionStatus::Resolved);
-    assert_eq!(tier1.resolved.as_ref().unwrap().skill_id, "s1");
+    let resolved = tier1.resolved.as_ref().unwrap();
+    assert_eq!(resolved.skill_id, "s1");
+    assert_eq!(resolved.display_path, "skills/tdd/SKILL.md");
     assert_eq!(
-        tier1.resolved.as_ref().unwrap().display_path,
-        "skills/tdd/SKILL.md"
+        resolved.git_remote_url.as_deref(),
+        Some("github.com/util6/repo-a")
     );
 
     // Tier 2: codex has no mount, but `s1` is uniquely mounted globally.
@@ -125,6 +245,21 @@ fn three_tier_slug_disambiguation_handles_host_unique_global_unique_and_ambiguou
         vec![("s3", "teach/SKILL.md"), ("s4", "teach/SKILL.md")]
     );
 
+    // Tier 1 conflict (2 of 3 mounted on codex) exposes ALL 3 candidates.
+    let host_conflict = index.resolve_skill_invocation_with_path(
+        &SkillInvocationFact {
+            skill_slug: "dup3".to_string(),
+            adapter_id: "codex".to_string(),
+            raw_skill_path: None,
+        },
+        None,
+    );
+    assert_eq!(
+        host_conflict.status,
+        SkillInvocationResolutionStatus::AmbiguousMultiSource
+    );
+    assert_eq!(host_conflict.candidates.len(), 3);
+
     // Unmatched slash command without raw path stays unmatched.
     let unmatched = index.resolve_skill_invocation_with_path(
         &SkillInvocationFact {
@@ -138,6 +273,41 @@ fn three_tier_slug_disambiguation_handles_host_unique_global_unique_and_ambiguou
 }
 
 #[test]
+fn locally_existing_unmanaged_or_disabled_path_does_not_fallback_to_slug() {
+    let snapshot = TrackedSkillCatalogSnapshot {
+        skills: vec![skill(
+            "enabled-tdd",
+            "tdd",
+            "enabled-repo",
+            "git_repo",
+            "skills/tdd",
+            "/repos/enabled/skills/tdd",
+            "skills/tdd/SKILL.md",
+            &["codex"],
+        )],
+        remappings: Vec::new(),
+    };
+    let index = TrackedSkillCatalogIndex::from_snapshot(&snapshot);
+    let disabled_local = ResolvedLocalPath {
+        exists_locally: true,
+        canonical_path: Some("/repos/disabled/tdd/SKILL.md".to_string()),
+        canonical_dir: Some("/repos/disabled/tdd".to_string()),
+        normalized_key: normalize_skill_path_key("/repos/disabled/tdd/SKILL.md"),
+        normalized_dir_key: Some(normalize_skill_path_key("/repos/disabled/tdd")),
+    };
+    let res = index.resolve_skill_invocation_with_path(
+        &SkillInvocationFact {
+            skill_slug: "tdd".to_string(),
+            adapter_id: "codex".to_string(),
+            raw_skill_path: Some("/repos/disabled/tdd/SKILL.md".to_string()),
+        },
+        Some(&disabled_local),
+    );
+    assert_eq!(res.status, SkillInvocationResolutionStatus::Unmatched);
+    assert!(res.resolved.is_none());
+}
+
+#[test]
 fn missing_cross_machine_paths_auto_map_git_and_system_but_flag_local_for_remapping() {
     let snapshot = TrackedSkillCatalogSnapshot {
         skills: vec![
@@ -148,6 +318,7 @@ fn missing_cross_machine_paths_auto_map_git_and_system_but_flag_local_for_remapp
                 "git_repo",
                 "skills/to-spec",
                 "/mac/team-skills/skills/to-spec/SKILL.md",
+                "skills/to-spec/SKILL.md",
                 &[],
             ),
             skill(
@@ -157,6 +328,7 @@ fn missing_cross_machine_paths_auto_map_git_and_system_but_flag_local_for_remapp
                 "system",
                 "memory-gen",
                 "/mac/.assetiweave/skills/.system/memory-gen/SKILL.md",
+                "memory-gen/SKILL.md",
                 &[],
             ),
             skill(
@@ -166,6 +338,7 @@ fn missing_cross_machine_paths_auto_map_git_and_system_but_flag_local_for_remapp
                 "local_folder",
                 "my-local",
                 "/mac/local/my-local/SKILL.md",
+                "my-local/SKILL.md",
                 &[],
             ),
         ],
@@ -252,6 +425,7 @@ fn canonical_local_path_match_prefers_exact_source_even_with_duplicate_slug() {
                 "git_repo",
                 "tdd",
                 "/repos/a/tdd/SKILL.md",
+                "tdd/SKILL.md",
                 &[],
             ),
             skill(
@@ -261,6 +435,7 @@ fn canonical_local_path_match_prefers_exact_source_even_with_duplicate_slug() {
                 "git_repo",
                 "tdd",
                 "/repos/b/tdd/SKILL.md",
+                "tdd/SKILL.md",
                 &[],
             ),
         ],

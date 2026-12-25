@@ -23,6 +23,7 @@ fn resolved_mention(
         source_name: Some("team-skills".to_string()),
         origin_type: Some("git_repo".to_string()),
         display_path: Some(display_path.to_string()),
+        git_remote_url: None,
         candidates: Vec::new(),
     }
 }

@@ -148,6 +148,7 @@ impl ConversationsService {
             .await
             .map_err(AppError::external)?;
 
+        let mut keep_prompts = true;
         if let Some(raw_roles) = params.roles {
             let role_set: std::collections::HashSet<String> = raw_roles
                 .into_iter()
@@ -160,7 +161,7 @@ impl ConversationsService {
                 .collect();
 
             if !role_set.is_empty() {
-                let keep_prompts = role_set.contains("prompt")
+                keep_prompts = role_set.contains("prompt")
                     || role_set.contains("question")
                     || role_set.contains("user");
                 for turn_detail in &mut detail.turns {
@@ -199,12 +200,14 @@ impl ConversationsService {
 
         crate::pricing::session_model_tags::hydrate_session_detail_model_tags(pool, &mut detail)
             .await?;
-        crate::records::skill_mentions::hydrate_session_detail_skill_mentions(
-            pool,
-            self.tracked_skills.as_ref(),
-            &mut detail,
-        )
-        .await?;
+        if keep_prompts {
+            crate::records::skill_mentions::hydrate_session_detail_skill_mentions(
+                pool,
+                self.tracked_skills.as_ref(),
+                &mut detail,
+            )
+            .await?;
+        }
         hydrate_session_detail_short_id(pool, ConversationRecordKind::Session, &mut detail).await?;
         Ok(detail)
     }

@@ -45,15 +45,10 @@ impl SkillsTrackedCatalog {
 impl TrackedSkillCatalogPort for SkillsTrackedCatalog {
     async fn load_tracked_skill_catalog(&self) -> AppResult<TrackedSkillCatalogSnapshot> {
         let pool = self.skills.kernel.read_pool();
-        let mount_rows = sqlx::query(
-            "SELECT m.skill_id, t.provider_id \
-             FROM skill_mounts m \
-             INNER JOIN skill_mount_targets t ON t.id = m.target_id \
-             WHERE m.enabled = 1 AND t.enabled = 1",
-        )
-        .fetch_all(pool)
-        .await
-        .map_err(AppError::external)?;
+        let mount_rows = sqlx::query(crate::sql::LIST_ENABLED_SKILL_MOUNT_PROVIDERS)
+            .fetch_all(pool)
+            .await
+            .map_err(AppError::external)?;
 
         let mut mounts_by_skill: HashMap<String, Vec<String>> = HashMap::new();
         for row in mount_rows {
@@ -65,18 +60,10 @@ impl TrackedSkillCatalogPort for SkillsTrackedCatalog {
             }
         }
 
-        let skill_rows = sqlx::query(
-            "SELECT s.id, s.slug, s.name, s.source_id, src.name AS source_name, \
-                    src.origin_type, s.relative_path, s.stored_path, s.entry_file, \
-                    src.git_remote_url \
-             FROM skills s \
-             INNER JOIN skill_sources src ON src.id = s.source_id \
-             WHERE src.enabled = 1 \
-             ORDER BY src.priority ASC, src.name ASC, s.id ASC",
-        )
-        .fetch_all(pool)
-        .await
-        .map_err(AppError::external)?;
+        let skill_rows = sqlx::query(crate::sql::LIST_TRACKED_SKILLS)
+            .fetch_all(pool)
+            .await
+            .map_err(AppError::external)?;
 
         let mut skills = Vec::with_capacity(skill_rows.len());
         for row in skill_rows {

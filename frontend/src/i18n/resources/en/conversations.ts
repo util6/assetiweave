@@ -754,7 +754,7 @@ export const conversationsEn = {
   "conversation.markdown.empty": "Nothing to preview yet.",
   "conversation.skillPill.relatedLabel": "Related skills",
   "conversation.skillPill.sourceLabel": "Source",
-  "conversation.skillPill.pathLabel": "Path",
+  "conversation.skillPill.repoLabel": "Repository",
   "conversation.skillPill.copyPath": "Copy path",
   "conversation.skillPill.copiedPath": "Path copied",
   "conversation.skillPill.viewDetail": "View skill detail",

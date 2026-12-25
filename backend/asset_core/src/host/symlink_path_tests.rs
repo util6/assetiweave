@@ -87,3 +87,47 @@ fn resolve_real_path_lossy_dereferences_symlinks_to_real_source() {
 
     fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn relative_path_never_probes_cwd_and_unc_prefix_is_normalized() {
+    let resolved_rel = resolve_real_path_lossy("Cargo.toml");
+    assert!(!resolved_rel.exists_locally);
+    assert!(resolved_rel.canonical_path.is_none());
+
+    assert_eq!(
+        normalize_skill_path_key(r"\\?\UNC\server\share\Skills\SKILL.md"),
+        "//server/share/skills/skill.md"
+    );
+
+    if let Some(home) = dirs::home_dir() {
+        let abs = home
+            .join("assetiweave-nonexistent-skill-check")
+            .join("SKILL.md");
+        let tilde = "~/assetiweave-nonexistent-skill-check/SKILL.md";
+        assert_eq!(
+            normalize_skill_path_key(&abs.to_string_lossy()),
+            normalize_skill_path_key(tilde)
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn resolve_real_path_lossy_degrades_gracefully_for_dangling_symlink() {
+    use std::os::unix::fs::symlink;
+
+    let root = std::env::temp_dir().join(format!("assetiweave-dangling-test-{}", Uuid::new_v4()));
+    fs::create_dir_all(&root).expect("create root");
+    let target = root.join("deleted-target");
+    let link = root.join("dangling-skill");
+    symlink(&target, &link).expect("create dangling symlink");
+
+    let resolved = resolve_real_path_lossy(&link.join("SKILL.md").to_string_lossy());
+    assert!(!resolved.exists_locally);
+    assert!(resolved.canonical_path.is_none());
+    assert!(resolved
+        .normalized_key
+        .ends_with("/dangling-skill/skill.md"));
+
+    fs::remove_dir_all(&root).ok();
+}

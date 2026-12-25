@@ -7,15 +7,17 @@ use std::collections::BTreeMap;
 
 use asset_core::contracts::skill_invocation_ports::{
     ResolvedSkillInvocation, SkillInvocationFact, SkillInvocationResolutionStatus,
-    TrackedSkillCatalogIndex, TrackedSkillCatalogPort,
+    TrackedSkillCatalogPort,
 };
 use asset_core::contracts::{AppError, AppResult};
-use sqlx::{Row, SqlitePool};
+use sqlx::SqlitePool;
 
 use crate::model::id::parse_canonical_session_id_parts;
 use crate::model::{ConversationSessionDetail, ConversationTurnDetail};
+use crate::records::skill_attribution::TrackedSkillCatalogIndex;
 use crate::storage::skill_invocations::{
     is_turn_eligible_for_skill_invocations, list_session_skill_invocations_sqlx,
+    load_session_adapter_and_visibility_sqlx,
 };
 
 /// Hydrates resolved Skill mentions across every eligible turn of a visible main session.
@@ -51,19 +53,14 @@ pub(crate) async fn hydrate_turn_details_skill_mentions(
     let Some((sid_bytes, _)) = parse_canonical_session_id_parts(session_id) else {
         return Ok(());
     };
-    let row = sqlx::query(
-        "SELECT adapter_id, user_visible FROM conversation_sessions WHERE session_id = ?1",
-    )
-    .bind(sid_bytes.as_slice())
-    .fetch_optional(pool)
-    .await
-    .map_err(AppError::external)?;
-    let Some(row) = row else {
+    let Some((adapter_id, user_visible)) =
+        load_session_adapter_and_visibility_sqlx(pool, sid_bytes)
+            .await
+            .map_err(AppError::external)?
+    else {
         return Ok(());
     };
-    let adapter_id: String = row.try_get("adapter_id").map_err(AppError::external)?;
-    let user_visible: i64 = row.try_get("user_visible").map_err(AppError::external)?;
-    if user_visible == 0 {
+    if !user_visible {
         return Ok(());
     }
     hydrate_turn_details_for_session(pool, tracked_skills, session_id, &adapter_id, true, turns)
@@ -121,6 +118,7 @@ async fn hydrate_turn_details_for_session(
                 source_name: resolved.map(|c| c.source_name.clone()),
                 origin_type: resolved.map(|c| c.origin_type.clone()),
                 display_path: resolved.map(|c| c.display_path.clone()),
+                git_remote_url: resolved.and_then(|c| c.git_remote_url.clone()),
                 candidates: attribution.candidates,
             });
     }
@@ -198,7 +196,10 @@ pub(crate) fn render_prompt_with_resolved_skill_links(
             continue;
         }
         let token = &prompt[start_byte..end_byte];
-        let destination = if display_path.contains([' ', '(', ')']) {
+        let destination = if display_path
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch == '(' || ch == ')')
+        {
             format!("<{display_path}>")
         } else {
             display_path.to_string()

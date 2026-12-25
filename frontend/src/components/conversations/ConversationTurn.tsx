@@ -569,7 +569,7 @@ export const ConversationTurn = memo(function ConversationTurn({
                 className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-theme-card-border/50 pt-2"
                 data-skill-pill-fallback-row="true"
               >
-                <span className="text-caption text-on-surface-muted">
+                <span className="text-caption text-on-surface-variant">
                   {t("conversation.skillPill.relatedLabel")}
                 </span>
                 {skillProjection.fallbackMentions.map((mention) => (

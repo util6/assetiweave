@@ -37,7 +37,8 @@ export function useCatalogController() {
     startSourceScan,
     sourceScan,
   );
-  const { expandedIds, focusAsset, toggleAsset } = useExpandedAssets();
+  const { expandedIds, focusAsset, focusRequest, toggleAsset } =
+    useExpandedAssets();
   const { setMountProfiles, toggleMountProfile } = useMountSelection(
     catalogData.assetMountStatuses,
     catalogData.applyAssetMountStatus,
@@ -405,6 +406,7 @@ export function useCatalogController() {
     setMountProfiles: setMountProfilesBatch,
     setQuery,
     focusAsset,
+    focusRequest,
     toggleAsset,
     toggleMountProfile: toggleMount,
   };

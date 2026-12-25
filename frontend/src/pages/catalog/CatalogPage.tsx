@@ -120,6 +120,27 @@ export function CatalogPage({
     : null;
 
   useEffect(() => {
+    if (!catalog.focusRequest) {
+      return;
+    }
+    const targetId = catalog.focusRequest.id;
+    setKindFilters([]);
+    setSourceFilters([]);
+    setAssetViewMode("list");
+    const frame = window.requestAnimationFrame(() => {
+      const escaped =
+        typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(targetId)
+          : targetId.replace(/"/g, '\\"');
+      const row = document.querySelector<HTMLElement>(
+        `[data-asset-id="${escaped}"]`,
+      );
+      row?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [catalog.focusRequest]);
+
+  useEffect(() => {
     if (!catalog.loading) {
       onReady?.();
     }

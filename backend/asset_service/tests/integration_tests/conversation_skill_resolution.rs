@@ -27,6 +27,7 @@ struct TempHome {
     root: PathBuf,
     previous_home: Option<OsString>,
     previous_state: Option<OsString>,
+    previous_res_state: Option<OsString>,
     _guard: MutexGuard<'static, ()>,
 }
 
@@ -37,12 +38,14 @@ impl TempHome {
         fs::create_dir_all(&root).expect("create temp home");
         let previous_home = std::env::var_os("ASSETIWEAVE_HOME");
         let previous_state = std::env::var_os("ASSETIWEAVE_DB_PATH");
+        let previous_res_state = std::env::var_os("SKILL_RES_STATE");
         std::env::set_var("ASSETIWEAVE_HOME", &root);
         std::env::set_var("ASSETIWEAVE_DB_PATH", root.join("test.sqlite"));
         Self {
             root,
             previous_home,
             previous_state,
+            previous_res_state,
             _guard: guard,
         }
     }
@@ -61,6 +64,10 @@ impl Drop for TempHome {
         match &self.previous_state {
             Some(v) => std::env::set_var("ASSETIWEAVE_DB_PATH", v),
             None => std::env::remove_var("ASSETIWEAVE_DB_PATH"),
+        }
+        match &self.previous_res_state {
+            Some(v) => std::env::set_var("SKILL_RES_STATE", v),
+            None => std::env::remove_var("SKILL_RES_STATE"),
         }
         let _ = fs::remove_dir_all(&self.root);
     }
@@ -208,6 +215,52 @@ async fn setup_app(temp: &TempHome) -> (AppService, PathBuf, String) {
 }
 
 #[allow(clippy::too_many_arguments)]
+async fn insert_skill_source_and_skill_with_entry(
+    pool: &sqlx::SqlitePool,
+    source_id: &str,
+    source_name: &str,
+    origin_type: &str,
+    enabled: bool,
+    git_remote_url: Option<&str>,
+    skill_id: &str,
+    slug: &str,
+    relative_path: &str,
+    stored_path: &str,
+    entry_file: &str,
+) {
+    let mut tx = asset_core::db::begin_immediate(pool).await.unwrap();
+    sqlx::query(
+        "INSERT OR IGNORE INTO skill_sources (\
+            id, name, origin_type, root_path, git_remote_url, enabled, priority, created_at, updated_at\
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, '2026-12-26T00:00:00Z', '2026-12-26T00:00:00Z')",
+    )
+    .bind(source_id)
+    .bind(source_name)
+    .bind(origin_type)
+    .bind("/tmp/root")
+    .bind(git_remote_url)
+    .bind(i64::from(enabled))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT OR REPLACE INTO skills (\
+            id, source_id, slug, name, relative_path, stored_path, entry_file, discovered_at, updated_at\
+         ) VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6, '2026-12-26T00:00:00Z', '2026-12-26T00:00:00Z')",
+    )
+    .bind(skill_id)
+    .bind(source_id)
+    .bind(slug)
+    .bind(relative_path)
+    .bind(stored_path)
+    .bind(entry_file)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn insert_skill_source_and_skill(
     pool: &sqlx::SqlitePool,
     source_id: &str,
@@ -219,34 +272,22 @@ async fn insert_skill_source_and_skill(
     relative_path: &str,
     stored_path: &str,
 ) {
-    let mut tx = asset_core::db::begin_immediate(pool).await.unwrap();
-    sqlx::query(
-        "INSERT OR IGNORE INTO skill_sources (\
-            id, name, origin_type, root_path, enabled, priority, created_at, updated_at\
-         ) VALUES (?1, ?2, ?3, ?4, ?5, 0, '2026-12-26T00:00:00Z', '2026-12-26T00:00:00Z')",
+    let git_remote_url =
+        (origin_type == "git_repo").then(|| format!("https://github.com/util6/{source_id}.git"));
+    insert_skill_source_and_skill_with_entry(
+        pool,
+        source_id,
+        source_name,
+        origin_type,
+        enabled,
+        git_remote_url.as_deref(),
+        skill_id,
+        slug,
+        relative_path,
+        stored_path,
+        &format!("{relative_path}/SKILL.md"),
     )
-    .bind(source_id)
-    .bind(source_name)
-    .bind(origin_type)
-    .bind("/tmp/root")
-    .bind(i64::from(enabled))
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT OR REPLACE INTO skills (\
-            id, source_id, slug, name, relative_path, stored_path, entry_file, discovered_at, updated_at\
-         ) VALUES (?1, ?2, ?3, ?3, ?4, ?5, 'SKILL.md', '2026-12-26T00:00:00Z', '2026-12-26T00:00:00Z')",
-    )
-    .bind(skill_id)
-    .bind(source_id)
-    .bind(slug)
-    .bind(relative_path)
-    .bind(stored_path)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    .await;
 }
 
 async fn insert_mount(pool: &sqlx::SqlitePool, target_id: &str, provider_id: &str, skill_id: &str) {
@@ -292,9 +333,32 @@ async fn app_service_resolves_chat_before_import_symlinks_disambiguation_and_exp
         .to_string_lossy()
         .to_string();
 
-    let prompt = "用 $to-spec 拆单，再用 $tdd、$dup-host、$dup-global、$teach、$local-lib、$missing-local 和 /compact";
+    // Create a real disabled source skill file on disk so we verify an explicit local path to a
+    // disabled source NEVER falls back by slug to another enabled skill.
+    let disabled_tdd_dir = temp.root().join("disabled-src").join("tdd");
+    let disabled_tdd_file = disabled_tdd_dir.join("SKILL.md");
+    fs::create_dir_all(&disabled_tdd_dir).unwrap();
+    fs::write(&disabled_tdd_file, "# disabled tdd\n").unwrap();
+    let disabled_tdd_path = disabled_tdd_file.to_string_lossy().to_string();
+
+    // Create a dangling symlink so we verify graceful degradation to NeedsRemapping.
+    let dangling_link = temp
+        .root()
+        .join("codex-home")
+        .join("skills")
+        .join("dangling");
+    symlink(temp.root().join("deleted-skill-target"), &dangling_link).unwrap();
+    let dangling_skill_path = dangling_link.join("SKILL.md").to_string_lossy().to_string();
+
+    let prompt = "用 $to-spec 拆单，再用 $tdd、$dup-host、$dup-global、$teach、$local-lib、$sys-skill、$folder-skill、$missing-local、$dangling、$tdd 和 /compact";
     let utf16_span = |needle: &str| -> (i64, i64) {
         let byte_start = prompt.find(needle).expect("needle present");
+        let start = prompt[..byte_start].encode_utf16().count() as i64;
+        let end = start + needle.encode_utf16().count() as i64;
+        (start, end)
+    };
+    let utf16_span_last = |needle: &str| -> (i64, i64) {
+        let byte_start = prompt.rfind(needle).expect("needle present");
         let start = prompt[..byte_start].encode_utf16().count() as i64;
         let end = start + needle.encode_utf16().count() as i64;
         (start, end)
@@ -305,7 +369,11 @@ async fn app_service_resolves_chat_before_import_symlinks_disambiguation_and_exp
     let (p_dup_global, p_dup_global_end) = utf16_span("$dup-global");
     let (p_teach, p_teach_end) = utf16_span("$teach");
     let (p_lib, p_lib_end) = utf16_span("$local-lib");
+    let (p_sys, p_sys_end) = utf16_span("$sys-skill");
+    let (p_folder, p_folder_end) = utf16_span("$folder-skill");
     let (p_missing, p_missing_end) = utf16_span("$missing-local");
+    let (p_dangling, p_dangling_end) = utf16_span("$dangling");
+    let (p_disabled_tdd, p_disabled_tdd_end) = utf16_span_last("$tdd");
     let (p_compact, p_compact_end) = utf16_span("/compact");
 
     let state = serde_json::json!({
@@ -326,7 +394,11 @@ async fn app_service_resolves_chat_before_import_symlinks_disambiguation_and_exp
                     { "slug": "dup-global", "syntax_kind": "dollar", "raw_token": "$dup-global", "char_start": p_dup_global, "char_end": p_dup_global_end, "explicit_path": null },
                     { "slug": "teach", "syntax_kind": "dollar", "raw_token": "$teach", "char_start": p_teach, "char_end": p_teach_end, "explicit_path": null },
                     { "slug": "local-lib", "syntax_kind": "dollar", "raw_token": "$local-lib", "char_start": p_lib, "char_end": p_lib_end, "explicit_path": null },
+                    { "slug": "sys-skill", "syntax_kind": "dollar", "raw_token": "$sys-skill", "char_start": p_sys, "char_end": p_sys_end, "explicit_path": null },
+                    { "slug": "folder-skill", "syntax_kind": "dollar", "raw_token": "$folder-skill", "char_start": p_folder, "char_end": p_folder_end, "explicit_path": null },
                     { "slug": "missing-local", "syntax_kind": "codex_link", "raw_token": "$missing-local", "char_start": p_missing, "char_end": p_missing_end, "explicit_path": "/other-pc/custom/missing-local/SKILL.md" },
+                    { "slug": "dangling", "syntax_kind": "codex_link", "raw_token": "$dangling", "char_start": p_dangling, "char_end": p_dangling_end, "explicit_path": dangling_skill_path },
+                    { "slug": "tdd", "syntax_kind": "codex_link", "raw_token": "$tdd", "char_start": p_disabled_tdd, "char_end": p_disabled_tdd_end, "explicit_path": disabled_tdd_path },
                     { "slug": "compact", "syntax_kind": "slash", "raw_token": "/compact", "char_start": p_compact, "char_end": p_compact_end, "explicit_path": null }
                 ]
             }]
@@ -354,12 +426,12 @@ async fn app_service_resolves_chat_before_import_symlinks_disambiguation_and_exp
         })
         .await
         .unwrap();
-    // Before importing any Git source, only the cross-machine missing local path appears (NeedsRemapping).
-    assert_eq!(before.turns[0].resolved_skill_mentions.len(), 1);
-    assert_eq!(
-        before.turns[0].resolved_skill_mentions[0].status,
-        SkillInvocationResolutionStatus::NeedsRemapping
-    );
+    // Before importing any Git source, only the two missing local paths appear (NeedsRemapping).
+    assert_eq!(before.turns[0].resolved_skill_mentions.len(), 2);
+    assert!(before.turns[0]
+        .resolved_skill_mentions
+        .iter()
+        .all(|m| m.status == SkillInvocationResolutionStatus::NeedsRemapping));
 
     // Import skills AFTER chat (zero resync required!):
     let pool = service.kernel().pool();
@@ -472,7 +544,7 @@ async fn app_service_resolves_chat_before_import_symlinks_disambiguation_and_exp
         "/repos/b/teach-b/SKILL.md",
     )
     .await;
-    // Enabled `library` skill is included.
+    // Enabled `library` skill (with scanner-style `entry_file`) is included.
     insert_skill_source_and_skill(
         pool,
         "src-lib",
@@ -482,10 +554,35 @@ async fn app_service_resolves_chat_before_import_symlinks_disambiguation_and_exp
         "skill-local-lib",
         "local-lib",
         "local-lib",
-        &temp.root().join("lib/local-lib/SKILL.md").to_string_lossy(),
+        &temp.root().join("lib/local-lib").to_string_lossy(),
     )
     .await;
-    // Disabled `app_import` source with `compact` MUST be excluded.
+    // Enabled `system` and `local_folder` sources are included.
+    insert_skill_source_and_skill(
+        pool,
+        "src-sys",
+        "System",
+        "system",
+        true,
+        "skill-sys",
+        "sys-skill",
+        "sys-skill",
+        &temp.root().join("sys/sys-skill").to_string_lossy(),
+    )
+    .await;
+    insert_skill_source_and_skill(
+        pool,
+        "src-folder",
+        "Local Folder",
+        "local_folder",
+        true,
+        "skill-folder",
+        "folder-skill",
+        "folder-skill",
+        &temp.root().join("folder/folder-skill").to_string_lossy(),
+    )
+    .await;
+    // Disabled `app_import` source with `compact` and locally existing `tdd` MUST be excluded.
     insert_skill_source_and_skill(
         pool,
         "src-disabled",
@@ -496,6 +593,18 @@ async fn app_service_resolves_chat_before_import_symlinks_disambiguation_and_exp
         "compact",
         "compact",
         "/disabled/compact/SKILL.md",
+    )
+    .await;
+    insert_skill_source_and_skill(
+        pool,
+        "src-disabled",
+        "Disabled Import",
+        "app_import",
+        false,
+        "skill-tdd-disabled",
+        "tdd",
+        "tdd",
+        &disabled_tdd_path,
     )
     .await;
     insert_mount(pool, "tgt-codex", "codex", "skill-tdd-b").await;
@@ -511,11 +620,14 @@ async fn app_service_resolves_chat_before_import_symlinks_disambiguation_and_exp
         .await
         .unwrap();
     let mentions = &after.turns[0].resolved_skill_mentions;
-    // `/compact` (disabled source) MUST be absent.
+    // `/compact` (disabled source) and the explicit disabled-source `$tdd` MUST be absent.
     assert!(!mentions.iter().any(|m| m.skill_slug == "compact"));
+    assert!(!mentions
+        .iter()
+        .any(|m| m.raw_skill_path.as_deref() == Some(disabled_tdd_path.as_str())));
 
     let by_slug = |slug: &str| mentions.iter().find(|m| m.skill_slug == slug).unwrap();
-    // Chat-before-import Git skill resolved immediately with relative Git path.
+    // Chat-before-import Git skill resolved with clean scanner entry path & normalized Git coord.
     assert_eq!(
         by_slug("to-spec").status,
         SkillInvocationResolutionStatus::Resolved
@@ -523,6 +635,10 @@ async fn app_service_resolves_chat_before_import_symlinks_disambiguation_and_exp
     assert_eq!(
         by_slug("to-spec").display_path.as_deref(),
         Some("skills/to-spec/SKILL.md")
+    );
+    assert_eq!(
+        by_slug("to-spec").git_remote_url.as_deref(),
+        Some("github.com/util6/src-git-a")
     );
     // Symlink dereferencing beats mount disambiguation: symlink pointed to Repo A!
     assert_eq!(
@@ -554,16 +670,45 @@ async fn app_service_resolves_chat_before_import_symlinks_disambiguation_and_exp
         SkillInvocationResolutionStatus::AmbiguousMultiSource
     );
     assert_eq!(by_slug("teach").candidates.len(), 2);
-    // Enabled library source is included.
+    // Enabled library/system/local_folder sources are included without duplicated path segments.
     assert_eq!(
         by_slug("local-lib").status,
         SkillInvocationResolutionStatus::Resolved
     );
-    // Missing non-git local path flags NeedsRemapping.
+    assert!(by_slug("local-lib")
+        .display_path
+        .as_deref()
+        .unwrap()
+        .ends_with("/lib/local-lib/SKILL.md"));
+    assert_eq!(
+        by_slug("sys-skill").status,
+        SkillInvocationResolutionStatus::Resolved
+    );
+    assert_eq!(
+        by_slug("folder-skill").status,
+        SkillInvocationResolutionStatus::Resolved
+    );
+    // Missing non-git local path and dangling symlink flag NeedsRemapping.
     assert_eq!(
         by_slug("missing-local").status,
         SkillInvocationResolutionStatus::NeedsRemapping
     );
+    assert_eq!(
+        by_slug("dangling").status,
+        SkillInvocationResolutionStatus::NeedsRemapping
+    );
+
+    // Filtering out prompts via `roles` must omit resolved_skill_mentions.
+    let answer_only = service
+        .conversations()
+        .get_conversation_session(ConversationSessionGetParams {
+            session_id: session_id.clone(),
+            roles: Some(vec!["answer".to_string()]),
+        })
+        .await
+        .unwrap();
+    assert!(answer_only.turns[0].turn.prompt.is_empty());
+    assert!(answer_only.turns[0].resolved_skill_mentions.is_empty());
 
     // list_conversation_turns hydrates resolved_skill_mentions too.
     let turns = service

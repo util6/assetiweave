@@ -713,7 +713,7 @@ export const conversationsZh = {
   "conversation.markdown.empty": "暂无可预览内容。",
   "conversation.skillPill.relatedLabel": "关联 Skill",
   "conversation.skillPill.sourceLabel": "来源",
-  "conversation.skillPill.pathLabel": "路径",
+  "conversation.skillPill.repoLabel": "仓库",
   "conversation.skillPill.copyPath": "复制路径",
   "conversation.skillPill.copiedPath": "已复制路径",
   "conversation.skillPill.viewDetail": "查看 Skill 详情",

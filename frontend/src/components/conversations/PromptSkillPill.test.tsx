@@ -29,6 +29,7 @@ function resolvedMention(
     source_name: "team-skills",
     origin_type: "git_repo",
     display_path: "skills/to-spec/SKILL.md",
+    git_remote_url: "github.com/util6/team-skills",
     ...overrides,
   };
 }
@@ -54,6 +55,7 @@ describe("PromptSkillPill", () => {
     fireEvent.click(screen.getByRole("button", { name: "$to-spec" }));
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.getByText("team-skills")).toBeTruthy();
+    expect(screen.getByText("github.com/util6/team-skills")).toBeTruthy();
     expect(screen.getByText("skills/to-spec/SKILL.md")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "复制路径" }));
@@ -64,7 +66,12 @@ describe("PromptSkillPill", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("renders ambiguous multi-source candidates and closes on Escape", () => {
+  it("renders ambiguous multi-source candidates, switches copied label, and closes on Escape", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
     render(
       <PromptSkillPill
         label="$tdd"
@@ -74,6 +81,7 @@ describe("PromptSkillPill", () => {
           status: "ambiguous_multi_source",
           skill_id: null,
           display_path: null,
+          git_remote_url: null,
           candidates: [
             {
               skill_id: "s1",
@@ -83,6 +91,7 @@ describe("PromptSkillPill", () => {
               source_name: "repo-a",
               origin_type: "git_repo",
               display_path: "a/tdd/SKILL.md",
+              git_remote_url: "github.com/util6/repo-a",
             },
             {
               skill_id: "s2",
@@ -92,6 +101,7 @@ describe("PromptSkillPill", () => {
               source_name: "repo-b",
               origin_type: "git_repo",
               display_path: "b/tdd/SKILL.md",
+              git_remote_url: "github.com/util6/repo-b",
             },
           ],
         })}
@@ -103,6 +113,14 @@ describe("PromptSkillPill", () => {
     expect(screen.getByText("多源同名待确认")).toBeTruthy();
     expect(screen.getByText("repo-a")).toBeTruthy();
     expect(screen.getByText("repo-b")).toBeTruthy();
+    expect(screen.getByText("github.com/util6/repo-a")).toBeTruthy();
+
+    const copyButtons = screen.getAllByRole("button", { name: "复制路径" });
+    await act(async () => {
+      fireEvent.click(copyButtons[0]!);
+    });
+    expect(writeText).toHaveBeenCalledWith("a/tdd/SKILL.md");
+    expect(screen.getByRole("button", { name: "已复制路径" })).toBeTruthy();
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
