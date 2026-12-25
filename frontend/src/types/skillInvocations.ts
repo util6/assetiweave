@@ -85,6 +85,20 @@ export interface ConversationSkillInvocationOverview {
   total_needs_remapping: number;
 }
 
+export interface SkillInvocationCountEntry {
+  skill_id: string;
+  turn_count: number;
+  session_count: number;
+  ambiguous_turn_count: number;
+  last_invoked_at?: string | null;
+}
+
+export interface SkillInvocationStatsSummary {
+  by_skill_id: Record<string, SkillInvocationCountEntry>;
+  total_turn_invocations: number;
+  total_invoked_skills: number;
+}
+
 export interface ConversationSkillInvocationTurnHit {
   turn_id: string;
   turn_index: number;

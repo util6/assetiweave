@@ -8,13 +8,17 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use asset_core::contracts::id_fragment::SESSION_SHORT_ID_BASE_LEN;
 use asset_core::contracts::skill_invocation_ports::{
-    SkillInvocationFact, SkillInvocationResolutionStatus, TrackedSkillCatalogPort,
+    SkillInvocationCountEntry, SkillInvocationFact, SkillInvocationResolutionStatus,
+    SkillInvocationStatsPort, SkillInvocationStatsSummary, TrackedSkillCatalogPort,
+    TrackedSkillCatalogSnapshot,
 };
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::host::symlink_path::resolve_real_path_lossy;
+use asset_core::runtime::KernelRuntime;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
+use std::sync::Arc;
 
 use crate::model::id::{derive_conversation_turn_id, format_canonical_session_id, SessionIdBytes};
 use crate::model::ConversationRecordKind;
@@ -242,6 +246,130 @@ fn normalized_filter_query(raw: Option<&str>) -> Option<String> {
         .map(|q| q.to_ascii_lowercase())
 }
 
+/// Read-only cross-slice adapter implementing [`SkillInvocationStatsPort`] directly over the
+/// kernel read pool (avoids any construction cycle between `skills` and `conversations`).
+#[derive(Clone)]
+pub struct ConversationsSkillInvocationStats {
+    kernel: Arc<KernelRuntime>,
+}
+
+impl ConversationsSkillInvocationStats {
+    pub fn new(kernel: Arc<KernelRuntime>) -> Self {
+        Self { kernel }
+    }
+}
+
+#[async_trait::async_trait]
+impl SkillInvocationStatsPort for ConversationsSkillInvocationStats {
+    async fn summarize_skill_invocations(
+        &self,
+        catalog: &TrackedSkillCatalogSnapshot,
+    ) -> AppResult<SkillInvocationStatsSummary> {
+        let agg =
+            aggregate_skill_invocations_for_snapshot(self.kernel.read_pool(), catalog).await?;
+        let mut by_skill_id = BTreeMap::new();
+        let mut total_invoked_skills = 0usize;
+        for skill in &catalog.skills {
+            let acc = agg.skill_acc.get(&skill.skill_id);
+            let turn_count = acc.map_or(0, |a| a.resolved_turns.len() as i64);
+            let session_count = acc.map_or(0, |a| a.resolved_sessions.len() as i64);
+            let ambiguous_turn_count = acc.map_or(0, |a| a.ambiguous_turns.len() as i64);
+            let last_invoked_at = acc.and_then(|a| a.last_invoked_at.clone());
+            if turn_count > 0 || ambiguous_turn_count > 0 {
+                total_invoked_skills += 1;
+            }
+            by_skill_id.insert(
+                skill.skill_id.clone(),
+                SkillInvocationCountEntry {
+                    skill_id: skill.skill_id.clone(),
+                    turn_count,
+                    session_count,
+                    ambiguous_turn_count,
+                    last_invoked_at,
+                },
+            );
+        }
+        Ok(SkillInvocationStatsSummary {
+            by_skill_id,
+            total_turn_invocations: agg.global_resolved_turns.len() as i64,
+            total_invoked_skills,
+        })
+    }
+}
+
+struct AggregatedSkillInvocations {
+    skill_acc: HashMap<String, SkillAccumulator>,
+    remap_acc: BTreeMap<String, RemappingAccumulator>,
+    global_resolved_turns: BTreeSet<(SessionIdBytes, i64, String)>,
+}
+
+async fn aggregate_skill_invocations_for_snapshot(
+    pool: &SqlitePool,
+    snapshot: &TrackedSkillCatalogSnapshot,
+) -> AppResult<AggregatedSkillInvocations> {
+    let facts = list_visible_human_skill_invocation_facts_sqlx(pool, None)
+        .await
+        .map_err(AppError::external)?;
+    let index = TrackedSkillCatalogIndex::from_snapshot(snapshot);
+
+    let mut skill_acc: HashMap<String, SkillAccumulator> = HashMap::new();
+    let mut remap_acc: BTreeMap<String, RemappingAccumulator> = BTreeMap::new();
+    let mut global_resolved_turns: BTreeSet<(SessionIdBytes, i64, String)> = BTreeSet::new();
+
+    for fact in facts {
+        let turn_key = (fact.session_id_bytes, fact.turn_index);
+        let attribution = index.resolve_skill_invocation(&SkillInvocationFact {
+            skill_slug: fact.skill_slug.clone(),
+            adapter_id: fact.adapter_id,
+            raw_skill_path: fact.raw_skill_path.clone(),
+        });
+        match attribution.status {
+            SkillInvocationResolutionStatus::Resolved => {
+                if let Some(resolved) = attribution.resolved {
+                    let entry = skill_acc.entry(resolved.skill_id.clone()).or_default();
+                    entry.resolved_turns.insert(turn_key);
+                    entry.resolved_sessions.insert(fact.session_id_bytes);
+                    touch_latest_timestamp(&mut entry.last_invoked_at, &fact.turn_started_at);
+                    global_resolved_turns.insert((
+                        fact.session_id_bytes,
+                        fact.turn_index,
+                        resolved.skill_id,
+                    ));
+                }
+            }
+            SkillInvocationResolutionStatus::AmbiguousMultiSource => {
+                for candidate in attribution.candidates {
+                    let entry = skill_acc.entry(candidate.skill_id).or_default();
+                    entry.ambiguous_turns.insert(turn_key);
+                    touch_latest_timestamp(&mut entry.last_invoked_at, &fact.turn_started_at);
+                }
+            }
+            SkillInvocationResolutionStatus::NeedsRemapping => {
+                if let Some(raw_path) = fact.raw_skill_path {
+                    let key = normalize_remapping_key(&raw_path);
+                    let entry = remap_acc
+                        .entry(key)
+                        .or_insert_with(|| RemappingAccumulator {
+                            raw_skill_path: raw_path.clone(),
+                            skill_slug: fact.skill_slug.clone(),
+                            ..Default::default()
+                        });
+                    entry.turns.insert(turn_key);
+                    entry.sessions.insert(fact.session_id_bytes);
+                    touch_latest_timestamp(&mut entry.last_invoked_at, &fact.turn_started_at);
+                }
+            }
+            SkillInvocationResolutionStatus::Unmatched => {}
+        }
+    }
+
+    Ok(AggregatedSkillInvocations {
+        skill_acc,
+        remap_acc,
+        global_resolved_turns,
+    })
+}
+
 impl ConversationsService {
     pub async fn list_conversation_skill_invocation_overview(
         &self,
@@ -249,61 +377,11 @@ impl ConversationsService {
     ) -> AppResult<ConversationSkillInvocationOverview> {
         let pool = self.kernel.read_pool();
         let snapshot = self.tracked_skills.load_tracked_skill_catalog().await?;
-        let facts = list_visible_human_skill_invocation_facts_sqlx(pool, None)
-            .await
-            .map_err(AppError::external)?;
-        let index = TrackedSkillCatalogIndex::from_snapshot(&snapshot);
-
-        let mut skill_acc: HashMap<String, SkillAccumulator> = HashMap::new();
-        let mut remap_acc: BTreeMap<String, RemappingAccumulator> = BTreeMap::new();
-        let mut global_resolved_turns: BTreeSet<(SessionIdBytes, i64, String)> = BTreeSet::new();
-
-        for fact in facts {
-            let turn_key = (fact.session_id_bytes, fact.turn_index);
-            let attribution = index.resolve_skill_invocation(&SkillInvocationFact {
-                skill_slug: fact.skill_slug.clone(),
-                adapter_id: fact.adapter_id,
-                raw_skill_path: fact.raw_skill_path.clone(),
-            });
-            match attribution.status {
-                SkillInvocationResolutionStatus::Resolved => {
-                    if let Some(resolved) = attribution.resolved {
-                        let entry = skill_acc.entry(resolved.skill_id.clone()).or_default();
-                        entry.resolved_turns.insert(turn_key);
-                        entry.resolved_sessions.insert(fact.session_id_bytes);
-                        touch_latest_timestamp(&mut entry.last_invoked_at, &fact.turn_started_at);
-                        global_resolved_turns.insert((
-                            fact.session_id_bytes,
-                            fact.turn_index,
-                            resolved.skill_id,
-                        ));
-                    }
-                }
-                SkillInvocationResolutionStatus::AmbiguousMultiSource => {
-                    for candidate in attribution.candidates {
-                        let entry = skill_acc.entry(candidate.skill_id).or_default();
-                        entry.ambiguous_turns.insert(turn_key);
-                        touch_latest_timestamp(&mut entry.last_invoked_at, &fact.turn_started_at);
-                    }
-                }
-                SkillInvocationResolutionStatus::NeedsRemapping => {
-                    if let Some(raw_path) = fact.raw_skill_path {
-                        let key = normalize_remapping_key(&raw_path);
-                        let entry = remap_acc
-                            .entry(key)
-                            .or_insert_with(|| RemappingAccumulator {
-                                raw_skill_path: raw_path.clone(),
-                                skill_slug: fact.skill_slug.clone(),
-                                ..Default::default()
-                            });
-                        entry.turns.insert(turn_key);
-                        entry.sessions.insert(fact.session_id_bytes);
-                        touch_latest_timestamp(&mut entry.last_invoked_at, &fact.turn_started_at);
-                    }
-                }
-                SkillInvocationResolutionStatus::Unmatched => {}
-            }
-        }
+        let AggregatedSkillInvocations {
+            mut skill_acc,
+            remap_acc,
+            global_resolved_turns,
+        } = aggregate_skill_invocations_for_snapshot(pool, &snapshot).await?;
 
         let needle = normalized_filter_query(params.query.as_deref());
         let filter_mode = params

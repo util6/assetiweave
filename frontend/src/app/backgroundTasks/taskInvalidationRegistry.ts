@@ -4,12 +4,17 @@ import {
   brandIconRegistryKey,
   iconRegistrySettingsKey,
 } from "../query/brandIconQueries";
+import { catalogKeys } from "../query/catalogQueries";
 import {
   isConversationSessionSyncKey,
   isWebConversationQueryKey,
 } from "../query/conversationQueries";
 import { providerKeys } from "../query/providerQueries";
-import { stateDomainOfQueryKey, type StateDomain } from "../query/stateDomains";
+import {
+  queryKeyMatchesPrefix,
+  stateDomainOfQueryKey,
+  type StateDomain,
+} from "../query/stateDomains";
 import {
   isWebAccountTask,
   WEB_ACCOUNT_TASK_MATCH_KEYS,
@@ -113,6 +118,12 @@ export async function invalidateConversationSessionSync(
     predicate: (query) => {
       const key = query.queryKey;
       if (matchesDomainKey(key, "usage")) return true;
+      if (
+        Array.isArray(key) &&
+        queryKeyMatchesPrefix(key, catalogKeys.skillInvocationStats())
+      ) {
+        return true;
+      }
       const domain = stateDomainOfQueryKey(key);
       if (domain === "accounts" || domain === "adapters") return true;
       if (domain === "conversations") {

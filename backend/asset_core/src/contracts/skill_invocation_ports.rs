@@ -4,10 +4,51 @@
 //! `conversations` consumes it at read time so write paths stay completely decoupled
 //! from the Skill catalog. Attribution logic lives in the `conversations` slice.
 
+use std::collections::BTreeMap;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::error::AppResult;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SkillInvocationCountEntry {
+    pub skill_id: String,
+    pub turn_count: i64,
+    pub session_count: i64,
+    pub ambiguous_turn_count: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_invoked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SkillInvocationStatsSummary {
+    pub by_skill_id: BTreeMap<String, SkillInvocationCountEntry>,
+    pub total_turn_invocations: i64,
+    pub total_invoked_skills: usize,
+}
+
+#[async_trait::async_trait]
+pub trait SkillInvocationStatsPort: Send + Sync {
+    async fn summarize_skill_invocations(
+        &self,
+        catalog: &TrackedSkillCatalogSnapshot,
+    ) -> AppResult<SkillInvocationStatsSummary>;
+}
+
+/// Default empty port implementation for isolated slice test harnesses.
+#[derive(Debug, Default)]
+pub struct NoopSkillInvocationStatsPort;
+
+#[async_trait::async_trait]
+impl SkillInvocationStatsPort for NoopSkillInvocationStatsPort {
+    async fn summarize_skill_invocations(
+        &self,
+        _catalog: &TrackedSkillCatalogSnapshot,
+    ) -> AppResult<SkillInvocationStatsSummary> {
+        Ok(SkillInvocationStatsSummary::default())
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TrackedSkillDescriptor {

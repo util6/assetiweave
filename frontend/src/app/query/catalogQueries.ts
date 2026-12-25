@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import {
   getNavigationModel,
   getOverview,
+  getSkillInvocationStats,
   listAppShortcutSettings,
   listAssetMountStatuses,
   listAssets,
@@ -29,6 +30,8 @@ export const catalogKeys = {
   groups: () => [...catalogKeys.root(), "groups"] as const,
   skillSources: () => [...catalogKeys.root(), "skillSources"] as const,
   skillAssets: () => [...catalogKeys.root(), "skillAssets"] as const,
+  skillInvocationStats: () =>
+    [...catalogKeys.root(), "skill-invocation-stats"] as const,
 };
 
 export function assetsQueryOptions(kind?: AssetKind) {
@@ -134,6 +137,17 @@ export function skillAssetsQueryOptions() {
   return queryOptions({
     queryKey: catalogKeys.skillAssets(),
     queryFn: () => listSourceAssets("skill"),
+    networkMode: "always",
+    retry: false,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
+  });
+}
+
+export function skillInvocationStatsQueryOptions() {
+  return queryOptions({
+    queryKey: catalogKeys.skillInvocationStats(),
+    queryFn: () => getSkillInvocationStats(),
     networkMode: "always",
     retry: false,
     gcTime: LOCAL_GC_TIME_MS,

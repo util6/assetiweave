@@ -41,10 +41,11 @@ impl SkillsTrackedCatalog {
     }
 }
 
-#[async_trait::async_trait]
-impl TrackedSkillCatalogPort for SkillsTrackedCatalog {
-    async fn load_tracked_skill_catalog(&self) -> AppResult<TrackedSkillCatalogSnapshot> {
-        let pool = self.skills.kernel.read_pool();
+impl SkillsService {
+    pub(crate) async fn load_tracked_skill_catalog_snapshot(
+        &self,
+    ) -> AppResult<TrackedSkillCatalogSnapshot> {
+        let pool = self.kernel.read_pool();
         let mount_rows = sqlx::query(crate::sql::LIST_ENABLED_SKILL_MOUNT_PROVIDERS)
             .fetch_all(pool)
             .await
@@ -91,6 +92,13 @@ impl TrackedSkillCatalogPort for SkillsTrackedCatalog {
             skills,
             remappings: Vec::new(),
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl TrackedSkillCatalogPort for SkillsTrackedCatalog {
+    async fn load_tracked_skill_catalog(&self) -> AppResult<TrackedSkillCatalogSnapshot> {
+        self.skills.load_tracked_skill_catalog_snapshot().await
     }
 }
 

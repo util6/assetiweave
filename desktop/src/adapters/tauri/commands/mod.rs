@@ -40,6 +40,7 @@ pub(crate) fn command_handler(
         cancel_app_close_prompt,
         complete_app_close,
         list_assets,
+        get_skill_invocation_stats,
         list_source_assets,
         get_memory_recent_snapshot,
         refresh_memory_recent_state,

@@ -18,6 +18,16 @@ pub(crate) async fn list_assets(
 }
 
 #[tauri::command]
+pub(crate) async fn get_skill_invocation_stats(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<asset_core::contracts::SkillInvocationStatsSummary> {
+    AppService::from_runtime(&state.runtime)
+        .skills()
+        .get_skill_invocation_stats()
+        .await
+}
+
+#[tauri::command]
 pub(crate) async fn list_source_assets(
     state: State<'_, AppState>,
     kind: Option<AssetKind>,

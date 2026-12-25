@@ -1,10 +1,18 @@
 import { useMemo } from "react";
 import type { Asset, AssetKind } from "../../types";
 
-export type AssetSortBy = "created" | "updated" | "name" | "kind";
+import type { SkillInvocationCountEntry } from "../../types/skillInvocations";
+
+export type AssetSortBy =
+  | "created"
+  | "updated"
+  | "name"
+  | "kind"
+  | "invocations";
 export type AssetSortDirection = "asc" | "desc";
 
 export interface AssetFilterOptions {
+  invocationStatsBySkillId?: Readonly<Record<string, SkillInvocationCountEntry>>;
   kindFilters: AssetKind[];
   query: string;
   sortBy: AssetSortBy;
@@ -50,7 +58,13 @@ export function filterAssets(assets: Asset[], options: AssetFilterOptions) {
         .includes(normalized);
     })
     .sort((first, second) =>
-      compareAssets(first, second, options.sortBy, options.sortDirection),
+      compareAssets(
+        first,
+        second,
+        options.sortBy,
+        options.sortDirection,
+        options.invocationStatsBySkillId,
+      ),
     );
 }
 
@@ -59,9 +73,15 @@ function compareAssets(
   second: Asset,
   sortBy: AssetSortBy,
   direction: AssetSortDirection,
+  invocationStatsBySkillId?: Readonly<Record<string, SkillInvocationCountEntry>>,
 ) {
   const directionMultiplier = direction === "asc" ? 1 : -1;
-  const primary = compareAssetField(first, second, sortBy);
+  const primary = compareAssetField(
+    first,
+    second,
+    sortBy,
+    invocationStatsBySkillId,
+  );
 
   if (primary !== 0) {
     return primary * directionMultiplier;
@@ -72,7 +92,24 @@ function compareAssets(
   );
 }
 
-function compareAssetField(first: Asset, second: Asset, sortBy: AssetSortBy) {
+function compareAssetField(
+  first: Asset,
+  second: Asset,
+  sortBy: AssetSortBy,
+  invocationStatsBySkillId?: Readonly<Record<string, SkillInvocationCountEntry>>,
+) {
+  if (sortBy === "invocations") {
+    const firstStats = invocationStatsBySkillId?.[first.id];
+    const secondStats = invocationStatsBySkillId?.[second.id];
+    const turnDiff =
+      (firstStats?.turn_count ?? 0) - (secondStats?.turn_count ?? 0);
+    if (turnDiff !== 0) return turnDiff;
+    return (
+      (firstStats?.ambiguous_turn_count ?? 0) -
+      (secondStats?.ambiguous_turn_count ?? 0)
+    );
+  }
+
   if (sortBy === "created") {
     return compareDate(first.discovered_at, second.discovered_at);
   }

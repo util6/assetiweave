@@ -116,7 +116,11 @@ impl AppService {
     pub fn from_runtime(runtime: &Arc<TestRuntime>) -> Self {
         let kernel = Arc::clone(runtime.kernel());
         let skills_runtime = Arc::clone(runtime.skills());
-        let inner = SkillsService::new(Arc::clone(&kernel), skills_runtime);
+        let inner = SkillsService::new(
+            Arc::clone(&kernel),
+            skills_runtime,
+            Arc::new(asset_core::contracts::skill_invocation_ports::NoopSkillInvocationStatsPort),
+        );
         Self {
             db: kernel.db().clone(),
             db_path: kernel.db_path().to_path_buf(),

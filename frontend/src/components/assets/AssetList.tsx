@@ -6,6 +6,7 @@ import type {
   Source,
   TargetProfile,
 } from "../../types";
+import type { SkillInvocationCountEntry } from "../../types/skillInvocations";
 import { groupMountStatusesByAssetId } from "../../utils/mountState";
 import type { AssetViewMode } from "./AssetToolbar";
 import { AssetGridView } from "./AssetGridView";
@@ -18,7 +19,9 @@ export function AssetList({
   profiles,
   appShortcuts,
   expandedIds,
+  invocationStatsBySkillId,
   viewMode,
+  onOpenSkillInvocations,
   onToggleAsset,
   onToggleMount,
   onRevealPath,
@@ -31,7 +34,9 @@ export function AssetList({
   profiles: TargetProfile[];
   appShortcuts: AppShortcut[];
   expandedIds: Set<string>;
+  invocationStatsBySkillId?: Readonly<Record<string, SkillInvocationCountEntry>>;
   viewMode: AssetViewMode;
+  onOpenSkillInvocations?: (skillId: string) => void;
   onToggleAsset: (assetId: string) => void;
   onToggleMount: (assetId: string, profileId: string) => void;
   onRevealPath: (path: string) => void;
@@ -48,7 +53,9 @@ export function AssetList({
       <AssetGridView
         appShortcuts={appShortcuts}
         assets={assets}
+        invocationStatsBySkillId={invocationStatsBySkillId}
         mountStatusesByAssetId={mountStatusesByAssetId}
+        onOpenSkillInvocations={onOpenSkillInvocations}
         onRevealPath={onRevealPath}
         onDeleteAsset={onDeleteAsset}
         onEditAsset={onEditAsset}
@@ -72,7 +79,9 @@ export function AssetList({
             appShortcuts={appShortcuts}
             asset={asset}
             expanded={expandedIds.has(asset.id)}
+            invocationStats={invocationStatsBySkillId?.[asset.id]}
             key={asset.id}
+            onOpenSkillInvocations={onOpenSkillInvocations}
             onRevealPath={onRevealPath}
             onDelete={() => onDeleteAsset(asset)}
             onEdit={() => onEditAsset(asset)}

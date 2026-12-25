@@ -86,4 +86,46 @@ describe("filterAssets", () => {
       }).map((asset) => asset.id),
     ).toEqual(["bravo", "charlie", "alpha"]);
   });
+
+  it("sorts assets by invocation counts with ambiguous tie-breaking", () => {
+    const assets: Asset[] = [
+      { ...baseAsset, id: "zero", name: "Zero" },
+      { ...baseAsset, id: "amb", name: "Amb" },
+      { ...baseAsset, id: "top", name: "Top" },
+    ];
+    const stats = {
+      top: {
+        skill_id: "top",
+        turn_count: 5,
+        session_count: 2,
+        ambiguous_turn_count: 0,
+      },
+      amb: {
+        skill_id: "amb",
+        turn_count: 0,
+        session_count: 0,
+        ambiguous_turn_count: 3,
+      },
+    };
+    expect(
+      filterAssets(assets, {
+        invocationStatsBySkillId: stats,
+        kindFilters: [],
+        query: "",
+        sortBy: "invocations",
+        sortDirection: "desc",
+        sourceFilters: [],
+      }).map((asset) => asset.id),
+    ).toEqual(["top", "amb", "zero"]);
+    expect(
+      filterAssets(assets, {
+        invocationStatsBySkillId: stats,
+        kindFilters: [],
+        query: "",
+        sortBy: "invocations",
+        sortDirection: "asc",
+        sourceFilters: [],
+      }).map((asset) => asset.id),
+    ).toEqual(["zero", "amb", "top"]);
+  });
 });

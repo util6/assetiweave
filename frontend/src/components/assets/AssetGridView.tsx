@@ -18,7 +18,9 @@ import { displayAssetPath } from "../../utils/path";
 import { assetSourceHref, assetSourceLabel } from "../../utils/assetSource";
 import { openExternalLink } from "../../utils/externalLinks";
 import { kindBadgeClass } from "../../utils/styles";
+import type { SkillInvocationCountEntry } from "../../types/skillInvocations";
 import { TruncatedText } from "../foundation/TruncatedText";
+import { AssetInvocationMetric } from "./AssetInvocationMetric";
 import { MountStatePill } from "./MountStatePill";
 import { QuickMountButtons } from "./QuickMountButtons";
 import { SkillBackupBadge } from "./SkillBackupBadge";
@@ -26,9 +28,11 @@ import { SkillBackupBadge } from "./SkillBackupBadge";
 export function AssetGridView({
   appShortcuts,
   assets,
+  invocationStatsBySkillId,
   mountStatusesByAssetId,
   onDeleteAsset,
   onEditAsset,
+  onOpenSkillInvocations,
   onRevealPath,
   onToggleMount,
   profiles,
@@ -36,9 +40,11 @@ export function AssetGridView({
 }: {
   appShortcuts: AppShortcut[];
   assets: Asset[];
+  invocationStatsBySkillId?: Readonly<Record<string, SkillInvocationCountEntry>>;
   mountStatusesByAssetId: Map<string, AssetMountStatus[]>;
   onDeleteAsset: (asset: Asset) => void;
   onEditAsset: (asset: Asset) => void;
+  onOpenSkillInvocations?: (skillId: string) => void;
   onRevealPath: (path: string) => void;
   onToggleMount: (assetId: string, profileId: string) => void;
   profiles: TargetProfile[];
@@ -112,6 +118,13 @@ export function AssetGridView({
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
+                <AssetInvocationMetric
+                  assetId={asset.id}
+                  assetName={asset.name}
+                  compact
+                  onOpenSkillInvocations={onOpenSkillInvocations}
+                  stats={invocationStatsBySkillId?.[asset.id]}
+                />
                 <GridIconButton
                   label={t("asset.revealPath")}
                   onClick={() => onRevealPath(asset.stored_path)}
