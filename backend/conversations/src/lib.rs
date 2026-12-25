@@ -216,6 +216,7 @@ pub use storage::conversation_repo::{
     ConversationImportResult, ConversationSessionListFilter,
 };
 
+pub use maintenance::conversation_skill_backfill::ConversationSkillBackfillSummary;
 pub use maintenance::migration_hook::ConversationsMigrationHook;
 pub use maintenance::reproject::LegacyReprojectionReport;
 pub use storage::skill_invocations::ConversationSkillInvocation;

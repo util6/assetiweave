@@ -59,6 +59,96 @@ const SHELL_PROJECTOR_SCRIPT: &str =
     include_str!("../../../../../builtin-assets/adapters/common/shell-projector.cjs");
 const SHELL_PROJECTOR_ADAPTER_SCRIPT: &str =
     include_str!("../../../../../builtin-assets/adapters/common/projector-adapter.cjs");
+pub const PAYLOAD_POLICY_DIR_NAME: &str = "payload-policy";
+pub const PAYLOAD_POLICY_SUBMODULE_FILES: [&str; 12] = [
+    "ambient-compactor.mjs",
+    "diff-and-meta.mjs",
+    "git-ambient.mjs",
+    "reasoning-compactor.mjs",
+    "reprojection.mjs",
+    "session-normalizer.mjs",
+    "shell-ambient.mjs",
+    "shell-pipeline.mjs",
+    "skill-mentions.mjs",
+    "turn-continuation-engine.mjs",
+    "turn-continuation-policy.mjs",
+    "turn-continuation-rules.json",
+];
+const PAYLOAD_POLICY_SUBMODULES: [(&str, &str); 12] = [
+    (
+        "ambient-compactor.mjs",
+        include_str!(
+            "../../../../../builtin-assets/adapters/common/payload-policy/ambient-compactor.mjs"
+        ),
+    ),
+    (
+        "diff-and-meta.mjs",
+        include_str!(
+            "../../../../../builtin-assets/adapters/common/payload-policy/diff-and-meta.mjs"
+        ),
+    ),
+    (
+        "git-ambient.mjs",
+        include_str!(
+            "../../../../../builtin-assets/adapters/common/payload-policy/git-ambient.mjs"
+        ),
+    ),
+    (
+        "reasoning-compactor.mjs",
+        include_str!(
+            "../../../../../builtin-assets/adapters/common/payload-policy/reasoning-compactor.mjs"
+        ),
+    ),
+    (
+        "reprojection.mjs",
+        include_str!(
+            "../../../../../builtin-assets/adapters/common/payload-policy/reprojection.mjs"
+        ),
+    ),
+    (
+        "session-normalizer.mjs",
+        include_str!(
+            "../../../../../builtin-assets/adapters/common/payload-policy/session-normalizer.mjs"
+        ),
+    ),
+    (
+        "shell-ambient.mjs",
+        include_str!(
+            "../../../../../builtin-assets/adapters/common/payload-policy/shell-ambient.mjs"
+        ),
+    ),
+    (
+        "shell-pipeline.mjs",
+        include_str!(
+            "../../../../../builtin-assets/adapters/common/payload-policy/shell-pipeline.mjs"
+        ),
+    ),
+    (
+        "skill-mentions.mjs",
+        include_str!(
+            "../../../../../builtin-assets/adapters/common/payload-policy/skill-mentions.mjs"
+        ),
+    ),
+    (
+        "turn-continuation-engine.mjs",
+        include_str!(
+            "../../../../../builtin-assets/adapters/common/payload-policy/turn-continuation-engine.mjs"
+        ),
+    ),
+    (
+        "turn-continuation-policy.mjs",
+        include_str!(
+            "../../../../../builtin-assets/adapters/common/payload-policy/turn-continuation-policy.mjs"
+        ),
+    ),
+    (
+        "turn-continuation-rules.json",
+        include_str!(
+            "../../../../../builtin-assets/adapters/common/payload-policy/turn-continuation-rules.json"
+        ),
+    ),
+];
+
 const SHELL_PROJECTOR_MANIFEST: &str =
     include_str!("../../../../../builtin-assets/adapters/common/projector-manifest.json");
 
@@ -97,6 +187,11 @@ pub fn materialize_common_runtime_scripts_at(root: &Path) -> InfraResult<PathBuf
         &root.join(PAYLOAD_POLICY_FILE_NAME),
         PAYLOAD_POLICY_SCRIPT.as_bytes(),
     )?;
+    let policy_dir = root.join(PAYLOAD_POLICY_DIR_NAME);
+    fs::create_dir_all(&policy_dir)?;
+    for (file_name, contents) in PAYLOAD_POLICY_SUBMODULES {
+        write_if_missing(&policy_dir.join(file_name), contents.as_bytes())?;
+    }
     let runner_created = write_if_missing(
         &root.join(REPROJECT_RUNNER_FILE_NAME),
         REPROJECT_RUNNER_SCRIPT.as_bytes(),

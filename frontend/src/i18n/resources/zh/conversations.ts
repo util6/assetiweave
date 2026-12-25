@@ -759,6 +759,11 @@ export const conversationsZh = {
   "conversation.skillInvocations.jumpToTurn": "跳转到该轮次",
   "conversation.skillInvocations.remappingSection": "待重映射的本地路径",
   "conversation.skillInvocations.sessionSearchPlaceholder": "筛选命中会话标题或项目",
+  "conversation.skillInvocations.backfillAction": "全量回扫历史会话",
+  "conversation.skillInvocations.backfillStartedToast":
+    "已启动历史会话 Skill 调用回扫任务，可在任务中心查看进度",
+  "conversation.skillInvocations.backfillErrorToast":
+    "启动历史回扫失败：{{message}}",
   "conversation.skillRemap.title": "重新映射路径",
   "conversation.skillRemap.description":
     "将这台设备缺失的跨机本地路径指向本机已启用的受管 Skill。映射仅保存在当前设备，绝不参与跨电脑合并。",

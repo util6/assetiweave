@@ -9,7 +9,7 @@ use crate::model::triad::{split_normalized_turn, TurnProcess};
 use crate::model::turn_doc::{compute_turn_metrics, StoredTurnPart, TurnDocV1};
 use crate::model::{
     ConversationPart, ConversationRecordKind, ConversationSession, ConversationStream,
-    NormalizedConversationPart, NormalizedConversationSession,
+    NormalizedConversationPart, NormalizedConversationSession, NormalizedSkillMention,
 };
 use crate::pricing::usage::TurnUsage;
 use crate::storage::conversation_repo::common::{
@@ -34,9 +34,15 @@ use sqlx::{Row, SqlitePool};
 pub struct ReprojectStoredTurnPayload {
     pub id: String,
     pub turn_index: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_kind: Option<String>,
     pub prompt: String,
     pub response: Option<String>,
     pub parts: Vec<ConversationPart>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skill_mentions: Vec<NormalizedSkillMention>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -164,9 +170,12 @@ pub async fn load_sessions_for_reprojection_sqlx(
                 ReprojectStoredTurnPayload {
                     id: existing.turn.id.clone(),
                     turn_index: existing.turn.turn_index,
+                    prompt_kind: existing.turn.prompt_kind.clone(),
+                    turn_kind: existing.turn.turn_kind.clone(),
                     prompt: existing.turn.prompt.clone(),
                     response: existing.turn.response.clone(),
                     parts,
+                    skill_mentions: Vec::new(),
                 }
             })
             .collect();
@@ -205,10 +214,38 @@ fn normalized_part_from_stored(part: &ConversationPart) -> NormalizedConversatio
     }
 }
 
+struct ReprojectedSessionChanges {
+    docs_changed: bool,
+    invocations_changed: bool,
+    prepared_turns: Vec<PreparedTurn>,
+    prepared_invocations: Vec<crate::storage::skill_invocations::PreparedSkillInvocation>,
+}
+
+fn existing_invocations_match(
+    existing: &[crate::storage::skill_invocations::ConversationSkillInvocation],
+    next: &[crate::storage::skill_invocations::PreparedSkillInvocation],
+) -> bool {
+    if existing.len() != next.len() {
+        return false;
+    }
+    existing.iter().zip(next.iter()).all(|(left, right)| {
+        left.turn_index == right.turn_index
+            && left.occurrence_index == right.occurrence_index
+            && left.char_start == right.char_start
+            && left.char_end == right.char_end
+            && left.skill_slug == right.skill_slug
+            && left.syntax_kind == right.syntax_kind
+            && left.raw_token == right.raw_token
+            && left.raw_skill_path == right.raw_skill_path
+    })
+}
+
 fn build_reprojected_prepared_turns(
     origin: &StoredSessionReprojectionOrigin,
     reprojected: &ReprojectStoredSessionPayload,
-) -> StoreResult<Option<Vec<PreparedTurn>>> {
+    session_id_bytes: SessionIdBytes,
+    existing_invocations: &[crate::storage::skill_invocations::ConversationSkillInvocation],
+) -> StoreResult<Option<ReprojectedSessionChanges>> {
     if reprojected.turns.len() != origin.existing_turns.len() {
         return Err(StoreError::Validation(format!(
             "reprojection invariant violated for session {}: expected {} turns, got {}",
@@ -219,7 +256,8 @@ fn build_reprojected_prepared_turns(
     }
 
     let mut prepared = Vec::with_capacity(origin.existing_turns.len());
-    let mut any_changed = false;
+    let mut prepared_invocations = Vec::new();
+    let mut docs_changed = false;
 
     for (orig_turn, next_turn) in origin.existing_turns.iter().zip(reprojected.turns.iter()) {
         if next_turn.id != orig_turn.turn.id
@@ -260,21 +298,49 @@ fn build_reprojected_prepared_turns(
         let next_parts = fold_part_attrs_paths(triad.parts);
 
         if next_process_json != orig_turn.turn.process || next_parts != orig_turn.parts {
-            any_changed = true;
+            docs_changed = true;
         }
 
         // Structurally preserve every Turn column from DB except `process` items.
         let mut preserved_turn = orig_turn.turn.clone();
         preserved_turn.process = next_process_json;
 
+        let eligible = crate::storage::skill_invocations::is_turn_eligible_for_skill_invocations(
+            origin.session.user_visible,
+            orig_turn.turn.prompt_kind.as_deref(),
+            orig_turn.turn.turn_kind.as_deref(),
+        );
+        let skill_mentions = if eligible {
+            prepared_invocations.extend(
+                crate::storage::skill_invocations::prepare_turn_skill_invocations(
+                    session_id_bytes,
+                    orig_turn.turn.turn_index,
+                    &orig_turn.turn.prompt,
+                    &next_turn.skill_mentions,
+                ),
+            );
+            next_turn.skill_mentions.clone()
+        } else {
+            Vec::new()
+        };
+
         prepared.push(PreparedTurn {
             turn: preserved_turn,
             parts: next_parts,
-            skill_mentions: Vec::new(),
+            skill_mentions,
         });
     }
 
-    Ok(any_changed.then_some(prepared))
+    let invocations_changed =
+        !existing_invocations_match(existing_invocations, &prepared_invocations);
+    Ok(
+        (docs_changed || invocations_changed).then_some(ReprojectedSessionChanges {
+            docs_changed,
+            invocations_changed,
+            prepared_turns: prepared,
+            prepared_invocations,
+        }),
+    )
 }
 
 pub async fn apply_reprojected_sessions_sqlx(
@@ -295,99 +361,117 @@ pub async fn apply_reprojected_sessions_sqlx(
             report.failed_sessions += 1;
             continue;
         };
-        let prepared = match build_reprojected_prepared_turns(origin, next) {
-            Ok(Some(prepared)) => prepared,
-            Ok(None) => {
-                report.skipped_unchanged_sessions += 1;
-                continue;
-            }
-            Err(err) => {
-                tracing::warn!(
-                    session_id = %origin.session.id,
-                    error = %err,
-                    "skipping legacy session reprojection due to QA invariant check"
-                );
-                report.failed_sessions += 1;
-                continue;
-            }
-        };
-
-        // Reprojection touches ONLY `*_turn_docs`, `*_part_index`, and derived hot
-        // columns on `*_turns` + `*_sessions.detail_chars` (zero writes to QA or translations).
         let (session_id, _) = split_session_id_for_storage(
             &origin.session.id,
             &origin.session.source_id,
             &origin.session.external_id,
         );
+        let existing_invocations =
+            crate::storage::skill_invocations::list_session_skill_invocations_sqlx(
+                pool,
+                &origin.session.id,
+            )
+            .await?;
+        let changes =
+            match build_reprojected_prepared_turns(origin, next, session_id, &existing_invocations)
+            {
+                Ok(Some(changes)) => changes,
+                Ok(None) => {
+                    report.skipped_unchanged_sessions += 1;
+                    continue;
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        session_id = %origin.session.id,
+                        error = %err,
+                        "skipping legacy session reprojection due to QA invariant check"
+                    );
+                    report.failed_sessions += 1;
+                    continue;
+                }
+            };
+
+        // Reprojection NEVER writes `conversation_turn_qa` or translations.
+        // When only skill invocations changed, docs and `content_hash` stay untouched too.
         let tables = ThreeTierTables::for_kind(ConversationRecordKind::Session);
         let mut tx = begin_immediate_with_retry(pool, 8).await?;
-        for entry in &prepared {
-            let process_opt = entry
-                .turn
-                .process
-                .as_deref()
-                .and_then(|json| serde_json::from_str::<TurnProcess>(json).ok())
-                .filter(|p| !p.is_empty());
-            let stored_parts: Vec<StoredTurnPart> = entry
-                .parts
-                .iter()
-                .map(StoredTurnPart::from_triad_part)
-                .collect();
-            let metrics = compute_turn_metrics(
-                &entry.turn.prompt,
-                entry.turn.response.as_deref(),
-                process_opt.as_ref(),
-                &stored_parts,
-            );
-            let doc = TurnDocV1 {
-                process: process_opt,
-                parts: stored_parts,
-            };
-            let canonical_turn_id = derive_turn_id(
-                tables.turn_id_prefix,
-                &origin.session.id,
-                entry.turn.turn_index,
-            );
-            let usage_json = entry.turn.usage.as_ref().and_then(TurnUsage::encode_json);
-            let content_hash = compute_turn_content_hash(
-                &canonical_turn_id,
-                entry.turn.turn_index,
-                &entry.turn.prompt,
-                entry.turn.response.as_deref(),
-                &entry.turn.started_at,
-                entry.turn.ended_at.as_deref(),
-                entry.turn.model.as_deref(),
-                usage_json.as_deref(),
-                &doc,
-            );
-            let part_index_entries = extract_part_index_entries(
-                ConversationRecordKind::Session,
-                &canonical_turn_id,
-                doc.process.as_ref(),
-                &doc.parts,
-                metrics.answer_part_idx,
-            );
-            update_reprojected_turn_doc_tx(
+        if changes.docs_changed {
+            for entry in &changes.prepared_turns {
+                let process_opt = entry
+                    .turn
+                    .process
+                    .as_deref()
+                    .and_then(|json| serde_json::from_str::<TurnProcess>(json).ok())
+                    .filter(|p| !p.is_empty());
+                let stored_parts: Vec<StoredTurnPart> = entry
+                    .parts
+                    .iter()
+                    .map(StoredTurnPart::from_triad_part)
+                    .collect();
+                let metrics = compute_turn_metrics(
+                    &entry.turn.prompt,
+                    entry.turn.response.as_deref(),
+                    process_opt.as_ref(),
+                    &stored_parts,
+                );
+                let doc = TurnDocV1 {
+                    process: process_opt,
+                    parts: stored_parts,
+                };
+                let canonical_turn_id = derive_turn_id(
+                    tables.turn_id_prefix,
+                    &origin.session.id,
+                    entry.turn.turn_index,
+                );
+                let usage_json = entry.turn.usage.as_ref().and_then(TurnUsage::encode_json);
+                let content_hash = compute_turn_content_hash(
+                    &canonical_turn_id,
+                    entry.turn.turn_index,
+                    &entry.turn.prompt,
+                    entry.turn.response.as_deref(),
+                    &entry.turn.started_at,
+                    entry.turn.ended_at.as_deref(),
+                    entry.turn.model.as_deref(),
+                    usage_json.as_deref(),
+                    &doc,
+                );
+                let part_index_entries = extract_part_index_entries(
+                    ConversationRecordKind::Session,
+                    &canonical_turn_id,
+                    doc.process.as_ref(),
+                    &doc.parts,
+                    metrics.answer_part_idx,
+                );
+                update_reprojected_turn_doc_tx(
+                    &mut tx,
+                    ConversationRecordKind::Session,
+                    &session_id,
+                    entry.turn.turn_index,
+                    &doc,
+                    metrics,
+                    &content_hash,
+                    &part_index_entries,
+                )
+                .await?;
+            }
+            sqlx::query(
+                "UPDATE conversation_sessions \
+                 SET detail_chars = (SELECT COALESCE(SUM(detail_chars), 0) FROM conversation_turns WHERE session_id = ?1) \
+                 WHERE session_id = ?1",
+            )
+            .bind(session_id.as_slice())
+            .execute(&mut *tx)
+            .await
+            .map_err(StoreError::external)?;
+        }
+        if changes.invocations_changed {
+            crate::storage::skill_invocations::replace_session_skill_invocations_tx(
                 &mut tx,
-                ConversationRecordKind::Session,
-                &session_id,
-                entry.turn.turn_index,
-                &doc,
-                metrics,
-                &content_hash,
-                &part_index_entries,
+                session_id,
+                &changes.prepared_invocations,
             )
             .await?;
         }
-        sqlx::query(
-            "UPDATE conversation_sessions \
-             SET detail_chars = (SELECT COALESCE(SUM(detail_chars), 0) FROM conversation_turns WHERE session_id = ?1) \
-             WHERE session_id = ?1",
-        )
-        .bind(session_id.as_slice())
-        .execute(&mut *tx)
-        .await
-        .map_err(StoreError::external)?;
         tx.commit().await.map_err(StoreError::external)?;
         report.updated_sessions += 1;
         changed_by_source

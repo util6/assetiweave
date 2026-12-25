@@ -16,7 +16,7 @@
         "codex",
         "node"
       ],
-      "expected_package_hash": "4c22075f9d7a967803fa9b7043cda9e9f72b3bcbc710da386892447a3c1e0ff1",
+      "expected_package_hash": "4665f87677b72acd6f8aa08ec20dc04b7ff2ab26ff9c9e5648b5600691c6a57d",
       "expected_content_hash": "ce59abab62bb37a77d3d4d72aa9c253b77c1323dd3b54172432d7e1df03b4d17",
       "source": {
         "type": "github",
@@ -38,7 +38,7 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "50fce2b27527b1cd1488a79a4bb03a46e6eebe552b3d689ed31be1fd9ff9dfd9",
+      "expected_package_hash": "ccdcbcb75ef7865ce3c648e0aee41eb7ed65497da84664c0f5111ec9bfd665ca",
       "expected_content_hash": "9f7cd663b6c9fd5f9f651ad8248a15acd4d606159469aee7844731564d97e9d5",
       "source": {
         "type": "github",
@@ -59,7 +59,7 @@
         "claude-code",
         "node"
       ],
-      "expected_package_hash": "7ff1cd0fc277109380720a989c9d79a39529795c5a6de9e384b410a642b17d2d",
+      "expected_package_hash": "6daab97536372c10a42365931ef827233a128c0d8ece89a02d56e78043c5bc9b",
       "expected_content_hash": "44c85ae6928105473958183e2bb16156672d308c6041f986add36fdd1123cf77",
       "source": {
         "type": "github",
@@ -81,7 +81,7 @@
         "sqlite",
         "node"
       ],
-      "expected_package_hash": "5853fd62ad5cf1cd338aea64271f2a5a317cac10085da8c422264193c5268445",
+      "expected_package_hash": "3738cb6ec7a7fd76bdae9728943830cba4baf545812ba91a5cc0ac52956ad98b",
       "expected_content_hash": "a2b5862501dae12060bb5bd4d39077c4f258f4c802ba420680b77e1dbf746971",
       "source": {
         "type": "github",
@@ -168,7 +168,7 @@
         "antigravity",
         "node"
       ],
-      "expected_package_hash": "c7ffbf11fabd2e9a011088d3b0888eb6564388ec67335b0423ce352398bdefd3",
+      "expected_package_hash": "228c1adfc732759fb0d28288dfe6584404e4ab6984485bb0e1f0ef2d9bc28918",
       "expected_content_hash": "aef7f79ea8f871760b487563f675236fe5d34f9dc7bf8ce928b28c2fdb45c14d",
       "source": {
         "type": "github",
@@ -190,7 +190,7 @@
         "workbuddy",
         "node"
       ],
-      "expected_package_hash": "68238c554410fa95b171ddab9978bf75ba488907006b526fbcab259d9459c0ea",
+      "expected_package_hash": "a01bc2b53682180a061ed2bc0e90500e8b6af15880d7025207eed0a6c1606492",
       "expected_content_hash": "22b473bea11293f30080b0c2064c4bc7b43dac28b60922fdd7e9da7987b1dad8",
       "source": {
         "type": "github",

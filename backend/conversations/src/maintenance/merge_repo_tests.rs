@@ -14,7 +14,7 @@ use sqlx::{Column, Row, SqlitePool, ValueRef};
 use std::path::Path;
 use tempfile::TempDir;
 
-const ALL_TWELVE_TABLES: &[(&str, &str)] = &[
+const ALL_MERGE_TABLES: &[(&str, &str)] = &[
     ("conversation_sessions", "session_id"),
     ("conversation_turns", "session_id, turn_index"),
     ("conversation_turn_qa", "session_id, turn_index"),
@@ -22,6 +22,10 @@ const ALL_TWELVE_TABLES: &[(&str, &str)] = &[
     (
         "conversation_part_index",
         "id_key, session_id, turn_index, part_index",
+    ),
+    (
+        "conversation_skill_invocations",
+        "session_id, turn_index, occurrence_index",
     ),
     ("conversation_translations", "session_id, content_hash"),
     ("web_record_sessions", "session_id"),
@@ -53,7 +57,7 @@ fn sha256_file(path: &Path) -> String {
 
 async fn full_table_state_digest(pool: &SqlitePool) -> String {
     let mut hasher = Sha256::new();
-    for (table, order_by) in ALL_TWELVE_TABLES {
+    for (table, order_by) in ALL_MERGE_TABLES {
         hasher.update(table.as_bytes());
         hasher.update(b"\n");
         let sql = format!("SELECT * FROM {table} ORDER BY {order_by}");
@@ -123,7 +127,7 @@ async fn dump_table_rows(pool: &SqlitePool, table: &str, order_by: &str) -> Vec<
 }
 
 async fn assert_databases_equal(a: &SqlitePool, b: &SqlitePool, label: &str) {
-    for (table, order_by) in ALL_TWELVE_TABLES {
+    for (table, order_by) in ALL_MERGE_TABLES {
         let ra = dump_table_rows(a, table, order_by).await;
         let rb = dump_table_rows(b, table, order_by).await;
         assert_eq!(ra, rb, "{label}: mismatch on table {table}");

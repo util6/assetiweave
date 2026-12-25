@@ -5,6 +5,7 @@ pub mod conversation_legacy_reprojection;
 pub mod conversation_maintenance;
 pub mod conversation_maintenance_ops;
 pub mod conversation_merge;
+pub mod conversation_skill_backfill;
 pub mod maintenance_repo;
 pub mod merge_repo;
 pub mod migration;

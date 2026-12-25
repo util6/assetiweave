@@ -10,7 +10,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../i18n/I18nProvider";
-import { listConversationSkillInvocationOverview } from "../../services/conversations";
+import {
+  listConversationSkillInvocationOverview,
+  startConversationSkillBackfill,
+} from "../../services/conversations";
 import { useConversationUiStore } from "../../store/ui/conversationUiStore";
 import { SkillInvocationsPage } from "../../pages/conversations/SkillInvocationsPage";
 import { listSkillLocalPathRemappings } from "../../services/skills/skills";
@@ -93,6 +96,7 @@ vi.mock("../../services/conversations", async () => {
         ],
       },
     ]),
+    startConversationSkillBackfill: vi.fn().mockResolvedValue("task-backfill-1"),
   };
 });
 
@@ -197,6 +201,29 @@ describe("SkillInvocationsPage", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Remap local Skill path")).toBeTruthy();
+    });
+  });
+
+  it("triggers historical Skill invocation backfill task from header", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider>
+          <SkillInvocationsPage onJumpToTurn={vi.fn()} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    const backfillButton = await screen.findByRole("button", {
+      name: /Backfill history/i,
+    });
+    fireEvent.click(backfillButton);
+
+    await waitFor(() => {
+      expect(startConversationSkillBackfill).toHaveBeenCalledTimes(1);
     });
   });
 });

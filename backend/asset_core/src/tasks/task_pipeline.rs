@@ -116,6 +116,10 @@ pub mod stages {
     pub const CONVERSATION_MERGE_PREFLIGHT: &str = "conversation_merge_preflight";
     pub const CONVERSATION_MERGE_APPLY: &str = "conversation_merge_apply";
     pub const CONVERSATION_MERGE_INDEX: &str = "conversation_merge_index";
+
+    // Prompt Skill 历史全量回扫流水线 (#534 / #536 / ADR-0017)
+    pub const CONVERSATION_SKILL_BACKFILL_RESYNC: &str = "conversation_skill_backfill_resync";
+    pub const CONVERSATION_SKILL_BACKFILL_REPROJECT: &str = "conversation_skill_backfill_reproject";
 }
 
 /// 开放任务分类。

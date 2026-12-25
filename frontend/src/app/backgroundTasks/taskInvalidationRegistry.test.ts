@@ -147,6 +147,42 @@ describe("taskInvalidationRegistry account & web sync invalidation", () => {
       queryClient.getQueryState(catalogKeys.assets("skill"))?.isInvalidated,
     ).toBe(false);
   });
+
+  it("invalidates skill invocation caches for conversation/skill_backfill tasks", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(conversationKeys.skillInvocationStats(), {});
+    queryClient.setQueryData(
+      conversationKeys.skillInvocationOverview("", "all"),
+      {},
+    );
+    queryClient.setQueryData(
+      conversationKeys.detail("session", "session-1"),
+      {},
+    );
+
+    await taskInvalidationRegistry.trigger(
+      makeTask({
+        kind: "ConversationDataMaintenance",
+        category: "conversation/skill_backfill",
+      }),
+      queryClient,
+    );
+
+    expect(
+      queryClient.getQueryState(conversationKeys.skillInvocationStats())
+        ?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(
+        conversationKeys.skillInvocationOverview("", "all"),
+      )?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(
+        conversationKeys.detail("session", "session-1"),
+      )?.isInvalidated,
+    ).toBe(true);
+  });
 });
 
 describe("taskInvalidationRegistry memory & pricing invalidation", () => {

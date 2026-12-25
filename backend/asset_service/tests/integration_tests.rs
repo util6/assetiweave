@@ -72,6 +72,9 @@ mod skill_invocation_stats_consistency;
 #[path = "integration_tests/skill_local_path_remapping.rs"]
 mod skill_local_path_remapping;
 
+#[path = "integration_tests/conversation_skill_backfill_and_merge.rs"]
+mod conversation_skill_backfill_and_merge;
+
 #[path = "integration_tests/generation_skill_lifecycle.rs"]
 mod generation_skill_lifecycle;
 

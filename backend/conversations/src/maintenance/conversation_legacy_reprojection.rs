@@ -17,6 +17,24 @@ impl ConversationsService {
         exclude_session_ids: &std::collections::BTreeSet<String>,
         cancellation: Option<&tokio_util::sync::CancellationToken>,
     ) -> AppResult<crate::maintenance::reproject::LegacyReprojectionReport> {
+        self.reproject_legacy_stored_sessions_with_progress(
+            source_id,
+            adapter_id,
+            exclude_session_ids,
+            cancellation,
+            &mut |_, _, _| {},
+        )
+        .await
+    }
+
+    pub async fn reproject_legacy_stored_sessions_with_progress(
+        &self,
+        source_id: Option<&str>,
+        adapter_id: Option<&str>,
+        exclude_session_ids: &std::collections::BTreeSet<String>,
+        cancellation: Option<&tokio_util::sync::CancellationToken>,
+        on_progress: &mut (dyn FnMut(usize, usize, Option<String>) + Send),
+    ) -> AppResult<crate::maintenance::reproject::LegacyReprojectionReport> {
         ensure_conversation_sync_not_cancelled(cancellation)?;
         let origins = crate::maintenance::reproject::load_sessions_for_reprojection_sqlx(
             self.kernel.pool(),
@@ -50,6 +68,7 @@ impl ConversationsService {
 
         let mut total_report = crate::maintenance::reproject::LegacyReprojectionReport::default();
         const REPROJECT_BATCH_SIZE: usize = 64;
+        let total_sessions = origins.len();
 
         for chunk in origins.chunks(REPROJECT_BATCH_SIZE) {
             ensure_conversation_sync_not_cancelled(cancellation)?;
@@ -79,6 +98,18 @@ impl ConversationsService {
             total_report.updated_sessions += report.updated_sessions;
             total_report.skipped_unchanged_sessions += report.skipped_unchanged_sessions;
             total_report.failed_sessions += report.failed_sessions;
+            on_progress(
+                total_report.scanned_sessions,
+                total_sessions,
+                Some(format!(
+                    "离线重投影 {}/{}（更新 {} / 跳过 {} / 失败 {}）",
+                    total_report.scanned_sessions,
+                    total_sessions,
+                    total_report.updated_sessions,
+                    total_report.skipped_unchanged_sessions,
+                    total_report.failed_sessions
+                )),
+            );
         }
 
         Ok(total_report)

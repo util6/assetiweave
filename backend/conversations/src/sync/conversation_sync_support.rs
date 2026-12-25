@@ -67,6 +67,7 @@ impl ConversationsService {
             &mut |_, _, _, _| {},
             crate::sync::conversation_sync_pipeline::ConversationSyncOptions {
                 skip_price_lookup: true,
+                skip_legacy_reprojection: false,
             },
         )
         .await
