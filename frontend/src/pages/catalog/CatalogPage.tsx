@@ -301,7 +301,11 @@ export function CatalogPage({
               metrics={[
                 {
                   label: t("metric.skillInvocations"),
-                  value: invocationStats?.total_turn_invocations ?? 0,
+                  value:
+                    invocationStatsQuery.isLoading ||
+                    invocationStatsQuery.isError
+                      ? "—"
+                      : (invocationStats?.total_turn_invocations ?? 0),
                 },
                 {
                   label: t("metric.sources"),
@@ -383,7 +387,12 @@ export function CatalogPage({
               <ToolbarSingleSelectDropdown
                 ariaLabel={t("toolbar.sort.label")}
                 icon={<ArrowDownWideNarrow size={15} />}
-                onChange={setSortBy}
+                onChange={(nextSort) => {
+                  setSortBy(nextSort);
+                  if (nextSort === "invocations" && sortBy !== "invocations") {
+                    setSortDirection("desc");
+                  }
+                }}
                 options={[
                   { label: t("toolbar.sort.invocations"), value: "invocations" },
                   { label: t("toolbar.sort.createdAt"), value: "created" },
@@ -453,6 +462,8 @@ export function CatalogPage({
             assets={visibleAssets}
             expandedIds={catalog.expandedIds}
             invocationStatsBySkillId={invocationStatsBySkillId}
+            invocationStatsError={invocationStatsQuery.isError}
+            invocationStatsLoading={invocationStatsQuery.isLoading}
             onDeleteAsset={setDeletingAsset}
             onEditAsset={setEditingAsset}
             onOpenSkillInvocations={workspace?.openSkillInvocations}
@@ -460,6 +471,7 @@ export function CatalogPage({
             onToggleAsset={catalog.toggleAsset}
             onToggleMount={catalog.toggleMountProfile}
             profiles={catalog.profiles}
+            showInvocationMetric
             sources={catalog.sources}
             viewMode={assetViewMode}
           />

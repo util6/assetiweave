@@ -211,18 +211,15 @@ describe("conversation detail Skill pill resolution cache", () => {
         STATE_DOMAIN_PREFIXES.skills(),
       ),
     ).toBe(true);
-    const catalogStatsKey = ["catalog", "skill-invocation-stats"];
+    const skillStatsKey = conversationKeys.skillInvocationStats();
     expect(
       queryKeyMatchesStateDomain(
-        catalogStatsKey,
+        skillStatsKey,
         STATE_DOMAIN_PREFIXES.conversations(),
       ),
     ).toBe(true);
     expect(
-      queryKeyMatchesStateDomain(
-        catalogStatsKey,
-        STATE_DOMAIN_PREFIXES.skills(),
-      ),
+      queryKeyMatchesStateDomain(skillStatsKey, STATE_DOMAIN_PREFIXES.skills()),
     ).toBe(true);
     expect(
       queryKeyMatchesStateDomain(

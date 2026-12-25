@@ -108,6 +108,21 @@ export function SkillInvocationsPage({
     }
   }, [resolvedSelection, selectedTarget, setSelectedTarget]);
 
+  useEffect(() => {
+    const skillId = resolvedSelection?.skillId;
+    if (!skillId) return;
+    const escaped =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(skillId)
+        : skillId.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const targetEl = document.querySelector(
+      `[data-skill-invocation-id="${escaped}"]`,
+    );
+    if (targetEl && typeof targetEl.scrollIntoView === "function") {
+      targetEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [resolvedSelection?.skillId, skills]);
+
   const activeSkill = useMemo<ConversationSkillInvocationSummary | null>(
     () =>
       resolvedSelection?.skillId

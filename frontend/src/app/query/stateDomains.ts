@@ -57,14 +57,10 @@ export const STATE_DOMAIN_PREFIXES: Record<
   StateDomain,
   () => StateDomainTarget
 > = {
-  // 会话目录/详情/模型标签、派生 Token 用量统计与目录 Skill 调用次数同属 `conversations` 域；
+  // 会话目录/详情/模型标签/Skill 调用统计与派生 Token 用量统计同属 `conversations` 域；
   // 唯独 `adapters` 子树属于独立的 `adapters` 域，靠 exclusions 把两者切开。
   conversations: () => ({
-    prefixes: [
-      conversationKeys.root(),
-      usageKeys.root(),
-      catalogKeys.skillInvocationStats(),
-    ],
+    prefixes: [conversationKeys.root(), usageKeys.root()],
     exclusions: [conversationKeys.adaptersPrefix()],
   }),
   adapters: () => ({

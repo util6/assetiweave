@@ -318,7 +318,7 @@ fn build_catalog_asset_entries(assets: Vec<Asset>, sources: &[Source]) -> Vec<Ca
                 state: SkillBackupState::BackedUp,
                 display_backup_path: display_path(&backup_path).ok(),
                 backup_path: Some(backup_path),
-                hidden_asset_ids,
+                hidden_asset_ids: hidden_asset_ids.clone(),
             })
         } else {
             standalone_backup_status(
@@ -326,12 +326,14 @@ fn build_catalog_asset_entries(assets: Vec<Asset>, sources: &[Source]) -> Vec<Ca
                 source_by_id.get(canonical.source_id.as_str()).copied(),
             )
             .map(|mut status| {
-                status.hidden_asset_ids = hidden_asset_ids;
+                status.hidden_asset_ids = hidden_asset_ids.clone();
                 status
             })
         };
 
-        catalog_assets.push(catalog_asset(canonical, backup_status));
+        let mut entry = catalog_asset(canonical, backup_status);
+        entry.hidden_asset_ids = hidden_asset_ids;
+        catalog_assets.push(entry);
     }
 
     catalog_assets.sort_by(|left, right| {
@@ -374,6 +376,7 @@ fn catalog_asset(asset: Asset, backup_status: Option<SkillBackupAssetStatus>) ->
         display_path,
         repository: None,
         backup_status,
+        hidden_asset_ids: Vec::new(),
     }
 }
 

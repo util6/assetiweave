@@ -18,6 +18,8 @@ pub struct CatalogAsset {
     pub repository: Option<GitRepositoryInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup_status: Option<SkillBackupAssetStatus>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_asset_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq, Serialize)]

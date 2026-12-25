@@ -1,8 +1,9 @@
-//! Cross-slice read-only Skill catalog port and DTO contracts (#534 / #537).
+//! Cross-slice read-only Skill catalog and invocation stats ports/DTO contracts (#534 / #537 / #540).
 //!
 //! `skills` implements [`TrackedSkillCatalogPort`] over enabled `skill_sources`;
-//! `conversations` consumes it at read time so write paths stay completely decoupled
-//! from the Skill catalog. Attribution logic lives in the `conversations` slice.
+//! `conversations` consumes it at read time and implements [`SkillInvocationStatsPort`]
+//! directly over the kernel read pool so write paths stay decoupled and no construction
+//! cycle forms between slices. Attribution logic lives in the `conversations` slice.
 
 use std::collections::BTreeMap;
 

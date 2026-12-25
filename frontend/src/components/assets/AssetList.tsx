@@ -8,6 +8,7 @@ import type {
 } from "../../types";
 import type { SkillInvocationCountEntry } from "../../types/skillInvocations";
 import { groupMountStatusesByAssetId } from "../../utils/mountState";
+import { resolveAssetInvocationDisplay } from "../../utils/skillInvocationStats";
 import type { AssetViewMode } from "./AssetToolbar";
 import { AssetGridView } from "./AssetGridView";
 import { AssetRow } from "./AssetRow";
@@ -20,6 +21,9 @@ export function AssetList({
   appShortcuts,
   expandedIds,
   invocationStatsBySkillId,
+  invocationStatsError = false,
+  invocationStatsLoading = false,
+  showInvocationMetric = false,
   viewMode,
   onOpenSkillInvocations,
   onToggleAsset,
@@ -35,6 +39,9 @@ export function AssetList({
   appShortcuts: AppShortcut[];
   expandedIds: Set<string>;
   invocationStatsBySkillId?: Readonly<Record<string, SkillInvocationCountEntry>>;
+  invocationStatsError?: boolean;
+  invocationStatsLoading?: boolean;
+  showInvocationMetric?: boolean;
   viewMode: AssetViewMode;
   onOpenSkillInvocations?: (skillId: string) => void;
   onToggleAsset: (assetId: string) => void;
@@ -54,6 +61,8 @@ export function AssetList({
         appShortcuts={appShortcuts}
         assets={assets}
         invocationStatsBySkillId={invocationStatsBySkillId}
+        invocationStatsError={invocationStatsError}
+        invocationStatsLoading={invocationStatsLoading}
         mountStatusesByAssetId={mountStatusesByAssetId}
         onOpenSkillInvocations={onOpenSkillInvocations}
         onRevealPath={onRevealPath}
@@ -61,6 +70,7 @@ export function AssetList({
         onEditAsset={onEditAsset}
         onToggleMount={onToggleMount}
         profiles={profiles}
+        showInvocationMetric={showInvocationMetric}
         sourceById={sourceById}
       />
     );
@@ -73,13 +83,21 @@ export function AssetList({
     >
       {assets.map((asset) => {
         const mountStatuses = mountStatusesByAssetId.get(asset.id) ?? [];
+        const resolved = resolveAssetInvocationDisplay(
+          asset,
+          invocationStatsBySkillId,
+        );
 
         return (
           <AssetRow
             appShortcuts={appShortcuts}
             asset={asset}
             expanded={expandedIds.has(asset.id)}
-            invocationStats={invocationStatsBySkillId?.[asset.id]}
+            invocationStats={resolved.stats}
+            invocationStatsError={invocationStatsError}
+            invocationStatsLoading={invocationStatsLoading}
+            invocationTargetSkillId={resolved.targetSkillId}
+            invocationTracked={resolved.tracked}
             key={asset.id}
             onOpenSkillInvocations={onOpenSkillInvocations}
             onRevealPath={onRevealPath}
@@ -88,6 +106,7 @@ export function AssetList({
             onToggleExpanded={() => onToggleAsset(asset.id)}
             onToggleMount={(profileId) => onToggleMount(asset.id, profileId)}
             profiles={profiles}
+            showInvocationMetric={showInvocationMetric}
             source={sourceById.get(asset.source_id)}
             mountStatuses={mountStatuses}
           />

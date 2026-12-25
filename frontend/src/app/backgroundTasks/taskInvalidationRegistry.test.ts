@@ -112,6 +112,7 @@ describe("taskInvalidationRegistry account & web sync invalidation", () => {
       conversationKeys.detail("session", "session-1"),
       {},
     );
+    queryClient.setQueryData(conversationKeys.skillInvocationStats(), {});
     queryClient.setQueryData(usageKeys.dashboard({}), {});
     queryClient.setQueryData(accountKeys.list({ domain: "web" }), []);
     queryClient.setQueryData(catalogKeys.assets("skill"), []);
@@ -130,6 +131,10 @@ describe("taskInvalidationRegistry account & web sync invalidation", () => {
       queryClient.getQueryState(
         conversationKeys.detail("session", "session-1"),
       )?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(conversationKeys.skillInvocationStats())
+        ?.isInvalidated,
     ).toBe(true);
     expect(
       queryClient.getQueryState(usageKeys.dashboard({}))?.isInvalidated,

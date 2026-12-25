@@ -19,6 +19,7 @@ import { assetSourceHref, assetSourceLabel } from "../../utils/assetSource";
 import { openExternalLink } from "../../utils/externalLinks";
 import { kindBadgeClass } from "../../utils/styles";
 import type { SkillInvocationCountEntry } from "../../types/skillInvocations";
+import { resolveAssetInvocationDisplay } from "../../utils/skillInvocationStats";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { AssetInvocationMetric } from "./AssetInvocationMetric";
 import { MountStatePill } from "./MountStatePill";
@@ -29,6 +30,8 @@ export function AssetGridView({
   appShortcuts,
   assets,
   invocationStatsBySkillId,
+  invocationStatsError = false,
+  invocationStatsLoading = false,
   mountStatusesByAssetId,
   onDeleteAsset,
   onEditAsset,
@@ -36,11 +39,14 @@ export function AssetGridView({
   onRevealPath,
   onToggleMount,
   profiles,
+  showInvocationMetric = false,
   sourceById,
 }: {
   appShortcuts: AppShortcut[];
   assets: Asset[];
   invocationStatsBySkillId?: Readonly<Record<string, SkillInvocationCountEntry>>;
+  invocationStatsError?: boolean;
+  invocationStatsLoading?: boolean;
   mountStatusesByAssetId: Map<string, AssetMountStatus[]>;
   onDeleteAsset: (asset: Asset) => void;
   onEditAsset: (asset: Asset) => void;
@@ -48,6 +54,7 @@ export function AssetGridView({
   onRevealPath: (path: string) => void;
   onToggleMount: (assetId: string, profileId: string) => void;
   profiles: TargetProfile[];
+  showInvocationMetric?: boolean;
   sourceById: Map<string, Source>;
 }) {
   const { t } = useI18n();
@@ -118,13 +125,26 @@ export function AssetGridView({
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
-                <AssetInvocationMetric
-                  assetId={asset.id}
-                  assetName={asset.name}
-                  compact
-                  onOpenSkillInvocations={onOpenSkillInvocations}
-                  stats={invocationStatsBySkillId?.[asset.id]}
-                />
+                {showInvocationMetric && asset.kind === "skill" ? (
+                  (() => {
+                    const resolved = resolveAssetInvocationDisplay(
+                      asset,
+                      invocationStatsBySkillId,
+                    );
+                    return (
+                      <AssetInvocationMetric
+                        assetId={resolved.targetSkillId}
+                        assetName={asset.name}
+                        compact
+                        error={invocationStatsError}
+                        loading={invocationStatsLoading}
+                        onOpenSkillInvocations={onOpenSkillInvocations}
+                        stats={resolved.stats}
+                        tracked={resolved.tracked}
+                      />
+                    );
+                  })()
+                ) : null}
                 <GridIconButton
                   label={t("asset.revealPath")}
                   onClick={() => onRevealPath(asset.stored_path)}

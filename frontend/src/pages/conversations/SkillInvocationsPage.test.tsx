@@ -137,4 +137,30 @@ describe("SkillInvocationsPage", () => {
       });
     });
   });
+
+  it("auto-selects and scrolls to a pre-set selectedSkillInvocationTarget", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    useConversationUiStore
+      .getState()
+      .setSelectedSkillInvocationTarget({ skillId: "sk-2", rawPathKey: null });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider>
+          <SkillInvocationsPage onJumpToTurn={vi.fn()} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        block: "nearest",
+        behavior: "smooth",
+      });
+    });
+  });
 });

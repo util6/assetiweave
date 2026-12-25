@@ -14,6 +14,7 @@ import {
 } from "../../services/catalog";
 import type { AssetKind } from "../../types";
 import { LOCAL_GC_TIME_MS, LOCAL_READ_STALE_TIME_MS } from "./cachePolicy";
+import { conversationKeys } from "./conversationQueries";
 
 export const catalogKeys = {
   root: () => ["catalog"] as const,
@@ -30,8 +31,6 @@ export const catalogKeys = {
   groups: () => [...catalogKeys.root(), "groups"] as const,
   skillSources: () => [...catalogKeys.root(), "skillSources"] as const,
   skillAssets: () => [...catalogKeys.root(), "skillAssets"] as const,
-  skillInvocationStats: () =>
-    [...catalogKeys.root(), "skill-invocation-stats"] as const,
 };
 
 export function assetsQueryOptions(kind?: AssetKind) {
@@ -146,7 +145,7 @@ export function skillAssetsQueryOptions() {
 
 export function skillInvocationStatsQueryOptions() {
   return queryOptions({
-    queryKey: catalogKeys.skillInvocationStats(),
+    queryKey: conversationKeys.skillInvocationStats(),
     queryFn: () => getSkillInvocationStats(),
     networkMode: "always",
     retry: false,

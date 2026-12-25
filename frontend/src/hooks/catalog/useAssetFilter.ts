@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { Asset, AssetKind } from "../../types";
 
 import type { SkillInvocationCountEntry } from "../../types/skillInvocations";
+import { resolveAssetInvocationDisplay } from "../../utils/skillInvocationStats";
 
 export type AssetSortBy =
   | "created"
@@ -99,8 +100,14 @@ function compareAssetField(
   invocationStatsBySkillId?: Readonly<Record<string, SkillInvocationCountEntry>>,
 ) {
   if (sortBy === "invocations") {
-    const firstStats = invocationStatsBySkillId?.[first.id];
-    const secondStats = invocationStatsBySkillId?.[second.id];
+    const firstStats = resolveAssetInvocationDisplay(
+      first,
+      invocationStatsBySkillId,
+    ).stats;
+    const secondStats = resolveAssetInvocationDisplay(
+      second,
+      invocationStatsBySkillId,
+    ).stats;
     const turnDiff =
       (firstStats?.turn_count ?? 0) - (secondStats?.turn_count ?? 0);
     if (turnDiff !== 0) return turnDiff;

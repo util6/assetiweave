@@ -54,6 +54,8 @@ export const conversationKeys = {
   modelTags: () => [...conversationKeys.root(), "model-tags"] as const,
   skillInvocationsPrefix: () =>
     [...conversationKeys.root(), "skill-invocations"] as const,
+  skillInvocationStats: () =>
+    [...conversationKeys.skillInvocationsPrefix(), "stats"] as const,
   skillInvocationOverview: (
     query = "",
     filter: SkillInvocationOverviewFilter = "all",
