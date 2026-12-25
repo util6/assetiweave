@@ -47,7 +47,7 @@ test("Codex adapter keeps Skill injection out of the user question and emits one
 
     assert.ok(session);
     assert.equal(session.turns.length, 1);
-    assert.equal(session.turns[0].user_text, "归档 SESSION");
+    assert.equal(session.turns[0].user_text, "$session-exporter 归档 SESSION");
     assert.deepEqual(
       session.turns[0].parts.map((part) => ({
         kind: part.content_card?.kind,
@@ -56,10 +56,19 @@ test("Codex adapter keeps Skill injection out of the user question and emits one
         text: part.text,
       })),
       [
-        { kind: "codex.skill", renderer: "path", role: "system", text: skillPath },
         { kind: "codex.answer", renderer: "markdown", role: "assistant", text: "归档完成。" },
       ],
     );
+    assert.deepEqual(session.turns[0].skill_mentions, [
+      {
+        slug: "session-exporter",
+        syntax_kind: "codex_link",
+        raw_token: "$session-exporter",
+        char_start: 0,
+        char_end: 17,
+        explicit_path: skillPath,
+      },
+    ]);
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
@@ -150,7 +159,6 @@ test("Codex adapter separates a SKILL.md read from the command result", () => {
       })),
       [
         { command: skillPath, kind: "codex.command", renderer: "command", role: "tool", text: null },
-        { command: null, kind: "codex.skill", renderer: "path", role: "system", text: skillPath },
         { command: null, kind: "codex.answer", renderer: "markdown", role: "assistant", text: "已读取 Skill。" },
       ],
     );
@@ -226,14 +234,6 @@ test("Codex adapter recognizes a SKILL.md read from a modern custom exec call", 
           renderer: "command",
           role: "tool",
           text: null,
-        },
-        {
-          command: null,
-          cwd: null,
-          kind: "codex.skill",
-          renderer: "path",
-          role: "system",
-          text: skillPath,
         },
         {
           command: null,

@@ -72,6 +72,7 @@ pub(super) async fn import_single_session_sqlx_tx(
         &session.id,
         &session.adapter_id,
         normalized.execution_origin.as_deref(),
+        session.user_visible,
         session.started_at.as_deref(),
         session.updated_at.as_deref(),
         &normalized.turns,
@@ -84,12 +85,44 @@ pub(super) async fn import_single_session_sqlx_tx(
         &existing_turns,
         &mut prepared,
     );
+    let (sid_bytes, _) = crate::model::id::split_session_id_for_storage(
+        &session.id,
+        &source.id,
+        &session.external_id,
+    );
+    let force_reparse_invocations = (session.user_visible && force_reparse).then(|| {
+        let mut all_invocations = Vec::new();
+        for entry in &prepared {
+            all_invocations.extend(
+                crate::storage::skill_invocations::prepare_turn_skill_invocations(
+                    sid_bytes,
+                    entry.turn.turn_index,
+                    &entry.turn.prompt,
+                    &entry.skill_mentions,
+                ),
+            );
+        }
+        all_invocations
+    });
     let diff =
         compute_incremental_turn_diff(ConversationRecordKind::Session, &existing_turns, prepared);
 
     upsert_conversation_session_sqlx_tx(&mut *conn, session).await?;
     apply_incremental_session_snapshot_sqlx_tx(&mut *conn, ConversationRecordKind::Session, &diff)
         .await?;
+    if !session.user_visible {
+        crate::storage::skill_invocations::delete_session_skill_invocations_tx(
+            &mut *conn, sid_bytes,
+        )
+        .await?;
+    } else if let Some(all_invocations) = force_reparse_invocations {
+        crate::storage::skill_invocations::replace_session_skill_invocations_tx(
+            &mut *conn,
+            sid_bytes,
+            &all_invocations,
+        )
+        .await?;
+    }
 
     let last_cwd = derive_session_last_cwd(&normalized.turns);
     update_conversation_session_last_cwd_sqlx_tx(&mut *conn, &session.id, last_cwd.as_deref())

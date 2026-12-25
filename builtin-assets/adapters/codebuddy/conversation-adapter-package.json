@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.codebuddy-session",
   "name": "CodeBuddy Session Parser",
-  "version": "1.10.1",
+  "version": "1.11.0",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,13 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.11.0",
+      "date": "2026-12-26",
+      "notes": [
+        "Extract deterministic Prompt skill_mentions via shared payload-policy strategy registry after shell stripping and T3 Code alignment (#534, #535)."
+      ]
+    },
     {
       "version": "1.10.1",
       "date": "2026-12-25",

@@ -449,6 +449,7 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                     &session.id,
                     &session.adapter_id,
                     normalized.execution_origin.as_deref(),
+                    session.user_visible,
                     session.started_at.as_deref(),
                     session.updated_at.as_deref(),
                     &normalized.turns,
@@ -687,6 +688,13 @@ pub async fn import_conversation_sessions_advanced_with_pools_sqlx(
                                 &item.diff,
                             )
                             .await?;
+                            if !item.session.user_visible {
+                                crate::storage::skill_invocations::delete_session_skill_invocations_tx(
+                                    &mut batch_tx,
+                                    item.diff.session_id,
+                                )
+                                .await?;
+                            }
                             update_conversation_session_last_cwd_sqlx_tx(
                                 &mut batch_tx,
                                 &item.session.id,

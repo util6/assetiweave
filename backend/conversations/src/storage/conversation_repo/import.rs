@@ -166,6 +166,7 @@ pub async fn import_conversation_sessions_with_control_sqlx(
                 &session.id,
                 &session.adapter_id,
                 normalized.execution_origin.as_deref(),
+                session.user_visible,
                 session.started_at.as_deref(),
                 session.updated_at.as_deref(),
                 &normalized.turns,
@@ -183,6 +184,17 @@ pub async fn import_conversation_sessions_with_control_sqlx(
                 &diff,
             )
             .await?;
+            if !session.user_visible {
+                let (sid_bytes, _) = crate::model::id::split_session_id_for_storage(
+                    &session.id,
+                    &source.id,
+                    &session.external_id,
+                );
+                crate::storage::skill_invocations::delete_session_skill_invocations_tx(
+                    &mut tx, sid_bytes,
+                )
+                .await?;
+            }
             let last_cwd = derive_session_last_cwd(&normalized.turns);
             update_conversation_session_last_cwd_sqlx_tx(&mut tx, &session.id, last_cwd.as_deref())
                 .await?;

@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.11.0",
+      "channel": "stable",
+      "released_at": "2026-12-26T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.11.0-universal.zip",
+      "artifact_size": 356165,
+      "artifact_sha256": "b279e2136af4608f22f78745cc7ef101935cec846014c4261695a441f0a163e7",
+      "changelog_markdown": "## 1.11.0\n\n- Extract deterministic Prompt skill_mentions via shared payload-policy strategy registry after shell stripping and T3 Code alignment (#534, #535).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
       "version": "1.10.1",
       "channel": "stable",
       "released_at": "2026-12-25T00:00:00Z",

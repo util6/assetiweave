@@ -3,8 +3,7 @@ import { contentText } from "../lib/json-text.mjs";
 import { compactObject, metadata, smallMetadata, sourceExecutionId } from "../lib/protocol.mjs";
 import { resolvePrompt, textPart } from "../lib/text-budget.mjs";
 import {
-  appendDetectedSkill,
-  appendSkillParts,
+  appendSkillHints,
   parseUserMessage,
   skillDocumentFromOutput,
   skillPathFromCommand,
@@ -213,7 +212,7 @@ export function normalizeTurns(text) {
       }
       const userMessage = parseUserMessage(userText);
       if (userMessage.skillOnly) {
-        if (current) appendSkillParts(current, userMessage.skills);
+        if (current) appendSkillHints(current, userMessage.skills);
         continue;
       }
       const effectiveSource = userMessage.text ?? "";
@@ -269,7 +268,7 @@ export function normalizeTurns(text) {
           : {}),
         ...(isSubagentAssociated ? { subagent_associated: true } : {}),
       };
-      appendSkillParts(current, userMessage.skills);
+      appendSkillHints(current, userMessage.skills);
     } else if (current && type === "message" && role === "assistant") {
       const text = contentText(payload.content);
       if (text.trim()) {
@@ -339,7 +338,6 @@ export function normalizeTurns(text) {
         });
       }
       if (command?.trim() && skillRead) {
-        appendDetectedSkill(current, skillDocument, skillPath);
         pendingSkillRead = null;
       } else if (command?.trim() && text.trim()) {
         current.parts.push({
@@ -366,7 +364,6 @@ export function normalizeTurns(text) {
         const planMeta = planCall && planMarkdown ? extractPlanMetadata(planData) : null;
         if (planCall && executionId) planCallIds.add(executionId);
         if (skillRead) {
-          appendDetectedSkill(current, skillDocument, skillPath);
           pendingSkillRead = null;
         } else if (sandboxAction?.kind === "ambient") {
           if (sourceId) ambientCallIds.add(sourceId);

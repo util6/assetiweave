@@ -857,6 +857,7 @@ async fn migrate_turns_for_family(
                         prompt_tag: parsed_proc.as_ref().and_then(|p| p.prompt_tag.clone()),
                     },
                     parts,
+                    skill_mentions: Vec::new(),
                 };
                 let three_tier = prepare_three_tier_turn(
                     kind,

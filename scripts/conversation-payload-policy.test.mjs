@@ -3,6 +3,9 @@ import test from "node:test";
 import {
   captureRawCommands,
   compactAmbientActions,
+  createPromptSkillExtractorRegistry,
+  extractSessionSkillMentions,
+  extractTurnSkillMentions,
   normalizeSessionPayload,
   classifyExecution,
   extractLocation,
@@ -1459,4 +1462,196 @@ test("reasoning parts with command, file_path, or source_execution_id are not me
   compactAmbientActions(session, { adapterPrefix: "codebuddy" });
 
   assert.equal(session.turns[0].parts.length, 4);
+});
+
+test("normalizeSessionPayload extracts dollar, slash, and at-skill mentions with UTF-16 CJK boundaries", () => {
+  const prompt = "请先看@skill:implement-spec，帮我跑@skill:implement-spec#286，再用 /tdd。最后😀用$to-spec写";
+  const session = {
+    turns: [{
+      turn_index: 0,
+      user_text: prompt,
+      parts: [],
+    }],
+  };
+
+  normalizeSessionPayload(session);
+  const mentions = session.turns[0].skill_mentions;
+  assert.deepEqual(
+    mentions.map(({ slug, syntax_kind, raw_token, char_start, char_end, explicit_path }) => ({
+      slug,
+      syntax_kind,
+      raw_token,
+      slice: prompt.slice(char_start, char_end),
+      char_start,
+      char_end,
+      explicit_path,
+    })),
+    [
+      {
+        slug: "implement-spec",
+        syntax_kind: "at_skill",
+        raw_token: "@skill:implement-spec",
+        slice: "@skill:implement-spec",
+        char_start: prompt.indexOf("@skill:implement-spec"),
+        char_end: prompt.indexOf("@skill:implement-spec") + "@skill:implement-spec".length,
+        explicit_path: null,
+      },
+      {
+        slug: "implement-spec",
+        syntax_kind: "at_skill",
+        raw_token: "@skill:implement-spec",
+        slice: "@skill:implement-spec",
+        char_start: prompt.lastIndexOf("@skill:implement-spec"),
+        char_end: prompt.lastIndexOf("@skill:implement-spec") + "@skill:implement-spec".length,
+        explicit_path: null,
+      },
+      {
+        slug: "tdd",
+        syntax_kind: "slash",
+        raw_token: "/tdd",
+        slice: "/tdd",
+        char_start: prompt.indexOf("/tdd"),
+        char_end: prompt.indexOf("/tdd") + "/tdd".length,
+        explicit_path: null,
+      },
+      {
+        slug: "to-spec",
+        syntax_kind: "dollar",
+        raw_token: "$to-spec",
+        slice: "$to-spec",
+        char_start: prompt.indexOf("$to-spec"),
+        char_end: prompt.indexOf("$to-spec") + "$to-spec".length,
+        explicit_path: null,
+      },
+    ],
+  );
+});
+
+test("normalizeSessionPayload excludes system turns, code blocks, URLs, paths, env vars, amounts, emails, and short noise", () => {
+  const noisyPrompt = [
+    "```bash",
+    "echo $to-spec /tdd @skill:implement-spec",
+    "```",
+    "~~~md",
+    "$other-skill /other",
+    "~~~",
+    "行内代码 `$inline-skill` 和 `/inline-slash` 以及 `@skill:inline-at`",
+    "链接 https://example.com/tdd 和 file:///tmp/tdd 以及 [文档](https://foo.bar/$doc-skill)",
+    "路径 /src/main.rs ./tdd ../tdd a/b /package.json /foo/bar",
+    "变量 $PATH $HOME $ASSETIWEAVE_HOME 金额 $100 $12.50 年份 /2026",
+    "邮箱 user@skill:foo 单字符 /a $x",
+    "合法 /valid-skill",
+  ].join("\n");
+  const session = {
+    turns: [
+      { turn_index: 0, prompt_kind: "system", user_text: "系统触发 $to-spec /tdd @skill:implement-spec", parts: [] },
+      { turn_index: 1, user_text: noisyPrompt, parts: [] },
+      { turn_index: 2, user_text: "普通文本无技能", parts: [] },
+    ],
+  };
+
+  normalizeSessionPayload(session);
+  assert.equal(session.turns[0].skill_mentions, undefined);
+  assert.deepEqual(
+    session.turns[1].skill_mentions.map((m) => ({
+      slug: m.slug,
+      syntax_kind: m.syntax_kind,
+      slice: noisyPrompt.slice(m.char_start, m.char_end),
+    })),
+    [{ slug: "valid-skill", syntax_kind: "slash", slice: "/valid-skill" }],
+  );
+  assert.equal(session.turns[2].skill_mentions, undefined);
+});
+
+test("normalizeSessionPayload keeps repeated mentions, merges codex hints, and stays idempotent", () => {
+  const prompt = "先用 $to-spec 再用 $to-spec，顺便 /tdd";
+  const linkPath = "/repo/skills/to-spec/SKILL.md";
+  const xmlOnlyPath = "/repo/skills/xml-only/SKILL.md";
+  const session = {
+    turns: [{
+      turn_index: 0,
+      user_text: prompt,
+      skill_mentions: [
+        { slug: "to-spec", syntax_kind: "codex_link", raw_token: "$to-spec", char_start: null, char_end: null, explicit_path: linkPath },
+        { slug: "to-spec", syntax_kind: "codex_xml", raw_token: null, char_start: null, char_end: null, explicit_path: linkPath },
+        { slug: "xml-only", syntax_kind: "codex_xml", raw_token: null, char_start: null, char_end: null, explicit_path: xmlOnlyPath },
+      ],
+      parts: [],
+    }],
+  };
+
+  normalizeSessionPayload(session);
+  const firstPass = structuredClone(session.turns[0].skill_mentions);
+  assert.deepEqual(firstPass, [
+    {
+      slug: "to-spec",
+      syntax_kind: "codex_link",
+      raw_token: "$to-spec",
+      char_start: prompt.indexOf("$to-spec"),
+      char_end: prompt.indexOf("$to-spec") + "$to-spec".length,
+      explicit_path: linkPath,
+    },
+    {
+      slug: "to-spec",
+      syntax_kind: "dollar",
+      raw_token: "$to-spec",
+      char_start: prompt.lastIndexOf("$to-spec"),
+      char_end: prompt.lastIndexOf("$to-spec") + "$to-spec".length,
+      explicit_path: null,
+    },
+    {
+      slug: "tdd",
+      syntax_kind: "slash",
+      raw_token: "/tdd",
+      char_start: prompt.indexOf("/tdd"),
+      char_end: prompt.indexOf("/tdd") + "/tdd".length,
+      explicit_path: null,
+    },
+    {
+      slug: "xml-only",
+      syntax_kind: "codex_xml",
+      raw_token: null,
+      char_start: null,
+      char_end: null,
+      explicit_path: xmlOnlyPath,
+    },
+  ]);
+
+  normalizeSessionPayload(session);
+  assert.deepEqual(session.turns[0].skill_mentions, firstPass);
+});
+
+test("createPromptSkillExtractorRegistry supports custom pluggable strategies", () => {
+  const customStrategy = {
+    syntaxKind: "custom_hash",
+    scan(maskedText) {
+      const hits = [];
+      for (const match of maskedText.matchAll(/!([a-z][a-z0-9-]+)/g)) {
+        hits.push({
+          slug: match[1].toLowerCase(),
+          syntax_kind: "custom_hash",
+          raw_token: match[0],
+          char_start: match.index,
+          char_end: match.index + match[0].length,
+        });
+      }
+      return hits;
+    },
+  };
+  const registry = createPromptSkillExtractorRegistry([customStrategy]);
+  const turn = { user_text: "触发 !my-flow 完成检查" };
+  const extracted = extractTurnSkillMentions(turn, { registry });
+  assert.equal(extracted.length, 1);
+  assert.deepEqual(extracted[0], {
+    slug: "my-flow",
+    syntax_kind: "custom_hash",
+    raw_token: "!my-flow",
+    char_start: 3,
+    char_end: 11,
+    explicit_path: null,
+  });
+
+  const session = { turns: [turn] };
+  extractSessionSkillMentions(session, { registry });
+  assert.deepEqual(session.turns[0].skill_mentions, extracted);
 });

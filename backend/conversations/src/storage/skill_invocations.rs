@@ -1,0 +1,230 @@
+//! Storage primitives for deterministic Prompt skill invocations (#534 / #535).
+
+use crate::model::id::{parse_canonical_session_id_parts, SessionIdBytes};
+use crate::model::NormalizedSkillMention;
+use asset_core::db::{StoreError, StoreResult};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use sqlx::{Row, Sqlite, SqlitePool};
+
+const INSERT_CHUNK_SIZE: usize = 80;
+
+const ALLOWED_SYNTAX_KINDS: [&str; 6] = [
+    "slash",
+    "dollar",
+    "at_skill",
+    "codex_link",
+    "codex_xml",
+    "legacy_card",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConversationSkillInvocation {
+    pub session_id: String,
+    pub turn_index: i64,
+    pub occurrence_index: i64,
+    pub char_start: Option<i64>,
+    pub char_end: Option<i64>,
+    pub skill_slug: String,
+    pub syntax_kind: String,
+    pub raw_token: String,
+    pub raw_skill_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PreparedSkillInvocation {
+    pub session_id: SessionIdBytes,
+    pub turn_index: i64,
+    pub occurrence_index: i64,
+    pub char_start: Option<i64>,
+    pub char_end: Option<i64>,
+    pub skill_slug: String,
+    pub syntax_kind: String,
+    pub raw_token: String,
+    pub raw_skill_path: Option<String>,
+}
+
+/// Only visible main-session human turns contribute to skill invocation tracking.
+pub(crate) fn is_turn_eligible_for_skill_invocations(
+    session_user_visible: bool,
+    prompt_kind: Option<&str>,
+    turn_kind: Option<&str>,
+) -> bool {
+    if !session_user_visible {
+        return false;
+    }
+    if prompt_kind
+        .map(str::trim)
+        .is_some_and(|v| v.eq_ignore_ascii_case("system"))
+    {
+        return false;
+    }
+    if turn_kind
+        .map(str::trim)
+        .is_some_and(|v| v.eq_ignore_ascii_case("subagent") || v.eq_ignore_ascii_case("agent"))
+    {
+        return false;
+    }
+    true
+}
+
+fn normalize_syntax_kind(raw: &str) -> Option<&'static str> {
+    let lower = raw.trim().to_ascii_lowercase();
+    ALLOWED_SYNTAX_KINDS
+        .iter()
+        .copied()
+        .find(|allowed| *allowed == lower)
+}
+
+pub(crate) fn prepare_turn_skill_invocations(
+    session_id: SessionIdBytes,
+    turn_index: i64,
+    prompt: &str,
+    mentions: &[NormalizedSkillMention],
+) -> Vec<PreparedSkillInvocation> {
+    if mentions.is_empty() {
+        return Vec::new();
+    }
+    let prompt_utf16_len = prompt.encode_utf16().count() as i64;
+    let mut out = Vec::with_capacity(mentions.len());
+    for mention in mentions {
+        let skill_slug = mention.slug.trim().to_ascii_lowercase();
+        if skill_slug.is_empty() {
+            continue;
+        }
+        let Some(syntax_kind) = normalize_syntax_kind(&mention.syntax_kind) else {
+            continue;
+        };
+        let (char_start, char_end) = match (mention.char_start, mention.char_end) {
+            (Some(start), Some(end)) if start >= 0 && start < end && end <= prompt_utf16_len => {
+                (Some(start), Some(end))
+            }
+            _ => (None, None),
+        };
+        let raw_token = mention
+            .raw_token
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string();
+        let raw_skill_path = mention
+            .explicit_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string);
+        let occurrence_index = out.len() as i64;
+        out.push(PreparedSkillInvocation {
+            session_id,
+            turn_index,
+            occurrence_index,
+            char_start,
+            char_end,
+            skill_slug,
+            syntax_kind: syntax_kind.to_string(),
+            raw_token,
+            raw_skill_path,
+        });
+    }
+    out
+}
+
+pub(crate) async fn insert_turn_skill_invocations_tx(
+    conn: &mut sqlx::SqliteConnection,
+    rows: &[PreparedSkillInvocation],
+) -> StoreResult<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    for chunk in rows.chunks(INSERT_CHUNK_SIZE) {
+        let mut builder = sqlx::QueryBuilder::<Sqlite>::new(
+            "INSERT INTO conversation_skill_invocations (\
+                session_id, turn_index, occurrence_index, char_start, char_end, \
+                skill_slug, syntax_kind, raw_token, raw_skill_path\
+             ) ",
+        );
+        builder.push_values(chunk, |mut b, row| {
+            b.push_bind(row.session_id.as_slice())
+                .push_bind(row.turn_index)
+                .push_bind(row.occurrence_index)
+                .push_bind(row.char_start)
+                .push_bind(row.char_end)
+                .push_bind(&row.skill_slug)
+                .push_bind(&row.syntax_kind)
+                .push_bind(&row.raw_token)
+                .push_bind(&row.raw_skill_path);
+        });
+        builder
+            .build()
+            .execute(&mut *conn)
+            .await
+            .map_err(StoreError::external)?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn delete_session_skill_invocations_tx(
+    conn: &mut sqlx::SqliteConnection,
+    session_id: SessionIdBytes,
+) -> StoreResult<()> {
+    sqlx::query("DELETE FROM conversation_skill_invocations WHERE session_id = ?1")
+        .bind(session_id.as_slice())
+        .execute(&mut *conn)
+        .await
+        .map_err(StoreError::external)?;
+    Ok(())
+}
+
+pub(crate) async fn replace_session_skill_invocations_tx(
+    conn: &mut sqlx::SqliteConnection,
+    session_id: SessionIdBytes,
+    rows: &[PreparedSkillInvocation],
+) -> StoreResult<()> {
+    delete_session_skill_invocations_tx(&mut *conn, session_id).await?;
+    insert_turn_skill_invocations_tx(&mut *conn, rows).await?;
+    Ok(())
+}
+
+pub(crate) async fn list_session_skill_invocations_sqlx(
+    pool: &SqlitePool,
+    canonical_session_id: &str,
+) -> StoreResult<Vec<ConversationSkillInvocation>> {
+    let Some((sid_bytes, _)) = parse_canonical_session_id_parts(canonical_session_id) else {
+        return Ok(Vec::new());
+    };
+    let rows = sqlx::query(
+        "SELECT turn_index, occurrence_index, char_start, char_end, \
+                skill_slug, syntax_kind, raw_token, raw_skill_path \
+         FROM conversation_skill_invocations \
+         WHERE session_id = ?1 \
+         ORDER BY turn_index ASC, occurrence_index ASC",
+    )
+    .bind(sid_bytes.as_slice())
+    .fetch_all(pool)
+    .await
+    .map_err(StoreError::external)?;
+
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        out.push(ConversationSkillInvocation {
+            session_id: canonical_session_id.to_string(),
+            turn_index: row.try_get("turn_index").map_err(StoreError::external)?,
+            occurrence_index: row
+                .try_get("occurrence_index")
+                .map_err(StoreError::external)?,
+            char_start: row.try_get("char_start").map_err(StoreError::external)?,
+            char_end: row.try_get("char_end").map_err(StoreError::external)?,
+            skill_slug: row.try_get("skill_slug").map_err(StoreError::external)?,
+            syntax_kind: row.try_get("syntax_kind").map_err(StoreError::external)?,
+            raw_token: row.try_get("raw_token").map_err(StoreError::external)?,
+            raw_skill_path: row
+                .try_get("raw_skill_path")
+                .map_err(StoreError::external)?,
+        });
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+#[path = "skill_invocations_tests.rs"]
+mod tests;

@@ -752,3 +752,59 @@ test("Codex T3 host continuation policy changes version_token and source_fingerp
     sandbox.cleanup();
   }
 });
+
+test("Codex T3 host computes skill_mentions UTF-16 offsets after alignCleanUserMessages rewrites prompt", () => {
+  const sandbox = makeSandbox("codex-t3-skill-offsets-");
+  try {
+    const codexHome = path.join(sandbox.home, ".codex");
+    const nativeId = "0d000000-0000-4000-8000-000000000001";
+    const skillPath = "/Users/test/.codex/skills/session-exporter/SKILL.md";
+    const rawUserText = `[$session-exporter](${skillPath}) 归档会话`;
+    const cleanT3Text = "前置中文 😀 请用 $session-exporter 归档会话。";
+    const rolloutPath = writeRollout(codexHome, nativeId, rawUserText, "归档完成");
+    createNativeStateHome(codexHome, [{ id: nativeId, rolloutPath, title: "Codex T3 Skill" }]);
+
+    const stateRoot = path.join(sandbox.home, ".t3", "userdata");
+    const db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    const tid = "0d100000-0000-4000-8000-000000000001";
+    insertT3Thread(db, { tid, title: "Codex T3 Skill Offsets", payload: { worktreePath: "/tmp/project" } });
+    const ptId = insertProviderThread(db, { tid, nativeId });
+    insertTurn(db, { tid, ptId, nativeSessionId: nativeId, ordinal: 1, runId: `run:thread:${tid}:ordinal:1` });
+    insertMessage(db, {
+      messageId: `turn-item:message:${tid}:1`,
+      tid,
+      text: cleanT3Text,
+      runId: `run:thread:${tid}:ordinal:1`,
+    });
+    db.close();
+
+    const session = readSessions(readSession({}, `t3code:${tid}`, { homeDir: sandbox.home }))
+      .find((entry) => entry.external_id === `t3code:${tid}`);
+    assert.ok(session);
+    assert.equal(session.turns[0].user_text, cleanT3Text);
+    const expectedStart = cleanT3Text.indexOf("$session-exporter");
+    assert.deepEqual(session.turns[0].skill_mentions, [
+      {
+        slug: "session-exporter",
+        syntax_kind: "codex_link",
+        raw_token: "$session-exporter",
+        char_start: expectedStart,
+        char_end: expectedStart + "$session-exporter".length,
+        explicit_path: skillPath,
+      },
+    ]);
+    assert.equal(
+      cleanT3Text.slice(
+        session.turns[0].skill_mentions[0].char_start,
+        session.turns[0].skill_mentions[0].char_end,
+      ),
+      "$session-exporter",
+    );
+    assert.ok(
+      session.turns[0].parts.every((part) => part.content_card?.kind !== "codex.skill"),
+      "Codex adapter must not emit legacy codex.skill cards",
+    );
+  } finally {
+    sandbox.cleanup();
+  }
+});

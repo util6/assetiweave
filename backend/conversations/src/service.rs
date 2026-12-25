@@ -122,6 +122,21 @@ impl AccountConversationBindingPort for ConversationsService {
     }
 }
 
+impl ConversationsService {
+    /// Lists persisted deterministic Prompt skill invocations for a canonical session ID.
+    pub async fn list_session_skill_invocations(
+        &self,
+        session_id: &str,
+    ) -> AppResult<Vec<crate::storage::skill_invocations::ConversationSkillInvocation>> {
+        crate::storage::skill_invocations::list_session_skill_invocations_sqlx(
+            self.kernel.read_pool(),
+            session_id,
+        )
+        .await
+        .map_err(AppError::Store)
+    }
+}
+
 #[cfg(test)]
 #[path = "service_tests.rs"]
 mod tests;

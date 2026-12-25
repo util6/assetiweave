@@ -40,7 +40,7 @@ use crate::adapters::runner::runtime_requirements::{
     adapter_runtime_requirements, runtime_program_from_settings,
     runtime_version_satisfies_constraint, LEGACY_JAVASCRIPT_COMMAND_NODE_VERSION,
 };
-use crate::model::{ConversationPartKind, ConversationPartRole};
+use crate::model::ConversationPartKind;
 use std::collections::BTreeMap;
 
 struct TempFixture {
@@ -2783,7 +2783,7 @@ fn first_party_adapter_manifests_declare_namespaced_card_contracts() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn official_codex_adapter_separates_skill_context_and_projects_aggregated_commands() {
+async fn official_codex_adapter_preserves_inline_skill_mentions_and_projects_aggregated_commands() {
     if !command_available("node").await || !command_available("sqlite3").await {
         return;
     }
@@ -2841,7 +2841,18 @@ async fn official_codex_adapter_separates_skill_context_and_projects_aggregated_
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].turns.len(), 1);
     assert_eq!(sessions[0].turns[0].turn_index, 0);
-    assert_eq!(sessions[0].turns[0].prompt, "Run tests");
+    assert_eq!(sessions[0].turns[0].prompt, "$test-skill Run tests");
+    let skill_mentions = &sessions[0].turns[0].skill_mentions;
+    assert_eq!(skill_mentions.len(), 1);
+    assert_eq!(skill_mentions[0].slug, "test-skill");
+    assert_eq!(skill_mentions[0].syntax_kind, "codex_link");
+    assert_eq!(skill_mentions[0].raw_token.as_deref(), Some("$test-skill"));
+    assert_eq!(skill_mentions[0].char_start, Some(0));
+    assert_eq!(skill_mentions[0].char_end, Some(11));
+    assert_eq!(
+        skill_mentions[0].explicit_path.as_deref(),
+        Some("/tmp/test-skill/SKILL.md")
+    );
     let parts = &sessions[0].turns[0].parts;
     let card_types = parts
         .iter()
@@ -2850,50 +2861,37 @@ async fn official_codex_adapter_separates_skill_context_and_projects_aggregated_
     assert_eq!(
         card_types,
         vec![
-            "skill".to_string(),
             "answer".to_string(),
             "plan".to_string(),
             "command".to_string(),
             "command".to_string(),
-            "skill".to_string(),
         ]
     );
-    assert_eq!(parts[0].role, ConversationPartRole::System);
-    assert_eq!(parts[0].text.as_deref(), Some("/tmp/test-skill/SKILL.md"));
-    assert_eq!(
-        parts[0]
-            .content_card
-            .as_ref()
-            .and_then(|card| card.renderer.as_deref()),
-        Some("path")
-    );
-    assert!(parts[1]
+    assert!(parts[0]
         .text
         .as_deref()
         .is_some_and(|text| text.contains("```sh\ncargo test\n```")));
-    assert_eq!(parts[2].text.as_deref(), Some("*(任务列表已初始化)*"));
+    assert_eq!(parts[1].text.as_deref(), Some("*(任务列表已初始化)*"));
     assert_eq!(
-        parts[2]
+        parts[1]
             .content_card
             .as_ref()
             .and_then(|card| card.renderer.as_deref()),
         Some("markdown")
     );
     assert_eq!(
-        parts[3].command.as_deref(),
+        parts[2].command.as_deref(),
         Some("cargo fmt --check && cargo test")
     );
-    assert!(parts[3]
+    assert!(parts[2]
         .metadata_json
         .as_deref()
         .is_none_or(|metadata| !metadata.contains("shell_execution_projection")));
     assert_eq!(
-        parts[4].command.as_deref(),
+        parts[3].command.as_deref(),
         Some("/tmp/test-skill/SKILL.md")
     );
-    assert_eq!(parts[4].cwd.as_deref(), Some("/tmp"));
-    assert_eq!(parts[5].role, ConversationPartRole::System);
-    assert_eq!(parts[5].text.as_deref(), Some("/tmp/test-skill/SKILL.md"));
+    assert_eq!(parts[3].cwd.as_deref(), Some("/tmp"));
 }
 
 #[cfg(unix)]

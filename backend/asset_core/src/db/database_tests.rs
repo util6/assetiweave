@@ -425,7 +425,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         .expect("collect table names");
 
     // #492 [T09] 收敛为三层存储（热 WITHOUT ROWID + 温/冷 BLOB rowid + part_index + translations），
-    // 新增 B1 会话出生证明表 `conversation_birth_certificates` 后为 24 张。
+    // 新增 B1 会话出生证明表 `conversation_birth_certificates` 及 #535 `conversation_skill_invocations` 后为 25 张。
     let expected_core_tables = [
         "app_extension_catalog_releases",
         "app_extension_versions",
@@ -439,6 +439,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
         "conversation_payload_policy_state",
         "conversation_search_index_state",
         "conversation_sessions",
+        "conversation_skill_invocations",
         "conversation_streams",
         "conversation_sync_cursors",
         "conversation_translations",
@@ -459,7 +460,7 @@ async fn acceptance_spec_104_conversation_domain_table_inventory() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "4 大前缀表清单必须与收敛核心白名单（24 表）完全一致，杜绝任何僵尸表残留"
+        "4 大前缀表清单必须与收敛核心白名单（25 表）完全一致，杜绝任何僵尸表残留"
     );
 
     let market_index_count: i64 = conn
@@ -1451,6 +1452,7 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
         "conversation_payload_policy_state",
         "conversation_search_index_state",
         "conversation_sessions",
+        "conversation_skill_invocations",
         "conversation_streams",
         "conversation_sync_cursors",
         "conversation_translations",
@@ -1470,7 +1472,7 @@ async fn adversarial_challenge_3_zero_zombie_tables_oracle_failure_injection() {
             .iter()
             .map(|s| s.to_string())
             .collect::<Vec<_>>(),
-        "baseline clean database must match exactly 24 core tables"
+        "baseline clean database must match exactly 25 core tables"
     );
 
     // Helper to test oracle rejection

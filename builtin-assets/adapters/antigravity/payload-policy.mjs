@@ -26,3 +26,8 @@ export {
   turnAwaitsUserInput,
   turnHasAnswer,
 } from "./payload-policy/turn-continuation-engine.mjs";
+export {
+  createPromptSkillExtractorRegistry,
+  extractSessionSkillMentions,
+  extractTurnSkillMentions,
+} from "./payload-policy/skill-mentions.mjs";

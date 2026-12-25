@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.12.0",
+      "channel": "stable",
+      "released_at": "2026-12-26T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codex-session-1.12.0-universal.zip",
+      "artifact_size": 447885,
+      "artifact_sha256": "76da5ed8023aa6db1e3b0a65684ea4341c8f95e9910d4debbba4747b951c4048",
+      "changelog_markdown": "## 1.12.0\n\n- Extract deterministic Prompt skill_mentions via shared payload-policy strategy registry after shell stripping and T3 Code alignment, retire legacy codex.skill card splitting, restore clean $slug tokens in prompt text, and forward explicit_path hints (#534, #535).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
+      }
+    },
+    {
       "version": "1.11.1",
       "channel": "stable",
       "released_at": "2026-12-25T00:00:00Z",

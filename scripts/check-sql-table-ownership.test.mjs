@@ -38,8 +38,8 @@ test("real repository registers every schema table and passes DML ownership", ()
     [],
     `unexpected SQL ownership violations:\n${report.violations.map((v) => `[${v.rule}] ${v.message}`).join("\n")}`,
   );
-  assert.equal(report.schemaTables.length, 64, "expected 58 durable tables + 6 transient tables");
-  assert.equal(Object.keys(ownership.tables).length, 64);
+  assert.equal(report.schemaTables.length, 65, "expected 59 durable tables + 6 transient tables");
+  assert.equal(Object.keys(ownership.tables).length, 65);
 
   const transient = report.schemaTables.filter((name) => name.startsWith("_legacy_v1_"));
   assert.equal(transient.length, 6);

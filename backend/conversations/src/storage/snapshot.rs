@@ -17,7 +17,7 @@ use crate::model::resolve_turn_started_at;
 use crate::model::triad::{merge_turn_triad, split_normalized_turn, TriadPart, TurnProcess};
 use crate::model::{
     derive_turn_id, ConversationPart, ConversationRecordKind, ConversationSession,
-    ConversationTurn, NormalizedConversationTurn,
+    ConversationTurn, NormalizedConversationTurn, NormalizedSkillMention,
 };
 use crate::pricing::usage::TurnUsage;
 use asset_core::db::{StoreError, StoreResult};
@@ -59,6 +59,7 @@ impl ConversationRecordKind {
 pub(crate) struct PreparedTurn {
     pub turn: ConversationTurn,
     pub parts: Vec<TriadPart>,
+    pub skill_mentions: Vec<NormalizedSkillMention>,
 }
 
 /// 把被「空 `user_text`」过滤掉的轮次用量并给相邻有效轮。
@@ -132,6 +133,7 @@ pub(crate) fn prepare_session_snapshot(
     session_id: &str,
     adapter_id: &str,
     execution_origin: Option<&str>,
+    session_user_visible: bool,
     session_started_at: Option<&str>,
     session_updated_at: Option<&str>,
     turns: &[NormalizedConversationTurn],
@@ -242,6 +244,17 @@ pub(crate) fn prepare_session_snapshot(
             now,
         );
 
+        let skill_mentions = if matches!(kind, ConversationRecordKind::Session)
+            && crate::storage::skill_invocations::is_turn_eligible_for_skill_invocations(
+                session_user_visible,
+                prompt_kind.as_deref(),
+                turn_kind.as_deref(),
+            ) {
+            turn.skill_mentions.clone()
+        } else {
+            Vec::new()
+        };
+
         prepared.push(PreparedTurn {
             turn: ConversationTurn {
                 id: turn_id,
@@ -265,6 +278,7 @@ pub(crate) fn prepare_session_snapshot(
                 prompt_tag,
             },
             parts: fold_part_attrs_paths(triad.parts),
+            skill_mentions,
         });
     }
     prepared
@@ -440,6 +454,7 @@ pub(crate) fn preserve_qa_and_translations(
             prepared.push(PreparedTurn {
                 turn: existing.turn.clone(),
                 parts: existing.parts.clone(),
+                skill_mentions: Vec::new(),
             });
         }
     }

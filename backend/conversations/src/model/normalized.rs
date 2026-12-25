@@ -24,6 +24,20 @@ pub struct NormalizedConversationSession {
     pub user_visible: Option<bool>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+pub struct NormalizedSkillMention {
+    pub slug: String,
+    pub syntax_kind: String,
+    #[serde(default)]
+    pub raw_token: Option<String>,
+    #[serde(default)]
+    pub char_start: Option<i64>,
+    #[serde(default)]
+    pub char_end: Option<i64>,
+    #[serde(default)]
+    pub explicit_path: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct NormalizedConversationTurn {
     /// 宿主侧的临时轮次源键。
@@ -60,6 +74,9 @@ pub struct NormalizedConversationTurn {
     /// 系统触发的根标签名（如 `"task-notification"`）；仅在 `prompt_kind == "system"` 时附带。
     #[serde(default, deserialize_with = "deserialize_prompt_tag")]
     pub prompt_tag: Option<String>,
+    /// 适配器公共策略层提取的确定性 Prompt Skill 提及（可选，默认空）。
+    #[serde(default)]
+    pub skill_mentions: Vec<NormalizedSkillMention>,
 }
 
 /// 把适配器下发的原始 `prompt_kind` 归一为唯一合法值：大小写不敏感地接受 `"system"`，
