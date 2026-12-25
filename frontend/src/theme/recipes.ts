@@ -45,26 +45,55 @@ export const controlRecipe = cva(
   },
 );
 
+export const BADGE_SIZE_MAX_HEIGHT_PX = {
+  xs: 16,
+  sm: 18,
+  md: 20,
+  auto: 20,
+} as const;
+
+export const BADGE_TONE_COLOR_CONTRACT = {
+  neutralFillAlpha: 0.045,
+  neutralBorderAlpha: 0.34,
+  toneFillAlpha: 0.1,
+  toneBorderAlpha: {
+    primary: 0.22,
+    create: 0.24,
+    update: 0.24,
+    conflict: 0.26,
+    remove: 0.24,
+  },
+  inkMixToneWeight: 0.82,
+  inkMixOnSurfaceWeight: 0.18,
+} as const;
+
 export const badgeRecipe = cva(
-  "inline-flex items-center rounded-full border px-2.5 py-1 text-label-caps uppercase shadow-[inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.16)]",
+  "ui-badge inline-flex shrink-0 items-center justify-center rounded-full border font-medium normal-case tracking-normal",
   {
     variants: {
       tone: {
-        neutral:
-          "border-theme-control-border bg-theme-control text-on-surface-variant",
-        primary: "border-primary/45 bg-primary/10 text-primary",
-        create:
-          "border-status-create/35 bg-status-create/15 text-status-create",
-        update:
-          "border-status-update/35 bg-status-update/15 text-status-update",
-        remove:
-          "border-status-remove/40 bg-status-remove/12 text-status-remove",
-        conflict:
-          "border-status-conflict/35 bg-status-conflict/12 text-status-conflict",
+        neutral: "ui-badge-tone-neutral",
+        primary: "ui-badge-tone-primary",
+        create: "ui-badge-tone-create",
+        update: "ui-badge-tone-update",
+        remove: "ui-badge-tone-remove",
+        conflict: "ui-badge-tone-conflict",
+      },
+      size: {
+        xs: "ui-badge-xs",
+        sm: "ui-badge-sm",
+        md: "ui-badge-md",
+        auto: "ui-badge-auto",
+      },
+      emphasis: {
+        default: "",
+        subtle: "ui-badge-emphasis-subtle",
       },
     },
     defaultVariants: {
       tone: "neutral",
+      size: "xs",
+      emphasis: "default",
     },
   },
 );

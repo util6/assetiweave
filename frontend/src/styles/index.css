@@ -6,6 +6,108 @@
 @tailwind utilities;
 
 @layer components {
+  .ui-badge {
+    gap: 0.25rem;
+    white-space: nowrap;
+    vertical-align: middle;
+    line-height: 1;
+    letter-spacing: 0;
+  }
+
+  .ui-badge > svg {
+    width: 1.05em;
+    height: 1.05em;
+    flex-shrink: 0;
+  }
+
+  .ui-badge-xs {
+    font-size: min(10.5px, max(var(--badge-min-font, 10px), 10px));
+    height: min(16px, max(var(--badge-min-height, 15.5px), 16px));
+    padding-inline: var(--badge-px-xs, 6px);
+  }
+
+  .ui-badge-sm {
+    font-size: min(11px, max(var(--badge-min-font, 10px), 10.5px));
+    height: min(18px, max(var(--badge-min-height, 15.5px), 18px));
+    padding-inline: var(--badge-px-sm, 7px);
+  }
+
+  .ui-badge-md {
+    font-size: min(12px, max(var(--badge-min-font, 10px), 11.5px));
+    height: min(20px, max(var(--badge-min-height, 15.5px), 20px));
+    padding-inline: var(--badge-px-md, 8px);
+  }
+
+  .ui-badge-auto {
+    font-size: min(12px, max(var(--badge-min-font, 10px), 0.78em));
+    height: min(
+      var(--badge-anchor-lh, 20px),
+      20px,
+      max(var(--badge-min-height, 15.5px), 1.52em)
+    );
+    padding-inline: clamp(5px, 0.62em, 9px);
+  }
+
+  .ui-badge-tone-neutral {
+    border-color: rgb(var(--theme-control-border) / 0.34);
+    background-color: rgb(var(--color-on-surface) / 0.045);
+    color: rgb(var(--color-on-surface-variant));
+  }
+
+  .ui-badge-tone-primary {
+    border-color: rgb(var(--color-primary) / 0.22);
+    background-color: rgb(var(--color-primary) / 0.1);
+    color: color-mix(
+      in srgb,
+      rgb(var(--color-primary)) 82%,
+      rgb(var(--color-on-surface))
+    );
+  }
+
+  .ui-badge-tone-create {
+    border-color: rgb(var(--color-status-create) / 0.24);
+    background-color: rgb(var(--color-status-create) / 0.1);
+    color: color-mix(
+      in srgb,
+      rgb(var(--color-status-create)) 82%,
+      rgb(var(--color-on-surface))
+    );
+  }
+
+  .ui-badge-tone-update {
+    border-color: rgb(var(--color-status-update) / 0.24);
+    background-color: rgb(var(--color-status-update) / 0.1);
+    color: color-mix(
+      in srgb,
+      rgb(var(--color-status-update)) 82%,
+      rgb(var(--color-on-surface))
+    );
+  }
+
+  .ui-badge-tone-conflict {
+    border-color: rgb(var(--color-status-conflict) / 0.26);
+    background-color: rgb(var(--color-status-conflict) / 0.1);
+    color: color-mix(
+      in srgb,
+      rgb(var(--color-status-conflict)) 82%,
+      rgb(var(--color-on-surface))
+    );
+  }
+
+  .ui-badge-tone-remove {
+    border-color: rgb(var(--color-status-remove) / 0.24);
+    background-color: rgb(var(--color-status-remove) / 0.1);
+    color: color-mix(
+      in srgb,
+      rgb(var(--color-status-remove)) 82%,
+      rgb(var(--color-on-surface))
+    );
+  }
+
+  .ui-badge-emphasis-subtle {
+    border-color: transparent;
+  }
+
   .ui-rail {
     background:
       linear-gradient(
@@ -1311,6 +1413,14 @@
     --app-toolbar-y: 0.75rem;
   }
 
+  :root {
+    --badge-min-font: 10px;
+    --badge-min-height: 15.5px;
+    --badge-px-xs: 6px;
+    --badge-px-sm: 7px;
+    --badge-px-md: 8px;
+  }
+
   :root[data-window-chrome="windows-frameless"] {
     --app-window-titlebar-height: 2rem;
   }
@@ -1618,6 +1728,9 @@
       var(--app-content-font-family, theme("fontFamily.sans"))
     );
     font-size: var(--conversation-session-browser-font-size, 13px);
+    --badge-anchor-lh: calc(
+      var(--conversation-session-browser-font-size, 13px) * 1.45
+    );
   }
 
   .conversation-readable {
@@ -1628,6 +1741,13 @@
     font-size: var(
       --conversation-content-font-size,
       var(--app-content-font-size, 14px)
+    );
+    --badge-anchor-lh: calc(
+      var(
+          --conversation-content-font-size,
+          var(--app-content-font-size, 14px)
+        ) *
+        1.45
     );
   }
 

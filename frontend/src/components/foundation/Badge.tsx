@@ -10,9 +10,10 @@ export interface BadgeProps
     VariantProps<typeof badgeRecipe> {}
 
 const Badge = React.forwardRef<HTMLSpanElement, BadgeProps>(
-  ({ className, tone, ...props }, ref) => (
+  ({ className, emphasis, size, tone, ...props }, ref) => (
     <span
-      className={cn(badgeRecipe({ tone }), className)}
+      className={cn(badgeRecipe({ emphasis, size, tone }), className)}
+      data-badge-size={size ?? "xs"}
       ref={ref}
       {...props}
     />
