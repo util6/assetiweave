@@ -284,6 +284,7 @@ pub async fn seed_three_tier_turn_sqlx(
                 .or_else(|| parsed_proc.as_ref().and_then(|p| p.prompt_tag.clone())),
         },
         parts: row.parts.clone(),
+        skill_mentions: Vec::new(),
     };
     let three_tier = prepare_three_tier_turn(
         row.kind,

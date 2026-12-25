@@ -1,33 +1,111 @@
+import { extractTurnSkillMentions, maskNonPromptSkillRegions } from "../../payload-policy.mjs";
 import { parseJsonValue, xmlTagValue } from "../lib/json-text.mjs";
-import { compactObject, metadata } from "../lib/protocol.mjs";
-import { contentCardType } from "../lib/text-budget.mjs";
+
+function xmlHintDedupeKey(slug, explicitPath) {
+  return `${slug}\0${explicitPath ?? ""}`;
+}
+
+function deriveSkillSlug(rawName, skillPath) {
+  const trimmedName = String(rawName ?? "").trim().replace(/^\$/, "");
+  if (trimmedName) return trimmedName.toLowerCase();
+  const normalizedPath = normalizeSkillPath(skillPath).replaceAll("\\", "/");
+  const segments = normalizedPath.split("/").filter(Boolean);
+  if (segments.length >= 2 && /^skill\.md$/i.test(segments[segments.length - 1])) {
+    return segments[segments.length - 2].trim().toLowerCase();
+  }
+  return "";
+}
 
 /**
- * 【Skill 依赖解析器】：解析用户提问中的 `<skill>...</skill>` 显式 XML 注入块，
- * 以及 Markdown 软链接格式 `[$name](...SKILL.md)`，提取出所关联的 Skill 路径列表。
+ * 【Skill 依赖解析器】：剥离用户提问中的 `<skill>...</skill>` 显式 XML 注入块并留存路径线索；
+ * 对正文（代码块/行内代码/URL 之外）的 Markdown 软链接 `[$name](...SKILL.md)` 还原为干净 `$name`
+ * 并透传 `explicit_path` 与同轮同 slug 出现序号 `target_occurrence`。
  *
  * @param {string|null} content - 用户输入文本
- * @returns {{ skills: Array<{name: string, path: string}>, text: string, skillOnly: boolean }} 提取出的 Skill 信息与纯文本
+ * @returns {{ skills: Array<{slug: string, syntax_kind: string, raw_token: string|null, explicit_path: string, target_occurrence?: number|null}>, text: string, skillOnly: boolean }}
  */
 export function parseUserMessage(content) {
   const original = String(content ?? "");
   const skills = [];
   const withoutSkillBlocks = original.replace(/<skill>([\s\S]*?)<\/skill>/gi, (_match, body) => {
     const name = xmlTagValue(body, "name");
-    const skillPath = xmlTagValue(body, "path");
-    if (skillPath) skills.push({ name, path: skillPath });
+    const skillPath = normalizeSkillPath(xmlTagValue(body, "path"));
+    const slug = deriveSkillSlug(name, skillPath);
+    if (skillPath && slug) {
+      skills.push({
+        slug,
+        syntax_kind: "codex_xml",
+        raw_token: null,
+        explicit_path: skillPath,
+      });
+    }
     return "";
   });
-  const withoutInlineReferences = withoutSkillBlocks.replace(
+  const masked = maskNonPromptSkillRegions(withoutSkillBlocks);
+  const replacedLinkPositions = [];
+  let outputOffsetDelta = 0;
+  const textWithCleanMentions = withoutSkillBlocks.replace(
     /\[\$([^\]\r\n]+)\]\(([^)\r\n]*SKILL\.md)\)/gi,
-    (_match, name, skillPath) => {
-      skills.push({ name: String(name).trim(), path: normalizeSkillPath(skillPath) });
-      return "";
+    (match, name, skillPath, offset) => {
+      if (masked[offset] !== "[" || masked[offset + 1] !== "$") {
+        return match;
+      }
+      const cleanName = String(name).trim().replace(/^\$/, "");
+      const normalizedPath = normalizeSkillPath(skillPath);
+      const slug = deriveSkillSlug(cleanName, normalizedPath);
+      const replacement = `$${cleanName}`;
+      const newStart = offset + outputOffsetDelta;
+      outputOffsetDelta += replacement.length - match.length;
+      if (normalizedPath && slug) {
+        const hint = {
+          slug,
+          syntax_kind: "codex_link",
+          raw_token: replacement,
+          explicit_path: normalizedPath,
+          target_occurrence: null,
+        };
+        skills.push(hint);
+        replacedLinkPositions.push({ hint, start: newStart });
+      }
+      return replacement;
     },
   );
+  const finalText = textWithCleanMentions.replace(/[ \t]+\n/g, "\n").trim();
+  if (replacedLinkPositions.length > 0) {
+    const leadingTrimmed = textWithCleanMentions.length - textWithCleanMentions.trimStart().length;
+    const inlineHits = extractTurnSkillMentions({ user_text: textWithCleanMentions });
+    const slugOccurrenceByStart = new Map();
+    const slugCounts = new Map();
+    for (const hit of inlineHits) {
+      const occ = slugCounts.get(hit.slug) ?? 0;
+      slugCounts.set(hit.slug, occ + 1);
+      slugOccurrenceByStart.set(`${hit.slug}\0${hit.char_start}`, occ);
+    }
+    for (const { hint, start } of replacedLinkPositions) {
+      // Map `start` accounting for trailing spaces dropped before `\n` (not affecting prefix length in common case).
+      const occ = slugOccurrenceByStart.get(`${hint.slug}\0${start}`);
+      if (Number.isInteger(occ)) {
+        hint.target_occurrence = occ;
+      } else {
+        const shiftedStart = start - leadingTrimmed;
+        if (shiftedStart >= 0) {
+          const finalHits = extractTurnSkillMentions({ user_text: finalText });
+          const counts = new Map();
+          for (const hit of finalHits) {
+            const finalOcc = counts.get(hit.slug) ?? 0;
+            counts.set(hit.slug, finalOcc + 1);
+            if (hit.slug === hint.slug && hit.char_start === shiftedStart) {
+              hint.target_occurrence = finalOcc;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
   return {
-    skills: uniqueSkills(skills),
-    text: withoutInlineReferences.replace(/[ \t]+\n/g, "\n").trim(),
+    skills: uniqueSkillHints(skills),
+    text: finalText,
     skillOnly: skills.length > 0 && !withoutSkillBlocks.trim(),
   };
 }
@@ -44,72 +122,59 @@ export function normalizeSkillPath(value) {
 }
 
 /**
- * 对 Skill 依赖数组按路径进行去重处理
- * @param {Array<{name: string, path: string}>} skills - 原始 Skill 列表
- * @returns {Array<{name: string, path: string}>} 去重后的 Skill 列表
+ * 对 Skill 线索去重：`codex_xml` 按 `(slug, explicit_path)` 去重，`codex_link` 保留同轮出现顺序。
+ * @param {Array<{slug: string, syntax_kind: string, raw_token: string|null, explicit_path: string, target_occurrence?: number|null}>} skills
  */
-export function uniqueSkills(skills) {
-  const seen = new Set();
+export function uniqueSkillHints(skills) {
+  const seenXml = new Set();
   return skills.filter((skill) => {
-    if (!skill.path || seen.has(skill.path)) return false;
-    seen.add(skill.path);
+    if (!skill?.slug || !skill?.explicit_path) return false;
+    if (skill.syntax_kind === "codex_xml") {
+      const key = xmlHintDedupeKey(skill.slug, skill.explicit_path);
+      if (seenXml.has(key)) return false;
+      seenXml.add(key);
+    }
     return true;
   });
 }
 
 /**
- * 将解析出的 Skill 关联节点追加为 Turn 的 `role: "system"` Metadata Part，生成 `codex.skill` 卡片
+ * 将 Codex 早期解析出的 Skill 路径线索暂存到 `turn.skill_mentions`，不再生成独立 `codex.skill` 卡片。
+ * 最终 UTF-16 字符区间由公共 `extractSessionSkillMentions` 在正文对齐完成后统一计算并合并。
  * @param {object} turn - 目标 Turn 节点
- * @param {Array<{name: string, path: string}>} skills - 所依赖的 Skill 列表
+ * @param {Array<{slug: string, syntax_kind: string, raw_token: string|null, explicit_path: string, target_occurrence?: number|null}>} skills
  */
-export function appendSkillParts(turn, skills) {
-  const existingPaths = new Set(
-    turn.parts
-      .filter((part) => contentCardType(part) === "skill")
-      .map((part) => String(part.text ?? "")),
+export function appendSkillHints(turn, skills) {
+  if (!turn || !Array.isArray(skills) || skills.length === 0) return;
+  const existing = Array.isArray(turn.skill_mentions) ? turn.skill_mentions : [];
+  const seenXml = new Set(
+    existing
+      .filter((entry) => entry?.syntax_kind === "codex_xml")
+      .map((entry) => xmlHintDedupeKey(entry.slug, entry.explicit_path)),
   );
+  const next = [...existing];
   for (const skill of skills) {
-    if (!skill.path || existingPaths.has(skill.path)) continue;
-    existingPaths.add(skill.path);
-    turn.parts.push({
-      role: "system",
-      kind: "metadata",
-      text: skill.path,
-      language: null,
-      command: null,
-      cwd: null,
-      status: null,
-      exit_code: null,
-      metadata_json: metadata(
-        { type: "skill", format: "path" },
-        compactObject({ skill_name: skill.name, skill_path: skill.path }),
-      ),
+    if (!skill?.slug || !skill?.explicit_path) continue;
+    if (skill.syntax_kind === "codex_xml") {
+      const key = xmlHintDedupeKey(skill.slug, skill.explicit_path);
+      if (seenXml.has(key)) continue;
+      seenXml.add(key);
+    }
+    next.push({
+      slug: skill.slug,
+      syntax_kind: skill.syntax_kind,
+      raw_token: skill.raw_token ?? null,
+      char_start: null,
+      char_end: null,
+      explicit_path: skill.explicit_path,
+      ...(Number.isInteger(skill.target_occurrence)
+        ? { target_occurrence: skill.target_occurrence }
+        : {}),
     });
   }
-}
-
-/**
- * 当在工具执行或命令行交互中自动检测到 SKILL.md 读取时，向 Turn 追加系统级 Skill Card 标记 Part
- * @param {object} turn - 目标 Turn 节点
- * @param {object} skillDocument - 解析出的 Skill YAML 属性对象
- * @param {string} skillPath - 自动提取到的 SKILL.md 路径
- */
-export function appendDetectedSkill(turn, skillDocument, skillPath) {
-  if (!skillPath) return;
-  turn.parts.push({
-    role: "system",
-    kind: "metadata",
-    text: skillPath,
-    language: null,
-    command: null,
-    cwd: null,
-    status: null,
-    exit_code: null,
-    metadata_json: metadata(
-      { type: "skill", format: "path" },
-      compactObject({ skill_name: skillDocument.name, skill_path: skillPath, detected_from_tool: true }),
-    ),
-  });
+  if (next.length > 0) {
+    turn.skill_mentions = next;
+  }
 }
 
 /**

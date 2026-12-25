@@ -1,6 +1,7 @@
 pub mod conversation_repo;
 pub(crate) mod conversation_subagent_fold;
 pub(crate) mod conversation_turn_identity;
+pub mod skill_invocations;
 pub mod snapshot;
 pub mod snapshot_incremental;
 pub mod stream_id_os;

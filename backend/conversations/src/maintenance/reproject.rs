@@ -270,6 +270,7 @@ fn build_reprojected_prepared_turns(
         prepared.push(PreparedTurn {
             turn: preserved_turn,
             parts: next_parts,
+            skill_mentions: Vec::new(),
         });
     }
 
@@ -444,6 +445,7 @@ pub async fn reproject_conversation_session_sqlx(
         &session.id,
         &session.adapter_id,
         normalized.execution_origin.as_deref(),
+        session.user_visible,
         session.started_at.as_deref(),
         session.updated_at.as_deref(),
         &normalized.turns,

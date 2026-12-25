@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.codex-session",
   "name": "Codex Session Parser",
-  "version": "1.11.1",
+  "version": "1.12.1",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,20 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.12.1",
+      "date": "2026-12-26",
+      "notes": [
+        "修复 Codex 代码块内 skill 链接防改写、codex_link 按出现序号对齐及公共抽取器审查缺陷"
+      ]
+    },
+    {
+      "version": "1.12.0",
+      "date": "2026-12-26",
+      "notes": [
+        "Extract deterministic Prompt skill_mentions via shared payload-policy strategy registry after shell stripping and T3 Code alignment, retire legacy codex.skill card splitting, restore clean $slug tokens in prompt text, and forward explicit_path hints (#534, #535)."
+      ]
+    },
     {
       "version": "1.11.1",
       "date": "2026-12-25",

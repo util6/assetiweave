@@ -226,6 +226,7 @@ impl Accumulator {
                 prompt_tag,
             },
             parts,
+            skill_mentions: Vec::new(),
         }
     }
 }
@@ -399,6 +400,7 @@ impl FoldContext<'_> {
                     prompt_tag,
                 },
                 parts: turn.parts.clone(),
+                skill_mentions: Vec::new(),
             },
         }
     }

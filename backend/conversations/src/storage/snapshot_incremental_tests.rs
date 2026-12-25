@@ -78,6 +78,7 @@ fn make_turn(index: i64, label: &str) -> NormalizedConversationTurn {
         agent_role: None,
         prompt_kind: None,
         prompt_tag: None,
+        skill_mentions: Vec::new(),
         usage: None,
         parts: vec![
             NormalizedConversationPart {

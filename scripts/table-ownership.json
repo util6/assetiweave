@@ -216,6 +216,11 @@
       "allowed_paths_in_asset_core": [],
       "notes": "B1 会话出生证明防污染兜底表，由 backend/conversations/src/sync/birth_certificates.rs 独占写入。"
     },
+    "conversation_skill_invocations": {
+      "owner_crate": "conversations",
+      "allowed_paths_in_asset_core": [],
+      "notes": "Spec #534 / #535 [T01] Prompt Skill 调用事实联系表，由 backend/conversations/src/storage/skill_invocations.rs 独占写入。"
+    },
     "conversation_payload_policy_state": {
       "owner_crate": "conversations",
       "allowed_paths_in_asset_core": [],

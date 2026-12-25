@@ -233,6 +233,7 @@ pub(crate) fn test_session(external_id: &str, fingerprint: &str) -> NormalizedCo
             usage: None,
             prompt_kind: None,
             prompt_tag: None,
+            skill_mentions: Vec::new(),
         }],
         execution_origin: None,
         execution_purpose: None,

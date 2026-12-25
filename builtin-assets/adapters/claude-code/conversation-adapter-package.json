@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.claude-code-session",
   "name": "Claude Code Session Parser",
-  "version": "1.9.1",
+  "version": "1.10.1",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,20 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.10.1",
+      "date": "2026-12-26",
+      "notes": [
+        "同步公共 Prompt Skill 抽取器审查修复（HTML 闭合标签与行内代码反引号配对）"
+      ]
+    },
+    {
+      "version": "1.10.0",
+      "date": "2026-12-26",
+      "notes": [
+        "Extract deterministic Prompt skill_mentions via shared payload-policy strategy registry after shell stripping and T3 Code alignment (#534, #535)."
+      ]
+    },
     {
       "version": "1.9.1",
       "date": "2026-12-25",

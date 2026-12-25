@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.12.1",
+      "channel": "stable",
+      "released_at": "2026-12-26T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.12.1-universal.zip",
+      "artifact_size": 456944,
+      "artifact_sha256": "32d8700e657666fec7b4bc66466e15487705491c52f6e068674525b925a672e8",
+      "changelog_markdown": "## 1.12.1\n\n- 修复公共 Prompt Skill 抽取器 HTML 闭合标签、行内代码反引号配对、codex_link 序号对齐与多 XML 路径保真",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
+      }
+    },
+    {
       "version": "1.11.1",
       "channel": "stable",
       "released_at": "2026-12-25T00:00:00Z",

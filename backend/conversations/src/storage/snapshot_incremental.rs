@@ -112,6 +112,7 @@ pub(crate) fn compute_incremental_turn_diff(
         let p = PreparedTurn {
             turn: snap.turn.clone(),
             parts: snap.parts.clone(),
+            skill_mentions: Vec::new(),
         };
         if let Ok(tt) = prepare_three_tier_turn(kind, session_id, sample, &p, sibling_count) {
             existing_hashes.insert(snap.turn.turn_index, tt.meta.content_hash);

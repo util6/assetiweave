@@ -16,6 +16,7 @@ import {
   writeMetadata,
 } from "./diff-and-meta.mjs";
 import { formatAmbientShellCommand, isSkillFileTarget } from "./shell-ambient.mjs";
+import { extractSessionSkillMentions } from "./skill-mentions.mjs";
 
 const EXACT_READ_TOOLS = new Set([
   "view_file", "read_file", "read_url_content", "list_dir", "list_directory", "read_dir", "read_resource", "fetch_web_page",
@@ -128,6 +129,7 @@ export function normalizeSessionPayload(session) {
     const splitParts = splitFileChangeParts(parts);
     turn.parts = shouldFilterEmpty ? splitParts.filter((part) => !isEmptyResultPayload(part)) : splitParts;
   }
+  extractSessionSkillMentions(session);
   return session;
 }
 

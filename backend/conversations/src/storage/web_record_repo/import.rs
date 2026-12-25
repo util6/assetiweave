@@ -139,6 +139,7 @@ async fn import_web_record_batch_tx(
             &session.id,
             &session.adapter_id,
             None,
+            false,
             session.started_at.as_deref(),
             session.updated_at.as_deref(),
             &normalized.turns,

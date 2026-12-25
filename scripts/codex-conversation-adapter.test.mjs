@@ -47,7 +47,7 @@ test("Codex adapter keeps Skill injection out of the user question and emits one
 
     assert.ok(session);
     assert.equal(session.turns.length, 1);
-    assert.equal(session.turns[0].user_text, "归档 SESSION");
+    assert.equal(session.turns[0].user_text, "$session-exporter 归档 SESSION");
     assert.deepEqual(
       session.turns[0].parts.map((part) => ({
         kind: part.content_card?.kind,
@@ -56,10 +56,19 @@ test("Codex adapter keeps Skill injection out of the user question and emits one
         text: part.text,
       })),
       [
-        { kind: "codex.skill", renderer: "path", role: "system", text: skillPath },
         { kind: "codex.answer", renderer: "markdown", role: "assistant", text: "归档完成。" },
       ],
     );
+    assert.deepEqual(session.turns[0].skill_mentions, [
+      {
+        slug: "session-exporter",
+        syntax_kind: "codex_link",
+        raw_token: "$session-exporter",
+        char_start: 0,
+        char_end: 17,
+        explicit_path: skillPath,
+      },
+    ]);
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
@@ -150,7 +159,6 @@ test("Codex adapter separates a SKILL.md read from the command result", () => {
       })),
       [
         { command: skillPath, kind: "codex.command", renderer: "command", role: "tool", text: null },
-        { command: null, kind: "codex.skill", renderer: "path", role: "system", text: skillPath },
         { command: null, kind: "codex.answer", renderer: "markdown", role: "assistant", text: "已读取 Skill。" },
       ],
     );
@@ -226,14 +234,6 @@ test("Codex adapter recognizes a SKILL.md read from a modern custom exec call", 
           renderer: "command",
           role: "tool",
           text: null,
-        },
-        {
-          command: null,
-          cwd: null,
-          kind: "codex.skill",
-          renderer: "path",
-          role: "system",
-          text: skillPath,
         },
         {
           command: null,
@@ -3209,6 +3209,62 @@ test("Codex preserves mixed provenance human prompts and opens summary turn for 
     assert.equal(session.turns[1].prompt_tag, "subagent_notification");
     assert.equal(session.turns[1].subagent_associated, true);
     assert.ok(session.turns[1].parts.some((p) => /主代理总结子任务结论/.test(p.text ?? "")));
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Codex ignores skill links inside code blocks and attaches codex_link to the matching occurrence", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-skill-review-fixes-"));
+  try {
+    const rolloutPath = path.join(fixtureRoot, "rollout.jsonl");
+    const prompt1 = "看示例代码：\n```md\n[$fake-skill](/repo/skills/fake-skill/SKILL.md)\n```\n普通正文提到 $fake-skill";
+    const prompt2 = "先讨论 $to-spec，再执行 [$to-spec](/repo/skills/to-spec/SKILL.md)";
+    writeFileSync(rolloutPath, [
+      event("2026-09-12T00:00:01Z", "user", prompt1),
+      event("2026-09-12T00:00:02Z", "assistant", "收到示例。"),
+      event("2026-09-12T00:00:03Z", "user", prompt2),
+      event("2026-09-12T00:00:04Z", "assistant", "开始执行。"),
+    ].join("\n"));
+
+    runSqlite(fixtureRoot, [
+      "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT);",
+      `INSERT INTO threads VALUES ('skill-review', '${sqlString(rolloutPath)}', 'Skill review', '2026-09-12T00:00:04Z');`,
+    ].join("\n"));
+
+    const session = readFixtureSession(fixtureRoot);
+    assert.equal(session.turns.length, 2);
+    assert.equal(session.turns[0].user_text, prompt1);
+    assert.deepEqual(session.turns[0].skill_mentions, [
+      {
+        slug: "fake-skill",
+        syntax_kind: "dollar",
+        raw_token: "$fake-skill",
+        char_start: prompt1.lastIndexOf("$fake-skill"),
+        char_end: prompt1.lastIndexOf("$fake-skill") + "$fake-skill".length,
+        explicit_path: null,
+      },
+    ]);
+    const clean2 = "先讨论 $to-spec，再执行 $to-spec";
+    assert.equal(session.turns[1].user_text, clean2);
+    assert.deepEqual(session.turns[1].skill_mentions, [
+      {
+        slug: "to-spec",
+        syntax_kind: "dollar",
+        raw_token: "$to-spec",
+        char_start: clean2.indexOf("$to-spec"),
+        char_end: clean2.indexOf("$to-spec") + "$to-spec".length,
+        explicit_path: null,
+      },
+      {
+        slug: "to-spec",
+        syntax_kind: "codex_link",
+        raw_token: "$to-spec",
+        char_start: clean2.lastIndexOf("$to-spec"),
+        char_end: clean2.lastIndexOf("$to-spec") + "$to-spec".length,
+        explicit_path: "/repo/skills/to-spec/SKILL.md",
+      },
+    ]);
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }

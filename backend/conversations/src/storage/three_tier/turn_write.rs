@@ -58,6 +58,7 @@ pub struct PreparedThreeTierTurn {
     pub doc: Option<(i64, i64, Vec<u8>)>,
     pub part_index_entries: Vec<PartIndexEntry>,
     pub translations: Vec<([u8; 32], String)>,
+    pub(crate) skill_invocations: Vec<crate::storage::skill_invocations::PreparedSkillInvocation>,
 }
 
 /// Extracts all derived `*_part_index` rows (command items, retained parts, and response).
@@ -264,6 +265,17 @@ pub(crate) fn prepare_three_tier_turn(
         .clone()
         .or_else(|| doc_struct.process.as_ref().and_then(|p| p.title.clone()));
 
+    let skill_invocations = if !tables.is_web {
+        crate::storage::skill_invocations::prepare_turn_skill_invocations(
+            session_id,
+            turn.turn_index,
+            &turn.prompt,
+            &prepared.skill_mentions,
+        )
+    } else {
+        Vec::new()
+    };
+
     Ok(PreparedThreeTierTurn {
         meta: ThreeTierTurnMeta {
             session_id,
@@ -288,6 +300,7 @@ pub(crate) fn prepare_three_tier_turn(
         doc,
         part_index_entries,
         translations,
+        skill_invocations,
     })
 }
 
@@ -418,6 +431,13 @@ pub async fn insert_three_tier_turn_tx(
         for (hash, text) in &prepared.translations {
             upsert_translation_sqlx_tx(conn, kind, &m.session_id, hash, text, &now).await?;
         }
+    }
+    if !tables.is_web && !prepared.skill_invocations.is_empty() {
+        crate::storage::skill_invocations::insert_turn_skill_invocations_tx(
+            conn,
+            &prepared.skill_invocations,
+        )
+        .await?;
     }
     Ok(())
 }

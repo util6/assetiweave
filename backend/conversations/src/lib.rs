@@ -178,7 +178,7 @@ pub use model::{
     ConversationSourceKind, ConversationStream, ConversationSyncRun, ConversationSyncStatus,
     ConversationTurn, ConversationTurnDetail, ConversationTurnOutline, InstallSourceKind,
     NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
-    SearchRetrievalMode, SessionSyncFailure, SessionSyncWarning,
+    NormalizedSkillMention, SearchRetrievalMode, SessionSyncFailure, SessionSyncWarning,
 };
 pub use pricing::usage::TurnUsage;
 
@@ -212,6 +212,7 @@ pub use storage::conversation_repo::{
 
 pub use maintenance::migration_hook::ConversationsMigrationHook;
 pub use maintenance::reproject::LegacyReprojectionReport;
+pub use storage::skill_invocations::ConversationSkillInvocation;
 pub use storage::stream_id_os::host_os_usernames;
 pub use storage::three_tier::{
     decode_turn_doc_row, decode_turn_qa_row, load_session_outline_qa_sqlx,
