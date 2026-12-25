@@ -1394,6 +1394,8 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
         "set_model_pricing_catalog_source",
         "reset_model_pricing_catalog_source",
         "list_model_tags",
+        "list_conversation_skill_invocation_overview",
+        "list_conversation_skill_invocation_sessions",
         "upsert_model_tag",
         "delete_model_tag",
         "reorder_model_tags",

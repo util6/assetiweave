@@ -738,6 +738,41 @@ export const manualDocuments = [
     },
   ),
   manual(
+    "conversations.skill-invocations",
+    {
+      title: "Skill 调用使用手册",
+      subtitle: "按受管 Skill 反向溯源可见主会话与具体轮次",
+      overview:
+        "Skill 调用视图聚合了所有可见主会话人类提问轮次中的受管 Skill 提及（同一轮次内重复提及仅计 1 次调用），支持按已调用、未调用与待重映射路径快速筛查并直跳目标交互轮次。",
+      sections: [
+        {
+          heading: "核心功能",
+          items: [
+            "去重统计：按 (session_id, turn_index) 严格去重，排除隐藏/子代理/系统轮次。",
+            "双向跳转：点击命中轮次直接进入会话详情对应 Turn，并支持一键返回 Skill 调用视图。",
+            "组合检索：可在 Session 浏览工具栏将 Skill 筛选与模型标签筛选做 AND 组合过滤。",
+          ],
+        },
+      ],
+    },
+    {
+      title: "Skill Invocations Manual",
+      subtitle: "Trace visible main sessions and turns by tracked Skill",
+      overview:
+        "Skill Invocations aggregates tracked Skill mentions from visible human prompt turns (deduplicated per turn), allowing you to filter invoked, unused, and needs-remapping entries and jump directly to the source turn.",
+      sections: [
+        {
+          heading: "Key Features",
+          items: [
+            "Deduplicated counts: counts distinct (session_id, turn_index) turns, excluding hidden, subagent, and system turns.",
+            "Round-trip navigation: jump straight into any matching turn and return cleanly to your selected Skill.",
+            "Combined filtering: pair Skill filters with Model Tags using AND semantics in the Sessions browser.",
+          ],
+        },
+      ],
+    },
+  ),
+  manual(
     "conversations.usage",
     {
       title: "Token 用量分析使用手册",

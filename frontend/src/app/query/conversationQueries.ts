@@ -9,10 +9,13 @@ import {
   listConversationAdapterPackages,
   listConversationAdapters,
   listConversationSessions,
+  listConversationSkillInvocationOverview,
+  listConversationSkillInvocationSessions,
   listWebRecordSessions,
   type ConversationAdapterPackageCatalogEntry,
   type ConversationSessionListParams,
 } from "../../services/conversations";
+import type { SkillInvocationOverviewFilter } from "../../types/skillInvocations";
 import { listModelTags } from "../../services/usage";
 import type {
   ConversationAdapter,
@@ -32,9 +35,9 @@ import {
  * 模型标签筛选进入缓存键与请求参数前统一去空白、去空、去重并排序，
  * 避免同一组选中标签因顺序或重复产生分裂缓存。
  */
-function normalizeModelTagIds(modelTagIds: readonly string[] = []): string[] {
+function normalizeStringFilterIds(ids: readonly string[] = []): string[] {
   const uniqueIds = new Set<string>();
-  for (const id of modelTagIds) {
+  for (const id of ids) {
     const trimmed = id.trim();
     if (trimmed) uniqueIds.add(trimmed);
   }
@@ -49,6 +52,32 @@ export const conversationKeys = {
   adapterPackages: () =>
     [...conversationKeys.adaptersPrefix(), "packages"] as const,
   modelTags: () => [...conversationKeys.root(), "model-tags"] as const,
+  skillInvocationsPrefix: () =>
+    [...conversationKeys.root(), "skill-invocations"] as const,
+  skillInvocationOverview: (
+    query = "",
+    filter: SkillInvocationOverviewFilter = "all",
+  ) =>
+    [
+      ...conversationKeys.skillInvocationsPrefix(),
+      "overview",
+      query.trim(),
+      filter,
+    ] as const,
+  skillInvocationSessions: (
+    skillId: string | null,
+    rawPathKey: string | null,
+    query = "",
+    includeAmbiguous = true,
+  ) =>
+    [
+      ...conversationKeys.skillInvocationsPrefix(),
+      "sessions",
+      skillId ?? null,
+      rawPathKey ?? null,
+      query.trim(),
+      includeAmbiguous,
+    ] as const,
   sessions: (
     recordKind: ConversationRecordKind,
     search: string,
@@ -56,6 +85,7 @@ export const conversationKeys = {
     pageSize = 100,
     sourceId: string | null = null,
     modelTagIds: readonly string[] = [],
+    skillIds: readonly string[] = [],
   ) =>
     [
       ...conversationKeys.root(),
@@ -65,7 +95,8 @@ export const conversationKeys = {
       page,
       pageSize,
       sourceId ?? null,
-      normalizeModelTagIds(modelTagIds),
+      normalizeStringFilterIds(modelTagIds),
+      normalizeStringFilterIds(skillIds),
     ] as const,
   detailPrefix: () => [...conversationKeys.root(), "detail"] as const,
   detail: (recordKind: ConversationRecordKind, sessionId: string) =>
@@ -86,14 +117,17 @@ export async function loadConversationSessionPage(
   offset = 0,
   sourceId: string | null = null,
   modelTagIds: readonly string[] = [],
+  skillIds: readonly string[] = [],
 ): Promise<ConversationSessionListItem[]> {
-  const normalizedModelTagIds = normalizeModelTagIds(modelTagIds);
+  const normalizedModelTagIds = normalizeStringFilterIds(modelTagIds);
+  const normalizedSkillIds = normalizeStringFilterIds(skillIds);
   return listSessions({
     query,
     ...(sourceId ? { source_id: sourceId } : {}),
     ...(normalizedModelTagIds.length > 0
       ? { model_tag_ids: normalizedModelTagIds }
       : {}),
+    ...(normalizedSkillIds.length > 0 ? { skill_ids: normalizedSkillIds } : {}),
     limit: pageSize,
     offset,
   });
@@ -197,9 +231,11 @@ export function conversationSessionsInfiniteQueryOptions(
   sourceId: string | null = null,
   modelTagIds: readonly string[] = [],
   pageSize = SESSION_PAGE_SIZE,
+  skillIds: readonly string[] = [],
 ) {
   const normalizedSourceId = sourceId?.trim() || null;
-  const normalizedModelTagIds = normalizeModelTagIds(modelTagIds);
+  const normalizedModelTagIds = normalizeStringFilterIds(modelTagIds);
+  const normalizedSkillIds = normalizeStringFilterIds(skillIds);
   return infiniteQueryOptions({
     queryKey: conversationKeys.sessions(
       recordKind,
@@ -208,6 +244,7 @@ export function conversationSessionsInfiniteQueryOptions(
       pageSize,
       normalizedSourceId,
       normalizedModelTagIds,
+      normalizedSkillIds,
     ),
     initialPageParam: 0,
     queryFn: async ({
@@ -222,6 +259,7 @@ export function conversationSessionsInfiniteQueryOptions(
         pageParam,
         normalizedSourceId,
         normalizedModelTagIds,
+        normalizedSkillIds,
       );
     },
     getNextPageParam: (lastPage, allPages) =>
@@ -231,6 +269,56 @@ export function conversationSessionsInfiniteQueryOptions(
     // 搜索/筛选切换时保留上一批结果，避免整页骨架闪烁。
     placeholderData: keepPreviousData,
     gcTime: HEAVY_QUERY_GC_TIME_MS,
+    staleTime: DEFAULT_CONVERSATION_STALE_TIME,
+  });
+}
+
+export function conversationSkillInvocationOverviewQueryOptions(
+  query = "",
+  filter: SkillInvocationOverviewFilter = "all",
+) {
+  return queryOptions({
+    queryKey: conversationKeys.skillInvocationOverview(query, filter),
+    queryFn: () =>
+      listConversationSkillInvocationOverview({
+        query: query.trim() || null,
+        filter,
+      }),
+    networkMode: "always",
+    retry: false,
+    placeholderData: keepPreviousData,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: DEFAULT_CONVERSATION_STALE_TIME,
+  });
+}
+
+export function conversationSkillInvocationSessionsQueryOptions(
+  skillId: string | null,
+  rawPathKey: string | null,
+  query = "",
+  includeAmbiguous = true,
+) {
+  return queryOptions({
+    queryKey: conversationKeys.skillInvocationSessions(
+      skillId,
+      rawPathKey,
+      query,
+      includeAmbiguous,
+    ),
+    queryFn: () =>
+      listConversationSkillInvocationSessions({
+        skill_id: skillId,
+        raw_path_key: rawPathKey,
+        query: query.trim() || null,
+        include_ambiguous: includeAmbiguous,
+        limit: 100,
+        offset: 0,
+      }),
+    enabled: Boolean(skillId || rawPathKey),
+    networkMode: "always",
+    retry: false,
+    placeholderData: keepPreviousData,
+    gcTime: LOCAL_GC_TIME_MS,
     staleTime: DEFAULT_CONVERSATION_STALE_TIME,
   });
 }

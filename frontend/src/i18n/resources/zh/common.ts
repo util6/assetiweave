@@ -172,6 +172,7 @@ export const commonZh = {
   "nav.sub.mcp.configs": "配置投影",
   "nav.sub.prompts.overview": "提示词总览",
   "nav.sub.conversations.sessions": "Session 浏览",
+  "nav.sub.conversations.skillInvocations": "Skill 调用",
   "nav.sub.conversations.webRecords": "网页记录浏览",
   "nav.sub.conversations.usage": "用量统计",
   "nav.sub.memory.recent": "近期",

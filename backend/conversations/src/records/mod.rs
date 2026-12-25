@@ -3,6 +3,7 @@ pub mod export_raw;
 pub mod outline;
 pub mod sessions;
 pub mod skill_attribution;
+pub mod skill_invocations_query;
 pub mod skill_mentions;
 pub mod time_window;
 pub mod turns;

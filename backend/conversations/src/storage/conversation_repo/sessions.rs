@@ -28,6 +28,10 @@ pub struct ConversationSessionListFilter<'a> {
     /// `None` 表示不做标签过滤；`Some(空集合)` 会在 SQL 层命中不到任何会话，
     /// 但正常流程由 Application 层直接短路，不会走到这里。
     pub matching_raw_models_norm: Option<&'a [String]>,
+    /// 规范化受管 Skill slug 集合，用于原生 SQL `EXISTS` 关联 `conversation_skill_invocations`。
+    pub skill_slugs: Option<&'a [String]>,
+    /// 经由 `TrackedSkillCatalogIndex` 归因收窄后的精确匹配会话集合（避免同名异源/禁用路径误命中）。
+    pub skill_match_session_ids: Option<&'a [SessionIdBytes]>,
     pub limit: usize,
     pub offset: usize,
     pub order_asc: bool,
@@ -115,6 +119,9 @@ pub async fn list_conversation_sessions_filtered_sqlx(
     let matching_models_json = filter
         .matching_raw_models_norm
         .map(|models| serde_json::to_string(models).unwrap_or_else(|_| "[]".to_string()));
+    let skill_slugs_json = filter
+        .skill_slugs
+        .map(|slugs| serde_json::to_string(slugs).unwrap_or_else(|_| "[]".to_string()));
     let order_dir = if filter.order_asc { "ASC" } else { "DESC" };
     let limit = i64::try_from(filter.limit).map_err(|_| {
         StoreError::external(format!("invalid conversation limit: {}", filter.limit))
@@ -256,6 +263,30 @@ pub async fn list_conversation_sessions_filtered_sqlx(
                        AND COALESCE(ns.prompt_kind, '') <> 'system'))) ",
         );
     }
+    if let Some(ref slugs_json) = skill_slugs_json {
+        qb.push(
+            "AND EXISTS (SELECT 1 FROM conversation_skill_invocations csi \
+             INNER JOIN conversation_turns st \
+               ON st.session_id = csi.session_id AND st.turn_index = csi.turn_index \
+             WHERE csi.session_id = s.session_id \
+               AND st.prompt_kind IS NULL \
+               AND (st.turn_kind IS NULL OR st.turn_kind NOT IN ('subagent', 'agent')) \
+               AND csi.skill_slug IN (SELECT value FROM json_each(",
+        )
+        .push_bind(slugs_json.as_str())
+        .push("))) ");
+    }
+    if let Some(skill_ids) = filter.skill_match_session_ids {
+        if skill_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        qb.push("AND s.session_id IN (");
+        let mut sep = qb.separated(", ");
+        for sid in skill_ids {
+            sep.push_bind(sid.as_slice());
+        }
+        sep.push_unseparated(") ");
+    }
 
     qb.push(format!(
         "ORDER BY COALESCE(s.updated_at, s.imported_at) {order_dir}, s.title ASC LIMIT "
@@ -312,6 +343,8 @@ pub async fn list_conversation_sessions_sqlx(
             parent_session_id: None,
             body_match_session_ids: None,
             matching_raw_models_norm: None,
+            skill_slugs: None,
+            skill_match_session_ids: None,
             limit,
             offset,
             order_asc: false,

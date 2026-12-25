@@ -32,6 +32,12 @@ describe("memory navigation labels", () => {
       "nav.sub.conversations.sessions",
     ],
     [
+      "skill-invocations",
+      "Skill Invocations",
+      "conversations.skill-invocations",
+      "nav.sub.conversations.skillInvocations",
+    ],
+    [
       "web-records",
       "Web Records",
       "conversations.web-records",

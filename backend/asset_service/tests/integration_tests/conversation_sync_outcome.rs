@@ -264,6 +264,7 @@ async fn history_len(service: &AppService, source_id: &str) -> usize {
             parent_session_id: None,
             order_asc: false,
             model_tag_ids: None,
+            skill_ids: None,
         })
         .await
         .expect("list sessions")

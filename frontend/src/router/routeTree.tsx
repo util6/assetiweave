@@ -39,6 +39,10 @@ const UsageDashboardPage = lazyRouteComponent(
   () => import("../pages/conversations/UsageDashboardPage"),
   "UsageDashboardPage",
 );
+const SkillInvocationsPage = lazyRouteComponent(
+  () => import("../pages/conversations/SkillInvocationsPage"),
+  "SkillInvocationsPage",
+);
 const SkillGroupsPage = lazyRouteComponent(
   () => import("../pages/groups/SkillGroupsPage"),
   "SkillGroupsPage",
@@ -193,9 +197,24 @@ function ConversationsSessionsView() {
         )
       }
       onOpenSettings={onOpenSettings}
+      onOpenSkillInvocations={() =>
+        navigateToWorkspaceRoute({
+          headerTabId: "conversations",
+          subNavId: "skill-invocations",
+        })
+      }
       onReturnToMemory={(subNavId) =>
         navigateToWorkspaceRoute({ headerTabId: "memory", subNavId })
       }
+      onReturnToSkillInvocations={(target) => {
+        useConversationUiStore
+          .getState()
+          .setSelectedSkillInvocationTarget(target);
+        navigateToWorkspaceRoute({
+          headerTabId: "conversations",
+          subNavId: "skill-invocations",
+        });
+      }}
       recordKind="session"
     />
   );
@@ -246,6 +265,36 @@ function ConversationsUsageView() {
           subNavId: "sessions",
         })
       }
+    />
+  );
+}
+
+function ConversationsSkillInvocationsView() {
+  const {
+    navigateToWorkspaceRoute,
+    onManualOpen,
+    setConversationNavigationTarget,
+  } = useWorkspaceContext();
+  return (
+    <SkillInvocationsPage
+      onJumpToTurn={({ origin, sessionId, turnId }) => {
+        setConversationNavigationTarget(() => ({
+          nonce: `${Date.now().toString(36)}-skill`,
+          recordKind: "session",
+          returnOrigin: {
+            kind: "skill-invocations",
+            skillId: origin.skillId ?? null,
+            rawPathKey: origin.rawPathKey ?? null,
+          },
+          sessionId,
+          turnId,
+        }));
+        navigateToWorkspaceRoute({
+          headerTabId: "conversations",
+          subNavId: "sessions",
+        });
+      }}
+      onManualOpen={onManualOpen}
     />
   );
 }
@@ -426,6 +475,13 @@ export const conversationsUsageRoute = createRoute({
   pendingComponent: CardsPending,
 });
 
+export const conversationsSkillInvocationsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/conversations/skill-invocations",
+  component: ConversationsSkillInvocationsView,
+  pendingComponent: ColumnsPending,
+});
+
 export const promptsOverviewRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/prompts/overview",
@@ -547,6 +603,7 @@ export const routeTree = rootRoute.addChildren([
   skillsGroupsRoute,
   skillsMountsRoute,
   conversationsSessionsRoute,
+  conversationsSkillInvocationsRoute,
   conversationsWebRecordsRoute,
   conversationsUsageRoute,
   promptsOverviewRoute,

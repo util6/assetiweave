@@ -5,7 +5,8 @@ use crate::adapters::app_state::AppState;
 use asset_core::contracts::AppResult as RuntimeAppResult;
 use asset_service::conversations::{
     ConversationSessionExportParams, ConversationSessionGetParams, ConversationSessionListParams,
-    ConversationSessionOutlineParams,
+    ConversationSessionOutlineParams, ConversationSkillInvocationOverviewParams,
+    ConversationSkillInvocationSessionsParams,
 };
 
 #[tauri::command]
@@ -93,5 +94,27 @@ pub(crate) async fn replay_conversation_session_projection(
     AppService::from_runtime(&state.runtime)
         .conversations()
         .replay_conversation_session_projection(&session_id)
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn list_conversation_skill_invocation_overview(
+    state: State<'_, AppState>,
+    params: ConversationSkillInvocationOverviewParams,
+) -> RuntimeAppResult<asset_service::conversations::ConversationSkillInvocationOverview> {
+    AppService::from_runtime(&state.runtime)
+        .conversations()
+        .list_conversation_skill_invocation_overview(params)
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn list_conversation_skill_invocation_sessions(
+    state: State<'_, AppState>,
+    params: ConversationSkillInvocationSessionsParams,
+) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationSkillInvocationSessionHit>> {
+    AppService::from_runtime(&state.runtime)
+        .conversations()
+        .list_conversation_skill_invocation_sessions(params)
         .await
 }

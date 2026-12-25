@@ -60,6 +60,9 @@ mod conversation_path_normalization;
 #[path = "integration_tests/conversation_skill_invocations.rs"]
 mod conversation_skill_invocations;
 
+#[path = "integration_tests/conversation_skill_invocations_query.rs"]
+mod conversation_skill_invocations_query;
+
 #[path = "integration_tests/conversation_skill_resolution.rs"]
 mod conversation_skill_resolution;
 

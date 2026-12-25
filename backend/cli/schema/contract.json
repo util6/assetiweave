@@ -10460,6 +10460,20 @@
               "type": "string"
             },
             "default": null
+          },
+          "skill_ids": {
+            "description": "Optional tracked Skill ID filter",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "default": null,
+            "aliases": [
+              "skillIds"
+            ]
           }
         },
         "type": "object",
@@ -10839,6 +10853,17 @@
           },
           "model_tag_ids": {
             "description": "多选模型标签过滤（OR 语义）；为空或缺省表示不过滤。",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "default": null
+          },
+          "skill_ids": {
+            "description": "多选受管 Skill ID 过滤（OR 语义，与模型标签之间为 AND 语义）；为空或缺省表示不过滤。",
             "type": [
               "array",
               "null"
@@ -11496,6 +11521,17 @@
               "type": "string"
             },
             "default": null
+          },
+          "skill_ids": {
+            "description": "多选受管 Skill ID 过滤（OR 语义，与模型标签之间为 AND 语义）；为空或缺省表示不过滤。",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "default": null
           }
         },
         "type": "object",
@@ -11835,6 +11871,17 @@
           },
           "model_tag_ids": {
             "description": "多选模型标签过滤（OR 语义）；为空或缺省表示不过滤。",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "default": null
+          },
+          "skill_ids": {
+            "description": "多选受管 Skill ID 过滤（OR 语义，与模型标签之间为 AND 语义）；为空或缺省表示不过滤。",
             "type": [
               "array",
               "null"

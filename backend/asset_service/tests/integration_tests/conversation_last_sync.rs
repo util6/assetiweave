@@ -273,6 +273,7 @@ fn session_list_params(source_id: &str) -> ConversationSessionListParams {
         parent_session_id: None,
         order_asc: false,
         model_tag_ids: None,
+        skill_ids: None,
     }
 }
 

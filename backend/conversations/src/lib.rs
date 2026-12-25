@@ -74,7 +74,8 @@ pub use params::{
     ConversationScriptInstallParams, ConversationSearchParams, ConversationSearchResult,
     ConversationSearchTaskResultGetParams, ConversationSearchTaskSummary,
     ConversationSessionExportParams, ConversationSessionGetParams, ConversationSessionListParams,
-    ConversationSessionOutlineParams, ConversationSyncMode, ConversationSyncParams,
+    ConversationSessionOutlineParams, ConversationSkillInvocationOverviewParams,
+    ConversationSkillInvocationSessionsParams, ConversationSyncMode, ConversationSyncParams,
     ConversationTurnGetParams, ConversationTurnListParams,
 };
 pub use pricing::conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx;
@@ -85,6 +86,11 @@ pub use pricing::usage_dto::{
     RawModelBindingEntryDto, SessionModelTagSummaryDto, UsageDailyTrendBucketDto,
     UsageDashboardDto, UsageDashboardFilter, UsageDateBreakdownDto, UsageHeroOverviewDto,
     UsageModelBreakdownDto, UsageProjectBreakdownDto, UsageSourceBreakdownDto,
+};
+pub use records::skill_invocations_query::{
+    ConversationSkillInvocationOverview, ConversationSkillInvocationSessionHit,
+    ConversationSkillInvocationSummary, ConversationSkillInvocationTurnHit,
+    ConversationSkillNeedsRemappingItem,
 };
 pub use records::{resolve_time_window_bounds, resolve_unified_time};
 pub use runtime::ConversationsRuntime;

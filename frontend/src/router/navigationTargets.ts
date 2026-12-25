@@ -6,7 +6,13 @@ export interface ConversationNavigationTarget {
   turnId?: string;
   recordKind: "session" | "web";
   sessionId: string;
-  returnOrigin?: { kind: "memory"; subNavId: MemoryOriginSubNavId };
+  returnOrigin?:
+    | { kind: "memory"; subNavId: MemoryOriginSubNavId }
+    | {
+        kind: "skill-invocations";
+        skillId?: string | null;
+        rawPathKey?: string | null;
+      };
 }
 
 let conversationNavigationSequence = 0;

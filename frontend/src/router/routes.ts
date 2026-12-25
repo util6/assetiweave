@@ -3,6 +3,7 @@ import type { HeaderTabItem, NavigationModel, SubNavItem } from "./types";
 export type AppRouteId =
   | "catalog"
   | "conversations"
+  | "conversations-skill-invocations"
   | "conversations-usage"
   | "prompts-overview"
   | "web-records"
@@ -95,6 +96,15 @@ const canonicalM2nSubNavItems: Record<string, SubNavItem[]> = {
       label: "团队协作",
       labels: { zh: "团队协作", en: "Team Chat" },
       routeKey: "ai-capabilities.team",
+      enabled: true,
+    },
+  ],
+  conversations: [
+    {
+      id: "skill-invocations",
+      label: "Skill Invocations",
+      labels: { zh: "Skill 调用", en: "Skill Invocations" },
+      routeKey: "conversations.skill-invocations",
       enabled: true,
     },
   ],

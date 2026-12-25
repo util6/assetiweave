@@ -7,6 +7,7 @@ const routeKeyToPath: Record<string, string> = {
   "skills.groups": "/skills/groups",
   "skills.mounts": "/skills/mounts",
   "conversations.sessions": "/conversations/sessions",
+  "conversations.skill-invocations": "/conversations/skill-invocations",
   "conversations.web-records": "/conversations/web-records",
   "conversations.usage": "/conversations/usage",
   "prompts.overview": "/prompts/overview",

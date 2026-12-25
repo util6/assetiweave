@@ -9,7 +9,6 @@ import {
 } from "react";
 import {
   AppWindow,
-  ArrowDownWideNarrow,
   ArrowLeft,
   ChevronRight,
   Layers3,
@@ -23,8 +22,6 @@ import {
   DataToolbar,
   DebouncedToolbarSearch,
   ToolbarActionButton,
-  ToolbarSingleSelectDropdown,
-  ToolbarSortDirectionButton,
   ToolbarTextButton,
 } from "../../components/common/DataToolbar";
 import { PageMetrics } from "../../components/common/PageMetrics";
@@ -78,7 +75,7 @@ import type { ConversationReturnOrigin } from "../../store/ui/conversationUiStor
 import type { MemoryOriginSubNavId } from "../../store/ui/conversationUiStore";
 import { SessionShortIdChip } from "../../components/conversations/SessionShortIdChip";
 import { ModelTagBadgeGroup } from "../../components/conversations/ModelTagBadge";
-import { ModelTagFilterDropdown } from "../../components/conversations/ModelTagFilterDropdown";
+import { ConversationBrowserFilterControls } from "../../components/conversations/ConversationBrowserFilterControls";
 import { SessionTurnSidebarTagFilter } from "../../components/conversations/SessionTurnSidebarTagFilter";
 import { ConversationImportDialog } from "../../components/conversations/ConversationImportDialog";
 import { ConversationExportDialog } from "../../components/conversations/ConversationExportDialog";
@@ -117,7 +114,6 @@ import {
   conversationSessionsInfiniteQueryOptions,
   flattenConversationSessionPages,
   isWebRecordAdapter,
-  modelTagsQueryOptions,
 } from "../../app/query/conversationQueries";
 import { accountKeys } from "../../app/query/accountQueries";
 import { useWebAccountWorkspace } from "../../hooks/conversations/useWebAccountWorkspace";
@@ -209,8 +205,10 @@ export function ConversationsPage({
   onManualOpen,
   onNavigationTargetConsumed,
   onOpenSettings,
+  onOpenSkillInvocations,
   onReady,
   onReturnToMemory,
+  onReturnToSkillInvocations,
   recordKind = "session",
 }: {
   activeSubNavId?: string;
@@ -219,8 +217,13 @@ export function ConversationsPage({
   onManualOpen: () => void;
   onNavigationTargetConsumed?: (nonce: string) => void;
   onOpenSettings: (panel?: SettingsPanelId) => void;
+  onOpenSkillInvocations?: () => void;
   onReady?: () => void;
   onReturnToMemory?: (subNavId: MemoryOriginSubNavId) => void;
+  onReturnToSkillInvocations?: (target: {
+    skillId?: string | null;
+    rawPathKey?: string | null;
+  }) => void;
   recordKind?: "session" | "web";
 }) {
   const { t } = useI18n();
@@ -231,6 +234,7 @@ export function ConversationsPage({
     activeSearchTarget,
     appSettings,
     clearModelTagFilters,
+    clearSkillFilters,
     clearSessionDetail: clearConversationSelection,
     closeSession,
     contentQuery,
@@ -254,6 +258,7 @@ export function ConversationsPage({
     outputRoot,
     popReturnOrigin,
     pruneModelTagFilters,
+    pruneSkillFilters,
     query,
     reconcileAppSelection,
     reconcileProjectSelection,
@@ -267,6 +272,7 @@ export function ConversationsPage({
     selectTurn,
     selectedAppId,
     selectedModelTagIds,
+    selectedSkillIds,
     selectedProjectKey,
     selectedTurnId,
     selectedTurnIds,
@@ -299,6 +305,7 @@ export function ConversationsPage({
     toggleContentSearchCardKind,
     toggleContentSearchSemanticRole,
     toggleModelTagFilter,
+    toggleSkillFilter,
     toggleTurnSelection,
     updateContentVisibility,
   } = useConversationsController({ recordKind: currentRecordKind });
@@ -329,17 +336,10 @@ export function ConversationsPage({
       query,
       webRecordMode ? selectedWebSourceId : null,
       selectedModelTagIds,
+      undefined,
+      webRecordMode ? [] : selectedSkillIds,
     ),
   );
-  const modelTagsQuery = useQuery(modelTagsQueryOptions());
-  const availableModelTags = useMemo(
-    () => modelTagsQuery.data ?? [],
-    [modelTagsQuery.data],
-  );
-  useEffect(() => {
-    if (!modelTagsQuery.data) return;
-    pruneModelTagFilters(modelTagsQuery.data.map((tag) => tag.id));
-  }, [modelTagsQuery.data, pruneModelTagFilters]);
   const sessionDetailQuery = useQuery({
     ...conversationSessionDetailQueryOptions(
       currentRecordKind,
@@ -831,13 +831,19 @@ export function ConversationsPage({
         session.id.startsWith(navigationTarget.sessionId),
     );
     if (!targetSession) {
-      // 深链目标可能被模型标签筛选拦截：先清空筛选等待无过滤目录刷新，再决定是否报错。
       if (selectedModelTagIds.length > 0) {
         clearModelTagFilters();
         return;
       }
-      notify.error(t("conversation.navigation.sessionMissing"));
-      consumeNavigationTarget(navigationTarget.nonce);
+      if (selectedSkillIds.length > 0) {
+        clearSkillFilters();
+        return;
+      }
+      // 目标会话可能不在首屏分页内：直接按 ID 独立打开并保留跨页返回栈。
+      startedNavigationNonceRef.current = navigationTarget.nonce;
+      openDetachedSession(navigationTarget.sessionId, {
+        returnOrigin: navigationTarget.returnOrigin ?? { kind: "browser" },
+      });
       return;
     }
 
@@ -865,11 +871,14 @@ export function ConversationsPage({
     );
   }, [
     clearModelTagFilters,
+    clearSkillFilters,
     consumeNavigationTarget,
     currentRecordKind,
     navigationTarget,
     openConversationTarget,
+    openDetachedSession,
     selectedModelTagIds,
+    selectedSkillIds,
     sessionCatalogReady,
     sessions,
     t,
@@ -1239,6 +1248,7 @@ export function ConversationsPage({
     effectiveContentSearchDialogOpen,
     handleReturnToParentSession,
     onReturnToMemory,
+    onReturnToSkillInvocations,
     popReturnOrigin,
     returnStack,
     sessionView,
@@ -1451,51 +1461,24 @@ export function ConversationsPage({
               searchingQuery={globalSearch?.activeTask?.query}
               shortcut="⌘K"
             />
-            <ToolbarSingleSelectDropdown
-              ariaLabel={t("conversation.toolbar.sessionSort")}
-              icon={<ArrowDownWideNarrow size={15} />}
-              onChange={setSessionSortBy}
-              options={[
-                {
-                  label: t("conversation.toolbar.sort.updated"),
-                  value: "updated",
-                },
-                {
-                  label: t("conversation.toolbar.sort.started"),
-                  value: "started",
-                },
-                { label: t("toolbar.sort.name"), value: "title" },
-                {
-                  label: t("conversation.toolbar.sort.turnCount"),
-                  value: "turn-count",
-                },
-              ]}
-              value={sessionSortBy}
+            <ConversationBrowserFilterControls
+              clearModelTagFilters={clearModelTagFilters}
+              clearSkillFilters={clearSkillFilters}
+              onManageModelTags={() => onOpenSettings("models.tags")}
+              onOpenSkillInvocations={onOpenSkillInvocations}
+              pruneModelTagFilters={pruneModelTagFilters}
+              pruneSkillFilters={pruneSkillFilters}
+              selectedModelTagIds={selectedModelTagIds}
+              selectedSkillIds={selectedSkillIds}
+              sessionSortBy={sessionSortBy}
+              sessionSortDirection={sessionSortDirection}
+              setSessionSortBy={setSessionSortBy}
+              setSessionSortDirection={setSessionSortDirection}
+              showSkillFilter={!webRecordMode}
+              t={t}
+              toggleModelTagFilter={toggleModelTagFilter}
+              toggleSkillFilter={toggleSkillFilter}
             />
-            <ToolbarSortDirectionButton
-              direction={sessionSortDirection}
-              label={t("toolbar.sort.direction.label")}
-              onClick={() =>
-                setSessionSortDirection(
-                  sessionSortDirection === "desc" ? "asc" : "desc",
-                )
-              }
-              title={t(
-                sessionSortDirection === "desc"
-                  ? "toolbar.sort.direction.descTitle"
-                  : "toolbar.sort.direction.ascTitle",
-              )}
-            />
-            {availableModelTags.length > 0 ? (
-              <ModelTagFilterDropdown
-                onClear={clearModelTagFilters}
-                onManageModelTags={() => onOpenSettings("models.tags")}
-                onToggleTag={toggleModelTagFilter}
-                selectedTagIds={selectedModelTagIds}
-                t={t}
-                tags={availableModelTags}
-              />
-            ) : null}
           </>
         }
         sticky

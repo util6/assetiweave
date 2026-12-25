@@ -237,6 +237,8 @@ pub(crate) fn command_handler(
         cancel_conversation_data_maintenance,
         rollback_conversation_data,
         list_conversation_sessions,
+        list_conversation_skill_invocation_overview,
+        list_conversation_skill_invocation_sessions,
         get_conversation_session,
         get_conversation_session_outline,
         export_conversation_session,
