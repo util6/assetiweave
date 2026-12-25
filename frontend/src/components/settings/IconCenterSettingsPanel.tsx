@@ -461,10 +461,9 @@ export function IconCenterSettingsPanel() {
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <TruncatedText className="text-body-sm font-semibold text-on-surface">
+                        <TruncatedText className="text-[13.5px] font-semibold leading-[18px] text-on-surface">
                           {entry.displayName}
                         </TruncatedText>
-                        <Badge tone="neutral">{entry.brandKey}</Badge>
                         <Badge tone={sourceMeta.tone}>{sourceMeta.label}</Badge>
                       </div>
                       {entry.aliases.length > 0 ? (

@@ -46,7 +46,9 @@ export function AccountGridCard({
         <TruncatedText className="max-w-48">
           {row.accountIdentifier ?? "未登记账号标识"}
         </TruncatedText>
-        <Badge tone="neutral">{authMethodLabel(row.authMethod)}</Badge>
+        <Badge emphasis="subtle" tone="neutral">
+          {authMethodLabel(row.authMethod)}
+        </Badge>
       </div>
 
       <AccountConnectivityNote row={row} />

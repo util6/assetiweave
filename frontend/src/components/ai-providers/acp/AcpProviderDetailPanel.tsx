@@ -137,15 +137,16 @@ export function AcpProviderDetailPanel({
               <TruncatedText className="text-body-md font-semibold text-on-surface">
                 {row.name}
               </TruncatedText>
-              <Badge tone="neutral">{row.id}</Badge>
-              <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
+              <Badge size="sm" tone={statusBadge.tone}>
+                {statusBadge.label}
+              </Badge>
               {ledger ? (
-                <Badge tone="neutral">
+                <Badge size="sm" tone="neutral">
                   {engineOriginLabel(ledger.source, ledger.form)}
                 </Badge>
               ) : null}
               {entry && !managedInstall ? (
-                <Badge tone={row.installed ? "create" : "neutral"}>
+                <Badge size="sm" tone={row.installed ? "create" : "neutral"}>
                   {row.installed ? "已探测到系统环境" : "未探测到二进制"}
                 </Badge>
               ) : null}

@@ -216,10 +216,12 @@ describe("IconCenterSettingsPanel", () => {
     const clineRow = screen
       .getByText("Cline")
       .closest("[data-brand-key='cline']") as HTMLElement;
+    expect(within(clineRow).queryByText("cline")).toBeNull();
     fireEvent.click(within(clineRow).getByRole("button", { name: "编辑" }));
 
     // Dangerous SVG shows validation alert and keeps modal open.
     const svgField = await screen.findByLabelText("自定义 SVG 代码");
+    expect(within(screen.getByRole("dialog")).queryByText("cline")).toBeNull();
     fireEvent.change(svgField, {
       target: {
         value: '<svg viewBox="0 0 24 24"><script>alert(1)</script></svg>',

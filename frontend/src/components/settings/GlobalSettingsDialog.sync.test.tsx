@@ -318,6 +318,7 @@ describe("GlobalSettingsDialog", () => {
     ).toBeNull();
     for (const shortcut of fallbackAppShortcuts) {
       expect(screen.getByText(shortcut.profileName)).toBeTruthy();
+      expect(screen.queryByText(shortcut.appKind)).toBeNull();
     }
   });
 

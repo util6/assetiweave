@@ -7,7 +7,6 @@ import {
 import { normalizeBrandKey } from "../../store/brandIcons/brandIconStore";
 import type { BrandIconEntry } from "../../types/brandIcons";
 import { AppBrandBadge } from "../apps/AppBrandBadge";
-import { Badge } from "../foundation/Badge";
 import { DialogFrame } from "../foundation/DialogFrame";
 import { Panel } from "../foundation/Panel";
 import { Button } from "../ui/button";
@@ -181,7 +180,6 @@ export function IconCenterOverrideModal({
                 <span className="text-body-sm font-semibold text-on-surface">
                   实时预览（品牌色 / 主题色）
                 </span>
-                {entry ? <Badge tone="neutral">{entry.brandKey}</Badge> : null}
               </div>
               <p className="mt-1 text-caption text-on-surface-variant">
                 支持 `currentColor` 着色、多图元 `stroke` 与浮点

@@ -2519,12 +2519,6 @@ function SortableShortcutEditRow({
           >
             {shortcut.profileName}
           </TruncatedText>
-          <TruncatedText
-            as="p"
-            className="font-mono text-code-md uppercase text-outline"
-          >
-            {shortcut.appKind}
-          </TruncatedText>
         </div>
       </div>
 

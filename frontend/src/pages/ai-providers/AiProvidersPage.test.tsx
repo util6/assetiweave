@@ -274,12 +274,19 @@ describe("AiProvidersPage (#532)", () => {
     );
     expect(onNavigateSubNav).toHaveBeenCalledWith("accounts");
 
-    // 切换至全部市场可见未安装的官方注册表条目。
+    // 切换至全部市场可见未安装的官方注册表条目，详情头不再重复渲染 ID 徽章。
     fireEvent.click(screen.getByRole("button", { name: "全部市场" }));
     expect(await screen.findByText("Gemini CLI")).toBeTruthy();
     fireEvent.click(screen.getByText("Gemini CLI"));
     expect(screen.queryByText("协议能力")).toBeNull();
+    expect(screen.queryByText("gemini")).toBeNull();
     expect(screen.getByRole("button", { name: /安装（npx）/ })).toBeTruthy();
+
+    // 搜索框仍可按机器 ID 命中条目。
+    const searchInput = screen.getByLabelText("搜索 ACP 引擎或市场条目");
+    fireEvent.change(searchInput, { target: { value: "gemini" } });
+    expect(screen.getAllByText("Gemini CLI").length).toBeGreaterThan(0);
+    fireEvent.change(searchInput, { target: { value: "" } });
 
     // 切换至自定义命令筛选可见手动登记条目。
     fireEvent.click(screen.getByRole("button", { name: "自定义命令" }));

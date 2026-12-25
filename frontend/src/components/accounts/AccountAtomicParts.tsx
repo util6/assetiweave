@@ -1,4 +1,4 @@
-import { AlertCircle, Cpu, Info, Sparkles } from "lucide-react";
+import { AlertCircle, ChevronRight, Cpu, Info, Sparkles } from "lucide-react";
 
 import { AppBrandBadge } from "../apps/AppBrandBadge";
 import { Badge } from "../foundation/Badge";
@@ -41,13 +41,34 @@ export function AccountIdentityHeader({
         displayName={row.displayName}
         iconClassName={size === "sm" ? "size-4" : "size-5"}
       />
-      <div className="flex min-w-0 flex-col gap-1">
-        <TruncatedText className="text-body-sm font-semibold text-on-surface">
-          {row.displayName}
-        </TruncatedText>
-        <span className="flex min-w-0 flex-wrap items-center gap-1">
-          <AccountIdentityBadges row={row} />
-        </span>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <TruncatedText
+            className={
+              size === "sm"
+                ? "text-[13px] font-semibold leading-[18px] text-on-surface"
+                : "text-[13.5px] font-semibold leading-[18px] text-on-surface"
+            }
+          >
+            {row.displayName}
+          </TruncatedText>
+          <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
+            <AccountIdentityBadges row={row} />
+          </span>
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-1 text-caption text-outline">
+          {row.planLabel ? (
+            <>
+              <span>{row.planLabel}</span>
+              <span aria-hidden>·</span>
+            </>
+          ) : null}
+          <span>
+            {row.isNativeSlot
+              ? "本机槽位"
+              : storageLayoutLabel(row.storageLayout)}
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -121,19 +142,13 @@ export function AccountConnectivityNote({
   );
 }
 
-/** 连通态 / 缓存模型 /「默认账号」/「本机槽位」/ 自由文本 `planLabel` 徽章簇。 */
+/** 连通态 / 缓存模型 /「默认账号」核心状态徽章簇。 */
 export function AccountIdentityBadges({ row }: { row: AccountRow }) {
   return (
     <>
       <AccountConnectivityBadge row={row} />
       {row.modelsRetained ? <Badge tone="update">缓存模型</Badge> : null}
       {row.isDefaultForDriver ? <Badge tone="create">默认账号</Badge> : null}
-      {row.planLabel ? <Badge tone="neutral">{row.planLabel}</Badge> : null}
-      {row.isNativeSlot ? (
-        <Badge tone="primary">本机槽位</Badge>
-      ) : (
-        <Badge tone="neutral">{storageLayoutLabel(row.storageLayout)}</Badge>
-      )}
     </>
   );
 }
@@ -157,7 +172,7 @@ export function AccountDefaultModelPill({
   return (
     <Button
       aria-label={`当前默认模型 ${row.displayName}`}
-      className="h-8 max-w-full rounded-full border border-theme-control-border/70 bg-theme-control/60 px-2.5 text-label-caps font-normal"
+      className="h-7 max-w-full rounded-xl border border-theme-control-border/60 bg-theme-control/75 px-2.5 text-caption font-medium text-on-surface"
       onClick={onOpen}
       size="sm"
       type="button"
@@ -167,6 +182,10 @@ export function AccountDefaultModelPill({
       <TruncatedText className="min-w-0">
         {model ? `默认模型 ${model}` : "跟随运行时默认模型"}
       </TruncatedText>
+      <ChevronRight
+        aria-hidden
+        className="ml-0.5 size-3.5 shrink-0 opacity-55"
+      />
     </Button>
   );
 }

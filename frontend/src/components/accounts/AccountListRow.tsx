@@ -48,7 +48,9 @@ export function AccountListRow({
         <TruncatedText className="max-w-40">
           {row.accountIdentifier ?? "未登记账号标识"}
         </TruncatedText>
-        <Badge tone="neutral">{authMethodLabel(row.authMethod)}</Badge>
+        <Badge emphasis="subtle" tone="neutral">
+          {authMethodLabel(row.authMethod)}
+        </Badge>
       </div>
 
       <AccountDefaultModelPill onOpen={onOpenModels} row={row} />
