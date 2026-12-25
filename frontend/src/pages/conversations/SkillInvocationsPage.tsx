@@ -63,6 +63,7 @@ export function SkillInvocationsPage({
   const [filter, setFilter] = useState<SkillInvocationOverviewFilter>("all");
   const [remapModal, setRemapModal] = useState<{
     rawPath: string | null;
+    rawPathKey: string | null;
     skillSlug: string | null;
   } | null>(null);
   const remappingsQuery = useQuery(skillLocalPathRemappingsQueryOptions());
@@ -110,11 +111,16 @@ export function SkillInvocationsPage({
   }, [filter, remappings, selectedTarget, skills]);
 
   useEffect(() => {
-    if (!resolvedSelection) return;
+    if (!resolvedSelection) {
+      if (filter === "needs_remapping" && selectedTarget?.rawPathKey) {
+        setSelectedTarget(null);
+      }
+      return;
+    }
     if (selectionKey(resolvedSelection) !== selectionKey(selectedTarget)) {
       setSelectedTarget(resolvedSelection);
     }
-  }, [resolvedSelection, selectedTarget, setSelectedTarget]);
+  }, [filter, resolvedSelection, selectedTarget, setSelectedTarget]);
 
   useEffect(() => {
     const skillId = resolvedSelection?.skillId;
@@ -180,9 +186,12 @@ export function SkillInvocationsPage({
             <div className="flex items-center gap-2">
               {savedRemappingsCount > 0 ? (
                 <Button
-                  className="h-9 rounded-xl"
                   onClick={() =>
-                    setRemapModal({ rawPath: null, skillSlug: null })
+                    setRemapModal({
+                      rawPath: null,
+                      rawPathKey: null,
+                      skillSlug: null,
+                    })
                   }
                   size="sm"
                   type="button"
@@ -424,10 +433,10 @@ export function SkillInvocationsPage({
                       {t("conversation.skillPill.needsRemappingBadge")}
                     </Badge>
                     <Button
-                      className="h-8 rounded-xl"
                       onClick={() =>
                         setRemapModal({
                           rawPath: activeRemapping.raw_skill_path,
+                          rawPathKey: activeRemapping.raw_path_key,
                           skillSlug: activeRemapping.skill_slug,
                         })
                       }
@@ -567,12 +576,15 @@ export function SkillInvocationsPage({
           </RenderSafeScrollSurface>
         </section>
       </div>
-      <SkillPathRemapDialog
-        onClose={() => setRemapModal(null)}
-        open={remapModal !== null}
-        rawPath={remapModal?.rawPath ?? null}
-        skillSlug={remapModal?.skillSlug ?? null}
-      />
+      {remapModal ? (
+        <SkillPathRemapDialog
+          onClose={() => setRemapModal(null)}
+          open
+          rawPath={remapModal.rawPath}
+          rawPathKey={remapModal.rawPathKey}
+          skillSlug={remapModal.skillSlug}
+        />
+      ) : null}
     </WorkspacePageShell>
   );
 }

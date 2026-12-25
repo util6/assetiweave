@@ -217,15 +217,10 @@ pub fn resolve_real_path_lossy(raw_path: &str) -> ResolvedLocalPath {
     }
 }
 
-/// Canonicalizes a raw local Skill path string into the single remapping lookup key
-/// shared by `skills` writes/deletes and `conversations` attribution/aggregation.
+/// Normalizes a raw local path string into a canonical remapping lookup key
+/// without touching the filesystem (never calls `canonicalize`).
 pub fn normalize_remapping_key(raw_path: &str) -> String {
-    let path_info = resolve_real_path_lossy(raw_path);
-    if path_info.normalized_key.is_empty() {
-        raw_path.trim().to_ascii_lowercase()
-    } else {
-        path_info.normalized_key
-    }
+    normalize_skill_path_key(raw_path)
 }
 
 #[cfg(test)]

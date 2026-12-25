@@ -767,11 +767,12 @@ export const conversationsZh = {
   "conversation.skillRemap.emptySkills": "没有匹配的受管 Skill。",
   "conversation.skillRemap.save": "保存映射",
   "conversation.skillRemap.clear": "清除映射",
-  "conversation.skillRemap.cancel": "取消",
   "conversation.skillRemap.savedToast": "已保存本机 Skill 路径映射",
   "conversation.skillRemap.clearedToast": "已清除本机 Skill 路径映射",
+  "conversation.skillRemap.notFoundToast": "未找到匹配的已保存映射",
   "conversation.skillRemap.errorToast": "更新路径映射失败：{{message}}",
   "conversation.skillRemap.manageAction": "已保存映射 ({{count}})",
   "conversation.skillRemap.existingTitle": "已保存的本机路径映射",
+  "conversation.skillRemap.emptySaved": "当前没有已保存的本机路径映射。",
   "conversation.skillRemap.removeRow": "移除",
 } as const;

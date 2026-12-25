@@ -808,11 +808,12 @@ export const conversationsEn = {
   "conversation.skillRemap.emptySkills": "No matching tracked skills found.",
   "conversation.skillRemap.save": "Save mapping",
   "conversation.skillRemap.clear": "Clear mapping",
-  "conversation.skillRemap.cancel": "Cancel",
   "conversation.skillRemap.savedToast": "Local Skill path mapping saved",
   "conversation.skillRemap.clearedToast": "Local Skill path mapping cleared",
+  "conversation.skillRemap.notFoundToast": "No saved mapping matched that path",
   "conversation.skillRemap.errorToast": "Failed to update mapping: {{message}}",
   "conversation.skillRemap.manageAction": "Saved mappings ({{count}})",
   "conversation.skillRemap.existingTitle": "Saved local path mappings",
+  "conversation.skillRemap.emptySaved": "No saved local path mappings.",
   "conversation.skillRemap.removeRow": "Remove",
 } as const;

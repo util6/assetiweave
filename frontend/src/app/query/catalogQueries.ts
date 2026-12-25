@@ -33,7 +33,7 @@ export const catalogKeys = {
   skillSources: () => [...catalogKeys.root(), "skillSources"] as const,
   skillAssets: () => [...catalogKeys.root(), "skillAssets"] as const,
   skillLocalPathRemappings: () =>
-    [...catalogKeys.root(), "skill-local-path-remappings"] as const,
+    [...catalogKeys.root(), "skillLocalPathRemappings"] as const,
 };
 
 export function assetsQueryOptions(kind?: AssetKind) {

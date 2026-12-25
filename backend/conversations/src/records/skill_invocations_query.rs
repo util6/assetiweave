@@ -526,7 +526,7 @@ impl ConversationsService {
             .as_deref()
             .map(str::trim)
             .filter(|v| !v.is_empty())
-            .map(asset_core::host::symlink_path::normalize_skill_path_key);
+            .map(normalize_remapping_key);
         if wanted_skill_id.is_none() && wanted_raw_path_key.is_none() {
             return Ok(Vec::new());
         }

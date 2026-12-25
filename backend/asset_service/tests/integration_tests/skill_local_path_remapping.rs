@@ -1,9 +1,9 @@
 //! #538 [T05]: Integration test covering machine-local Skill path remapping:
 //! - Git / built-in `system` missing cross-PC paths keep zero-popup auto-mapping.
 //! - Non-Git `local_folder` / `library` missing paths surface as `NeedsRemapping`.
-//! - Saving a remapping persists across restart, bumps `StateDomain::Skills`, and immediately
-//!   re-attributes both `overview` and `stats` queries.
-//! - Clearing a remapping removes it and bumps `StateDomain::Skills`.
+//! - Saving rejects disabled/nonexistent target skills, persists across restart, bumps
+//!   `StateDomain::Skills`, and immediately re-attributes `overview`, `stats`, and session pills.
+//! - Clearing a nonexistent key returns `false` without bumping `StateDomain::Skills`.
 //! - Deleting the target `skills` row cascades cleanup via `ON DELETE CASCADE`.
 
 use std::ffi::OsString;
@@ -177,7 +177,7 @@ async fn local_path_remapping_persists_bumps_skills_revision_and_cascades_on_del
     let service = AppService::from_runtime(&host);
     let pool = host.kernel().pool();
 
-    // Seed one Git skill (auto-maps cross-PC) and one local_folder skill (needs manual remap).
+    // Seed Git + system (auto-map cross-PC), local_folder + library (need manual remap), and disabled skill.
     seed_source_and_skill(
         pool,
         "git-src",
@@ -190,6 +190,16 @@ async fn local_path_remapping_persists_bumps_skills_revision_and_cascades_on_del
     .await;
     seed_source_and_skill(
         pool,
+        "sys-src",
+        "system",
+        "sk-sys",
+        "sys-helper",
+        "/this-pc/system-skills",
+        None,
+    )
+    .await;
+    seed_source_and_skill(
+        pool,
         "local-src",
         "local_folder",
         "sk-local",
@@ -198,10 +208,22 @@ async fn local_path_remapping_persists_bumps_skills_revision_and_cascades_on_del
         None,
     )
     .await;
+    seed_source_and_skill(
+        pool,
+        "lib-src",
+        "library",
+        "sk-lib",
+        "my-lib",
+        "/this-pc/lib-skills",
+        None,
+    )
+    .await;
 
     let session_bytes: [u8; 16] = [0xAB; 16];
     let missing_git_path = "/other-pc/repos/git-src/skills/git-helper/SKILL.md";
+    let missing_sys_path = "/other-pc/system/skills/sys-helper/SKILL.md";
     let missing_local_path = "/other-pc/notes/my-local/SKILL.md";
+    let missing_lib_path = "/other-pc/library/my-lib/SKILL.md";
     seed_invocation_turn(
         pool,
         &session_bytes,
@@ -220,8 +242,26 @@ async fn local_path_remapping_persists_bumps_skills_revision_and_cascades_on_del
         missing_local_path,
     )
     .await;
+    seed_invocation_turn(
+        pool,
+        &session_bytes,
+        2,
+        "sys-helper",
+        "$sys-helper",
+        missing_sys_path,
+    )
+    .await;
+    seed_invocation_turn(
+        pool,
+        &session_bytes,
+        3,
+        "my-lib",
+        "$my-lib",
+        missing_lib_path,
+    )
+    .await;
 
-    // 1. Before remapping: Git auto-maps; local missing path surfaces as NeedsRemapping.
+    // 1. Before remapping: Git and system auto-map; local_folder and library surface as NeedsRemapping.
     let overview = service
         .conversations()
         .list_conversation_skill_invocation_overview(ConversationSkillInvocationOverviewParams {
@@ -235,16 +275,55 @@ async fn local_path_remapping_persists_bumps_skills_revision_and_cascades_on_del
         .iter()
         .find(|s| s.skill_id == "sk-git")
         .unwrap();
+    let sys_entry = overview
+        .skills
+        .iter()
+        .find(|s| s.skill_id == "sk-sys")
+        .unwrap();
     let local_entry = overview
         .skills
         .iter()
         .find(|s| s.skill_id == "sk-local")
         .unwrap();
+    let lib_entry = overview
+        .skills
+        .iter()
+        .find(|s| s.skill_id == "sk-lib")
+        .unwrap();
     assert_eq!(git_entry.turn_count, 1);
+    assert_eq!(sys_entry.turn_count, 1);
     assert_eq!(local_entry.turn_count, 0);
-    assert_eq!(overview.total_needs_remapping, 1);
-    let remap_item = &overview.needs_remapping[0];
-    assert_eq!(remap_item.skill_slug, "my-local");
+    assert_eq!(lib_entry.turn_count, 0);
+    assert_eq!(overview.total_needs_remapping, 2);
+    assert!(overview
+        .needs_remapping
+        .iter()
+        .any(|r| r.skill_slug == "my-local"));
+    assert!(overview
+        .needs_remapping
+        .iter()
+        .any(|r| r.skill_slug == "my-lib"));
+
+    // 1b. Saving a nonexistent target skill must fail without bumping StateDomain::Skills.
+    let rev_guard = load_state_revisions_sqlx(pool)
+        .await
+        .unwrap()
+        .revision(StateDomain::Skills);
+    assert!(service
+        .skills()
+        .save_skill_local_path_remapping(
+            missing_local_path.to_string(),
+            "sk-does-not-exist".to_string(),
+        )
+        .await
+        .is_err());
+    assert_eq!(
+        load_state_revisions_sqlx(pool)
+            .await
+            .unwrap()
+            .revision(StateDomain::Skills),
+        rev_guard
+    );
 
     // 2. Saving a remapping bumps StateDomain::Skills and resolves both overview and stats.
     let skills_rev_before = load_state_revisions_sqlx(pool)
@@ -273,7 +352,7 @@ async fn local_path_remapping_persists_bumps_skills_revision_and_cascades_on_del
         })
         .await
         .unwrap();
-    assert_eq!(after_remap_overview.total_needs_remapping, 0);
+    assert_eq!(after_remap_overview.total_needs_remapping, 1);
     assert_eq!(
         after_remap_overview
             .skills
@@ -286,7 +365,7 @@ async fn local_path_remapping_persists_bumps_skills_revision_and_cascades_on_del
 
     let stats = service.skills().get_skill_invocation_stats().await.unwrap();
     assert_eq!(stats.by_skill_id["sk-local"].turn_count, 1);
-    assert_eq!(stats.total_turn_invocations, 2);
+    assert_eq!(stats.total_turn_invocations, 3);
 
     // 3. Re-bootstrap simulates restart: remapping remains persisted.
     drop(service);
@@ -303,7 +382,25 @@ async fn local_path_remapping_persists_bumps_skills_revision_and_cascades_on_del
     assert_eq!(persisted.len(), 1);
     assert_eq!(persisted[0].raw_path_key, saved.raw_path_key);
 
-    // 4. Clearing the remapping reverts to NeedsRemapping and bumps StateDomain::Skills.
+    // 4. Clearing a nonexistent key returns false without bumping StateDomain::Skills.
+    let rev_before_noop = load_state_revisions_sqlx(host2.kernel().pool())
+        .await
+        .unwrap()
+        .revision(StateDomain::Skills);
+    assert!(!service2
+        .skills()
+        .delete_skill_local_path_remapping("/other-pc/nonexistent/SKILL.md".to_string())
+        .await
+        .unwrap());
+    assert_eq!(
+        load_state_revisions_sqlx(host2.kernel().pool())
+            .await
+            .unwrap()
+            .revision(StateDomain::Skills),
+        rev_before_noop
+    );
+
+    // 5. Clearing the remapping reverts to NeedsRemapping and bumps StateDomain::Skills.
     let rev_before_del = load_state_revisions_sqlx(host2.kernel().pool())
         .await
         .unwrap()

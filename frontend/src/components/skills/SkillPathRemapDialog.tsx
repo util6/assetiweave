@@ -6,7 +6,7 @@ import {
   skillLocalPathRemappingsQueryOptions,
   sourcesQueryOptions,
 } from "../../app/query/catalogQueries";
-import { STATE_DOMAIN_PREFIXES } from "../../app/query/stateDomains";
+import { invalidateStateDomain } from "../../app/query/stateDomains";
 import { useI18n } from "../../i18n/I18nProvider";
 import {
   deleteSkillLocalPathRemapping,
@@ -20,40 +20,38 @@ import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
-export async function invalidateSkillsStateDomain(
-  queryClient: ReturnType<typeof useQueryClient>,
-): Promise<void> {
-  const target = STATE_DOMAIN_PREFIXES.skills();
-  await Promise.all(
-    target.prefixes.map((queryKey) =>
-      queryClient.invalidateQueries({ queryKey: [...queryKey] }),
-    ),
-  );
+function normalizeLocalKeyForComparison(raw: string): string {
+  const unwrapped = raw.trim().replace(/^<|>$/g, "").trim();
+  const unified = unwrapped.replace(/\\/g, "/");
+  const isUnc = unified.startsWith("//");
+  const isAbs = unified.startsWith("/");
+  const segments = unified
+    .split("/")
+    .filter((segment) => segment.length > 0 && segment !== ".")
+    .map((segment) => segment.toLowerCase());
+  const joined = segments.join("/");
+  if (isUnc) return `//${joined}`;
+  if (isAbs) return `/${joined}`;
+  return joined;
 }
 
-function normalizeRemapKeyForMatch(raw: string): string {
-  return raw
-    .trim()
-    .replace(/^<|>$/g, "")
-    .replace(/\\/g, "/")
-    .replace(/\/+/g, "/")
-    .replace(/\/$/, "")
-    .toLowerCase();
+function stripSkillEntrySuffix(key: string): string {
+  return key.endsWith("/skill.md") ? key.slice(0, -"/skill.md".length) : key;
 }
 
 export function SkillPathRemapDialog({
   currentSkillId = null,
   onClose,
-  onUpdated,
   open,
   rawPath,
+  rawPathKey = null,
   skillSlug,
 }: {
   currentSkillId?: string | null;
   onClose: () => void;
-  onUpdated?: () => void;
   open: boolean;
   rawPath: string | null;
+  rawPathKey?: string | null;
   skillSlug?: string | null;
 }) {
   const { t } = useI18n();
@@ -83,36 +81,40 @@ export function SkillPathRemapDialog({
   );
 
   const trackedSkills = useMemo(() => {
+    if (!sourcesQuery.isSuccess) return [];
     const assets = assetsQuery.data ?? [];
     return assets.filter((asset) => {
       if (asset.kind !== "skill") return false;
       const source = sourceById.get(asset.source_id);
-      return source ? source.enabled : true;
+      return Boolean(source?.enabled);
     });
-  }, [assetsQuery.data, sourceById]);
+  }, [assetsQuery.data, sourceById, sourcesQuery.isSuccess]);
 
   const existingMapping = useMemo(() => {
-    if (!rawPath) return null;
-    const rawKeys = new Set([
-      normalizeRemapKeyForMatch(rawPath),
-      normalizeRemapKeyForMatch(abbreviateHomePath(rawPath)),
-    ]);
+    const candidateRaw = rawPathKey || rawPath;
+    if (!candidateRaw) return null;
+    const normalized = normalizeLocalKeyForComparison(candidateRaw);
+    const dirKey = stripSkillEntrySuffix(normalized);
     return (
-      (remappingsQuery.data ?? []).find(
-        (entry) =>
-          rawKeys.has(normalizeRemapKeyForMatch(entry.raw_path_key)) ||
-          rawKeys.has(
-            normalizeRemapKeyForMatch(abbreviateHomePath(entry.raw_path_key)),
-          ),
-      ) ?? null
+      (remappingsQuery.data ?? []).find((entry) => {
+        const entryKey = normalizeLocalKeyForComparison(entry.raw_path_key);
+        const entryDir = stripSkillEntrySuffix(entryKey);
+        return (
+          entryKey === normalized ||
+          (dirKey.length > 0 && (entryKey === dirKey || entryDir === dirKey))
+        );
+      }) ?? null
     );
-  }, [rawPath, remappingsQuery.data]);
+  }, [rawPath, rawPathKey, remappingsQuery.data]);
 
   useEffect(() => {
     if (!open) return;
     setSearch("");
-    setSelectedSkillId(existingMapping?.target_skill_id ?? currentSkillId ?? null);
-  }, [currentSkillId, existingMapping?.target_skill_id, open, rawPath]);
+    setSelectedSkillId(currentSkillId ?? null);
+  }, [currentSkillId, open, rawPath, rawPathKey]);
+
+  const effectiveSelectedSkillId =
+    selectedSkillId ?? existingMapping?.target_skill_id ?? null;
 
   const filteredSkills = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -126,38 +128,27 @@ export function SkillPathRemapDialog({
       : trackedSkills;
     const slugLower = skillSlug?.trim().toLowerCase() ?? "";
     return [...list].sort((a, b) => {
-      const aMatch = slugLower && (a.slug ?? a.name).toLowerCase() === slugLower ? 0 : 1;
-      const bMatch = slugLower && (b.slug ?? b.name).toLowerCase() === slugLower ? 0 : 1;
+      const aMatch =
+        slugLower && (a.slug ?? a.name).toLowerCase() === slugLower ? 0 : 1;
+      const bMatch =
+        slugLower && (b.slug ?? b.name).toLowerCase() === slugLower ? 0 : 1;
       return aMatch - bMatch || a.name.localeCompare(b.name);
     });
   }, [search, skillSlug, sourceById, trackedSkills]);
 
-  async function handleSave() {
-    if (!rawPath || !selectedSkillId || busy) return;
-    setBusy(true);
-    try {
-      await saveSkillLocalPathRemapping(rawPath, selectedSkillId);
-      await invalidateSkillsStateDomain(queryClient);
-      notify.success(t("conversation.skillRemap.savedToast"));
-      onUpdated?.();
-      onClose();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      notify.error(t("conversation.skillRemap.errorToast", { message }));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleClear(pathToClear: string) {
+  async function runRemapAction(
+    action: () => Promise<string | null>,
+    closeOnSuccess: boolean,
+  ) {
     if (busy) return;
     setBusy(true);
     try {
-      await deleteSkillLocalPathRemapping(pathToClear);
-      await invalidateSkillsStateDomain(queryClient);
-      notify.success(t("conversation.skillRemap.clearedToast"));
-      onUpdated?.();
-      if (rawPath) {
+      const toastMessage = await action();
+      await invalidateStateDomain(queryClient, "skills");
+      if (toastMessage) {
+        notify.success(toastMessage);
+      }
+      if (closeOnSuccess) {
         onClose();
       }
     } catch (error) {
@@ -168,22 +159,42 @@ export function SkillPathRemapDialog({
     }
   }
 
+  function handleSave() {
+    const saveTarget = rawPathKey || rawPath;
+    if (!saveTarget || !effectiveSelectedSkillId) return;
+    void runRemapAction(async () => {
+      await saveSkillLocalPathRemapping(saveTarget, effectiveSelectedSkillId);
+      return t("conversation.skillRemap.savedToast");
+    }, true);
+  }
+
+  function handleClear(keyToClear: string) {
+    void runRemapAction(async () => {
+      const removed = await deleteSkillLocalPathRemapping(keyToClear);
+      if (!removed) {
+        notify.warning(t("conversation.skillRemap.notFoundToast"));
+        return null;
+      }
+      return t("conversation.skillRemap.clearedToast");
+    }, Boolean(rawPath || rawPathKey));
+  }
+
   if (!open) return null;
 
-  const isManageMode = !rawPath;
+  const isManageMode = !rawPath && !rawPathKey;
 
   return (
     <DialogFrame
       busy={busy}
+      closeLabel={t("common.close")}
       description={t("conversation.skillRemap.description")}
       footer={
         <div className="flex w-full items-center justify-between gap-2">
           <div>
-            {rawPath && existingMapping ? (
+            {!isManageMode && existingMapping ? (
               <Button
-                className="h-10 rounded-xl"
                 disabled={busy}
-                onClick={() => void handleClear(rawPath)}
+                onClick={() => handleClear(existingMapping.raw_path_key)}
                 type="button"
                 variant="outline"
               >
@@ -194,19 +205,17 @@ export function SkillPathRemapDialog({
           </div>
           <div className="flex items-center gap-2">
             <Button
-              className="h-10 rounded-xl"
               disabled={busy}
               onClick={onClose}
               type="button"
               variant="outline"
             >
-              {t("conversation.skillRemap.cancel")}
+              {t("common.cancel")}
             </Button>
             {!isManageMode ? (
               <Button
-                className="h-10 rounded-xl"
-                disabled={busy || !selectedSkillId}
-                onClick={() => void handleSave()}
+                disabled={busy || !effectiveSelectedSkillId}
+                onClick={handleSave}
                 type="button"
                 variant="default"
               >
@@ -229,7 +238,7 @@ export function SkillPathRemapDialog({
         <div className="flex max-h-[360px] flex-col gap-2 overflow-y-auto pr-1">
           {(remappingsQuery.data ?? []).length === 0 ? (
             <div className="rounded-2xl border border-theme-card-border bg-theme-control/45 p-6 text-center text-body-sm text-on-surface-variant">
-              {t("conversation.skillInvocations.emptyRemapping")}
+              {t("conversation.skillRemap.emptySaved")}
             </div>
           ) : (
             (remappingsQuery.data ?? []).map((entry) => {
@@ -244,7 +253,9 @@ export function SkillPathRemapDialog({
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <Badge tone="primary">{target?.name ?? entry.target_skill_id}</Badge>
+                      <Badge tone="primary">
+                        {target?.name ?? entry.target_skill_id}
+                      </Badge>
                     </div>
                     <div className="mt-1 font-mono text-caption text-on-surface-variant">
                       <TruncatedText>
@@ -253,9 +264,9 @@ export function SkillPathRemapDialog({
                     </div>
                   </div>
                   <Button
-                    className="h-9 shrink-0 rounded-xl"
+                    className="shrink-0"
                     disabled={busy}
-                    onClick={() => void handleClear(entry.raw_path_key)}
+                    onClick={() => handleClear(entry.raw_path_key)}
                     size="sm"
                     type="button"
                     variant="outline"
@@ -270,13 +281,15 @@ export function SkillPathRemapDialog({
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="rounded-2xl border border-status-conflict/35 bg-status-conflict/8 px-3.5 py-2.5">
+          <div className="rounded-2xl border border-status-conflict/35 bg-status-conflict/10 px-3.5 py-2.5">
             <div className="flex items-center gap-2 text-caption font-medium text-status-conflict">
               <span>{t("conversation.skillRemap.rawPathLabel")}</span>
               {skillSlug ? <Badge tone="conflict">{skillSlug}</Badge> : null}
             </div>
             <div className="mt-1 font-mono text-body-sm text-on-surface">
-              <TruncatedText>{abbreviateHomePath(rawPath)}</TruncatedText>
+              <TruncatedText>
+                {abbreviateHomePath(rawPath ?? rawPathKey ?? "")}
+              </TruncatedText>
             </div>
           </div>
 
@@ -293,8 +306,9 @@ export function SkillPathRemapDialog({
               </div>
             ) : (
               filteredSkills.map((skill) => {
-                const selected = selectedSkillId === skill.id;
-                const sourceName = sourceById.get(skill.source_id)?.name ?? skill.source_id;
+                const selected = effectiveSelectedSkillId === skill.id;
+                const sourceName =
+                  sourceById.get(skill.source_id)?.name ?? skill.source_id;
                 return (
                   <Button
                     className={`h-auto w-full flex-col items-stretch justify-start gap-1 rounded-2xl border px-3 py-2 text-left shadow-none ${
@@ -318,7 +332,9 @@ export function SkillPathRemapDialog({
                     <div className="flex items-center gap-1.5 font-mono text-caption text-on-surface-variant">
                       <FolderGit2 className="size-3 shrink-0" />
                       <TruncatedText>
-                        {abbreviateHomePath(skill.display_path ?? skill.relative_path)}
+                        {abbreviateHomePath(
+                          skill.display_path ?? skill.relative_path,
+                        )}
                       </TruncatedText>
                     </div>
                   </Button>

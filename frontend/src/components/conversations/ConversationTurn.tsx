@@ -626,13 +626,15 @@ export const ConversationTurn = memo(function ConversationTurn({
           />
         )}
       </div>
-      <SkillPathRemapDialog
-        currentSkillId={remapMention?.skill_id ?? null}
-        onClose={() => setRemapMention(null)}
-        open={remapMention !== null}
-        rawPath={remapMention?.raw_skill_path ?? null}
-        skillSlug={remapMention?.skill_slug ?? null}
-      />
+      {remapMention?.raw_skill_path ? (
+        <SkillPathRemapDialog
+          currentSkillId={remapMention.skill_id ?? null}
+          onClose={() => setRemapMention(null)}
+          open
+          rawPath={remapMention.raw_skill_path}
+          skillSlug={remapMention.skill_slug ?? null}
+        />
+      ) : null}
     </section>
   );
 });
