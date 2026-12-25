@@ -309,3 +309,28 @@ async fn detail_hydration_builds_a_trimmed_deduplicated_dictionary() {
     );
     assert!(!detail.resolved_model_tags.contains_key("claude-opus-4-6"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dated_base_tag_display_and_filter_stay_consistent() {
+    let pool = create_test_pool().await;
+    save_model_tags_sqlx(&pool, &[tag("tag_dated", "日期模型")])
+        .await
+        .expect("save catalog");
+    upsert_local_model_tag_ids_sqlx(&pool, "custom-rebind-20260501", &["tag_dated".to_string()])
+        .await
+        .expect("tag dated base");
+    seed_turn(&pool, "session-dated", 0, "custom-rebind", None).await;
+
+    let mut items = vec![list_item(&canonical_id("session-dated"))];
+    hydrate_session_list_model_tags(&pool, ConversationRecordKind::Session, &mut items)
+        .await
+        .expect("hydrate list");
+    assert_eq!(items[0].model_tags.len(), 1);
+    assert_eq!(items[0].model_tags[0].id, "tag_dated");
+
+    let filtered = resolve_matching_raw_models_for_tags(&pool, Some(&["tag_dated".to_string()]))
+        .await
+        .expect("filter dated tag")
+        .expect("filtering requested");
+    assert_eq!(filtered, vec!["custom-rebind".to_string()]);
+}

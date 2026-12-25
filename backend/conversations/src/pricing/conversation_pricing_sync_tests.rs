@@ -3,8 +3,8 @@ use crate::pricing::local_model_binding_repo::{
     load_local_model_bindings_sqlx, upsert_local_model_binding_sqlx, LocalBindingAction,
 };
 use crate::pricing::local_pricing_repo::{
-    get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, upsert_local_ref_price_sqlx,
-    LocalReferencePrice,
+    get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, upsert_local_api_price_sqlx,
+    LocalApiPrice,
 };
 use crate::pricing::pricing::RemoteReferenceEntry;
 use crate::pricing::pricing_cache::PricingCache;
@@ -209,10 +209,10 @@ async fn downgraded_sync_does_not_advance_synced_timestamps() {
     let pool = service.db.pool();
     let _tenant = "default";
 
-    upsert_local_ref_price_sqlx(
+    upsert_local_api_price_sqlx(
         pool,
         "gpt-4o",
-        &LocalReferencePrice {
+        &LocalApiPrice {
             provider: "openai".to_string(),
             source_channel: Some("litellm".to_string()),
             raw_currency: Some("USD".to_string()),
@@ -253,11 +253,11 @@ async fn downgraded_sync_does_not_advance_synced_timestamps() {
         .expect("load local ref")
         .expect("row");
     assert_eq!(
-        row.ref_synced_at.as_deref(),
+        row.api_synced_at.as_deref(),
         Some("2026-01-01T00:00:00Z"),
-        "a downgraded sync must not stamp ref_synced_at"
+        "a downgraded sync must not stamp api_synced_at"
     );
-    assert_eq!(row.ref_raw_input_per_million, Some(2.0));
+    assert_eq!(row.api_raw_input_per_million, Some(2.0));
     let last = get_pricing_metadata_sqlx(pool, "last_synced_at")
         .await
         .expect("load metadata");
@@ -284,10 +284,10 @@ async fn pricing_sync_pipeline_is_two_stages_and_writes_cache() {
         .expect("open app service");
 
     // Seed a used model so the sync refreshes its reference price.
-    upsert_local_ref_price_sqlx(
+    upsert_local_api_price_sqlx(
         service.db.pool(),
         "gpt-4o",
-        &LocalReferencePrice {
+        &LocalApiPrice {
             provider: "openai".to_string(),
             source_channel: Some("bundled".to_string()),
             raw_currency: Some("CNY".to_string()),
@@ -359,10 +359,10 @@ async fn pricing_sync_pipeline_is_two_stages_and_writes_cache() {
         .iter()
         .find(|r| r.base_model_id == "gpt-4o")
         .expect("gpt-4o row");
-    assert_eq!(row.ref_raw_currency.as_deref(), Some("USD"));
-    assert_eq!(row.ref_raw_input_per_million, Some(2.5));
-    assert_eq!(row.ref_raw_output_per_million, Some(10.0));
-    assert!(!row.price_locked, "sync must not lock anything");
+    assert_eq!(row.api_raw_currency.as_deref(), Some("USD"));
+    assert_eq!(row.api_raw_input_per_million, Some(2.5));
+    assert_eq!(row.api_raw_output_per_million, Some(10.0));
+    assert!(!row.has_custom_price(), "sync must not set custom prices");
 }
 
 /// 同步开始前先校准台账：展示名行折进规范底座、补齐 auto 行，再用最新远端价刷新。
@@ -378,10 +378,10 @@ async fn pricing_sync_calibrates_ledger_and_merges_display_name_before_fetch() {
     let pool = service.db.pool();
     let tenant = "default";
 
-    upsert_local_ref_price_sqlx(
+    upsert_local_api_price_sqlx(
         pool,
         "Gemini 4 Neon (High)",
-        &LocalReferencePrice {
+        &LocalApiPrice {
             provider: "google".to_string(),
             source_channel: Some("legacy".to_string()),
             raw_currency: Some("USD".to_string()),
@@ -436,11 +436,11 @@ async fn pricing_sync_calibrates_ledger_and_merges_display_name_before_fetch() {
         .find(|row| row.base_model_id == "gemini-4-neon")
         .expect("canonical row must exist");
     assert_eq!(
-        canon.ref_raw_input_per_million,
+        canon.api_raw_input_per_million,
         Some(4.0),
         "the canonical row must carry the freshly fetched reference"
     );
-    assert_eq!(canon.ref_raw_output_per_million, Some(12.0));
+    assert_eq!(canon.api_raw_output_per_million, Some(12.0));
 
     let bindings = load_local_model_bindings_sqlx(pool)
         .await
@@ -607,7 +607,7 @@ async fn pricing_sync_never_persists_remote_dated_key() {
         .iter()
         .find(|row| row.base_model_id == "gemini-4-neon")
         .expect("canonical base row must exist");
-    assert_eq!(canon.ref_raw_input_per_million, Some(3.0));
+    assert_eq!(canon.api_raw_input_per_million, Some(3.0));
 }
 
 /// 会话同步尾声先把新模型落台账再查价；重复调用不重复插入。
@@ -636,10 +636,10 @@ async fn conversation_sync_records_auto_bindings_idempotently() {
     )
     .await;
     // 已有有效底座价，查价阶段不会再触网。
-    upsert_local_ref_price_sqlx(
+    upsert_local_api_price_sqlx(
         pool,
         "gemini-4-neon",
-        &LocalReferencePrice {
+        &LocalApiPrice {
             provider: "google".to_string(),
             raw_currency: Some("USD".to_string()),
             input_per_million: Some(1.5),
@@ -796,10 +796,10 @@ async fn conversation_sync_prices_the_rebind_target_and_skips_ignored_models() {
     .await
     .expect("seed ignore");
     // 改绑目标已有有效底座价：查价阶段不会再触网。
-    upsert_local_ref_price_sqlx(
+    upsert_local_api_price_sqlx(
         pool,
         "my-custom-base",
-        &LocalReferencePrice {
+        &LocalApiPrice {
             provider: "zhipu".to_string(),
             raw_currency: Some("USD".to_string()),
             input_per_million: Some(2.0),
@@ -1101,8 +1101,8 @@ async fn end_to_end_sync_fetches_configured_loopback_source_and_isolates_cache()
         .await
         .expect("query local pricing")
         .expect("custom-sync-model should be priced from loopback source");
-    assert_eq!(row.ref_source_channel.as_deref(), Some("custom"));
-    assert!((row.ref_raw_input_per_million.unwrap_or_default() - 4.0).abs() < 1e-6);
+    assert_eq!(row.api_source_channel.as_deref(), Some("custom"));
+    assert!((row.api_raw_input_per_million.unwrap_or_default() - 4.0).abs() < 1e-6);
 
     let custom_source = PricingCatalogSource::resolve(None, None, Some(&url));
     let custom_cache = PricingCache::for_db_path_and_source(&db_path, &custom_source);
@@ -1117,4 +1117,96 @@ async fn end_to_end_sync_fetches_configured_loopback_source_and_isolates_cache()
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn pricing_sync_repairs_polluted_gateway_provider_and_bumps_revisions() {
+    use asset_core::contracts::StateDomain;
+    use asset_core::db::load_state_revisions_sqlx;
+
+    let dir = std::env::temp_dir().join(format!(
+        "assetiweave-pricing-sync-repair-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let service = AppService::open_with_db_path(dir.join("app.sqlite"))
+        .await
+        .expect("open app service");
+    let pool = service.db.pool();
+
+    upsert_local_api_price_sqlx(
+        pool,
+        "claude-sonnet-4-6",
+        &LocalApiPrice {
+            provider: "coralbricks".to_string(),
+            source_channel: Some("litellm".to_string()),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(99.0),
+            output_per_million: Some(199.0),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("seed polluted gateway row");
+
+    let rev_before = load_state_revisions_sqlx(pool)
+        .await
+        .expect("revisions before");
+
+    let handle = service
+        .start_model_pricing_sync_with_fetcher(false, |_rate: f64| {
+            (
+                7.25,
+                TieredFetchOutcome {
+                    channel: PricingSourceChannel::LiteLlm,
+                    entries: vec![
+                        RemoteReferenceEntry {
+                            base_model_id: "claude-sonnet-4-6".to_string(),
+                            provider: "coralbricks".to_string(),
+                            raw_currency: "USD".to_string(),
+                            raw_input_per_million: 99.0,
+                            raw_output_per_million: 199.0,
+                            ..Default::default()
+                        },
+                        RemoteReferenceEntry {
+                            base_model_id: "claude-sonnet-4-6".to_string(),
+                            provider: "anthropic".to_string(),
+                            raw_currency: "USD".to_string(),
+                            raw_input_per_million: 3.0,
+                            raw_output_per_million: 15.0,
+                            ..Default::default()
+                        },
+                    ],
+                    rate: 7.25,
+                    catalog_version: "litellm-repair".to_string(),
+                    downgraded: false,
+                    warning: None,
+                },
+            )
+        })
+        .expect("start repair sync");
+    handle
+        .wait_until_finished(service.runtime.task_runtime())
+        .await
+        .expect("repair sync finishes");
+
+    let repaired = get_local_model_pricing_sqlx(pool, "claude-sonnet-4-6")
+        .await
+        .expect("load repaired")
+        .expect("row exists");
+    assert_eq!(repaired.provider, "anthropic");
+    assert_eq!(repaired.api_raw_input_per_million, Some(3.0));
+    assert_eq!(repaired.api_raw_output_per_million, Some(15.0));
+
+    let rev_after = load_state_revisions_sqlx(pool)
+        .await
+        .expect("revisions after");
+    assert!(
+        rev_after.revision(StateDomain::Conversations)
+            > rev_before.revision(StateDomain::Conversations),
+        "pricing sync must bump StateDomain::Conversations"
+    );
+    assert!(
+        rev_after.revision(StateDomain::Settings) > rev_before.revision(StateDomain::Settings),
+        "pricing sync must bump StateDomain::Settings"
+    );
 }

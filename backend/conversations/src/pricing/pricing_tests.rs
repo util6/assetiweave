@@ -327,7 +327,7 @@ fn test_dto_serde_backward_compatibility_and_camel_case() {
     assert_eq!(price_dto.raw_model, "");
     assert_eq!(price_dto.matched_model_id, None);
     assert_eq!(price_dto.match_source, "");
-    assert!(!price_dto.price_locked);
+    assert!(!price_dto.has_custom_price);
     assert!(!price_dto.is_ignored);
     assert!(!price_dto.is_manual_rebind);
     assert!(price_dto.tag_ids.is_empty());
@@ -336,7 +336,8 @@ fn test_dto_serde_backward_compatibility_and_camel_case() {
     assert!(serialized_price.get("rawModel").is_some());
     assert!(serialized_price.get("matchedModelId").is_some());
     assert!(serialized_price.get("matchSource").is_some());
-    assert!(serialized_price.get("priceLocked").is_some());
+    assert!(serialized_price.get("hasCustomPrice").is_some());
+    assert!(serialized_price.get("priceLocked").is_none());
     assert!(serialized_price.get("isIgnored").is_some());
     assert!(serialized_price.get("isManualRebind").is_some());
     assert!(serialized_price.get("tagIds").is_some());

@@ -9,18 +9,19 @@ use super::conversation_pricing_calibration::calibrate_pricing_ledger_sqlx;
 use crate::pricing::local_model_binding_repo::{
     load_local_model_bindings_sqlx, LocalBindingAction,
 };
-use crate::pricing::local_pricing::{match_remote_reference, normalize_raw_model};
+use crate::pricing::local_pricing::match_remote_reference;
 use crate::pricing::local_pricing_repo::{
-    load_local_model_pricing_sqlx, upsert_local_ref_price_sqlx, LocalReferencePrice,
+    load_local_model_pricing_sqlx, load_local_pricing_resolver_sqlx, upsert_local_api_price_tx,
+    LocalApiPrice,
 };
 use crate::pricing::pricing::canonical_base_model;
 use crate::pricing::pricing_cache::PricingCache;
 use crate::pricing::pricing_fetcher::TieredFetchOutcome;
-use crate::pricing::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
+use crate::pricing::pricing_repo::get_pricing_metadata_sqlx;
 use crate::pricing::pricing_source::PricingCatalogSource;
 use crate::pricing::usage::ModelPricingSyncResultDto;
 use crate::service::ConversationsService;
-use asset_core::contracts::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult, StateDomain};
 use asset_core::tasks::{
     stages, ConflictPolicy, InfraError, PipelineDescriptor, TaskCapabilities, TaskHandle, TaskKind,
     TaskOutput, TaskSpec,
@@ -299,6 +300,7 @@ impl ConversationsService {
 
                 let mut written: HashSet<String> = HashSet::new();
                 let mut count = 0usize;
+                let mut tx = asset_core::db::begin_immediate(pool).await?;
                 for (provider, model) in targets {
                     if let Some((remote_base, entry)) =
                         match_remote_reference(&outcome.entries, &provider, &model)
@@ -311,7 +313,7 @@ impl ConversationsService {
                         if !written.insert(key) {
                             continue;
                         }
-                        let price = LocalReferencePrice {
+                        let price = LocalApiPrice {
                             provider: entry.provider.clone(),
                             source_channel: Some(channel_str.clone()),
                             raw_currency: Some(entry.raw_currency.clone()),
@@ -322,16 +324,39 @@ impl ConversationsService {
                             output_per_million: Some(entry.raw_output_per_million),
                             synced_at: Some(now.clone()),
                         };
-                        upsert_local_ref_price_sqlx(pool, &base, &price).await?;
+                        upsert_local_api_price_tx(&mut tx, &base, &price).await?;
                         count += 1;
                     }
                 }
 
-                set_pricing_metadata_sqlx(pool, "usd_to_cny_rate", &rate.to_string()).await?;
-                set_pricing_metadata_sqlx(pool, "catalog_version", &outcome.catalog_version)
+                for (key, value) in [
+                    ("usd_to_cny_rate", rate.to_string()),
+                    ("catalog_version", outcome.catalog_version.clone()),
+                    ("active_source_channel", channel_str.clone()),
+                    ("last_synced_at", now.clone()),
+                ] {
+                    sqlx::query(
+                        r#"
+                        INSERT INTO model_pricing_metadata (key, value, updated_at)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(key) DO UPDATE SET
+                            value = excluded.value,
+                            updated_at = excluded.updated_at
+                        "#,
+                    )
+                    .bind(key)
+                    .bind(&value)
+                    .bind(&now)
+                    .execute(&mut *tx)
                     .await?;
-                set_pricing_metadata_sqlx(pool, "active_source_channel", &channel_str).await?;
-                set_pricing_metadata_sqlx(pool, "last_synced_at", &now).await?;
+                }
+                asset_core::db::bump_state_revision_sqlx(&mut tx, StateDomain::Conversations)
+                    .await
+                    .map_err(AppError::external)?;
+                asset_core::db::bump_state_revision_sqlx(&mut tx, StateDomain::Settings)
+                    .await
+                    .map_err(AppError::external)?;
+                tx.commit().await?;
 
                 if let Some(ref guard) = stage_guard {
                     guard.record_step(
@@ -371,56 +396,31 @@ async fn collect_refresh_targets(
     pool: &sqlx::SqlitePool,
     explicit: Option<Vec<String>>,
 ) -> Vec<(String, String)> {
+    let resolver =
+        load_local_pricing_resolver_sqlx(pool, crate::pricing::pricing::DEFAULT_USD_TO_CNY_RATE)
+            .await
+            .unwrap_or_else(|_| {
+                crate::pricing::local_pricing::LocalPricingResolver::new(7.25, vec![], vec![])
+            });
     let bindings = load_local_model_bindings_sqlx(pool)
         .await
         .unwrap_or_default();
-    let ignore_set: HashSet<String> = bindings
-        .iter()
-        .filter(|binding| binding.action == LocalBindingAction::Ignore)
-        .map(|binding| normalize_raw_model(&binding.raw_model_norm))
-        .collect();
-    let rebind_targets: std::collections::HashMap<String, String> = bindings
-        .iter()
-        .filter(|binding| binding.action == LocalBindingAction::Rebind)
-        .filter_map(|binding| {
-            let target = binding.target_base_model_id.as_deref()?.trim();
-            (!target.is_empty()).then(|| {
-                (
-                    normalize_raw_model(&binding.raw_model_norm),
-                    target.to_string(),
-                )
-            })
-        })
-        .collect();
 
     let mut targets: Vec<(String, String)> = Vec::new();
     let mut seen = HashSet::new();
     let mut push = |provider: String, model: String| {
         let trimmed = model.trim();
-        if trimmed.is_empty() {
+        if trimmed.is_empty() || resolver.is_ignored(trimmed) {
             return;
         }
-        let norm = normalize_raw_model(trimmed);
-        if ignore_set.contains(&norm) {
+        let Some(base) = resolver.resolve_base_model_id(trimmed) else {
             return;
-        }
-        // A user rebind wins verbatim; otherwise fold the raw name into its base.
-        let base = match rebind_targets.get(&norm) {
-            Some(target) => target.clone(),
-            None => match canonical_base_model(trimmed) {
-                Some(base) => base,
-                None => return,
-            },
         };
         let base = base.trim().to_string();
         if base.is_empty() {
             return;
         }
-        let key = format!(
-            "{}::{}",
-            provider.to_ascii_lowercase(),
-            base.to_ascii_lowercase()
-        );
+        let key = base.to_ascii_lowercase();
         if seen.insert(key) {
             targets.push((provider, base));
         }
@@ -433,11 +433,14 @@ async fn collect_refresh_targets(
         return targets;
     }
 
+    // Do NOT pass `local_model_pricing.provider` back as a hint: legacy rows may
+    // carry a polluted third-party gateway name (e.g. `coralbricks`, `perplexity`).
+    // Letting `match_remote_reference` rank by first-party model family repairs them.
     for row in load_local_model_pricing_sqlx(pool)
         .await
         .unwrap_or_default()
     {
-        push(row.provider, row.base_model_id);
+        push(String::new(), row.base_model_id);
     }
     for binding in &bindings {
         if binding.action == LocalBindingAction::Ignore {
@@ -447,7 +450,6 @@ async fn collect_refresh_targets(
             Some(target) if !target.is_empty() => {}
             _ => continue,
         }
-        // Resolve through the raw name so `rebind` keeps its verbatim target.
         push(binding.provider.clone(), binding.raw_model.clone());
     }
 

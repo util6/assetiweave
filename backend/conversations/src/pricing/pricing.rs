@@ -111,6 +111,12 @@ pub struct ModelPriceEntry {
     #[serde(default)]
     pub raw_input_per_million: Option<f64>,
     #[serde(default)]
+    pub raw_cache_read_per_million: Option<f64>,
+    #[serde(default)]
+    pub raw_cache_write_per_million: Option<f64>,
+    #[serde(default)]
+    pub raw_reasoning_per_million: Option<f64>,
+    #[serde(default)]
     pub raw_output_per_million: Option<f64>,
     #[serde(default)]
     pub source_channel: String,
@@ -203,6 +209,9 @@ impl PriceCatalog {
                     reasoning_per_million: round_money(m.reasoning_per_million * multiplier),
                     raw_currency: Some(m.currency),
                     raw_input_per_million: Some(round_money(m.input_per_million)),
+                    raw_cache_read_per_million: Some(round_money(m.cache_read_per_million)),
+                    raw_cache_write_per_million: Some(round_money(m.cache_write_per_million)),
+                    raw_reasoning_per_million: Some(round_money(m.reasoning_per_million)),
                     raw_output_per_million: Some(round_money(m.output_per_million)),
                     source_channel: "bundled".to_string(),
                 }

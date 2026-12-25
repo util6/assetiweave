@@ -1,19 +1,18 @@
-//! Lazy, per-need pricing of unknown models.
+//! Lazy, per-need pricing of unknown models' API track.
 //!
-//! Lookup order is fixed: bundled seed → `local_model_pricing` → JSON cache →
+//! Lookup order is fixed: bundled seed → `local_model_pricing` (`api_raw_*`) → JSON cache →
 //! remote API only when the cache is outside its cooldown. Each hit writes at most
-//! one `local_model_pricing` reference row and never touches `override_*` /
-//! `price_locked`.
+//! one canonical `local_model_pricing` API row and never touches `custom_*`.
 
 use super::*;
-use crate::pricing::local_model_binding_repo::load_local_model_bindings_sqlx;
 use crate::pricing::local_pricing::{match_remote_reference, normalize_raw_model};
 use crate::pricing::local_pricing_repo::{
-    load_local_model_pricing_sqlx, upsert_local_ref_price_sqlx, LocalModelPricing,
-    LocalReferencePrice,
+    load_local_model_pricing_sqlx, load_local_pricing_resolver_sqlx, upsert_local_api_price_sqlx,
+    LocalApiPrice, LocalModelPricing,
 };
 use crate::pricing::pricing::{
-    canonical_base_model, is_dirty_model_name, normalize_model_name, RemoteReferenceEntry,
+    canonical_base_model, is_dirty_model_name, normalize_model_name, PriceCatalog,
+    RemoteReferenceEntry,
 };
 use crate::pricing::pricing_cache::{PricingCache, PRICING_CACHE_COOLDOWN_SECS};
 use crate::pricing::pricing_fetcher::TieredFetchOutcome;
@@ -90,28 +89,7 @@ impl ConversationsService {
         let local_rows = load_local_model_pricing_sqlx(pool)
             .await
             .unwrap_or_default();
-        let bindings = load_local_model_bindings_sqlx(pool)
-            .await
-            .unwrap_or_default();
-        let ignore_set: HashSet<String> = bindings
-            .iter()
-            .filter(|b| {
-                b.action == crate::pricing::local_model_binding_repo::LocalBindingAction::Ignore
-            })
-            .map(|b| normalize_raw_model(&b.raw_model_norm))
-            .collect();
-        let rebind_targets: std::collections::HashMap<String, String> = bindings
-            .iter()
-            .filter_map(|b| {
-                if b.action != crate::pricing::local_model_binding_repo::LocalBindingAction::Rebind
-                {
-                    return None;
-                }
-                let target = b.target_base_model_id.as_deref().map(str::trim)?;
-                (!target.is_empty())
-                    .then(|| (normalize_raw_model(&b.raw_model_norm), target.to_string()))
-            })
-            .collect();
+        let resolver = load_local_pricing_resolver_sqlx(pool, rate).await?;
         let bundled = PriceCatalog::bundled_with_rate(rate);
 
         let mut pending: Vec<(String, String)> = Vec::new();
@@ -121,21 +99,16 @@ impl ConversationsService {
             if trimmed.is_empty() || is_dirty_model_name(trimmed) {
                 continue;
             }
-            let norm = normalize_raw_model(trimmed);
-            if ignore_set.contains(&norm) {
+            if resolver.is_ignored(trimmed) {
                 continue;
             }
-            // Everything downstream — the remote lookup key and the
-            // `local_model_pricing` row key — is the canonical base, never the raw
-            // display name.
-            let base = match rebind_targets.get(&norm) {
-                Some(target) => target.clone(),
-                None => match canonical_base_model(trimmed) {
-                    Some(base) => base,
-                    None => continue,
-                },
+            // Single source of truth: identity merge (exact rebind + canonical rebind inheritance).
+            let Some(base) = resolver.resolve_base_model_id(trimmed) else {
+                continue;
             };
-            if row_is_effective(&local_rows, &base) {
+            // Only skip when an API price already exists; having a custom price must never
+            // block fetching the API track for side-by-side comparison.
+            if row_has_api_price(&local_rows, &base) {
                 continue;
             }
             if bundled.resolve_model(provider, &base).is_some() {
@@ -209,11 +182,16 @@ impl ConversationsService {
         let mut written: HashSet<String> = HashSet::new();
         let mut count = 0usize;
         for (base, entry) in hits {
-            let key = normalize_model_name(&base);
+            // Canonicalize remote keys identically to full catalog sync so dated and
+            // undated spellings never fork into duplicate rows.
+            let Some(canonical_base) = canonical_base_model(&base) else {
+                continue;
+            };
+            let key = normalize_model_name(&canonical_base);
             if key.is_empty() || !written.insert(key) {
                 continue;
             }
-            let price = LocalReferencePrice {
+            let price = LocalApiPrice {
                 provider: entry.provider.clone(),
                 source_channel: Some(channel.clone()),
                 raw_currency: Some(entry.raw_currency.clone()),
@@ -224,7 +202,7 @@ impl ConversationsService {
                 output_per_million: Some(entry.raw_output_per_million),
                 synced_at: Some(synced_at.clone()),
             };
-            upsert_local_ref_price_sqlx(pool, &base, &price).await?;
+            upsert_local_api_price_sqlx(pool, &canonical_base, &price).await?;
             count += 1;
         }
 
@@ -238,7 +216,7 @@ impl ConversationsService {
                     continue;
                 }
                 count += usize::from(
-                    upsert_local_ref_price_sqlx(pool, &base, &LocalReferencePrice::default())
+                    upsert_local_api_price_sqlx(pool, &base, &LocalApiPrice::default())
                         .await
                         .is_ok(),
                 );
@@ -249,19 +227,12 @@ impl ConversationsService {
     }
 }
 
-fn has_reference_price(row: &LocalModelPricing) -> bool {
-    row.ref_raw_input_per_million.unwrap_or(0.0) > 0.0
-        || row.ref_raw_output_per_million.unwrap_or(0.0) > 0.0
-}
-
-fn row_is_effective(rows: &[LocalModelPricing], base_model_id: &str) -> bool {
+fn row_has_api_price(rows: &[LocalModelPricing], base_model_id: &str) -> bool {
     let key = normalize_model_name(base_model_id);
     if key.is_empty() {
         return false;
     }
-    // Exact base match only: a legacy row keyed by a raw display name must never
-    // shadow (or satisfy) the canonical base.
     rows.iter()
         .find(|row| normalize_model_name(&row.base_model_id) == key)
-        .is_some_and(|row| row.price_locked || has_reference_price(row))
+        .is_some_and(LocalModelPricing::has_api_price)
 }

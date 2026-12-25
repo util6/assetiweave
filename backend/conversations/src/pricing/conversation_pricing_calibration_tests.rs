@@ -4,8 +4,8 @@ use crate::pricing::local_model_binding_repo::{
     LocalBindingAction, LocalModelBinding,
 };
 use crate::pricing::local_pricing_repo::{
-    get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, upsert_local_override_price_sqlx,
-    upsert_local_ref_price_sqlx, LocalOverridePrice, LocalReferencePrice,
+    get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, upsert_local_api_price_sqlx,
+    upsert_local_custom_price_sqlx, LocalApiPrice, LocalCustomPrice,
 };
 use crate::pricing::pricing_repo::get_pricing_metadata_sqlx;
 use crate::test_support::create_test_pool;
@@ -83,10 +83,10 @@ async fn merges_dirty_pricing_row_into_canonical_base_without_losing_reference()
     let pool = create_test_pool().await;
     let _tenant = "cal-merge";
 
-    upsert_local_ref_price_sqlx(
+    upsert_local_api_price_sqlx(
         &pool,
         "Gemini 4 Neon (High)",
-        &LocalReferencePrice {
+        &LocalApiPrice {
             provider: "relay-vendor".to_string(),
             source_channel: Some("bundled".to_string()),
             raw_currency: Some("USD".to_string()),
@@ -99,7 +99,7 @@ async fn merges_dirty_pricing_row_into_canonical_base_without_losing_reference()
     )
     .await
     .expect("seed dirty reference row");
-    upsert_local_ref_price_sqlx(&pool, "gemini-4-neon", &LocalReferencePrice::default())
+    upsert_local_api_price_sqlx(&pool, "gemini-4-neon", &LocalApiPrice::default())
         .await
         .expect("seed canonical placeholder row");
 
@@ -122,13 +122,13 @@ async fn merges_dirty_pricing_row_into_canonical_base_without_losing_reference()
     let row = &rows[0];
     assert_eq!(row.base_model_id, "gemini-4-neon");
     assert_eq!(row.provider, "relay-vendor");
-    assert_eq!(row.ref_source_channel.as_deref(), Some("bundled"));
-    assert_eq!(row.ref_raw_currency.as_deref(), Some("USD"));
-    assert_eq!(row.ref_raw_input_per_million, Some(1.25));
-    assert_eq!(row.ref_raw_cache_read_per_million, Some(0.1));
-    assert_eq!(row.ref_raw_output_per_million, Some(5.0));
-    assert_eq!(row.ref_synced_at.as_deref(), Some("2026-11-20T00:00:00Z"));
-    assert!(!row.price_locked);
+    assert_eq!(row.api_source_channel.as_deref(), Some("bundled"));
+    assert_eq!(row.api_raw_currency.as_deref(), Some("USD"));
+    assert_eq!(row.api_raw_input_per_million, Some(1.25));
+    assert_eq!(row.api_raw_cache_read_per_million, Some(0.1));
+    assert_eq!(row.api_raw_output_per_million, Some(5.0));
+    assert_eq!(row.api_synced_at.as_deref(), Some("2026-11-20T00:00:00Z"));
+    assert!(!row.has_custom_price());
 
     let second = calibrate_pricing_ledger_sqlx(&pool)
         .await
@@ -142,19 +142,18 @@ async fn merges_dirty_pricing_row_into_canonical_base_without_losing_reference()
     );
 }
 
-/// A manual lock on the old key is inherited only while the canonical row is
-/// unlocked. An existing canonical lock always wins.
+/// A custom price on the old key is inherited only while the canonical row has no
+/// custom price. An existing canonical custom price always wins.
 #[tokio::test(flavor = "multi_thread")]
-async fn inherits_lock_from_old_row_unless_canonical_is_already_locked() {
+async fn inherits_custom_price_from_old_row_unless_canonical_already_has_one() {
     let pool = create_test_pool().await;
 
-    // Case 1: canonical unlocked, old key locked with no currency -> CNY default.
-    let _unlocked_tenant = "cal-lock-inherit";
-    upsert_local_override_price_sqlx(
+    // Case 1: canonical has no custom price, old key has CNY custom price.
+    upsert_local_custom_price_sqlx(
         &pool,
         "Gemini 4 Neon (High)",
-        &LocalOverridePrice {
-            currency: String::new(),
+        &LocalCustomPrice {
+            currency: "CNY".to_string(),
             input_per_million: 3.5,
             cache_read_per_million: 0.2,
             cache_write_per_million: 0.3,
@@ -163,11 +162,11 @@ async fn inherits_lock_from_old_row_unless_canonical_is_already_locked() {
         },
     )
     .await
-    .expect("seed old locked row");
-    upsert_local_ref_price_sqlx(
+    .expect("seed old custom row");
+    upsert_local_api_price_sqlx(
         &pool,
         "gemini-4-neon",
-        &LocalReferencePrice {
+        &LocalApiPrice {
             provider: "gemini".to_string(),
             input_per_million: Some(1.0),
             output_per_million: Some(2.0),
@@ -175,22 +174,22 @@ async fn inherits_lock_from_old_row_unless_canonical_is_already_locked() {
         },
     )
     .await
-    .expect("seed canonical unlocked row");
+    .expect("seed canonical api-only row");
 
     calibrate_pricing_ledger_sqlx(&pool)
         .await
-        .expect("calibrate inherited lock");
+        .expect("calibrate inherited custom price");
 
     let canonical = get_local_model_pricing_sqlx(&pool, "gemini-4-neon")
         .await
         .expect("load canonical")
         .expect("canonical row");
-    assert!(canonical.price_locked);
-    assert_eq!(canonical.override_currency.as_deref(), Some("CNY"));
-    assert_eq!(canonical.override_input_per_million, Some(3.5));
-    assert_eq!(canonical.override_cache_read_per_million, Some(0.2));
-    assert_eq!(canonical.override_cache_write_per_million, Some(0.3));
-    assert_eq!(canonical.override_output_per_million, Some(7.0));
+    assert!(canonical.has_custom_price());
+    assert_eq!(canonical.custom_currency.as_deref(), Some("CNY"));
+    assert_eq!(canonical.custom_input_per_million, Some(3.5));
+    assert_eq!(canonical.custom_cache_read_per_million, Some(0.2));
+    assert_eq!(canonical.custom_cache_write_per_million, Some(0.3));
+    assert_eq!(canonical.custom_output_per_million, Some(7.0));
     assert!(
         get_local_model_pricing_sqlx(&pool, "Gemini 4 Neon (High)")
             .await
@@ -199,12 +198,11 @@ async fn inherits_lock_from_old_row_unless_canonical_is_already_locked() {
         "old row must be deleted"
     );
 
-    // Case 2: canonical already locked -> its override survives, old override dropped.
-    let _locked_tenant = "cal-lock-keep";
-    upsert_local_override_price_sqlx(
+    // Case 2: canonical already has custom price -> it survives, old custom dropped.
+    upsert_local_custom_price_sqlx(
         &pool,
         "Gemini 4 Neon (High)",
-        &LocalOverridePrice {
+        &LocalCustomPrice {
             currency: "USD".to_string(),
             input_per_million: 1.0,
             cache_read_per_million: 0.0,
@@ -214,11 +212,11 @@ async fn inherits_lock_from_old_row_unless_canonical_is_already_locked() {
         },
     )
     .await
-    .expect("seed old locked row");
-    upsert_local_override_price_sqlx(
+    .expect("seed old custom row");
+    upsert_local_custom_price_sqlx(
         &pool,
         "gemini-4-neon",
-        &LocalOverridePrice {
+        &LocalCustomPrice {
             currency: "CNY".to_string(),
             input_per_million: 9.0,
             cache_read_per_million: 0.9,
@@ -228,21 +226,21 @@ async fn inherits_lock_from_old_row_unless_canonical_is_already_locked() {
         },
     )
     .await
-    .expect("seed canonical locked row");
+    .expect("seed canonical custom row");
 
     calibrate_pricing_ledger_sqlx(&pool)
         .await
-        .expect("calibrate kept lock");
+        .expect("calibrate kept custom price");
 
     let canonical = get_local_model_pricing_sqlx(&pool, "gemini-4-neon")
         .await
         .expect("load canonical")
         .expect("canonical row");
-    assert!(canonical.price_locked);
-    assert_eq!(canonical.override_currency.as_deref(), Some("CNY"));
-    assert_eq!(canonical.override_input_per_million, Some(9.0));
-    assert_eq!(canonical.override_cache_read_per_million, Some(0.9));
-    assert_eq!(canonical.override_output_per_million, Some(99.0));
+    assert!(canonical.has_custom_price());
+    assert_eq!(canonical.custom_currency.as_deref(), Some("CNY"));
+    assert_eq!(canonical.custom_input_per_million, Some(9.0));
+    assert_eq!(canonical.custom_cache_read_per_million, Some(0.9));
+    assert_eq!(canonical.custom_output_per_million, Some(99.0));
 }
 
 /// Explicit rebind / ignore decisions are never overwritten, and auto backfill must
@@ -368,10 +366,10 @@ async fn merges_case_only_duplicate_rows_without_losing_lock_or_reference() {
     let pool = create_test_pool().await;
     let _tenant = "cal-case-dup";
 
-    upsert_local_override_price_sqlx(
+    upsert_local_custom_price_sqlx(
         &pool,
         "gemini-4-neon",
-        &LocalOverridePrice {
+        &LocalCustomPrice {
             currency: "CNY".to_string(),
             input_per_million: 10.0,
             cache_read_per_million: 0.0,
@@ -381,11 +379,11 @@ async fn merges_case_only_duplicate_rows_without_losing_lock_or_reference() {
         },
     )
     .await
-    .expect("seed locked canonical row");
-    upsert_local_ref_price_sqlx(
+    .expect("seed canonical custom row");
+    upsert_local_api_price_sqlx(
         &pool,
         "Gemini-4-Neon",
-        &LocalReferencePrice {
+        &LocalApiPrice {
             provider: "google".to_string(),
             raw_currency: Some("USD".to_string()),
             input_per_million: Some(1.0),
@@ -410,15 +408,15 @@ async fn merges_case_only_duplicate_rows_without_losing_lock_or_reference() {
     assert_eq!(rows.len(), 1, "only the canonical spelling may survive");
     let row = &rows[0];
     assert_eq!(row.base_model_id, "gemini-4-neon");
-    assert!(row.price_locked, "the lock must not be lost");
-    assert_eq!(row.override_input_per_million, Some(10.0));
-    assert_eq!(row.override_output_per_million, Some(20.0));
+    assert!(row.has_custom_price(), "the custom price must not be lost");
+    assert_eq!(row.custom_input_per_million, Some(10.0));
+    assert_eq!(row.custom_output_per_million, Some(20.0));
     assert_eq!(
-        row.ref_raw_input_per_million,
+        row.api_raw_input_per_million,
         Some(1.0),
-        "the reference snapshot must be inherited from the variant"
+        "the api snapshot must be inherited from the variant"
     );
-    assert_eq!(row.ref_raw_output_per_million, Some(2.0));
+    assert_eq!(row.api_raw_output_per_million, Some(2.0));
 
     let again = calibrate_pricing_ledger_sqlx(&pool)
         .await

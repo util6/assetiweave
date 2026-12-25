@@ -15,9 +15,9 @@ use crate::pricing::local_model_binding_repo::{
     AutoBindingWriteMode, LocalBindingAction,
 };
 use crate::pricing::local_pricing_repo::{
-    delete_local_model_pricing_sqlx, load_local_model_pricing_sqlx,
-    upsert_local_model_tag_ids_sqlx, upsert_local_override_price_sqlx, upsert_local_ref_price_sqlx,
-    LocalModelPricing, LocalOverridePrice, LocalReferencePrice,
+    delete_local_model_pricing_sqlx, load_local_model_pricing_sqlx, upsert_local_api_price_tx,
+    upsert_local_custom_price_tx, upsert_local_model_tag_ids_tx, LocalApiPrice, LocalCustomPrice,
+    LocalModelPricing,
 };
 use crate::pricing::pricing::canonical_base_model;
 use crate::pricing::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
@@ -39,32 +39,31 @@ pub(crate) struct LedgerCalibrationReport {
 /// A reference price only counts when it can price a request. Rows carrying merely
 /// metadata (channel / currency / timestamp) are still "no reference".
 fn has_valid_reference(row: &LocalModelPricing) -> bool {
-    row.ref_raw_input_per_million.unwrap_or(0.0) > 0.0
-        || row.ref_raw_output_per_million.unwrap_or(0.0) > 0.0
+    row.has_api_price()
 }
 
-/// True when the row already stores exactly this reference snapshot.
-fn ref_snapshot_matches(row: &LocalModelPricing, price: &LocalReferencePrice) -> bool {
+/// True when the row already stores exactly this API reference snapshot.
+fn api_snapshot_matches(row: &LocalModelPricing, price: &LocalApiPrice) -> bool {
     (price.provider.is_empty() || row.provider == price.provider)
-        && row.ref_source_channel == price.source_channel
-        && row.ref_raw_currency == price.raw_currency
-        && row.ref_raw_input_per_million == price.input_per_million
-        && row.ref_raw_cache_read_per_million == price.cache_read_per_million
-        && row.ref_raw_cache_write_per_million == price.cache_write_per_million
-        && row.ref_raw_reasoning_per_million == price.reasoning_per_million
-        && row.ref_raw_output_per_million == price.output_per_million
-        && row.ref_synced_at == price.synced_at
+        && row.api_source_channel == price.source_channel
+        && row.api_raw_currency == price.raw_currency
+        && row.api_raw_input_per_million == price.input_per_million
+        && row.api_raw_cache_read_per_million == price.cache_read_per_million
+        && row.api_raw_cache_write_per_million == price.cache_write_per_million
+        && row.api_raw_reasoning_per_million == price.reasoning_per_million
+        && row.api_raw_output_per_million == price.output_per_million
+        && row.api_synced_at == price.synced_at
 }
 
-/// True when the row already stores exactly this locked override.
-fn override_snapshot_matches(row: &LocalModelPricing, price: &LocalOverridePrice) -> bool {
-    row.price_locked
-        && row.override_currency.as_deref() == Some(price.currency.as_str())
-        && row.override_input_per_million == Some(price.input_per_million)
-        && row.override_cache_read_per_million == Some(price.cache_read_per_million)
-        && row.override_cache_write_per_million == Some(price.cache_write_per_million)
-        && row.override_reasoning_per_million == Some(price.reasoning_per_million)
-        && row.override_output_per_million == Some(price.output_per_million)
+/// True when the row already stores exactly this custom price snapshot.
+fn custom_snapshot_matches(row: &LocalModelPricing, price: &LocalCustomPrice) -> bool {
+    row.has_custom_price()
+        && row.custom_currency.as_deref() == Some(price.currency.as_str())
+        && row.custom_input_per_million == Some(price.input_per_million)
+        && row.custom_cache_read_per_million == Some(price.cache_read_per_million)
+        && row.custom_cache_write_per_million == Some(price.cache_write_per_million)
+        && row.custom_reasoning_per_million == Some(price.reasoning_per_million)
+        && row.custom_output_per_million == Some(price.output_per_million)
 }
 
 /// Runs the full idempotent calibration for one tenant.
@@ -172,40 +171,42 @@ async fn converge_pricing_rows_sqlx(pool: &SqlitePool) -> StoreResult<usize> {
             .copied();
 
         if let Some(row) = group.iter().find(|row| has_valid_reference(row)).copied() {
-            let price = LocalReferencePrice {
+            let price = LocalApiPrice {
                 provider: row.provider.trim().to_string(),
-                source_channel: row.ref_source_channel.clone(),
-                raw_currency: row.ref_raw_currency.clone(),
-                input_per_million: row.ref_raw_input_per_million,
-                cache_read_per_million: row.ref_raw_cache_read_per_million,
-                cache_write_per_million: row.ref_raw_cache_write_per_million,
-                reasoning_per_million: row.ref_raw_reasoning_per_million,
-                output_per_million: row.ref_raw_output_per_million,
-                synced_at: row.ref_synced_at.clone(),
+                source_channel: row.api_source_channel.clone(),
+                raw_currency: row.api_raw_currency.clone(),
+                input_per_million: row.api_raw_input_per_million,
+                cache_read_per_million: row.api_raw_cache_read_per_million,
+                cache_write_per_million: row.api_raw_cache_write_per_million,
+                reasoning_per_million: row.api_raw_reasoning_per_million,
+                output_per_million: row.api_raw_output_per_million,
+                synced_at: row.api_synced_at.clone(),
             };
-            // Writing an unchanged snapshot would bump `updated_at` and make a second
-            // pass observably different, so only write real changes.
-            if canonical_row.is_none_or(|existing| !ref_snapshot_matches(existing, &price)) {
-                upsert_local_ref_price_sqlx(pool, &canon, &price).await?;
+            if canonical_row.is_none_or(|existing| !api_snapshot_matches(existing, &price)) {
+                let mut tx = asset_core::db::begin_immediate(pool).await?;
+                upsert_local_api_price_tx(&mut tx, &canon, &price).await?;
+                tx.commit().await?;
             }
         }
 
-        if let Some(row) = group.iter().find(|row| row.price_locked).copied() {
-            let price = LocalOverridePrice {
+        if let Some(row) = group.iter().find(|row| row.has_custom_price()).copied() {
+            let price = LocalCustomPrice {
                 currency: row
-                    .override_currency
+                    .custom_currency
                     .clone()
-                    .map(|currency| currency.trim().to_string())
-                    .filter(|currency| !currency.is_empty())
+                    .map(|currency| currency.trim().to_ascii_uppercase())
+                    .filter(|currency| currency == "USD" || currency == "CNY")
                     .unwrap_or_else(|| "CNY".to_string()),
-                input_per_million: row.override_input_per_million.unwrap_or(0.0),
-                cache_read_per_million: row.override_cache_read_per_million.unwrap_or(0.0),
-                cache_write_per_million: row.override_cache_write_per_million.unwrap_or(0.0),
-                reasoning_per_million: row.override_reasoning_per_million.unwrap_or(0.0),
-                output_per_million: row.override_output_per_million.unwrap_or(0.0),
+                input_per_million: row.custom_input_per_million.unwrap_or(0.0),
+                cache_read_per_million: row.custom_cache_read_per_million.unwrap_or(0.0),
+                cache_write_per_million: row.custom_cache_write_per_million.unwrap_or(0.0),
+                reasoning_per_million: row.custom_reasoning_per_million.unwrap_or(0.0),
+                output_per_million: row.custom_output_per_million.unwrap_or(0.0),
             };
-            if canonical_row.is_none_or(|existing| !override_snapshot_matches(existing, &price)) {
-                upsert_local_override_price_sqlx(pool, &canon, &price).await?;
+            if canonical_row.is_none_or(|existing| !custom_snapshot_matches(existing, &price)) {
+                let mut tx = asset_core::db::begin_immediate(pool).await?;
+                upsert_local_custom_price_tx(&mut tx, &canon, &price).await?;
+                tx.commit().await?;
             }
         }
 
@@ -224,7 +225,9 @@ async fn converge_pricing_rows_sqlx(pool: &SqlitePool) -> StoreResult<usize> {
             .map(|row| row.tag_ids.as_slice())
             .unwrap_or(&[]);
         if !merged_tag_ids.is_empty() && canonical_tags != merged_tag_ids.as_slice() {
-            upsert_local_model_tag_ids_sqlx(pool, &canon, &merged_tag_ids).await?;
+            let mut tx = asset_core::db::begin_immediate(pool).await?;
+            upsert_local_model_tag_ids_tx(&mut tx, &canon, &merged_tag_ids).await?;
+            tx.commit().await?;
         }
 
         for row in group {

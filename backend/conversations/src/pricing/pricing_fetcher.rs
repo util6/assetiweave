@@ -172,11 +172,10 @@ pub fn parse_litellm_json(raw_json: &str) -> InfraResult<Vec<RemoteReferenceEntr
             .unwrap_or("")
             .to_string();
 
-        let is_native_cny = provider.eq_ignore_ascii_case("deepseek")
-            || provider.eq_ignore_ascii_case("qwen")
-            || model_key.starts_with("deepseek")
-            || model_key.starts_with("qwen");
-        let raw_currency = if is_native_cny { "CNY" } else { "USD" };
+        // LiteLLM quotes all model prices in USD (including DeepSeek/Qwen and
+        // third-party clouds like qwencloud/*). Native CNY rates come only from
+        // the bundled seed catalog or explicit user CNY entries.
+        let raw_currency = "USD";
 
         let base_model_id = extract_base_model_id_from_remote_key(&model_key);
         if let Some(entry) = cleaned_entry(

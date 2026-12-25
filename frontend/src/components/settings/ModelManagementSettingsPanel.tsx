@@ -18,7 +18,9 @@ import type {
 } from "@/types/usage";
 import { notify } from "@/store/notifications/notificationStore";
 import {
+  clearModelCustomPrice,
   deleteModelTag,
+  fillMissingCustomPricesFromApi,
   getModelPricingCatalog,
   getModelPricingStatus,
   getModelPricingSyncTask,
@@ -27,7 +29,6 @@ import {
   saveModelPriceEntry,
   setModelPricingExchangeRate,
   setModelPricingIgnored,
-  setModelPricingLock,
   setModelTags,
   updateModelPricingCatalog,
   upsertModelTag,
@@ -228,9 +229,12 @@ export const ModelManagementSettingsPanel: React.FC<
     try {
       const updated = await setModelPricingExchangeRate(val);
       setStatus(updated);
-      notify.success("参考汇率已更新，未锁定底座单价已重算并持久化", {
-        dedupeKey: "model-pricing-rate-success",
-      });
+      notify.success(
+        "参考汇率已更新，所有 USD 的 API 与自定义单价将按新汇率实时折算",
+        {
+          dedupeKey: "model-pricing-rate-success",
+        },
+      );
       await loadData();
       invalidateConversationQueries();
     } catch (err) {
@@ -331,9 +335,10 @@ export const ModelManagementSettingsPanel: React.FC<
   const handleSaveModel = (entry: ModelPriceEntry) => {
     const targetId =
       entry.matchedModelId || entry.rawModel || entry.modelPatterns[0] || "";
+    const curLabel = entry.currency === "USD" ? "USD" : "CNY";
     return runModelMutation(
       () => saveModelPriceEntry(entry),
-      `已更新并锁定底座「${targetId}」的自定义人民币单价`,
+      `已保存底座「${targetId}」的自定义 ${curLabel} 单价`,
     );
   };
 
@@ -345,13 +350,28 @@ export const ModelManagementSettingsPanel: React.FC<
         : `已恢复「${rawModel}」的自动匹配`,
     );
 
-  const handleSetPriceLock = (modelId: string, locked: boolean) =>
+  const handleClearCustomPrice = (modelId: string) =>
     runModelMutation(
-      () => setModelPricingLock(modelId, locked),
-      locked
-        ? `已锁定底座「${modelId}」的当前价格`
-        : `已解锁底座「${modelId}」，价格已回落为参考价`,
+      () => clearModelCustomPrice(modelId),
+      `已清空底座「${modelId}」的自定义价`,
     );
+
+  const handleFillMissingCustomPrices = async () => {
+    setSavingModel(true);
+    try {
+      const result = await fillMissingCustomPricesFromApi();
+      notify.success(
+        result.filledCount > 0
+          ? `已为 ${result.filledCount} 个未自定义底座填入 API 参考价`
+          : "暂无可填入 API 参考价的未自定义底座",
+        { dedupeKey: "model-management-success" },
+      );
+      await loadData();
+      invalidateConversationQueries();
+    } finally {
+      setSavingModel(false);
+    }
+  };
 
   const handleSetModelIgnored = (
     rawModel: string,
@@ -467,7 +487,8 @@ export const ModelManagementSettingsPanel: React.FC<
             baseModels={baseModels}
             savingModel={savingModel || savingTag}
             onSaveModel={handleSaveModel}
-            onSetPriceLock={handleSetPriceLock}
+            onClearCustomPrice={handleClearCustomPrice}
+            onFillMissingCustomPrices={handleFillMissingCustomPrices}
           />
         </>
       )}

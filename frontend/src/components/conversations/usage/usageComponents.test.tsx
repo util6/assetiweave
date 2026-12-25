@@ -86,7 +86,7 @@ describe("Usage Components", () => {
     expect(screen.getByText("22,938")).toBeDefined();
     expect(screen.getByText("预估费用")).toBeDefined();
     expect(screen.getByText("¥555.69")).toBeDefined();
-    expect(screen.getByText("API 理论价")).toBeDefined();
+    expect(screen.getByText("API 费用")).toBeDefined();
     expect(screen.getByText("¥888.88")).toBeDefined();
     expect(screen.queryByText(/已节省/)).toBeNull();
     expect(screen.getByText("33.22 亿")).toBeDefined();
@@ -643,6 +643,25 @@ describe("Usage Components", () => {
             unitPricePerMillion: 0,
             apiUnitPricePerMillion: null,
           },
+          {
+            model: "未记录模型",
+            matchedModelId: null,
+            rawModels: [],
+            provider: "custom",
+            requestsCount: 2,
+            totalTokens: 500,
+            inputTokens: 400,
+            outputTokens: 100,
+            reasoningTokens: 0,
+            cacheTokens: 0,
+            cost: null,
+            apiCost: null,
+            currency: "CNY",
+            costBasis: "none",
+            apiCostBasis: "none",
+            unitPricePerMillion: null,
+            apiUnitPricePerMillion: null,
+          },
         ]}
         sources={[
           {
@@ -689,11 +708,13 @@ describe("Usage Components", () => {
       />,
     );
 
-    // 4 张表均同时呈现「预估费用」和「API 理论价」两列，按模型表同时呈现「参考单价」与「API 单价」
-    expect(screen.getByText("参考单价")).toBeDefined();
+    // 按模型表使用「自定义单价 / API 单价 / 自定义费用 / API 费用」；汇总表使用「预估费用 / API 费用」
+    expect(screen.getByText("自定义单价")).toBeDefined();
     expect(screen.getByText("API 单价")).toBeDefined();
-    expect(screen.getAllByText("预估费用")).toHaveLength(4);
-    expect(screen.getAllByText("API 理论价")).toHaveLength(4);
+    expect(screen.getByText("自定义费用")).toBeDefined();
+    expect(screen.getAllByText("预估费用")).toHaveLength(3);
+    expect(screen.getAllByText("API 费用")).toHaveLength(4);
+    expect(screen.getByText("未记录模型")).toBeDefined();
     expect(screen.getByText("¥1.00/M")).toBeDefined();
     expect(screen.getByText("¥28.39")).toBeDefined();
     expect(screen.getAllByText("¥40.73")).toHaveLength(3);

@@ -64,7 +64,7 @@ fn override_entry(base_model_id: &str, input_per_million: f64) -> ModelPriceEntr
         raw_model: base_model_id.to_string(),
         matched_model_id: Some(base_model_id.to_string()),
         match_source: String::new(),
-        price_locked: true,
+        has_custom_price: true,
         is_ignored: false,
         is_manual_rebind: false,
         tag_ids: Vec::new(),
@@ -143,40 +143,43 @@ async fn dashboard_costs_follow_pricing_rules_without_recalculation() {
         timezone_offset_minutes: Some(0),
         ..Default::default()
     };
-    // 基线：proxy-x 未匹配无费用；gpt-4o 走内置目录 2.5 USD/M × 7。
+    // 基线：proxy-x 未自定义无 API 价；gpt-4o 未自定义但有内置目录 API 价 2.5 USD/M × 7。
     let dashboard = query_dashboard(&service, &filter).await;
     assert!((hero_cost(&dashboard) - 17.5).abs() < 1e-9, "{dashboard:?}");
     assert_eq!(model(&dashboard, "proxy-x").cost, None);
     assert_eq!(model(&dashboard, "proxy-x").cost_basis, "none");
-    assert!((model(&dashboard, "gpt-4o").cost.unwrap() - 17.5).abs() < 1e-9);
+    // 明细自定义列严格不回落：gpt-4o 未自定义，cost 必须为 None，api_cost 为 17.5。
+    assert_eq!(model(&dashboard, "gpt-4o").cost, None);
+    assert_eq!(model(&dashboard, "gpt-4o").unit_price_per_million, None);
+    assert!((model(&dashboard, "gpt-4o").api_cost.unwrap() - 17.5).abs() < 1e-9);
 
-    // 改单价 + 上锁：100 CNY/M。
+    // 设置自定义单价：100 CNY/M。
     service
         .save_model_price_entry(override_entry("proxy-x", 100.0))
         .await
-        .expect("save override");
+        .expect("save custom");
     let dashboard = query_dashboard(&service, &filter).await;
     assert!(
         (hero_cost(&dashboard) - 117.5).abs() < 1e-9,
         "{dashboard:?}"
     );
     assert!((model(&dashboard, "proxy-x").cost.unwrap() - 100.0).abs() < 1e-9);
-    assert_eq!(model(&dashboard, "proxy-x").cost_basis, "catalog_estimated");
+    assert_eq!(model(&dashboard, "proxy-x").cost_basis, "user_custom");
     assert_eq!(
         model(&dashboard, "proxy-x").matched_model_id.as_deref(),
         Some("proxy-x")
     );
 
-    // 解锁：回落参考价（此处无参考价）→ 重新未匹配。
+    // 清空自定义价：恢复为无自定义价（无 API 价）→ 未定价。
     service
-        .set_model_pricing_lock("proxy-x".to_string(), false)
+        .clear_model_custom_price("proxy-x".to_string())
         .await
-        .expect("unlock");
+        .expect("clear custom");
     let dashboard = query_dashboard(&service, &filter).await;
     assert!((hero_cost(&dashboard) - 17.5).abs() < 1e-9, "{dashboard:?}");
     assert_eq!(model(&dashboard, "proxy-x").cost, None);
 
-    // 改绑到 gpt-4o：两行合并为一个底座，各按 gpt-4o 现价。
+    // 改绑到 gpt-4o：两行合并为一个底座，各按 gpt-4o API 现价计入汇总。
     service
         .rebind_model_pricing_alias("proxy-x".to_string(), Some("gpt-4o".to_string()))
         .await
@@ -186,8 +189,9 @@ async fn dashboard_costs_follow_pricing_rules_without_recalculation() {
     assert_eq!(dashboard.models.len(), 1, "{:?}", dashboard.models);
     let merged = model(&dashboard, "gpt-4o");
     assert_eq!(merged.requests_count, 2);
-    assert!((merged.cost.unwrap() - 35.0).abs() < 1e-9);
-    assert_eq!(merged.cost_basis, "catalog_estimated");
+    assert_eq!(merged.cost, None);
+    assert!((merged.api_cost.unwrap() - 35.0).abs() < 1e-9);
+    assert_eq!(merged.api_cost_basis, "catalog_estimated");
     assert_eq!(
         merged.raw_models,
         vec!["gpt-4o".to_string(), "proxy-x".to_string()],
@@ -206,14 +210,14 @@ async fn dashboard_costs_follow_pricing_rules_without_recalculation() {
     assert_eq!(ignored.cost_basis, "ignored");
     assert_eq!(ignored.unit_price_per_million, Some(0.0));
 
-    // 改汇率：未锁定的 USD 参考价立即按新汇率折算。
+    // 改汇率：USD API 价立即按新汇率折算。
     service
         .set_model_pricing_exchange_rate(8.0)
         .await
         .expect("set rate 8");
     let dashboard = query_dashboard(&service, &filter).await;
     assert!((hero_cost(&dashboard) - 20.0).abs() < 1e-9, "{dashboard:?}");
-    assert!((model(&dashboard, "gpt-4o").cost.unwrap() - 20.0).abs() < 1e-9);
+    assert!((model(&dashboard, "gpt-4o").api_cost.unwrap() - 20.0).abs() < 1e-9);
 
     assert_eq!(
         cost_turn_usage(&service).await,

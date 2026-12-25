@@ -64,6 +64,14 @@ pub async fn set_pricing_metadata_with_revision_sqlx(
     asset_core::db::bump_state_revision_sqlx(&mut tx, asset_core::contracts::StateDomain::Settings)
         .await
         .map_err(asset_core::db::StoreError::external)?;
+    if key == "usd_to_cny_rate" {
+        asset_core::db::bump_state_revision_sqlx(
+            &mut tx,
+            asset_core::contracts::StateDomain::Conversations,
+        )
+        .await
+        .map_err(asset_core::db::StoreError::external)?;
+    }
     tx.commit()
         .await
         .map_err(asset_core::db::StoreError::external)
@@ -82,6 +90,14 @@ pub async fn delete_pricing_metadata_with_revision_sqlx(
     asset_core::db::bump_state_revision_sqlx(&mut tx, asset_core::contracts::StateDomain::Settings)
         .await
         .map_err(asset_core::db::StoreError::external)?;
+    if key == "usd_to_cny_rate" {
+        asset_core::db::bump_state_revision_sqlx(
+            &mut tx,
+            asset_core::contracts::StateDomain::Conversations,
+        )
+        .await
+        .map_err(asset_core::db::StoreError::external)?;
+    }
     tx.commit()
         .await
         .map_err(asset_core::db::StoreError::external)

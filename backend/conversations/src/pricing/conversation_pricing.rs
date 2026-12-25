@@ -18,9 +18,9 @@ use crate::pricing::local_model_binding_repo::{
 };
 use crate::pricing::local_pricing::{normalize_raw_model, LocalPricingRow};
 use crate::pricing::local_pricing_repo::{
-    get_local_model_pricing_sqlx, load_local_model_pricing_sqlx, load_local_pricing_resolver_sqlx,
-    set_local_model_price_locked_sqlx, upsert_local_model_tag_ids_sqlx,
-    upsert_local_override_price_sqlx, LocalOverridePrice,
+    clear_local_custom_price_sqlx, fill_missing_custom_prices_sqlx, get_local_model_pricing_sqlx,
+    load_local_model_pricing_sqlx, load_local_pricing_resolver_sqlx,
+    upsert_local_custom_price_sqlx, upsert_local_model_tag_ids_sqlx, LocalCustomPrice,
 };
 use crate::pricing::model_tag_repo::{
     delete_model_tag_sqlx, load_model_tags_sqlx, save_model_tags_sqlx,
@@ -29,9 +29,7 @@ use crate::pricing::model_tags::{
     normalize_model_tag_name, validate_and_dedup_tag_ids, ModelTagDefinitionDto,
     ModelTagUpsertInputDto, MAX_MODEL_TAGS_PER_TENANT,
 };
-use crate::pricing::pricing::{
-    canonical_base_model, cny_multiplier, PriceCatalog, DEFAULT_USD_TO_CNY_RATE,
-};
+use crate::pricing::pricing::{canonical_base_model, DEFAULT_USD_TO_CNY_RATE};
 use crate::pricing::pricing_cache::PricingCache;
 use crate::pricing::pricing_fetcher::{
     fetch_pricing_catalog_for_source, fetch_usd_to_cny_rate, TieredFetchOutcome,
@@ -46,10 +44,11 @@ use crate::pricing::pricing_source::{
     PRICING_CATALOG_SOURCE_SETTING_KEY,
 };
 use crate::pricing::usage::{
-    ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
+    FillCustomPricesResultDto, ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto,
+    ModelPricingStatusDto,
 };
 use crate::pricing::usage_turn_repo::load_distinct_observed_provider_models_sqlx;
-use asset_core::contracts::{AppError, AppResult};
+use asset_core::contracts::{AppError, AppResult, StateDomain};
 use asset_core::tasks::{
     stages, ConflictPolicy, InfraError, PipelineDescriptor, TaskCapabilities, TaskHandle, TaskKind,
     TaskOutput, TaskSpec,
@@ -219,10 +218,10 @@ impl ConversationsService {
         let currency = if entry.currency.trim().is_empty() {
             "CNY".to_string()
         } else {
-            entry.currency.trim().to_string()
+            entry.currency.trim().to_ascii_uppercase()
         };
 
-        let price = LocalOverridePrice {
+        let price = LocalCustomPrice {
             currency,
             input_per_million: entry.input_per_million,
             cache_read_per_million: entry.cache_read_per_million,
@@ -230,7 +229,7 @@ impl ConversationsService {
             reasoning_per_million: entry.reasoning_per_million,
             output_per_million: entry.output_per_million,
         };
-        upsert_local_override_price_sqlx(self.kernel.pool(), &base_id, &price).await?;
+        upsert_local_custom_price_sqlx(self.kernel.pool(), &base_id, &price).await?;
         self.build_pricing_status().await
     }
 
@@ -339,6 +338,15 @@ impl ConversationsService {
                         .await
                         .map_err(InfraError::external)?
                 };
+                if count > 0 {
+                    let mut tx = asset_core::db::begin_immediate(service.kernel.pool())
+                        .await
+                        .map_err(InfraError::external)?;
+                    asset_core::db::bump_state_revision_sqlx(&mut tx, StateDomain::Conversations)
+                        .await
+                        .map_err(InfraError::external)?;
+                    tx.commit().await.map_err(InfraError::external)?;
+                }
                 let _persist_stage = cx.enter_stage(stages::PERSIST_CATALOG);
                 Ok(TaskOutput::with_summary(
                     count,
@@ -385,17 +393,20 @@ impl ConversationsService {
 
     /// Base id a price write must land on.
     ///
-    /// An explicit ledger `rebind` target wins; otherwise the canonical base derived
-    /// from the raw model name; otherwise the legacy DTO hints. Display names such as
-    /// `Gemini 4 Neon (High)` must never become a `local_model_pricing` key.
+    /// Routes through `LocalPricingResolver` so exact rebinds and unambiguous
+    /// canonical-rebind inheritance stay consistent across reads and writes.
     async fn normalize_entry_base_id(
         &self,
         entry: &ModelPriceEntryDto,
     ) -> AppResult<Option<String>> {
         let raw_model = entry.raw_model.trim();
         if !raw_model.is_empty() {
-            if let Some(target) = self.ledger_rebind_target(raw_model).await? {
-                return Ok(Some(target));
+            let rate = load_usd_to_cny_rate_sqlx(self.kernel.pool())
+                .await
+                .unwrap_or(DEFAULT_USD_TO_CNY_RATE);
+            let resolver = load_local_pricing_resolver_sqlx(self.kernel.pool(), rate).await?;
+            if let Some(base) = resolver.resolve_base_model_id(raw_model) {
+                return Ok(Some(base));
             }
             if let Some(canonical) = canonical_base_model(raw_model) {
                 return Ok(Some(canonical));
@@ -404,16 +415,9 @@ impl ConversationsService {
         Ok(entry_base_id(entry))
     }
 
-    /// The ledger's explicit rebind target for one raw model spelling, if any.
-    async fn ledger_rebind_target(&self, raw_model: &str) -> AppResult<Option<String>> {
-        let bindings = load_local_model_bindings_sqlx(self.kernel.pool()).await?;
-        Ok(find_rebind_target_for_raw(&bindings, raw_model))
-    }
-
-    /// The lock flag always applies to a real pricing base, never to a display name:
-    /// active rebind target → existing self-canonical `local_model_pricing` row →
-    /// ledger rebind target for raw spelling → canonical base → existing `local_model_pricing` key.
-    async fn normalize_lock_base_id(&self, model_id: &str) -> AppResult<String> {
+    /// Resolves a user-supplied base model id for custom-price clearing without letting
+    /// an unrelated raw rebind redirect away from an existing self-canonical pricing row.
+    async fn normalize_custom_target_base_id(&self, model_id: &str) -> AppResult<String> {
         let bindings = load_local_model_bindings_sqlx(self.kernel.pool()).await?;
         if let Some(target) = find_active_rebind_target(&bindings, model_id) {
             return Ok(target);
@@ -424,9 +428,6 @@ impl ConversationsService {
         let is_self_canonical = canonical
             .as_deref()
             .is_some_and(|base| normalize_raw_model(base) == norm);
-        // Check self-canonical pricing rows BEFORE consulting `raw_model_norm == norm`:
-        // if raw model `X` was rebound to `Y` while base `X` still exists in
-        // `local_model_pricing`, unlocking `X` must not redirect onto `Y`.
         if is_self_canonical {
             if get_local_model_pricing_sqlx(self.kernel.pool(), model_id)
                 .await?
@@ -445,96 +446,77 @@ impl ConversationsService {
             }
         }
 
-        if let Some(target) = find_rebind_target_for_raw(&bindings, model_id) {
+        let rate = load_usd_to_cny_rate_sqlx(self.kernel.pool())
+            .await
+            .unwrap_or(DEFAULT_USD_TO_CNY_RATE);
+        let resolver = load_local_pricing_resolver_sqlx(self.kernel.pool(), rate).await?;
+        if let Some(target) = resolver.resolve_base_model_id(model_id) {
             return Ok(target);
         }
-
-        // Canonicalise *before* trusting a non-canonical row: a legacy display-name row
-        // (`Gemini 4 Neon (High)`) must never take the lock, or the canonical base the
-        // dashboard reads would stay unlocked.
         if let Some(base) = canonical.as_deref() {
             if normalize_raw_model(base) != norm {
                 return Ok(base.to_string());
             }
         }
-        if get_local_model_pricing_sqlx(self.kernel.pool(), model_id)
-            .await?
-            .is_some()
-        {
-            return Ok(model_id.to_string());
-        }
         Ok(canonical.unwrap_or_else(|| model_id.to_string()))
     }
 
-    /// Reference price carried by any *other* spelling of `base_id`.
-    ///
-    /// A legacy display-name row (`Gemini 4 Neon (High)`) can be the only row holding a
-    /// reference price. Locking the canonical base must reuse that price instead of
-    /// failing, while still writing the lock onto the canonical key.
-    async fn variant_reference_prices(
-        &self,
-        base_id: &str,
-        rate: f64,
-    ) -> AppResult<Option<LocalOverridePrice>> {
-        let rows = load_local_model_pricing_sqlx(self.kernel.pool()).await?;
-        Ok(rows
-            .iter()
-            .filter(|row| row.base_model_id.trim() != base_id)
-            .filter(|row| {
-                canonical_base_model(&row.base_model_id).is_some_and(|canon| canon == base_id)
-            })
-            .find_map(|row| reference_prices_cny(row, rate)))
-    }
-
-    pub async fn set_model_pricing_lock(
+    pub async fn clear_model_custom_price(
         &self,
         model_id: String,
-        locked: bool,
     ) -> AppResult<ModelPricingStatusDto> {
         let clean_id = model_id.trim().to_string();
         if clean_id.is_empty() {
             return Err(AppError::Validation("模型标识不能为空".to_string()));
         }
-        let base_id = self.normalize_lock_base_id(&clean_id).await?;
-
-        let pool = self.kernel.pool();
-
-        if !locked {
-            set_local_model_price_locked_sqlx(pool, &base_id, false).await?;
-            return self.build_pricing_status().await;
-        }
-
-        let existing = get_local_model_pricing_sqlx(pool, &base_id).await?;
-
-        let has_override = existing.as_ref().is_some_and(|row| {
-            row.override_input_per_million.is_some() || row.override_output_per_million.is_some()
-        });
-
-        if existing.is_some() && (has_override || existing.as_ref().is_some_and(|r| r.price_locked))
-        {
-            // Re-locking a row that already carries an override (or is already locked):
-            // just flip the flag, keep the user's price snapshot.
-            set_local_model_price_locked_sqlx(pool, &base_id, true).await?;
-            return self.build_pricing_status().await;
-        }
-
-        let rate = load_usd_to_cny_rate_sqlx(pool)
-            .await
-            .unwrap_or(DEFAULT_USD_TO_CNY_RATE);
-        let prices = match existing
-            .as_ref()
-            .and_then(|row| reference_prices_cny(row, rate))
-        {
-            Some(prices) => Some(prices),
-            // 规范底座还没有行，但历史展示名变体可能带着用户看过的参考价：沿用它的价
-            // 上锁，锁本身仍然落在规范底座上。
-            None => self.variant_reference_prices(&base_id, rate).await?,
-        }
-        .or_else(|| bundled_prices_cny(&base_id, rate))
-        .ok_or_else(|| AppError::NotFound(format!("未找到可上锁的模型价格: {base_id}")))?;
-
-        upsert_local_override_price_sqlx(pool, &base_id, &prices).await?;
+        let base_id = self.normalize_custom_target_base_id(&clean_id).await?;
+        clear_local_custom_price_sqlx(self.kernel.pool(), &base_id).await?;
         self.build_pricing_status().await
+    }
+
+    /// Copies API original currency + all five rates into `custom_*` for every active
+    /// canonical base that currently has no custom price set and has a usable API price.
+    pub async fn fill_missing_custom_prices_from_api(
+        &self,
+    ) -> AppResult<FillCustomPricesResultDto> {
+        let ctx = self.load_active_pricing_context().await?;
+        let distinct_local = load_distinct_observed_provider_models_sqlx(self.kernel.pool())
+            .await
+            .unwrap_or_default();
+        let views = build_pricing_catalog_views(&ctx, distinct_local);
+
+        let mut candidates: Vec<(String, String, LocalCustomPrice)> = Vec::new();
+        for base in views.base_models {
+            if base.has_custom_price || !base.has_api_price {
+                continue;
+            }
+            let currency = base
+                .api_raw_currency
+                .as_deref()
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .map(str::to_ascii_uppercase)
+                .unwrap_or_else(|| "USD".to_string());
+            candidates.push((
+                base.base_model_id,
+                base.provider,
+                LocalCustomPrice {
+                    currency,
+                    input_per_million: base.api_raw_input_per_million.unwrap_or(0.0),
+                    cache_read_per_million: base.api_raw_cache_read_per_million.unwrap_or(0.0),
+                    cache_write_per_million: base.api_raw_cache_write_per_million.unwrap_or(0.0),
+                    reasoning_per_million: base.api_raw_reasoning_per_million.unwrap_or(0.0),
+                    output_per_million: base.api_raw_output_per_million.unwrap_or(0.0),
+                },
+            ));
+        }
+
+        let filled_count = fill_missing_custom_prices_sqlx(self.kernel.pool(), &candidates).await?;
+        let status = self.build_pricing_status().await?;
+        Ok(FillCustomPricesResultDto {
+            filled_count,
+            status,
+        })
     }
 
     pub async fn set_model_pricing_ignored(
@@ -747,22 +729,6 @@ fn find_active_rebind_target(bindings: &[LocalModelBinding], model_id: &str) -> 
         .map(str::to_string)
 }
 
-fn find_rebind_target_for_raw(bindings: &[LocalModelBinding], raw_model: &str) -> Option<String> {
-    let norm = normalize_raw_model(raw_model);
-    if norm.is_empty() {
-        return None;
-    }
-    bindings
-        .iter()
-        .find(|binding| {
-            binding.raw_model_norm == norm && binding.action == LocalBindingAction::Rebind
-        })
-        .and_then(|binding| binding.target_base_model_id.as_deref())
-        .map(str::trim)
-        .filter(|target| !target.is_empty())
-        .map(str::to_string)
-}
-
 fn normalize_rebind_target<'a>(
     raw_model: &str,
     target_model_id: Option<&'a str>,
@@ -791,40 +757,6 @@ fn entry_base_id(entry: &ModelPriceEntryDto) -> Option<String> {
             (!raw.is_empty()).then_some(raw)
         })
         .map(|s| s.to_string())
-}
-
-fn reference_prices_cny(
-    row: &crate::pricing::local_pricing_repo::LocalModelPricing,
-    rate: f64,
-) -> Option<LocalOverridePrice> {
-    let input = row.ref_raw_input_per_million.unwrap_or(0.0);
-    let output = row.ref_raw_output_per_million.unwrap_or(0.0);
-    if input <= 0.0 && output <= 0.0 {
-        return None;
-    }
-    let multiplier = cny_multiplier(row.ref_raw_currency.as_deref(), rate);
-    Some(LocalOverridePrice {
-        currency: "CNY".to_string(),
-        input_per_million: input * multiplier,
-        cache_read_per_million: row.ref_raw_cache_read_per_million.unwrap_or(0.0) * multiplier,
-        cache_write_per_million: row.ref_raw_cache_write_per_million.unwrap_or(0.0) * multiplier,
-        reasoning_per_million: row.ref_raw_reasoning_per_million.unwrap_or(0.0) * multiplier,
-        output_per_million: output * multiplier,
-    })
-}
-
-fn bundled_prices_cny(base_id: &str, rate: f64) -> Option<LocalOverridePrice> {
-    let bundled = PriceCatalog::bundled_with_rate(rate);
-    let resolved = bundled.resolve_model("", base_id)?;
-    let entry = resolved.entry;
-    Some(LocalOverridePrice {
-        currency: "CNY".to_string(),
-        input_per_million: entry.input_per_million,
-        cache_read_per_million: entry.cache_read_per_million,
-        cache_write_per_million: entry.cache_write_per_million,
-        reasoning_per_million: entry.reasoning_per_million,
-        output_per_million: entry.output_per_million,
-    })
 }
 
 /// The single production pricing fetcher: resolves the live rate (falling back to

@@ -55,7 +55,8 @@ save_model_price_entry
 set_model_pricing_exchange_rate
 # Desktop-only pricing overrides; the Engine/CLI contract has no pricing verbs.
 rebind_model_pricing_alias
-set_model_pricing_lock
+clear_model_custom_price
+fill_missing_custom_prices_from_api
 set_model_pricing_ignored
 get_model_pricing_catalog_source
 set_model_pricing_catalog_source

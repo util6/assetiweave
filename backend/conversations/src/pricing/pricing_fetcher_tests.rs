@@ -14,11 +14,26 @@ fn parse_litellm_keeps_original_currency() {
             "input_cost_per_token": 0.000001,
             "output_cost_per_token": 0.000002,
             "litellm_provider": "deepseek"
+        },
+        "qwencloud/glm-5.3": {
+            "input_cost_per_token": 0.0000014,
+            "output_cost_per_token": 0.0000044,
+            "litellm_provider": "qwencloud"
+        },
+        "qwencloud/kimi-k3": {
+            "input_cost_per_token": 0.000003,
+            "output_cost_per_token": 0.000015,
+            "litellm_provider": "qwencloud"
+        },
+        "qwen-max": {
+            "input_cost_per_token": 0.0000016,
+            "output_cost_per_token": 0.0000064,
+            "litellm_provider": "qwen"
         }
     }"#;
 
     let entries = parse_litellm_json(mock_json).expect("parse litellm json");
-    assert_eq!(entries.len(), 2);
+    assert_eq!(entries.len(), 5);
 
     let gpt4o = entries
         .iter()
@@ -29,11 +44,17 @@ fn parse_litellm_keeps_original_currency() {
     assert!((gpt4o.raw_output_per_million - 10.0).abs() < 1e-6);
     assert!((gpt4o.raw_cache_read_per_million - 1.25).abs() < 1e-6);
 
+    for id in ["deepseek-chat", "glm-5.3", "kimi-k3", "qwen-max"] {
+        let entry = entries
+            .iter()
+            .find(|e| e.base_model_id == id)
+            .unwrap_or_else(|| panic!("missing entry {id}"));
+        assert_eq!(entry.raw_currency, "USD", "LiteLLM {id} must be USD");
+    }
     let ds = entries
         .iter()
         .find(|e| e.base_model_id == "deepseek-chat")
         .expect("deepseek entry");
-    assert_eq!(ds.raw_currency, "CNY");
     assert!((ds.raw_input_per_million - 1.0).abs() < 1e-6);
     assert!((ds.raw_output_per_million - 2.0).abs() < 1e-6);
 }

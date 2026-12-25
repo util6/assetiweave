@@ -85,7 +85,7 @@ fn row_to_binding(row: &sqlx::sqlite::SqliteRow) -> LocalModelBinding {
     }
 }
 
-/// Upserts one binding keyed by the normalized raw model name.
+/// Upserts one binding keyed by the normalized raw model name and bumps `StateDomain::Conversations`.
 ///
 /// - `auto` stores the derived target, or `NULL` when the target is empty/blank.
 /// - `ignore` always forces `target_base_model_id` to `NULL`.
@@ -122,6 +122,7 @@ pub async fn upsert_local_model_binding_sqlx(
     };
 
     let now = Utc::now().to_rfc3339();
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     sqlx::query(
         r#"
         INSERT INTO local_model_bindings (
@@ -144,8 +145,15 @@ pub async fn upsert_local_model_binding_sqlx(
     .bind(target.as_deref())
     .bind(&now)
     .bind(&now)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    asset_core::db::bump_state_revision_sqlx(
+        &mut tx,
+        asset_core::contracts::StateDomain::Conversations,
+    )
+    .await
+    .map_err(StoreError::external)?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -253,6 +261,7 @@ pub async fn revert_local_model_binding_to_auto_sqlx(
         .map(str::trim)
         .filter(|target| !target.is_empty());
     let now = Utc::now().to_rfc3339();
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
     sqlx::query(
         r#"
         INSERT INTO local_model_bindings (
@@ -275,8 +284,15 @@ pub async fn revert_local_model_binding_to_auto_sqlx(
     .bind(target)
     .bind(&now)
     .bind(&now)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    asset_core::db::bump_state_revision_sqlx(
+        &mut tx,
+        asset_core::contracts::StateDomain::Conversations,
+    )
+    .await
+    .map_err(StoreError::external)?;
+    tx.commit().await?;
     Ok(())
 }
 

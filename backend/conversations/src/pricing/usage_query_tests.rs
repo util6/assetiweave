@@ -3,8 +3,7 @@ use crate::pricing::local_model_binding_repo::{
     upsert_local_model_binding_sqlx, LocalBindingAction,
 };
 use crate::pricing::local_pricing_repo::{
-    set_local_model_price_locked_sqlx, upsert_local_override_price_sqlx,
-    upsert_local_ref_price_sqlx, LocalOverridePrice, LocalReferencePrice,
+    upsert_local_api_price_sqlx, upsert_local_custom_price_sqlx, LocalApiPrice, LocalCustomPrice,
 };
 use crate::pricing::pricing_repo::set_pricing_metadata_sqlx;
 use crate::pricing::usage_turn_repo::load_distinct_usage_provider_models_sqlx;
@@ -100,7 +99,7 @@ async fn seed_turn(
     .expect("seed turn");
 }
 
-/// Prices a base model through the user-override path so the test never depends on
+/// Prices a base model through the custom price track so the test never depends on
 /// the bundled catalog (which may or may not know these synthetic model ids).
 async fn lock_price(
     pool: &SqlitePool,
@@ -108,23 +107,20 @@ async fn lock_price(
     input_per_million: f64,
     output_per_million: f64,
 ) {
-    upsert_local_override_price_sqlx(
+    upsert_local_custom_price_sqlx(
         pool,
         base_model_id,
-        &LocalOverridePrice {
+        &LocalCustomPrice {
             currency: "CNY".to_string(),
             input_per_million,
             cache_read_per_million: 0.0,
             cache_write_per_million: 0.0,
-            reasoning_per_million: 0.0,
+            reasoning_per_million: output_per_million,
             output_per_million,
         },
     )
     .await
-    .expect("upsert override price");
-    set_local_model_price_locked_sqlx(pool, base_model_id, true)
-        .await
-        .expect("lock price");
+    .expect("upsert custom price");
 }
 
 /// Seeds `turns` identical usage turns for one raw model and returns the next free
@@ -296,16 +292,16 @@ async fn dashboard_aggregates_turns_across_days_sources_projects_and_models() {
                 day.date.as_str(),
                 day.requests_count,
                 day.total_tokens,
-                day.costs_by_currency[0].amount,
+                day.costs_by_currency.first().map(|c| c.amount),
             )
         })
         .collect::<Vec<_>>();
     assert_eq!(
         daily,
         vec![
-            ("2026-01-01", 2, 3_000_000, 120.0),
-            ("2026-01-02", 1, 600_000, 70.0),
-            ("2026-01-03", 1, 1_500, 0.0),
+            ("2026-01-01", 2, 3_000_000, Some(120.0)),
+            ("2026-01-02", 1, 600_000, Some(70.0)),
+            ("2026-01-03", 1, 1_500, None),
         ]
     );
 
@@ -412,7 +408,7 @@ async fn dashboard_date_bucket_follows_timezone_without_changing_totals() {
 }
 
 #[tokio::test]
-async fn dashboard_costs_host_reported_ignored_and_unpriced_buckets() {
+async fn dashboard_ignores_host_reported_cost_for_custom_and_api_tracks() {
     let pool = create_test_pool().await;
     set_pricing_metadata_sqlx(&pool, "usd_to_cny_rate", "7.0")
         .await
@@ -438,6 +434,7 @@ async fn dashboard_costs_host_reported_ignored_and_unpriced_buckets() {
     .expect("ignore model");
 
     seed_session(&pool, "cost-session", "src-a", "claude-code", None, true).await;
+    // Host reported 2.0 USD must NOT preempt the custom rate (1000 tokens * ¥100/M = ¥0.10).
     seed_turn(
         &pool,
         "cost-session",
@@ -472,19 +469,19 @@ async fn dashboard_costs_host_reported_ignored_and_unpriced_buckets() {
 
     assert_eq!(dashboard.hero.requests_count, 3);
     assert_eq!(dashboard.hero.total_tokens, 1700);
-    // 2.0 USD × 7.0；ignored 记 0；无价桶不进入费用覆盖。
-    assert_eq!(dashboard.hero.costs_by_currency[0].amount, 14.0);
+    // alpha-model: ¥0.10 (custom), ignored: ¥0.00, unknown: uncovered.
+    assert_eq!(dashboard.hero.costs_by_currency[0].amount, 0.1);
     assert_eq!(dashboard.hero.cost_covered_tokens, 1500);
     assert_eq!(dashboard.hero.cost_covered_requests, 2);
     assert!((dashboard.hero.cost_coverage_ratio - 1500.0 / 1700.0).abs() < 1e-9);
 
-    let host = dashboard
+    let alpha = dashboard
         .models
         .iter()
         .find(|model| model.model == "alpha-model")
-        .expect("host reported bucket");
-    assert_eq!(host.cost, Some(14.0));
-    assert_eq!(host.cost_basis, "host_reported");
+        .expect("alpha bucket");
+    assert_eq!(alpha.cost, Some(0.1));
+    assert_eq!(alpha.cost_basis, "user_custom");
 
     let ignored = dashboard
         .models
@@ -504,7 +501,7 @@ async fn dashboard_costs_host_reported_ignored_and_unpriced_buckets() {
 }
 
 #[tokio::test]
-async fn dashboard_keeps_host_costs_separated_by_currency_and_from_catalog_pricing() {
+async fn dashboard_sql_keeps_host_cost_columns_while_pricing_uses_tracks_only() {
     let pool = create_test_pool().await;
     set_pricing_metadata_sqlx(&pool, "usd_to_cny_rate", "7.0")
         .await
@@ -531,7 +528,6 @@ async fn dashboard_keeps_host_costs_separated_by_currency_and_from_catalog_prici
     .expect("bind beta-model-2026");
 
     seed_session(&pool, "mixed-session", "src-a", "claude-code", None, true).await;
-    // 同一天、同一来源、同一模型，但宿主费用币种不同：必须拆成两个桶各自换算。
     seed_turn(
         &pool,
         "mixed-session",
@@ -550,7 +546,6 @@ async fn dashboard_keeps_host_costs_separated_by_currency_and_from_catalog_prici
         Some(r#"{"in":1000,"p":"acme","hc":10.0,"hcur":"CNY"}"#),
     )
     .await;
-    // 同一天、同一模型的宿主费用轮与纯 Token 轮：必须拆开，纯 Token 轮仍走目录价。
     seed_turn(
         &pool,
         "mixed-session",
@@ -570,7 +565,6 @@ async fn dashboard_keeps_host_costs_separated_by_currency_and_from_catalog_prici
     )
     .await;
 
-    // SQL 层先验证桶的切分：币种与「是否宿主上报」都进入分组键。
     let day = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
     let rows = load_usage_turn_rows_sqlx(&pool, day, day, 0)
         .await
@@ -620,23 +614,23 @@ async fn dashboard_keeps_host_costs_separated_by_currency_and_from_catalog_prici
         .await
         .expect("query dashboard");
 
-    // 2 USD × 7 + 10 CNY + 5 USD × 7 + 1000 Token × ¥100/M = 14 + 10 + 35 + 0.1
-    assert_eq!(dashboard.hero.costs_by_currency[0].amount, 59.1);
+    // All 4 turns × 1000 tokens × ¥100/M = ¥0.40; host_reported_cost is ignored.
+    assert_eq!(dashboard.hero.costs_by_currency[0].amount, 0.4);
 
     let alpha = dashboard
         .models
         .iter()
         .find(|model| model.model == "alpha-model")
         .expect("alpha bucket");
-    assert_eq!(alpha.cost, Some(24.0));
-    assert_eq!(alpha.cost_basis, "host_reported");
+    assert_eq!(alpha.cost, Some(0.2));
+    assert_eq!(alpha.cost_basis, "user_custom");
 
     let beta = dashboard
         .models
         .iter()
         .find(|model| model.model == "beta-model")
         .expect("beta bucket");
-    assert_eq!(beta.cost, Some(35.1));
+    assert_eq!(beta.cost, Some(0.2));
 }
 
 #[tokio::test]
@@ -935,7 +929,7 @@ async fn dashboard_prices_every_variant_of_a_priced_base() {
     assert_eq!(merged.model, "gemini-4-neon");
     assert_eq!(merged.matched_model_id.as_deref(), Some("gemini-4-neon"));
     assert_eq!(merged.requests_count, 10);
-    assert_eq!(merged.cost_basis, "catalog_estimated");
+    assert_eq!(merged.cost_basis, "user_custom");
     // 10 × 1000 Token × ¥100/M = ¥1.00
     assert_eq!(merged.cost, Some(1.0));
     assert_eq!(merged.unit_price_per_million, Some(100.0));
@@ -1016,7 +1010,14 @@ async fn dashboard_keeps_dirty_model_names_unmerged() {
     }
 }
 
-fn usage_row_with_basis(model: &str, cost_basis: &str, requests: i64) -> LoadedUsageRow {
+fn usage_row_with_basis(
+    model: &str,
+    custom_cost: Option<f64>,
+    custom_cost_basis: &str,
+    api_cost: Option<f64>,
+    api_cost_basis: &str,
+    requests: i64,
+) -> LoadedUsageRow {
     LoadedUsageRow {
         usage_date: NaiveDate::from_ymd_opt(2026, 2, 2).unwrap(),
         adapter_id: "claude-code".to_string(),
@@ -1030,35 +1031,49 @@ fn usage_row_with_basis(model: &str, cost_basis: &str, requests: i64) -> LoadedU
         reasoning_tokens: 0,
         output_tokens: 0,
         total_tokens: 0,
-        cost: 0.0,
-        cost_basis: cost_basis.to_string(),
-        api_cost: 0.0,
-        api_cost_basis: cost_basis.to_string(),
+        custom_cost,
+        custom_cost_basis: custom_cost_basis.to_string(),
+        api_cost,
+        api_cost_basis: api_cost_basis.to_string(),
     }
 }
 
-/// 同一底座下同时存在宿主费用与目录估价时，桶级 `cost_basis` 不得依赖行到达顺序。
+/// 同一底座下混合不同 cost_basis 时，桶级 `cost_basis` / `api_cost_basis` 不依赖行到达顺序。
 #[test]
 fn model_breakdown_cost_basis_is_order_independent() {
     let resolver = LocalPricingResolver::new(7.0, Vec::new(), Vec::new());
-    let catalog = usage_row_with_basis("gemini-4-neon", "catalog_estimated", 1);
-    let host = usage_row_with_basis("gemini-4-neon", "host_reported", 1);
+    let custom = usage_row_with_basis(
+        "gemini-4-neon",
+        Some(10.0),
+        "user_custom",
+        Some(0.2),
+        "catalog_estimated",
+        1,
+    );
+    let none = usage_row_with_basis(
+        "gemini-4-neon",
+        None,
+        "none",
+        Some(0.3),
+        "catalog_estimated",
+        1,
+    );
 
     let mut forward = ModelBreakdownAccumulator::new();
-    forward.record_row(&resolver, &catalog, 0.1, 0.2);
-    forward.record_row(&resolver, &host, 10.0, 0.3);
+    forward.record_row(&resolver, &custom);
+    forward.record_row(&resolver, &none);
 
     let mut reverse = ModelBreakdownAccumulator::new();
-    reverse.record_row(&resolver, &host, 10.0, 0.3);
-    reverse.record_row(&resolver, &catalog, 0.1, 0.2);
+    reverse.record_row(&resolver, &none);
+    reverse.record_row(&resolver, &custom);
 
     for acc in [forward, reverse] {
         let models = acc.into_sorted_dtos();
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].model, "gemini-4-neon");
-        assert_eq!(models[0].cost_basis, "host_reported");
-        assert_eq!(models[0].cost, Some(10.1));
-        assert_eq!(models[0].api_cost_basis, "host_reported");
+        assert_eq!(models[0].cost_basis, "user_custom");
+        assert_eq!(models[0].cost, Some(10.0));
+        assert_eq!(models[0].api_cost_basis, "catalog_estimated");
         assert_eq!(models[0].api_cost, Some(0.5));
     }
 }
@@ -1136,48 +1151,74 @@ async fn dashboard_resolves_source_app_kind_and_display_name_with_explicit_overr
 }
 
 #[tokio::test]
-async fn dashboard_separates_estimated_cost_and_api_reference_cost() {
+async fn dashboard_mixed_dual_track_and_blank_model_summary_rules() {
     let pool = create_test_pool().await;
-    set_pricing_metadata_sqlx(&pool, "usd_to_cny_rate", "7.0")
+    set_pricing_metadata_sqlx(&pool, "usd_to_cny_rate", "10.0")
         .await
         .expect("set rate");
 
-    // 1. claude-sonnet：API 参考价 3 USD/M (¥21/M)，手动锁定免费 ¥0/M
-    upsert_local_ref_price_sqlx(
+    // 1. Explicit free custom (0) + API ¥80/M -> 1M tokens: custom ¥0, api ¥80, summary ¥0 / ¥80.
+    upsert_local_api_price_sqlx(
         &pool,
-        "claude-sonnet",
-        &LocalReferencePrice {
+        "free-custom-model",
+        &LocalApiPrice {
             provider: "anthropic".to_string(),
             source_channel: Some("test".to_string()),
             raw_currency: Some("USD".to_string()),
-            input_per_million: Some(3.0),
-            output_per_million: Some(15.0),
+            input_per_million: Some(8.0),
+            output_per_million: Some(8.0),
             ..Default::default()
         },
     )
     .await
-    .expect("upsert claude ref");
-    lock_price(&pool, "claude-sonnet", 0.0, 0.0).await;
+    .unwrap();
+    lock_price(&pool, "free-custom-model", 0.0, 0.0).await;
 
-    // 2. gpt-custom：API 参考价 ¥10/M，手动锁定折扣 ¥5/M
-    upsert_local_ref_price_sqlx(
+    // 2. USD custom (1 USD -> ¥10/M) + API (3 USD -> ¥30/M) -> 1M tokens: custom ¥10, api ¥30.
+    upsert_local_api_price_sqlx(
         &pool,
-        "gpt-custom",
-        &LocalReferencePrice {
+        "usd-custom-model",
+        &LocalApiPrice {
             provider: "openai".to_string(),
             source_channel: Some("test".to_string()),
-            raw_currency: Some("CNY".to_string()),
-            input_per_million: Some(10.0),
-            output_per_million: Some(20.0),
+            raw_currency: Some("USD".to_string()),
+            input_per_million: Some(3.0),
+            output_per_million: Some(6.0),
             ..Default::default()
         },
     )
     .await
-    .expect("upsert gpt ref");
-    lock_price(&pool, "gpt-custom", 5.0, 10.0).await;
+    .unwrap();
+    upsert_local_custom_price_sqlx(
+        &pool,
+        "usd-custom-model",
+        &LocalCustomPrice {
+            currency: "USD".to_string(),
+            input_per_million: 1.0,
+            cache_read_per_million: 0.0,
+            cache_write_per_million: 0.0,
+            reasoning_per_million: 2.0,
+            output_per_million: 2.0,
+        },
+    )
+    .await
+    .unwrap();
 
-    // 3. pure-manual：无 API 参考价（且非内置），仅手动锁价 ¥8/M
-    lock_price(&pool, "pure-manual", 8.0, 16.0).await;
+    // 3. Uncustom + API ¥15/M -> model row custom=None, api=Some(15); summary uses API fallback ¥15.
+    upsert_local_api_price_sqlx(
+        &pool,
+        "api-only-model",
+        &LocalApiPrice {
+            provider: "google".to_string(),
+            source_channel: Some("test".to_string()),
+            raw_currency: Some("CNY".to_string()),
+            input_per_million: Some(15.0),
+            output_per_million: Some(30.0),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
 
     seed_session(
         &pool,
@@ -1188,44 +1229,52 @@ async fn dashboard_separates_estimated_cost_and_api_reference_cost() {
         true,
     )
     .await;
-    // 宿主上报费用轮（2 USD = ¥14），Token 1M → 预估费用 ¥14，API 理论价 ¥21
+    // Host reported 999 USD must be ignored on both tracks.
     seed_turn(
         &pool,
         "dual-sess",
         0,
         "2026-02-02T10:00:00Z",
-        Some("claude-sonnet"),
-        Some(r#"{"in":1000000,"p":"anthropic","hc":2.0,"hcur":"USD"}"#),
+        Some("free-custom-model"),
+        Some(r#"{"in":1000000,"p":"anthropic","hc":999.0,"hcur":"USD"}"#),
     )
     .await;
-    // 普通轮（1M Token）→ 预估费用 ¥0（锁定免费），API 理论价 ¥21
     seed_turn(
         &pool,
         "dual-sess",
         1,
         "2026-02-02T11:00:00Z",
-        Some("claude-sonnet"),
-        Some(r#"{"in":1000000,"p":"anthropic"}"#),
+        Some("usd-custom-model"),
+        Some(r#"{"in":1000000,"p":"openai"}"#),
     )
     .await;
-    // 折扣模型（1M Token）→ 预估费用 ¥5，API 理论价 ¥10
     seed_turn(
         &pool,
         "dual-sess",
         2,
         "2026-02-02T12:00:00Z",
-        Some("gpt-custom"),
-        Some(r#"{"in":1000000,"p":"openai"}"#),
+        Some("api-only-model"),
+        Some(r#"{"in":1000000,"p":"google"}"#),
     )
     .await;
-    // 纯手动无参考价模型（1M Token）→ 预估费用 ¥8，API 理论价 None (¥0)
+    // Unpriced model
     seed_turn(
         &pool,
         "dual-sess",
         3,
         "2026-02-02T13:00:00Z",
-        Some("pure-manual"),
-        Some(r#"{"in":1000000,"p":"custom"}"#),
+        Some("totally-unpriced"),
+        Some(r#"{"in":500000,"p":"custom"}"#),
+    )
+    .await;
+    // Blank model grouped under "未记录模型" keeping total tokens.
+    seed_turn(
+        &pool,
+        "dual-sess",
+        4,
+        "2026-02-02T14:00:00Z",
+        Some("   "),
+        Some(r#"{"in":250000,"p":"custom"}"#),
     )
     .await;
 
@@ -1233,64 +1282,95 @@ async fn dashboard_separates_estimated_cost_and_api_reference_cost() {
         .await
         .expect("query dashboard");
 
-    // 预估费用：14 + 0 + 5 + 8 = 27；API 理论价：21 + 21 + 10 + 0 = 52
-    assert_eq!(dashboard.hero.costs_by_currency[0].amount, 27.0);
-    assert_eq!(dashboard.hero.api_costs_by_currency[0].amount, 52.0);
+    // Summary: 0 + 10 + 15 = 25.0; API: 80 + 30 + 15 = 125.0
+    assert_eq!(dashboard.hero.total_tokens, 3_750_000);
+    assert_eq!(dashboard.hero.costs_by_currency[0].amount, 25.0);
+    assert_eq!(dashboard.hero.api_costs_by_currency[0].amount, 125.0);
+    assert_eq!(dashboard.hero.cost_covered_tokens, 3_000_000);
 
     let src = &dashboard.sources[0];
-    assert_eq!(src.costs_by_currency[0].amount, 27.0);
-    assert_eq!(src.api_costs_by_currency[0].amount, 52.0);
+    assert_eq!(src.costs_by_currency[0].amount, 25.0);
+    assert_eq!(src.api_costs_by_currency[0].amount, 125.0);
 
     let proj = &dashboard.projects[0];
-    assert_eq!(proj.costs_by_currency[0].amount, 27.0);
-    assert_eq!(proj.api_costs_by_currency[0].amount, 52.0);
+    assert_eq!(proj.costs_by_currency[0].amount, 25.0);
+    assert_eq!(proj.api_costs_by_currency[0].amount, 125.0);
 
     let day = dashboard
         .dates
         .iter()
         .find(|d| d.date == "2026-02-02")
         .expect("date row");
-    assert_eq!(day.costs_by_currency[0].amount, 27.0);
-    assert_eq!(day.api_costs_by_currency[0].amount, 52.0);
+    assert_eq!(day.costs_by_currency[0].amount, 25.0);
+    assert_eq!(day.api_costs_by_currency[0].amount, 125.0);
 
     let trend_day = dashboard
         .daily_trend
         .iter()
         .find(|d| d.date == "2026-02-02")
         .expect("trend day");
-    assert_eq!(trend_day.costs_by_currency[0].amount, 27.0);
-    assert_eq!(trend_day.api_costs_by_currency[0].amount, 52.0);
+    assert_eq!(trend_day.costs_by_currency[0].amount, 25.0);
+    assert_eq!(trend_day.api_costs_by_currency[0].amount, 125.0);
 
-    let claude = dashboard
+    let free_m = dashboard
         .models
         .iter()
-        .find(|m| m.model == "claude-sonnet")
-        .expect("claude model");
-    assert_eq!(claude.cost, Some(14.0));
-    assert_eq!(claude.api_cost, Some(42.0));
-    assert_eq!(claude.api_cost_basis, "catalog_estimated");
-    assert_eq!(claude.unit_price_per_million, Some(0.0));
-    assert_eq!(claude.api_unit_price_per_million, Some(21.0));
+        .find(|m| m.model == "free-custom-model")
+        .expect("free model");
+    assert_eq!(free_m.cost, Some(0.0));
+    assert_eq!(free_m.cost_basis, "user_custom");
+    assert_eq!(free_m.api_cost, Some(80.0));
+    assert_eq!(free_m.unit_price_per_million, Some(0.0));
+    assert_eq!(free_m.api_unit_price_per_million, Some(80.0));
 
-    let gpt = dashboard
+    let usd_m = dashboard
         .models
         .iter()
-        .find(|m| m.model == "gpt-custom")
-        .expect("gpt model");
-    assert_eq!(gpt.cost, Some(5.0));
-    assert_eq!(gpt.api_cost, Some(10.0));
-    assert_eq!(gpt.api_cost_basis, "catalog_estimated");
-    assert_eq!(gpt.unit_price_per_million, Some(5.0));
-    assert_eq!(gpt.api_unit_price_per_million, Some(10.0));
+        .find(|m| m.model == "usd-custom-model")
+        .expect("usd custom model");
+    assert_eq!(usd_m.cost, Some(10.0));
+    assert_eq!(usd_m.api_cost, Some(30.0));
+    assert_eq!(usd_m.unit_price_per_million, Some(10.0));
+    assert_eq!(usd_m.api_unit_price_per_million, Some(30.0));
 
-    let manual = dashboard
+    let api_only = dashboard
         .models
         .iter()
-        .find(|m| m.model == "pure-manual")
-        .expect("manual model");
-    assert_eq!(manual.cost, Some(8.0));
-    assert_eq!(manual.api_cost, None);
-    assert_eq!(manual.api_cost_basis, "none");
-    assert_eq!(manual.unit_price_per_million, Some(8.0));
-    assert_eq!(manual.api_unit_price_per_million, None);
+        .find(|m| m.model == "api-only-model")
+        .expect("api only model");
+    assert_eq!(api_only.cost, None);
+    assert_eq!(api_only.cost_basis, "none");
+    assert_eq!(api_only.unit_price_per_million, None);
+    assert_eq!(api_only.api_cost, Some(15.0));
+    assert_eq!(api_only.api_unit_price_per_million, Some(15.0));
+
+    let unrecorded = dashboard
+        .models
+        .iter()
+        .find(|m| m.model == UNRECORDED_MODEL_LABEL)
+        .expect("blank model bucket");
+    assert_eq!(unrecorded.total_tokens, 250_000);
+    assert!(unrecorded.raw_models.is_empty());
+    assert_eq!(unrecorded.cost, None);
+    assert_eq!(unrecorded.api_cost, None);
+    assert_eq!(unrecorded.unit_price_per_million, None);
+    assert_eq!(unrecorded.api_unit_price_per_million, None);
+
+    // All-unpriced range returns empty cost arrays (renders "-") instead of ¥0.00.
+    seed_turn(
+        &pool,
+        "dual-sess",
+        5,
+        "2026-02-05T10:00:00Z",
+        Some("totally-unpriced"),
+        Some(r#"{"in":10000,"p":"custom"}"#),
+    )
+    .await;
+    let empty_cost = query_dashboard(&pool, &filter("2026-02-05", "2026-02-05", 0))
+        .await
+        .expect("unpriced range");
+    assert!(empty_cost.hero.costs_by_currency.is_empty());
+    assert!(empty_cost.hero.api_costs_by_currency.is_empty());
+    assert!(empty_cost.dates[0].costs_by_currency.is_empty());
+    assert!(empty_cost.dates[0].api_costs_by_currency.is_empty());
 }

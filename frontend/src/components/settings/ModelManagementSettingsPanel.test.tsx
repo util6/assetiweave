@@ -131,8 +131,21 @@ function buildSampleCatalog(tagCount = 7): ModelPricingCatalog {
         cacheReadPerMillion: 0.14,
         cacheWritePerMillion: 0.54,
         outputPerMillion: 2.18,
-        reasoningPerMillion: 0,
-        priceLocked: true,
+        reasoningPerMillion: 2.18,
+        hasCustomPrice: true,
+        hasApiPrice: true,
+        customCurrency: "CNY",
+        customInputPerMillion: 0.54,
+        customCacheReadPerMillion: 0.14,
+        customCacheWritePerMillion: 0.54,
+        customReasoningPerMillion: 2.18,
+        customOutputPerMillion: 2.18,
+        apiRawCurrency: "USD",
+        apiRawInputPerMillion: 0.075,
+        apiRawCacheReadPerMillion: 0.01875,
+        apiRawCacheWritePerMillion: 0.075,
+        apiRawReasoningPerMillion: 0.3,
+        apiRawOutputPerMillion: 0.3,
         tagIds: ["tag-1", "tag-2", "tag-3", "tag-4", "tag-5"],
       },
       {
@@ -140,12 +153,19 @@ function buildSampleCatalog(tagCount = 7): ModelPricingCatalog {
         provider: "openai",
         rawModels: ["gpt-4o-proxy"],
         currency: "CNY",
-        inputPerMillion: 18.13,
-        cacheReadPerMillion: 9.06,
-        cacheWritePerMillion: 18.13,
+        inputPerMillion: 18.125,
+        cacheReadPerMillion: 9.0625,
+        cacheWritePerMillion: 18.125,
         outputPerMillion: 72.5,
-        reasoningPerMillion: 0,
-        priceLocked: false,
+        reasoningPerMillion: 72.5,
+        hasCustomPrice: false,
+        hasApiPrice: true,
+        apiRawCurrency: "USD",
+        apiRawInputPerMillion: 2.5,
+        apiRawCacheReadPerMillion: 1.25,
+        apiRawCacheWritePerMillion: 3.125,
+        apiRawReasoningPerMillion: 10.0,
+        apiRawOutputPerMillion: 10.0,
         tagIds: [],
       },
       {
@@ -158,7 +178,14 @@ function buildSampleCatalog(tagCount = 7): ModelPricingCatalog {
         cacheWritePerMillion: 0,
         outputPerMillion: 0,
         reasoningPerMillion: 0,
-        priceLocked: true,
+        hasCustomPrice: true,
+        hasApiPrice: false,
+        customCurrency: "CNY",
+        customInputPerMillion: 0,
+        customCacheReadPerMillion: 0,
+        customCacheWritePerMillion: 0,
+        customReasoningPerMillion: 0,
+        customOutputPerMillion: 0,
         tagIds: ["tag-1"],
       },
     ],
@@ -313,13 +340,19 @@ describe("ModelManagementSettingsPanel", () => {
     });
   });
 
-  it("renders deduplicated base pricing view without unmatched banner, supports inline edit, broadcasts feedback, and uses zero emojis", async () => {
+  it("renders deduplicated base pricing view without unmatched banner, supports inline edit, API fill, currency toggle, clear custom, and uses zero emojis", async () => {
     const saveSpy = vi
       .spyOn(usageService, "saveModelPriceEntry")
       .mockResolvedValue(buildSampleStatus(sampleCatalog));
-    const unlockSpy = vi
-      .spyOn(usageService, "setModelPricingLock")
+    const clearSpy = vi
+      .spyOn(usageService, "clearModelCustomPrice")
       .mockResolvedValue(buildSampleStatus(sampleCatalog));
+    const fillMissingSpy = vi
+      .spyOn(usageService, "fillMissingCustomPricesFromApi")
+      .mockResolvedValue({
+        filledCount: 1,
+        status: buildSampleStatus(sampleCatalog),
+      });
     const onUnmatchedCountChange = vi.fn();
 
     const { container, rerenderPanel } = renderPanel(
@@ -330,8 +363,9 @@ describe("ModelManagementSettingsPanel", () => {
     expect(await screen.findByText("规范底座价格台账")).toBeTruthy();
     expect(screen.getByText("2 个原始模型")).toBeTruthy();
     expect(screen.getByText("独立底座")).toBeTruthy();
-    expect(screen.getByText("自定义锁定")).toBeTruthy();
-    expect(screen.getByText("免费锁定")).toBeTruthy();
+    expect(screen.getByText("自定义价")).toBeTruthy();
+    expect(screen.getByText("自定义免费")).toBeTruthy();
+    expect(screen.getByText("API 参考价")).toBeTruthy();
     expect(container.textContent).not.toMatch(/🔒|🔓|【|】/);
 
     // No unmatched guidance banner in pricing or tags views; unmatched count is reported upward
@@ -339,13 +373,48 @@ describe("ModelManagementSettingsPanel", () => {
     expect(screen.queryByText(/尚未匹配到底座/)).toBeNull();
     expect(onUnmatchedCountChange).toHaveBeenCalledWith(1);
 
-    // Inline edit saves directly by matchedModelId with rawModel: ""
+    // Row "从 API 价填入" loads exact USD currency + all 5 original rates; saving untouched preserves them
     const gptRow = screen
       .getByText("gpt-4o")
       .closest("tr") as HTMLTableRowElement;
-    fireEvent.click(within(gptRow).getByRole("button", { name: "编辑" }));
+    fireEvent.click(
+      within(gptRow).getByRole("button", { name: "从 API 价填入" }),
+    );
+    expect(
+      (
+        within(gptRow).getByRole("button", { name: "USD" }) as HTMLButtonElement
+      ).getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(within(gptRow).getByRole("button", { name: "保存" }));
+    await waitFor(() => {
+      expect(saveSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          rawModel: "",
+          matchedModelId: "gpt-4o",
+          currency: "USD",
+          inputPerMillion: 2.5,
+          cacheReadPerMillion: 1.25,
+          cacheWritePerMillion: 3.125,
+          reasoningPerMillion: 10.0,
+          outputPerMillion: 10.0,
+          hasCustomPrice: true,
+        }),
+      );
+    });
+
+    // Inline edit toggling currency re-derives all 5 same-currency rates
+    saveSpy.mockClear();
+    const editBtn = within(gptRow).getByRole("button", { name: "编辑" });
+    await waitFor(() => {
+      expect((editBtn as HTMLButtonElement).disabled).toBe(false);
+    });
+    fireEvent.click(editBtn);
+    fireEvent.click(within(gptRow).getByRole("button", { name: "CNY" }));
     fireEvent.change(within(gptRow).getByLabelText("gpt-4o 输入单价"), {
-      target: { value: "20.5" },
+      target: { value: "20" },
+    });
+    fireEvent.change(within(gptRow).getByLabelText("gpt-4o 输出单价"), {
+      target: { value: "40" },
     });
     fireEvent.click(within(gptRow).getByRole("button", { name: "保存" }));
     await waitFor(() => {
@@ -353,7 +422,12 @@ describe("ModelManagementSettingsPanel", () => {
         expect.objectContaining({
           rawModel: "",
           matchedModelId: "gpt-4o",
-          inputPerMillion: 20.5,
+          currency: "CNY",
+          inputPerMillion: 20,
+          // cache_write derived from API ratio 3.125 / 2.5 = 1.25 -> 20 * 1.25 = 25
+          cacheWritePerMillion: 25,
+          reasoningPerMillion: 40,
+          outputPerMillion: 40,
         }),
       );
     });
@@ -361,26 +435,39 @@ describe("ModelManagementSettingsPanel", () => {
       name: "通知消息",
     });
     expect(notificationRegion.textContent).toContain("gpt-4o");
-    // No inline PricingPanelNotice rendered inside panel
     expect(
       screen.getByTestId("panel-root").querySelector('[role="status"]'),
     ).toBeNull();
 
-    // Unlock locked base (wait until save cycle finishes re-enabling row buttons)
+    // Clear custom price
     const neonRow = screen
       .getByText("gemini-4-neon")
       .closest("tr") as HTMLTableRowElement;
-    const unlockBtn = within(neonRow).getByRole("button", { name: "解锁" });
-    await waitFor(() => {
-      expect((unlockBtn as HTMLButtonElement).disabled).toBe(false);
+    const clearBtn = within(neonRow).getByRole("button", {
+      name: "清空自定义",
     });
-    fireEvent.click(unlockBtn);
     await waitFor(() => {
-      expect(unlockSpy).toHaveBeenCalledWith("gemini-4-neon", false);
+      expect((clearBtn as HTMLButtonElement).disabled).toBe(false);
+    });
+    fireEvent.click(clearBtn);
+    await waitFor(() => {
+      expect(clearSpy).toHaveBeenCalledWith("gemini-4-neon");
     });
     expect(
       screen.getByRole("region", { name: "通知消息" }).textContent,
     ).toContain("gemini-4-neon");
+
+    // Batch fill missing custom prices from API
+    const fillMissingBtn = screen.getByRole("button", {
+      name: "未自定义项从 API 价填入",
+    });
+    await waitFor(() => {
+      expect((fillMissingBtn as HTMLButtonElement).disabled).toBe(false);
+    });
+    fireEvent.click(fillMissingBtn);
+    await waitFor(() => {
+      expect(fillMissingSpy).toHaveBeenCalledTimes(1);
+    });
 
     // Verify tags view also renders zero unmatched guidance banner
     rerenderPanel("tags");
@@ -507,7 +594,8 @@ describe("ModelManagementSettingsPanel", () => {
         cacheWritePerMillion: 0,
         outputPerMillion: idx === 0 ? 0 : 10,
         reasoningPerMillion: 0,
-        priceLocked: idx === 1,
+        hasCustomPrice: idx === 1,
+        hasApiPrice: idx !== 0,
         tagIds: idx === 0 ? ["tag-1"] : [],
       })),
     };

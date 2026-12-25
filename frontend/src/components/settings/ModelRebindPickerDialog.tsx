@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Link2, Lock, PenLine, RotateCcw, Sparkles } from "lucide-react";
+import { Link2, PenLine, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/foundation/Badge";
@@ -134,9 +134,6 @@ export const ModelRebindPickerDialog: React.FC<
                     )}
                   </div>
                   <span className="ml-2 inline-flex shrink-0 items-center gap-1.5 font-mono tabular-nums text-caption text-on-surface-variant">
-                    {base.priceLocked ? (
-                      <Lock className="size-3.5 text-primary" />
-                    ) : null}
                     <span>
                       ¥{formatMoneyAmount(base.inputPerMillion)} / ¥
                       {formatMoneyAmount(base.outputPerMillion)}

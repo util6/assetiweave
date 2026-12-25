@@ -7,7 +7,7 @@ use crate::pricing::model_tags::{
     encode_model_tags_json, encode_tag_ids_json, parse_model_tags_json, parse_tag_ids_json,
     ModelTagDefinitionDto,
 };
-use crate::pricing::pricing_repo::{get_pricing_metadata_sqlx, set_pricing_metadata_sqlx};
+use crate::pricing::pricing_repo::get_pricing_metadata_sqlx;
 use asset_core::db::{StoreError, StoreResult};
 use chrono::Utc;
 use sqlx::{Row as _, SqlitePool};
@@ -24,7 +24,30 @@ pub async fn save_model_tags_sqlx(
     tags: &[ModelTagDefinitionDto],
 ) -> StoreResult<()> {
     let encoded = encode_model_tags_json(tags);
-    set_pricing_metadata_sqlx(pool, MODEL_TAGS_METADATA_KEY, &encoded).await
+    let now = Utc::now().to_rfc3339();
+    let mut tx = asset_core::db::begin_immediate(pool).await?;
+    sqlx::query(
+        r#"
+        INSERT INTO model_pricing_metadata (key, value, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value,
+            updated_at = excluded.updated_at
+        "#,
+    )
+    .bind(MODEL_TAGS_METADATA_KEY)
+    .bind(&encoded)
+    .bind(&now)
+    .execute(&mut *tx)
+    .await?;
+    asset_core::db::bump_state_revision_sqlx(
+        &mut tx,
+        asset_core::contracts::StateDomain::Conversations,
+    )
+    .await
+    .map_err(StoreError::external)?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// 在单个 SQLite 事务内删除词典标签并清理所有 `local_model_pricing.tag_ids_json` 悬空引用。
@@ -97,6 +120,12 @@ pub async fn delete_model_tag_sqlx(
         .await?;
     }
 
+    asset_core::db::bump_state_revision_sqlx(
+        &mut tx,
+        asset_core::contracts::StateDomain::Conversations,
+    )
+    .await
+    .map_err(StoreError::external)?;
     tx.commit().await?;
     Ok(tags)
 }

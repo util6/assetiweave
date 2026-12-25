@@ -23,7 +23,8 @@ function baseEntry(
     cacheWritePerMillion: 0,
     outputPerMillion: 0,
     reasoningPerMillion: 0,
-    priceLocked: false,
+    hasCustomPrice: false,
+    hasApiPrice: false,
     tagIds: [],
     ...overrides,
   };
@@ -35,7 +36,7 @@ describe("ModelRebindPickerDialog", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders deduplicated BaseModelEntry options without lock emojis and supports manual input", async () => {
+  it("renders deduplicated BaseModelEntry options without lock icons or emojis and supports manual input", async () => {
     const targetEntry: RawModelBindingEntry = {
       provider: "custom",
       rawModel: "custom-unpriced-x",
@@ -55,7 +56,7 @@ describe("ModelRebindPickerDialog", () => {
             baseModelId: "gemini-4-neon",
             provider: "google",
             rawModels: ["Gemini 4 Neon (High)", "gemini-4-neon-thinking"],
-            priceLocked: true,
+            hasCustomPrice: true,
             inputPerMillion: 21,
             outputPerMillion: 84,
           }),
@@ -63,6 +64,7 @@ describe("ModelRebindPickerDialog", () => {
             baseModelId: "gpt-4o",
             provider: "openai",
             rawModels: ["gpt-4o"],
+            hasApiPrice: true,
             inputPerMillion: 18.13,
             outputPerMillion: 72.5,
           }),

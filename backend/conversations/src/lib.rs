@@ -79,12 +79,12 @@ pub use params::{
 };
 pub use pricing::conversation_pricing_calibration::ensure_pricing_ledger_calibrated_sqlx;
 pub use pricing::usage_dto::{
-    BaseModelEntryDto, CurrencyCostDto, ModelPriceEntryDto, ModelPricingCatalogDto,
-    ModelPricingSourceDto, ModelPricingStatusDto, ModelPricingSyncResultDto, ModelTagDefinitionDto,
-    ModelTagTone, ModelTagUpsertInputDto, RawModelBindingEntryDto, SessionModelTagSummaryDto,
-    UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter, UsageDateBreakdownDto,
-    UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
-    UsageSourceBreakdownDto,
+    BaseModelEntryDto, CurrencyCostDto, FillCustomPricesResultDto, ModelPriceEntryDto,
+    ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
+    ModelPricingSyncResultDto, ModelTagDefinitionDto, ModelTagTone, ModelTagUpsertInputDto,
+    RawModelBindingEntryDto, SessionModelTagSummaryDto, UsageDailyTrendBucketDto,
+    UsageDashboardDto, UsageDashboardFilter, UsageDateBreakdownDto, UsageHeroOverviewDto,
+    UsageModelBreakdownDto, UsageProjectBreakdownDto, UsageSourceBreakdownDto,
 };
 pub use records::{resolve_time_window_bounds, resolve_unified_time};
 pub use runtime::ConversationsRuntime;

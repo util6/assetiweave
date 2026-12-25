@@ -28,46 +28,51 @@ fn ordered_tag_ids(ctx: &ActivePricingContext, raw_tag_ids: &[String]) -> Vec<St
         .collect()
 }
 
-fn dto_from_resolved(
-    ctx: &ActivePricingContext,
+struct TrackEntrySpec<'a> {
     provider: String,
     raw_model: String,
-    resolved: Option<&crate::pricing::local_pricing::ResolvedLocalPrice>,
-) -> ModelPriceEntryDto {
-    match resolved {
-        Some(resolved) => {
-            let ignored = resolved.match_source == MatchSource::Ignored;
-            let tag_ids = if ignored {
-                Vec::new()
-            } else {
-                resolved
-                    .base_model_id
-                    .as_deref()
-                    .map(|base| ordered_tag_ids(ctx, ctx.resolver.base_tag_ids(base)))
-                    .unwrap_or_default()
-            };
-            ModelPriceEntryDto {
-                provider,
-                model_patterns: vec![raw_model.clone()],
-                currency: "CNY".to_string(),
-                input_per_million: round_cny(resolved.prices.input_per_million),
-                cache_read_per_million: round_cny(resolved.prices.cache_read_per_million),
-                cache_write_per_million: round_cny(resolved.prices.cache_write_per_million),
-                output_per_million: round_cny(resolved.prices.output_per_million),
-                reasoning_per_million: round_cny(resolved.prices.reasoning_per_million),
-                raw_currency: resolved.raw_currency.clone(),
-                raw_input_per_million: resolved.raw_input_per_million,
-                raw_output_per_million: resolved.raw_output_per_million,
-                raw_model,
-                matched_model_id: resolved.base_model_id.clone(),
-                match_source: resolved.match_source.as_str().to_string(),
-                price_locked: resolved.price_locked,
-                is_ignored: ignored,
-                is_manual_rebind: resolved.match_source == MatchSource::ManualRebind,
-                tag_ids,
-            }
-        }
-        None => ModelPriceEntryDto {
+    matched_base: Option<String>,
+    identity_source: Option<MatchSource>,
+    is_ignored: bool,
+    custom: Option<&'a crate::pricing::local_pricing::ResolvedLocalPrice>,
+    api: Option<&'a crate::pricing::local_pricing::ResolvedLocalPrice>,
+}
+
+fn dto_from_tracks(ctx: &ActivePricingContext, spec: TrackEntrySpec<'_>) -> ModelPriceEntryDto {
+    let TrackEntrySpec {
+        provider,
+        raw_model,
+        matched_base,
+        identity_source,
+        is_ignored,
+        custom,
+        api,
+    } = spec;
+    if is_ignored {
+        return ModelPriceEntryDto {
+            provider,
+            model_patterns: vec![raw_model.clone()],
+            currency: "CNY".to_string(),
+            input_per_million: 0.0,
+            cache_read_per_million: 0.0,
+            cache_write_per_million: 0.0,
+            output_per_million: 0.0,
+            reasoning_per_million: 0.0,
+            raw_currency: None,
+            raw_input_per_million: None,
+            raw_output_per_million: None,
+            raw_model,
+            matched_model_id: None,
+            match_source: "ignored".to_string(),
+            has_custom_price: false,
+            is_ignored: true,
+            is_manual_rebind: false,
+            tag_ids: Vec::new(),
+        };
+    }
+
+    let Some(base_id) = matched_base else {
+        return ModelPriceEntryDto {
             provider,
             model_patterns: vec![raw_model.clone()],
             currency: "CNY".to_string(),
@@ -82,38 +87,80 @@ fn dto_from_resolved(
             raw_model,
             matched_model_id: None,
             match_source: "unmatched".to_string(),
-            price_locked: false,
+            has_custom_price: false,
             is_ignored: false,
             is_manual_rebind: false,
             tag_ids: Vec::new(),
-        },
+        };
+    };
+
+    let is_manual_rebind = identity_source == Some(MatchSource::ManualRebind);
+    let has_custom_price = custom.is_some();
+    let effective = custom.or(api);
+    let match_source = if is_manual_rebind {
+        MatchSource::ManualRebind.as_str()
+    } else if has_custom_price {
+        MatchSource::UserOverride.as_str()
+    } else {
+        MatchSource::AutoMatched.as_str()
+    };
+    let tag_ids = ordered_tag_ids(ctx, ctx.resolver.base_tag_ids(&base_id));
+    ModelPriceEntryDto {
+        provider,
+        model_patterns: vec![raw_model.clone()],
+        currency: "CNY".to_string(),
+        input_per_million: effective
+            .map(|r| round_cny(r.prices.input_per_million))
+            .unwrap_or(0.0),
+        cache_read_per_million: effective
+            .map(|r| round_cny(r.prices.cache_read_per_million))
+            .unwrap_or(0.0),
+        cache_write_per_million: effective
+            .map(|r| round_cny(r.prices.cache_write_per_million))
+            .unwrap_or(0.0),
+        output_per_million: effective
+            .map(|r| round_cny(r.prices.output_per_million))
+            .unwrap_or(0.0),
+        reasoning_per_million: effective
+            .map(|r| round_cny(r.prices.reasoning_per_million))
+            .unwrap_or(0.0),
+        raw_currency: effective.and_then(|r| r.raw_currency.clone()),
+        raw_input_per_million: effective.and_then(|r| r.raw_input_per_million),
+        raw_output_per_million: effective.and_then(|r| r.raw_output_per_million),
+        raw_model,
+        matched_model_id: Some(base_id),
+        match_source: match_source.to_string(),
+        has_custom_price,
+        is_ignored: false,
+        is_manual_rebind,
+        tag_ids,
     }
 }
 
 fn local_row_dto(ctx: &ActivePricingContext, row: &LocalPricingRow) -> ModelPriceEntryDto {
-    let resolved = ctx
+    let custom = ctx.resolver.resolve_base_custom(&row.base_model_id);
+    let api = ctx
         .resolver
-        .resolve_base(&row.base_model_id)
-        .or_else(|| ctx.resolver.resolve(&row.provider, &row.base_model_id));
-    let mut dto = dto_from_resolved(
+        .resolve_base_api(&row.provider, &row.base_model_id);
+    let mut dto = dto_from_tracks(
         ctx,
-        row.provider.clone(),
-        row.base_model_id.clone(),
-        resolved.as_ref(),
+        TrackEntrySpec {
+            provider: row.provider.clone(),
+            raw_model: row.base_model_id.clone(),
+            matched_base: Some(row.base_model_id.clone()),
+            identity_source: Some(MatchSource::AutoMatched),
+            is_ignored: false,
+            custom: custom.as_ref(),
+            api: api.as_ref(),
+        },
     );
-    if dto.matched_model_id.is_none() && !dto.is_ignored {
-        dto.matched_model_id = Some(row.base_model_id.clone());
-        dto.match_source = "auto_matched".to_string();
-    }
-    if dto.tag_ids.is_empty() && !dto.is_ignored {
+    if dto.tag_ids.is_empty() {
         dto.tag_ids = ordered_tag_ids(ctx, &row.tag_ids);
     }
     dto
 }
 
-/// One raw model spelling to render, merged from the binding ledger and the usage
-/// rollup. Identity is the raw model name — several spellings of the same base model
-/// are deliberately kept as separate rows.
+/// One raw model spelling to render, merged from the binding ledger and the usage rollup.
 struct RawModelCandidate {
     raw_model: String,
     provider: String,
@@ -247,8 +294,6 @@ struct BaseAccumulator {
     raw_models: Vec<String>,
 }
 
-/// Returns true when a legacy `local_model_pricing` row is already superseded by an
-/// explicit user decision (`ignore` or `rebind` away to another base) on a matching raw spelling.
 fn is_superseded_by_raw_binding(
     raw_model: &str,
     is_ignored: bool,
@@ -372,32 +417,62 @@ fn build_base_models(
                 .map(|row| row.provider.trim().to_string())
                 .filter(|p| !p.is_empty())
                 .unwrap_or(item.provider);
-            let resolved = ctx
+            let custom = ctx.resolver.resolve_base_custom(&item.base_model_id);
+            let api = ctx
                 .resolver
-                .resolve_base_effective(&provider, &item.base_model_id);
+                .resolve_base_api(&provider, &item.base_model_id);
+            let effective = custom.as_ref().or(api.as_ref());
+            let custom_raw = custom.as_ref().and_then(|r| r.raw_prices.as_ref());
+            let api_raw = api.as_ref().and_then(|r| r.raw_prices.as_ref());
             let tag_ids = ordered_tag_ids(ctx, ctx.resolver.base_tag_ids(&item.base_model_id));
             BaseModelEntryDto {
                 base_model_id: item.base_model_id,
                 provider,
                 raw_models: item.raw_models,
                 currency: "CNY".to_string(),
-                input_per_million: round_cny(resolved.prices.input_per_million),
-                cache_read_per_million: round_cny(resolved.prices.cache_read_per_million),
-                cache_write_per_million: round_cny(resolved.prices.cache_write_per_million),
-                output_per_million: round_cny(resolved.prices.output_per_million),
-                reasoning_per_million: round_cny(resolved.prices.reasoning_per_million),
-                raw_currency: resolved.raw_currency,
-                raw_input_per_million: resolved.raw_input_per_million,
-                raw_output_per_million: resolved.raw_output_per_million,
-                price_locked: resolved.price_locked,
+                input_per_million: effective
+                    .map(|r| round_cny(r.prices.input_per_million))
+                    .unwrap_or(0.0),
+                cache_read_per_million: effective
+                    .map(|r| round_cny(r.prices.cache_read_per_million))
+                    .unwrap_or(0.0),
+                cache_write_per_million: effective
+                    .map(|r| round_cny(r.prices.cache_write_per_million))
+                    .unwrap_or(0.0),
+                output_per_million: effective
+                    .map(|r| round_cny(r.prices.output_per_million))
+                    .unwrap_or(0.0),
+                reasoning_per_million: effective
+                    .map(|r| round_cny(r.prices.reasoning_per_million))
+                    .unwrap_or(0.0),
+                raw_currency: effective.and_then(|r| r.raw_currency.clone()),
+                raw_input_per_million: effective.and_then(|r| r.raw_input_per_million),
+                raw_output_per_million: effective.and_then(|r| r.raw_output_per_million),
+                has_custom_price: custom.is_some(),
+                has_api_price: api.is_some(),
+                custom_currency: custom.as_ref().and_then(|r| r.raw_currency.clone()),
+                custom_input_per_million: custom_raw.map(|p| round_cny(p.input_per_million)),
+                custom_cache_read_per_million: custom_raw
+                    .map(|p| round_cny(p.cache_read_per_million)),
+                custom_cache_write_per_million: custom_raw
+                    .map(|p| round_cny(p.cache_write_per_million)),
+                custom_reasoning_per_million: custom_raw
+                    .map(|p| round_cny(p.reasoning_per_million)),
+                custom_output_per_million: custom_raw.map(|p| round_cny(p.output_per_million)),
+                api_raw_currency: api.as_ref().and_then(|r| r.raw_currency.clone()),
+                api_raw_input_per_million: api_raw.map(|p| round_cny(p.input_per_million)),
+                api_raw_cache_read_per_million: api_raw
+                    .map(|p| round_cny(p.cache_read_per_million)),
+                api_raw_cache_write_per_million: api_raw
+                    .map(|p| round_cny(p.cache_write_per_million)),
+                api_raw_reasoning_per_million: api_raw.map(|p| round_cny(p.reasoning_per_million)),
+                api_raw_output_per_million: api_raw.map(|p| round_cny(p.output_per_million)),
                 tag_ids,
             }
         })
         .collect();
 
-    let is_unpriced = |entry: &BaseModelEntryDto| {
-        !entry.price_locked && entry.input_per_million <= 0.0 && entry.output_per_million <= 0.0
-    };
+    let is_unpriced = |entry: &BaseModelEntryDto| !entry.has_custom_price && !entry.has_api_price;
     base_models.sort_by(|a, b| {
         is_unpriced(b)
             .cmp(&is_unpriced(a))
@@ -426,7 +501,6 @@ pub(super) fn build_pricing_catalog_views(
     }
 }
 
-/// Builds the legacy compatibility "local used models" table from pre-collected raw candidates.
 fn build_local_entries_from_candidates(
     ctx: &ActivePricingContext,
     candidates: Vec<RawModelCandidate>,
@@ -434,22 +508,27 @@ fn build_local_entries_from_candidates(
     let mut entries: Vec<ModelPriceEntryDto> = candidates
         .into_iter()
         .map(|candidate| {
-            let resolved = ctx
+            let (matched_base, source, is_ignored) =
+                ctx.resolver.resolve_raw_binding(&candidate.raw_model);
+            let custom = ctx.resolver.resolve_custom(&candidate.raw_model);
+            let api = ctx
                 .resolver
-                .resolve(&candidate.provider, &candidate.raw_model);
-            dto_from_resolved(
+                .resolve_api(&candidate.provider, &candidate.raw_model);
+            dto_from_tracks(
                 ctx,
-                candidate.provider,
-                candidate.raw_model,
-                resolved.as_ref(),
+                TrackEntrySpec {
+                    provider: candidate.provider,
+                    raw_model: candidate.raw_model,
+                    matched_base,
+                    identity_source: source,
+                    is_ignored,
+                    custom: custom.as_ref(),
+                    api: api.as_ref(),
+                },
             )
         })
         .collect();
 
-    // Orphan bases: effective (locked or reference-priced) or tagged rows nobody points at —
-    // a locked manual price or tagged canonical base whose raw model is gone, or a rebind target
-    // with no raw left — would otherwise disappear entirely. Empty rows or rows superseded by a
-    // manual rebind / ignore decision stay hidden.
     let pointed_at: Vec<String> = entries
         .iter()
         .filter_map(|entry| entry.matched_model_id.as_deref())
@@ -476,24 +555,16 @@ fn build_local_entries_from_candidates(
     let is_unpriced = |e: &ModelPriceEntryDto| {
         !e.is_ignored
             && (e.matched_model_id.is_none()
-                || (!e.price_locked && e.input_per_million <= 0.0 && e.output_per_million <= 0.0))
+                || (!e.has_custom_price
+                    && e.input_per_million <= 0.0
+                    && e.output_per_million <= 0.0))
     };
 
     entries.sort_by(|a, b| {
         is_unpriced(b)
             .cmp(&is_unpriced(a))
-            .then_with(|| {
-                a.provider
-                    .to_ascii_lowercase()
-                    .cmp(&b.provider.to_ascii_lowercase())
-            })
-            .then_with(|| a.provider.cmp(&b.provider))
-            .then_with(|| {
-                a.raw_model
-                    .to_ascii_lowercase()
-                    .cmp(&b.raw_model.to_ascii_lowercase())
-            })
-            .then_with(|| a.raw_model.cmp(&b.raw_model))
+            .then_with(|| compare_ascii_ci(&a.provider, &b.provider))
+            .then_with(|| compare_ascii_ci(&a.raw_model, &b.raw_model))
     });
 
     entries

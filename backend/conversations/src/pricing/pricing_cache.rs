@@ -26,7 +26,7 @@ use std::time::SystemTime;
 
 /// Cooldown window (seconds) before a new remote fetch is allowed. Default: 1 hour.
 pub const PRICING_CACHE_COOLDOWN_SECS: i64 = 3600;
-pub const PRICING_CACHE_SCHEMA_VERSION: u32 = 1;
+pub const PRICING_CACHE_SCHEMA_VERSION: u32 = 2;
 pub const PRICING_CACHE_DIR: &str = "cache/pricing";
 pub const PRICING_CACHE_FILE_NAME: &str = "remote_reference_catalog.json";
 
@@ -127,6 +127,9 @@ impl PricingCache {
         if let Ok(guard) = process_cache().lock() {
             if let Some(cached) = guard.get(&self.path) {
                 if cached.mtime.is_some() && cached.mtime == mtime {
+                    if cached.catalog.schema_version < PRICING_CACHE_SCHEMA_VERSION {
+                        return Arc::new(RemoteReferenceCatalog::default());
+                    }
                     return cached.catalog.clone();
                 }
             }
@@ -141,6 +144,9 @@ impl PricingCache {
         let Ok(catalog) = serde_json::from_str::<RemoteReferenceCatalog>(&raw) else {
             return Arc::new(RemoteReferenceCatalog::default());
         };
+        if catalog.schema_version < PRICING_CACHE_SCHEMA_VERSION {
+            return Arc::new(RemoteReferenceCatalog::default());
+        }
 
         let catalog = Arc::new(catalog);
         if let Ok(mut guard) = process_cache().lock() {
@@ -155,32 +161,45 @@ impl PricingCache {
         catalog
     }
 
-    /// Atomically persists the catalog: write `<file>.tmp` in the same directory, then rename.
+    /// Atomically persists the catalog: write a unique same-directory `.tmp` file,
+    /// sync it, then rename it over the destination path.
     pub fn save_atomic(&self, catalog: &RemoteReferenceCatalog) -> InfraResult<()> {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let tmp_path = self.path.with_extension("json.tmp");
+        let tmp_path = self
+            .path
+            .with_extension(format!("json.{}.tmp", uuid::Uuid::new_v4().simple()));
         let data = serde_json::to_vec_pretty(catalog)
             .map_err(|e| InfraError::External(format!("serialize pricing cache: {e}")))?;
-        {
+        let write_result = (|| -> InfraResult<()> {
             let mut file = fs::File::create(&tmp_path)?;
             file.write_all(&data)?;
             file.sync_all()?;
+            drop(file);
+            fs::rename(&tmp_path, &self.path)?;
+            Ok(())
+        })();
+        if let Err(err) = write_result {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err);
         }
-        fs::rename(&tmp_path, &self.path)?;
 
         let mtime = fs::metadata(&self.path)
             .and_then(|meta| meta.modified())
             .ok();
         if let Ok(mut guard) = process_cache().lock() {
-            guard.insert(
-                self.path.clone(),
-                CachedCatalog {
-                    mtime,
-                    catalog: Arc::new(catalog.clone()),
-                },
-            );
+            if catalog.schema_version >= PRICING_CACHE_SCHEMA_VERSION {
+                guard.insert(
+                    self.path.clone(),
+                    CachedCatalog {
+                        mtime,
+                        catalog: Arc::new(catalog.clone()),
+                    },
+                );
+            } else {
+                guard.remove(&self.path);
+            }
         }
         Ok(())
     }

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "./runtime";
 import type { TaskView } from "../types/taskCenter";
 import type {
+  FillCustomPricesResult,
   ModelPriceEntry,
   ModelPricingCatalog,
   ModelPricingStatus,
@@ -12,7 +13,9 @@ import type {
 } from "../types/usage";
 import { getMockConversationUsageDashboard } from "../mock/usageDashboardMock";
 import {
+  mockClearModelCustomPrice,
   mockDeleteModelTag,
+  mockFillMissingCustomPricesFromApi,
   mockGetModelPricingCatalog,
   mockListModelTags,
   mockRebindModelPricingAlias,
@@ -20,7 +23,6 @@ import {
   mockSaveModelPriceEntry,
   mockSetModelPricingExchangeRate,
   mockSetModelPricingIgnored,
-  mockSetModelPricingLock,
   mockSetModelTags,
   mockUpsertModelTag,
 } from "../mock/usagePricingMock";
@@ -114,17 +116,22 @@ export async function rebindModelPricingAlias(
   });
 }
 
-export async function setModelPricingLock(
+export async function clearModelCustomPrice(
   modelId: string,
-  locked: boolean,
 ): Promise<ModelPricingStatus> {
   if (!isTauriRuntime()) {
-    return mockSetModelPricingLock(modelId, locked);
+    return mockClearModelCustomPrice(modelId);
   }
-  return invoke<ModelPricingStatus>("set_model_pricing_lock", {
+  return invoke<ModelPricingStatus>("clear_model_custom_price", {
     modelId,
-    locked,
   });
+}
+
+export async function fillMissingCustomPricesFromApi(): Promise<FillCustomPricesResult> {
+  if (!isTauriRuntime()) {
+    return mockFillMissingCustomPricesFromApi();
+  }
+  return invoke<FillCustomPricesResult>("fill_missing_custom_prices_from_api");
 }
 
 export async function setModelPricingIgnored(

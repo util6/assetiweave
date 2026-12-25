@@ -146,7 +146,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                   输出 Tokens
                 </th>
                 <th scope="col" className="pb-2.5 pr-3 text-right">
-                  参考单价
+                  自定义单价
                 </th>
                 <th scope="col" className="pb-2.5 pr-3 text-right">
                   API 单价
@@ -155,13 +155,13 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                   scope="col"
                   className="pb-2.5 pr-3 text-right font-bold text-primary"
                 >
-                  预估费用
+                  自定义费用
                 </th>
                 <th
                   scope="col"
                   className="pb-2.5 pr-2 text-right font-semibold text-on-surface-variant"
                 >
-                  API 理论价
+                  API 费用
                 </th>
               </tr>
             </thead>
@@ -179,11 +179,9 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                 models.map((m) => {
                   const rowKey = `${m.provider}-${m.model}`;
                   const rawModels =
-                    m.rawModels && m.rawModels.length > 0
-                      ? m.rawModels
-                      : [m.model];
-                  const primaryRaw = rawModels[0];
-                  const extraCount = rawModels.length - 1;
+                    m.rawModels && m.rawModels.length > 0 ? m.rawModels : [];
+                  const primaryRaw = rawModels[0] ?? "-";
+                  const extraCount = Math.max(0, rawModels.length - 1);
                   const isExpanded = expandedModelKey === rowKey;
                   const showUnitPrice =
                     typeof m.unitPricePerMillion === "number" &&
@@ -313,7 +311,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                     预估费用
                   </th>
                   <th className="pb-3 pr-2 text-right font-semibold text-on-surface-variant">
-                    API 理论价
+                    API 费用
                   </th>
                 </tr>
               </thead>
@@ -452,7 +450,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                   预估费用
                 </th>
                 <th className="pb-2.5 pr-4 text-right font-semibold text-on-surface-variant">
-                  API 理论价
+                  API 费用
                 </th>
                 <th className="pb-2.5 pr-2 text-right font-semibold text-on-surface-variant">
                   请求数
@@ -614,7 +612,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                   预估费用
                 </th>
                 <th className="pb-2.5 pr-4 text-right font-semibold text-on-surface-variant">
-                  API 理论价
+                  API 费用
                 </th>
                 <th className="pb-2.5 pr-2 text-right font-semibold text-on-surface-variant">
                   请求数

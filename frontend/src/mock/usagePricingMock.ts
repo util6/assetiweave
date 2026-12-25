@@ -1,5 +1,6 @@
 import { roundMoneyAmount } from "../types/usage";
 import type {
+  FillCustomPricesResult,
   ModelPriceEntry,
   ModelPricingCatalog,
   ModelPricingStatus,
@@ -30,22 +31,18 @@ export function mockSaveModelPriceEntry(
   const baseId =
     entry.matchedModelId || entry.rawModel || entry.modelPatterns[0];
   if (baseId) {
-    mockPricingState.lockedOverrides[baseId] = {
-      ...entry,
-      modelPatterns: [baseId],
-      matchedModelId: baseId,
-      matchSource: "user_override",
-      priceLocked: true,
-      isIgnored: false,
+    const currency =
+      entry.currency?.trim().toUpperCase() === "USD" ? "USD" : "CNY";
+    mockPricingState.customOverrides[baseId] = {
+      provider: entry.provider,
+      currency,
       inputPerMillion: roundMoneyAmount(entry.inputPerMillion),
       cacheReadPerMillion: roundMoneyAmount(entry.cacheReadPerMillion),
       cacheWritePerMillion: roundMoneyAmount(entry.cacheWritePerMillion),
-      outputPerMillion: roundMoneyAmount(entry.outputPerMillion),
       reasoningPerMillion: roundMoneyAmount(entry.reasoningPerMillion),
+      outputPerMillion: roundMoneyAmount(entry.outputPerMillion),
     };
   }
-  mockPricingState.activeChannel = "custom";
-  mockPricingState.catalogVersion = "custom";
   mockPricingState.lastUpdatedAt = new Date().toISOString();
   return buildMockPricingStatus();
 }
@@ -64,25 +61,41 @@ export function mockRebindModelPricingAlias(
   return buildMockPricingStatus();
 }
 
-export function mockSetModelPricingLock(
-  modelId: string,
-  locked: boolean,
-): ModelPricingStatus {
-  if (!locked) {
-    delete mockPricingState.lockedOverrides[modelId];
-  } else if (!mockPricingState.lockedOverrides[modelId]) {
-    const ref = findMockReferenceById(modelId);
-    if (ref) {
-      mockPricingState.lockedOverrides[modelId] = {
-        ...ref,
-        matchedModelId: modelId,
-        matchSource: "user_override",
-        priceLocked: true,
-      };
-    }
-  }
+export function mockClearModelCustomPrice(modelId: string): ModelPricingStatus {
+  delete mockPricingState.customOverrides[modelId];
   mockPricingState.lastUpdatedAt = new Date().toISOString();
   return buildMockPricingStatus();
+}
+
+export function mockFillMissingCustomPricesFromApi(): FillCustomPricesResult {
+  const catalog = buildMockPricingCatalog();
+  let filledCount = 0;
+  for (const base of catalog.baseModels ?? []) {
+    if (base.hasCustomPrice || !base.hasApiPrice) continue;
+    const currency =
+      base.apiRawCurrency?.toUpperCase() === "CNY" ? "CNY" : "USD";
+    mockPricingState.customOverrides[base.baseModelId] = {
+      provider: base.provider,
+      currency,
+      inputPerMillion: roundMoneyAmount(base.apiRawInputPerMillion ?? 0),
+      cacheReadPerMillion: roundMoneyAmount(
+        base.apiRawCacheReadPerMillion ?? 0,
+      ),
+      cacheWritePerMillion: roundMoneyAmount(
+        base.apiRawCacheWritePerMillion ?? 0,
+      ),
+      reasoningPerMillion: roundMoneyAmount(
+        base.apiRawReasoningPerMillion ?? 0,
+      ),
+      outputPerMillion: roundMoneyAmount(base.apiRawOutputPerMillion ?? 0),
+    };
+    filledCount += 1;
+  }
+  mockPricingState.lastUpdatedAt = new Date().toISOString();
+  return {
+    filledCount,
+    status: buildMockPricingStatus(),
+  };
 }
 
 export function mockSetModelPricingIgnored(

@@ -160,3 +160,81 @@ fn record_fetch_outcome_preserves_entries_on_downgrade_and_updates_cooldown() {
     assert_eq!(loaded.catalog_version, "custom-v1");
     assert_eq!(loaded.fetched_at, "2026-12-16T01:00:00Z");
 }
+
+#[test]
+fn outdated_schema_version_cache_is_invalidated_on_load() {
+    let legacy = RemoteReferenceCatalog {
+        schema_version: 1,
+        channel: "litellm".to_string(),
+        catalog_version: "litellm-old".to_string(),
+        fetched_at: Utc::now().to_rfc3339(),
+        entries: vec![RemoteReferenceEntry {
+            base_model_id: "deepseek-chat".to_string(),
+            provider: "deepseek".to_string(),
+            raw_currency: "CNY".to_string(),
+            raw_input_per_million: 0.28,
+            raw_output_per_million: 0.42,
+            ..Default::default()
+        }],
+    };
+
+    // (a) Disk file with schema_version 1 written directly is invalidated on load.
+    let disk_cache = PricingCache::for_db_path(&temp_db_path());
+    fs::create_dir_all(disk_cache.path().parent().unwrap()).unwrap();
+    fs::write(
+        disk_cache.path(),
+        serde_json::to_vec_pretty(&legacy).expect("serialize legacy"),
+    )
+    .expect("write legacy schema v1 file");
+    let loaded_disk = disk_cache.load();
+    assert!(
+        loaded_disk.entries.is_empty(),
+        "disk schema v1 must be invalidated"
+    );
+    assert!(loaded_disk.fetched_at().is_none());
+
+    // (b) save_atomic with schema_version 1 must not pollute process_cache().
+    let cache = PricingCache::for_db_path(&temp_db_path());
+    cache.save_atomic(&legacy).expect("write legacy schema v1");
+    let loaded = cache.load();
+    assert!(loaded.entries.is_empty(), "schema v1 must be invalidated");
+    assert!(loaded.fetched_at().is_none());
+}
+
+#[test]
+fn concurrent_atomic_saves_never_corrupt_or_fail() {
+    let db_path = temp_db_path();
+    let handles: Vec<_> = (0..8)
+        .map(|i| {
+            let path = db_path.clone();
+            std::thread::spawn(move || {
+                let cache = PricingCache::for_db_path(&path);
+                for round in 0..10 {
+                    let catalog = RemoteReferenceCatalog {
+                        schema_version: PRICING_CACHE_SCHEMA_VERSION,
+                        channel: format!("worker-{i}"),
+                        catalog_version: format!("v-{i}-{round}"),
+                        fetched_at: Utc::now().to_rfc3339(),
+                        entries: vec![sample_entry()],
+                    };
+                    cache
+                        .save_atomic(&catalog)
+                        .expect("concurrent save_atomic must succeed");
+                }
+            })
+        })
+        .collect();
+    for handle in handles {
+        handle.join().expect("worker panicked");
+    }
+
+    let cache = PricingCache::for_db_path(&db_path);
+    let loaded = cache.load();
+    assert_eq!(loaded.entries.len(), 1);
+    let leftovers: Vec<_> = fs::read_dir(cache.path().parent().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty(), "no stray .tmp files: {leftovers:?}");
+}

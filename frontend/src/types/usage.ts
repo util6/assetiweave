@@ -126,7 +126,7 @@ export interface ModelPriceEntry {
   rawModel?: string;
   matchedModelId?: string | null;
   matchSource?: ModelMatchSource | string;
-  priceLocked?: boolean;
+  hasCustomPrice?: boolean;
   isIgnored?: boolean;
   isManualRebind?: boolean;
   tagIds?: string[];
@@ -157,8 +157,26 @@ export interface BaseModelEntry {
   rawCurrency?: string | null;
   rawInputPerMillion?: number | null;
   rawOutputPerMillion?: number | null;
-  priceLocked: boolean;
+  hasCustomPrice: boolean;
+  hasApiPrice: boolean;
+  customCurrency?: string | null;
+  customInputPerMillion?: number | null;
+  customCacheReadPerMillion?: number | null;
+  customCacheWritePerMillion?: number | null;
+  customReasoningPerMillion?: number | null;
+  customOutputPerMillion?: number | null;
+  apiRawCurrency?: string | null;
+  apiRawInputPerMillion?: number | null;
+  apiRawCacheReadPerMillion?: number | null;
+  apiRawCacheWritePerMillion?: number | null;
+  apiRawReasoningPerMillion?: number | null;
+  apiRawOutputPerMillion?: number | null;
   tagIds: string[];
+}
+
+export interface FillCustomPricesResult {
+  filledCount: number;
+  status: ModelPricingStatus;
 }
 
 export interface ModelPricingCatalog {
@@ -278,7 +296,7 @@ export function formatDisplayMoney(amount: number): string {
 }
 
 export function formatUsageCosts(costs: CurrencyCost[]): string {
-  if (!costs || costs.length === 0) return "¥0.00";
+  if (!costs || costs.length === 0) return "-";
   const cnyItem =
     costs.find((c) => c.currency.toUpperCase() === "CNY") || costs[0];
   return `¥${formatDisplayMoney(cnyItem.amount)}`;

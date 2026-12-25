@@ -3,14 +3,12 @@ use crate::pricing::pricing::{round_money, MatchSource};
 use crate::pricing::usage::UsageModelBreakdownDto;
 use std::collections::HashMap;
 
-use super::LoadedUsageRow;
+use super::{LoadedUsageRow, UNRECORDED_MODEL_LABEL};
 
 /// Precedence for a bucket that mixes daily rows with different cost bases.
-/// `host_reported` is authoritative, then catalog estimates, then explicit
-/// `ignored` zeros. Any unknown basis ranks below all of them.
 fn cost_basis_rank(basis: &str) -> u8 {
     match basis {
-        "host_reported" => 3,
+        "user_custom" => 3,
         "catalog_estimated" => 2,
         "ignored" => 1,
         _ => 0,
@@ -20,15 +18,15 @@ fn cost_basis_rank(basis: &str) -> u8 {
 #[derive(Clone)]
 struct CachedModelResolution {
     bucket_key: String,
+    is_unrecorded: bool,
     matched_model_id: Option<String>,
-    resolved_provider: Option<String>,
     unit_price_per_million: Option<f64>,
     api_unit_price_per_million: Option<f64>,
 }
 
 struct ModelAgg {
+    is_unrecorded: bool,
     matched_model_id: Option<String>,
-    resolved_provider: Option<String>,
     unit_price_per_million: Option<f64>,
     api_unit_price_per_million: Option<f64>,
     provider_counts: HashMap<String, i64>,
@@ -39,15 +37,15 @@ struct ModelAgg {
     output_tokens: i64,
     reasoning_tokens: i64,
     cache_tokens: i64,
-    cost: f64,
+    custom_cost: f64,
     api_cost: f64,
     currency: String,
     cost_basis: String,
     api_cost_basis: String,
 }
 
-/// Aggregates daily usage buckets into base-model breakdown buckets while
-/// preserving per-bucket raw model request counts and frequency ordering.
+/// Aggregates daily usage buckets into base-model breakdown buckets with strictly
+/// separated custom (`custom_*` only) and API (`api_raw_*` → bundled) tracks.
 pub(super) struct ModelBreakdownAccumulator {
     resolution_cache: HashMap<(String, String), CachedModelResolution>,
     buckets: HashMap<String, ModelAgg>,
@@ -61,24 +59,15 @@ impl ModelBreakdownAccumulator {
         }
     }
 
-    /// Adds one query-time-costed daily bucket. All counters are weighted by the
-    /// bucket's request count so aggregated rows behave like the retired per-event
-    /// stream.
-    pub(super) fn record_row(
-        &mut self,
-        resolver: &LocalPricingResolver,
-        row: &LoadedUsageRow,
-        row_cost: f64,
-        row_api_cost: f64,
-    ) {
+    pub(super) fn record_row(&mut self, resolver: &LocalPricingResolver, row: &LoadedUsageRow) {
         let resolution = self.resolve_cached(resolver, &row.provider, &row.model);
         let requests = row.requests_count.max(0);
         let entry = self
             .buckets
             .entry(resolution.bucket_key.clone())
             .or_insert_with(|| ModelAgg {
+                is_unrecorded: resolution.is_unrecorded,
                 matched_model_id: resolution.matched_model_id.clone(),
-                resolved_provider: resolution.resolved_provider.clone(),
                 unit_price_per_million: resolution.unit_price_per_million,
                 api_unit_price_per_million: resolution.api_unit_price_per_million,
                 provider_counts: HashMap::new(),
@@ -89,16 +78,13 @@ impl ModelBreakdownAccumulator {
                 output_tokens: 0,
                 reasoning_tokens: 0,
                 cache_tokens: 0,
-                cost: 0.0,
+                custom_cost: 0.0,
                 api_cost: 0.0,
                 currency: "CNY".to_string(),
                 cost_basis: "none".to_string(),
                 api_cost_basis: "none".to_string(),
             });
 
-        if entry.resolved_provider.is_none() && resolution.resolved_provider.is_some() {
-            entry.resolved_provider = resolution.resolved_provider;
-        }
         if entry.unit_price_per_million.is_none() && resolution.unit_price_per_million.is_some() {
             entry.unit_price_per_million = resolution.unit_price_per_million;
         }
@@ -115,7 +101,9 @@ impl ModelBreakdownAccumulator {
             trimmed_provider.to_string()
         };
         *entry.provider_counts.entry(provider_key).or_insert(0) += requests;
-        *entry.raw_model_counts.entry(row.model.clone()).or_insert(0) += requests;
+        if !resolution.is_unrecorded {
+            *entry.raw_model_counts.entry(row.model.clone()).or_insert(0) += requests;
+        }
 
         entry.requests += requests;
         entry.total_tokens += row.total_tokens;
@@ -123,17 +111,21 @@ impl ModelBreakdownAccumulator {
         entry.output_tokens += row.reasoning_tokens + row.output_tokens;
         entry.reasoning_tokens += row.reasoning_tokens;
         entry.cache_tokens += row.cache_read_tokens + row.cache_write_tokens;
-        if row.cost_basis != "none" {
-            entry.cost += row_cost;
-            if cost_basis_rank(&row.cost_basis) >= cost_basis_rank(&entry.cost_basis) {
-                entry.cost_basis = row.cost_basis.clone();
+        if let Some(custom_cost) = row.custom_cost {
+            entry.custom_cost += custom_cost;
+            if cost_basis_rank(&row.custom_cost_basis) >= cost_basis_rank(&entry.cost_basis) {
+                entry.cost_basis = row.custom_cost_basis.clone();
             }
+        } else if row.custom_cost_basis == "ignored" && entry.cost_basis == "none" {
+            entry.cost_basis = "ignored".to_string();
         }
-        if row.api_cost_basis != "none" {
-            entry.api_cost += row_api_cost;
+        if let Some(api_cost) = row.api_cost {
+            entry.api_cost += api_cost;
             if cost_basis_rank(&row.api_cost_basis) >= cost_basis_rank(&entry.api_cost_basis) {
                 entry.api_cost_basis = row.api_cost_basis.clone();
             }
+        } else if row.api_cost_basis == "ignored" && entry.api_cost_basis == "none" {
+            entry.api_cost_basis = "ignored".to_string();
         }
     }
 
@@ -148,50 +140,49 @@ impl ModelBreakdownAccumulator {
             return cached.clone();
         }
 
-        let api_unit_price_per_million = match resolver.resolve_reference(ev_provider, ev_model) {
-            Some(resolved) if resolved.match_source == MatchSource::Ignored => Some(0.0),
-            Some(resolved) if resolved.prices.has_price() => {
-                Some(round_money(resolved.prices.input_per_million))
-            }
-            _ => None,
-        };
-
-        let resolved_val = match resolver.resolve(ev_provider, ev_model) {
-            Some(resolved) if resolved.match_source == MatchSource::Ignored => {
-                CachedModelResolution {
-                    bucket_key: ev_model.to_string(),
-                    matched_model_id: None,
-                    resolved_provider: None,
-                    unit_price_per_million: Some(0.0),
-                    api_unit_price_per_million,
-                }
-            }
-            Some(resolved) => {
-                let unit_price = round_money(resolved.prices.input_per_million);
-                match resolved.base_model_id {
-                    Some(base) if !base.is_empty() => CachedModelResolution {
-                        bucket_key: base.clone(),
-                        matched_model_id: Some(base),
-                        resolved_provider: None,
-                        unit_price_per_million: Some(unit_price),
-                        api_unit_price_per_million,
-                    },
-                    _ => CachedModelResolution {
-                        bucket_key: ev_model.to_string(),
-                        matched_model_id: None,
-                        resolved_provider: None,
-                        unit_price_per_million: Some(unit_price),
-                        api_unit_price_per_million,
-                    },
-                }
-            }
-            None => CachedModelResolution {
-                bucket_key: ev_model.to_string(),
+        let trimmed = ev_model.trim();
+        let resolved_val = if trimmed.is_empty() {
+            CachedModelResolution {
+                bucket_key: UNRECORDED_MODEL_LABEL.to_string(),
+                is_unrecorded: true,
                 matched_model_id: None,
-                resolved_provider: None,
                 unit_price_per_million: None,
+                api_unit_price_per_million: None,
+            }
+        } else {
+            let (matched_base, source, is_ignored) = resolver.resolve_raw_binding(trimmed);
+            let bucket_key = if is_ignored {
+                trimmed.to_string()
+            } else {
+                matched_base.clone().unwrap_or_else(|| trimmed.to_string())
+            };
+            let unit_price_per_million = if is_ignored {
+                Some(0.0)
+            } else {
+                resolver
+                    .resolve_custom(trimmed)
+                    .map(|resolved| round_money(resolved.prices.input_per_million))
+            };
+            let api_unit_price_per_million = if is_ignored {
+                Some(0.0)
+            } else {
+                resolver
+                    .resolve_api(ev_provider, trimmed)
+                    .filter(|resolved| resolved.prices.has_price())
+                    .map(|resolved| round_money(resolved.prices.input_per_million))
+            };
+            let matched_model_id = if is_ignored || source == Some(MatchSource::Ignored) {
+                None
+            } else {
+                matched_base
+            };
+            CachedModelResolution {
+                bucket_key,
+                is_unrecorded: false,
+                matched_model_id,
+                unit_price_per_million,
                 api_unit_price_per_million,
-            },
+            }
         };
 
         self.resolution_cache
@@ -204,7 +195,7 @@ impl ModelBreakdownAccumulator {
             .buckets
             .into_iter()
             .map(|(model, agg)| {
-                let provider = agg.resolved_provider.unwrap_or_else(|| {
+                let provider = {
                     let mut providers: Vec<(String, i64)> =
                         agg.provider_counts.into_iter().collect();
                     providers.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -213,15 +204,31 @@ impl ModelBreakdownAccumulator {
                         .next()
                         .map(|(provider, _)| provider)
                         .unwrap_or_default()
-                });
+                };
 
-                let mut raw_models_with_counts: Vec<(String, i64)> =
-                    agg.raw_model_counts.into_iter().collect();
-                raw_models_with_counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-                let raw_models = raw_models_with_counts
-                    .into_iter()
-                    .map(|(raw, _)| raw)
-                    .collect();
+                let raw_models = if agg.is_unrecorded {
+                    Vec::new()
+                } else {
+                    let mut raw_models_with_counts: Vec<(String, i64)> =
+                        agg.raw_model_counts.into_iter().collect();
+                    raw_models_with_counts
+                        .sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                    raw_models_with_counts
+                        .into_iter()
+                        .map(|(raw, _)| raw)
+                        .collect()
+                };
+
+                let cost = match agg.cost_basis.as_str() {
+                    "none" => None,
+                    "ignored" => Some(0.0),
+                    _ => Some(round_money(agg.custom_cost)),
+                };
+                let api_cost = match agg.api_cost_basis.as_str() {
+                    "none" => None,
+                    "ignored" => Some(0.0),
+                    _ => Some(round_money(agg.api_cost)),
+                };
 
                 UsageModelBreakdownDto {
                     model,
@@ -232,16 +239,8 @@ impl ModelBreakdownAccumulator {
                     output_tokens: agg.output_tokens,
                     reasoning_tokens: agg.reasoning_tokens,
                     cache_tokens: agg.cache_tokens,
-                    cost: if agg.cost_basis == "none" {
-                        None
-                    } else {
-                        Some(round_money(agg.cost))
-                    },
-                    api_cost: if agg.api_cost_basis == "none" {
-                        None
-                    } else {
-                        Some(round_money(agg.api_cost))
-                    },
+                    cost,
+                    api_cost,
                     currency: agg.currency,
                     cost_basis: agg.cost_basis,
                     api_cost_basis: agg.api_cost_basis,

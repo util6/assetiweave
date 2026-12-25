@@ -11,10 +11,10 @@ async fn resolver_maps_three_state_bindings() {
     let pool = create_test_pool().await;
     let _tenant = "t11";
 
-    upsert_local_ref_price_sqlx(
+    upsert_local_api_price_sqlx(
         &pool,
         "gpt-4o",
-        &LocalReferencePrice {
+        &LocalApiPrice {
             provider: "openai".to_string(),
             raw_currency: Some("USD".to_string()),
             input_per_million: Some(2.0),
@@ -23,7 +23,7 @@ async fn resolver_maps_three_state_bindings() {
         },
     )
     .await
-    .expect("seed ref price");
+    .expect("seed api price");
 
     upsert_local_model_binding_sqlx(
         &pool,
@@ -79,29 +79,31 @@ async fn resolver_maps_three_state_bindings() {
         .expect("load resolver");
 
     let rebound = resolver
-        .resolve("openai", "dirty-rebind-raw")
+        .resolve_api("openai", "dirty-rebind-raw")
         .expect("rebind resolves");
     assert_eq!(rebound.match_source, MatchSource::ManualRebind);
     assert_eq!(rebound.base_model_id.as_deref(), Some("gpt-4o"));
     assert_eq!(rebound.prices.input_per_million, 14.0);
 
     let ignored = resolver
-        .resolve("private", "noise-model")
+        .resolve_api("private", "noise-model")
         .expect("ignore resolves to an ignored row");
     assert_eq!(ignored.match_source, MatchSource::Ignored);
     assert_eq!(ignored.base_model_id, None);
 
     assert!(
-        resolver.resolve("openai", "gpt-4o-2024-08-06").is_none(),
+        resolver
+            .resolve_api("openai", "gpt-4o-2024-08-06")
+            .is_none(),
         "explicit auto(None) must not be dropped and must not fall back to canonical merge"
     );
     assert!(
-        resolver.resolve("openai", "blank-target-raw").is_none(),
+        resolver.resolve_api("openai", "blank-target-raw").is_none(),
         "blank auto target degrades to auto(None)"
     );
 
     let auto_matched = resolver
-        .resolve("openai", "gpt-4o-mini-2024-08-06")
+        .resolve_api("openai", "gpt-4o-mini-2024-08-06")
         .expect("auto(Some) resolves");
     assert_eq!(auto_matched.match_source, MatchSource::AutoMatched);
     assert_eq!(auto_matched.base_model_id.as_deref(), Some("gpt-4o"));
@@ -458,52 +460,85 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         .execute(&pool)
         .await
         .expect("apply local pricing migration");
+
+    // --- idempotency of #233 backfill before #531 rebuilds local_model_pricing ---
+    let legacy_pricing_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM local_model_pricing")
+        .fetch_one(&pool)
+        .await
+        .expect("count legacy pricing");
+    let legacy_bindings_before: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM local_model_bindings")
+            .fetch_one(&pool)
+            .await
+            .expect("count legacy bindings");
+
+    sqlx::raw_sql(LOCAL_PRICING_MIGRATION_SQL)
+        .execute(&pool)
+        .await
+        .expect("re-apply local pricing migration");
+
+    let legacy_pricing_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM local_model_pricing")
+        .fetch_one(&pool)
+        .await
+        .expect("recount legacy pricing");
+    let legacy_bindings_after: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM local_model_bindings")
+            .fetch_one(&pool)
+            .await
+            .expect("recount legacy bindings");
+    assert_eq!(legacy_pricing_before, legacy_pricing_after);
+    assert_eq!(legacy_bindings_before, legacy_bindings_after);
+
     sqlx::raw_sql(LOCAL_PRICING_TAGS_MIGRATION_SQL)
         .execute(&pool)
         .await
         .expect("apply local pricing tags migration");
+    sqlx::raw_sql(DUAL_TRACK_MIGRATION_SQL)
+        .execute(&pool)
+        .await
+        .expect("apply dual track migration");
 
-    // --- local_model_pricing ---
+    // --- local_model_pricing (post-#531 dual-track shape) ---
     let gpt4o = get_local_model_pricing_sqlx(&pool, "gpt-4o")
         .await
         .expect("load gpt-4o")
         .expect("gpt-4o migrated");
-    assert!(gpt4o.price_locked);
+    assert!(gpt4o.has_custom_price());
     assert_eq!(gpt4o.provider, "openai");
-    assert_eq!(gpt4o.override_currency.as_deref(), Some("CNY"));
-    assert_eq!(gpt4o.override_input_per_million, Some(10.0));
-    assert_eq!(gpt4o.override_cache_read_per_million, Some(1.0));
-    assert_eq!(gpt4o.override_cache_write_per_million, Some(12.0));
-    assert_eq!(gpt4o.override_reasoning_per_million, Some(5.0));
-    assert_eq!(gpt4o.override_output_per_million, Some(30.0));
-    assert_eq!(gpt4o.ref_source_channel.as_deref(), Some("litellm"));
-    assert_eq!(gpt4o.ref_raw_currency.as_deref(), Some("CNY"));
-    assert_eq!(gpt4o.ref_raw_input_per_million, Some(20.0));
-    assert_eq!(gpt4o.ref_raw_cache_read_per_million, Some(2.0));
-    assert_eq!(gpt4o.ref_raw_output_per_million, Some(60.0));
+    assert_eq!(gpt4o.custom_currency.as_deref(), Some("CNY"));
+    assert_eq!(gpt4o.custom_input_per_million, Some(10.0));
+    assert_eq!(gpt4o.custom_cache_read_per_million, Some(1.0));
+    assert_eq!(gpt4o.custom_cache_write_per_million, Some(12.0));
+    assert_eq!(gpt4o.custom_reasoning_per_million, Some(30.0));
+    assert_eq!(gpt4o.custom_output_per_million, Some(30.0));
+    assert_eq!(gpt4o.api_source_channel.as_deref(), Some("litellm"));
+    assert_eq!(gpt4o.api_raw_currency.as_deref(), Some("USD"));
+    assert_eq!(gpt4o.api_raw_input_per_million, Some(20.0));
+    assert_eq!(gpt4o.api_raw_cache_read_per_million, Some(2.0));
+    assert_eq!(gpt4o.api_raw_output_per_million, Some(60.0));
 
     let claude = get_local_model_pricing_sqlx(&pool, "claude-3-7-sonnet")
         .await
         .expect("load claude")
         .expect("claude migrated");
-    assert!(!claude.price_locked);
-    assert_eq!(claude.ref_raw_currency.as_deref(), Some("CNY"));
-    assert_eq!(claude.ref_raw_input_per_million, Some(21.75));
-    assert_eq!(claude.ref_raw_cache_read_per_million, Some(2.175));
-    assert_eq!(claude.ref_raw_cache_write_per_million, Some(27.1875));
-    assert_eq!(claude.ref_raw_reasoning_per_million, Some(108.75));
-    assert_eq!(claude.ref_raw_output_per_million, Some(108.75));
-    assert_eq!(claude.override_input_per_million, None);
+    assert!(!claude.has_custom_price());
+    assert_eq!(claude.api_raw_currency.as_deref(), Some("USD"));
+    assert_eq!(claude.api_raw_input_per_million, Some(21.75));
+    assert_eq!(claude.api_raw_cache_read_per_million, Some(2.175));
+    assert_eq!(claude.api_raw_cache_write_per_million, Some(27.1875));
+    assert_eq!(claude.api_raw_reasoning_per_million, Some(108.75));
+    assert_eq!(claude.api_raw_output_per_million, Some(108.75));
+    assert_eq!(claude.custom_input_per_million, None);
 
     let gemini = get_local_model_pricing_sqlx(&pool, "gemini-2.5-pro")
         .await
         .expect("load gemini")
         .expect("gemini migrated");
-    assert!(!gemini.price_locked);
-    assert_eq!(gemini.ref_raw_currency.as_deref(), Some("USD"));
-    assert_eq!(gemini.ref_raw_input_per_million, Some(2.0));
-    assert_eq!(gemini.ref_raw_output_per_million, Some(8.0));
-    assert_eq!(gemini.override_input_per_million, None);
+    assert!(!gemini.has_custom_price());
+    assert_eq!(gemini.api_raw_currency.as_deref(), Some("USD"));
+    assert_eq!(gemini.api_raw_input_per_million, Some(2.0));
+    assert_eq!(gemini.api_raw_output_per_million, Some(8.0));
+    assert_eq!(gemini.custom_input_per_million, None);
 
     assert!(
         get_local_model_pricing_sqlx(&pool, "unused-model")
@@ -540,8 +575,6 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         Some("claude-3-7-sonnet")
     );
 
-    // The #233 migration still backfills the daily aggregate, but #239 no longer reads it;
-    // it only has to exist until the terminal drop script runs below.
     assert!(
         table_exists(&pool, "conversation_usage_daily").await,
         "the #233 backfill must still materialise the daily aggregate before #239 drops it"
@@ -554,43 +587,12 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         );
     }
 
-    // --- idempotency: re-running the backfill must not duplicate or mutate counts ---
-    let pricing_before = load_local_model_pricing_sqlx(&pool)
-        .await
-        .expect("load pricing");
-    let bindings_before = load_local_model_bindings_sqlx(&pool)
-        .await
-        .expect("load bindings");
-
-    sqlx::raw_sql(LOCAL_PRICING_MIGRATION_SQL)
-        .execute(&pool)
-        .await
-        .expect("re-apply local pricing migration");
-
     let pricing_after = load_local_model_pricing_sqlx(&pool)
         .await
         .expect("load pricing");
     let bindings_after = load_local_model_bindings_sqlx(&pool)
         .await
         .expect("load bindings");
-
-    assert_eq!(pricing_before.len(), pricing_after.len());
-    assert_eq!(bindings_before.len(), bindings_after.len());
-    for after in &pricing_after {
-        let before = pricing_before
-            .iter()
-            .find(|row| row.base_model_id == after.base_model_id)
-            .expect("pricing row kept");
-        assert_eq!(
-            before.ref_raw_input_per_million,
-            after.ref_raw_input_per_million
-        );
-        assert_eq!(
-            before.override_input_per_million,
-            after.override_input_per_million
-        );
-        assert_eq!(before.price_locked, after.price_locked);
-    }
 
     // --- contract rehearsal: the production drop script retires the legacy shape ---
     sqlx::raw_sql(DROP_LEGACY_PRICING_USAGE_TABLES_SQL)
@@ -611,7 +613,6 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         );
     }
 
-    // The converged tables keep every migrated row after the legacy tables disappear.
     assert_eq!(
         load_local_model_pricing_sqlx(&pool)
             .await
@@ -632,8 +633,8 @@ async fn migration_backfills_losslessly_and_is_rerunnable() {
         .await
         .expect("load gpt-4o after drop")
         .expect("gpt-4o still priced");
-    assert!(gpt_after_drop.price_locked);
-    assert_eq!(gpt_after_drop.override_input_per_million, Some(10.0));
+    assert!(gpt_after_drop.has_custom_price());
+    assert_eq!(gpt_after_drop.custom_input_per_million, Some(10.0));
 
     // --- the drop script must be idempotent when re-run ---
     for attempt in 0..2 {
@@ -881,6 +882,10 @@ async fn drop_usage_daily_migration_retires_backfilled_rows_without_touching_pri
         .execute(&pool)
         .await
         .expect("apply tags migration on pre-#239-drop pool");
+    sqlx::raw_sql(DUAL_TRACK_MIGRATION_SQL)
+        .execute(&pool)
+        .await
+        .expect("apply dual-track migration on pre-#239-drop pool");
     let _tenant = "t5";
 
     sqlx::query(
@@ -899,10 +904,10 @@ async fn drop_usage_daily_migration_retires_backfilled_rows_without_touching_pri
     .expect("seed daily aggregate row");
 
     sqlx::query(
-        "INSERT INTO local_model_pricing (tenant_id, base_model_id, price_locked, override_currency, \
-            override_input_per_million, override_cache_read_per_million, override_cache_write_per_million, \
-            override_reasoning_per_million, override_output_per_million, created_at, updated_at) \
-         VALUES ('t5', 'gpt-4o', 1, 'CNY', 18.0, 1.8, 21.6, 72.0, 72.0, '2026-11-21T00:00:00Z', '2026-11-21T00:00:00Z')",
+        "INSERT INTO local_model_pricing (base_model_id, custom_currency, \
+            custom_input_per_million, custom_cache_read_per_million, custom_cache_write_per_million, \
+            custom_reasoning_per_million, custom_output_per_million, created_at, updated_at) \
+         VALUES ('gpt-4o', 'CNY', 18.0, 1.8, 21.6, 72.0, 72.0, '2026-11-21T00:00:00Z', '2026-11-21T00:00:00Z')",
     )
     .execute(&pool)
     .await
@@ -959,8 +964,8 @@ async fn drop_usage_daily_migration_retires_backfilled_rows_without_touching_pri
         .await
         .expect("load pricing")
         .expect("pricing row must survive the daily drop");
-    assert!(pricing.price_locked);
-    assert_eq!(pricing.override_input_per_million, Some(18.0));
+    assert!(pricing.has_custom_price());
+    assert_eq!(pricing.custom_input_per_million, Some(18.0));
     let bindings = load_local_model_bindings_sqlx(&pool)
         .await
         .expect("load bindings");
@@ -973,15 +978,14 @@ async fn drop_usage_daily_migration_retires_backfilled_rows_without_touching_pri
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn ref_and_override_prices_never_overwrite_each_other() {
+async fn api_and_custom_prices_never_overwrite_each_other() {
     let pool = create_test_pool().await;
-    let _tenant = "t3";
     let base = "gpt-4o";
 
-    upsert_local_ref_price_sqlx(
+    upsert_local_api_price_sqlx(
         &pool,
         base,
-        &LocalReferencePrice {
+        &LocalApiPrice {
             provider: "openai".to_string(),
             source_channel: Some("litellm".to_string()),
             raw_currency: Some("USD".to_string()),
@@ -994,20 +998,20 @@ async fn ref_and_override_prices_never_overwrite_each_other() {
         },
     )
     .await
-    .expect("upsert ref");
+    .expect("upsert api");
 
     let row = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load")
         .expect("row");
-    assert!(!row.price_locked);
-    assert_eq!(row.ref_raw_input_per_million, Some(2.5));
-    assert_eq!(row.override_input_per_million, None);
+    assert!(!row.has_custom_price());
+    assert_eq!(row.api_raw_input_per_million, Some(2.5));
+    assert_eq!(row.custom_input_per_million, None);
 
-    upsert_local_override_price_sqlx(
+    upsert_local_custom_price_sqlx(
         &pool,
         base,
-        &LocalOverridePrice {
+        &LocalCustomPrice {
             currency: "CNY".to_string(),
             input_per_million: 18.0,
             cache_read_per_million: 1.8,
@@ -1017,12 +1021,12 @@ async fn ref_and_override_prices_never_overwrite_each_other() {
         },
     )
     .await
-    .expect("upsert override");
+    .expect("upsert custom");
 
-    upsert_local_ref_price_sqlx(
+    upsert_local_api_price_sqlx(
         &pool,
         base,
-        &LocalReferencePrice {
+        &LocalApiPrice {
             provider: "openai".to_string(),
             source_channel: Some("openrouter".to_string()),
             raw_currency: Some("USD".to_string()),
@@ -1033,47 +1037,53 @@ async fn ref_and_override_prices_never_overwrite_each_other() {
         },
     )
     .await
-    .expect("refresh ref");
+    .expect("refresh api");
 
     let row = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load")
         .expect("row");
-    assert!(row.price_locked, "ref refresh must not unlock");
-    assert_eq!(row.ref_raw_input_per_million, Some(3.0));
-    assert_eq!(row.ref_source_channel.as_deref(), Some("openrouter"));
+    assert!(row.has_custom_price(), "api refresh must not clear custom");
+    assert_eq!(row.api_raw_input_per_million, Some(3.0));
+    assert_eq!(row.api_source_channel.as_deref(), Some("openrouter"));
     assert_eq!(
-        row.override_input_per_million,
+        row.custom_input_per_million,
         Some(18.0),
-        "ref refresh must not overwrite override"
+        "api refresh must not overwrite custom"
     );
-    assert_eq!(row.override_output_per_million, Some(72.0));
+    assert_eq!(row.custom_output_per_million, Some(72.0));
 
-    assert!(set_local_model_price_locked_sqlx(&pool, base, false)
+    assert!(clear_local_custom_price_sqlx(&pool, base)
         .await
-        .expect("unlock"));
-    let unlocked = get_local_model_pricing_sqlx(&pool, base)
+        .expect("clear custom"));
+    let cleared = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load")
         .expect("row");
-    assert!(!unlocked.price_locked);
+    assert!(!cleared.has_custom_price());
+    assert_eq!(cleared.custom_currency, None);
     assert_eq!(
-        unlocked.ref_raw_input_per_million,
+        cleared.api_raw_input_per_million,
         Some(3.0),
-        "unlock must keep the reference snapshot"
+        "clear custom must keep the api snapshot"
+    );
+    assert!(
+        !clear_local_custom_price_sqlx(&pool, base)
+            .await
+            .expect("second clear is noop"),
+        "second clear reports false"
     );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn override_upsert_keeps_existing_ref_snapshot() {
+async fn custom_upsert_keeps_existing_api_snapshot_and_fill_skips_existing_custom() {
     let pool = create_test_pool().await;
-    let _tenant = "t4";
     let base = "claude-3-7-sonnet";
 
-    upsert_local_override_price_sqlx(
+    upsert_local_custom_price_sqlx(
         &pool,
         base,
-        &LocalOverridePrice {
+        &LocalCustomPrice {
             currency: "CNY".to_string(),
             input_per_million: 0.0,
             cache_read_per_million: 0.0,
@@ -1083,19 +1093,19 @@ async fn override_upsert_keeps_existing_ref_snapshot() {
         },
     )
     .await
-    .expect("lock free price");
+    .expect("set explicit free custom price");
 
-    let locked = get_local_model_pricing_sqlx(&pool, base)
+    let custom_only = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load")
         .expect("row");
-    assert!(locked.price_locked);
-    assert_eq!(locked.ref_raw_input_per_million, None);
+    assert!(custom_only.has_custom_price());
+    assert_eq!(custom_only.api_raw_input_per_million, None);
 
-    upsert_local_ref_price_sqlx(
+    upsert_local_api_price_sqlx(
         &pool,
         base,
-        &LocalReferencePrice {
+        &LocalApiPrice {
             raw_currency: Some("USD".to_string()),
             input_per_million: Some(3.0),
             output_per_million: Some(15.0),
@@ -1103,24 +1113,76 @@ async fn override_upsert_keeps_existing_ref_snapshot() {
         },
     )
     .await
-    .expect("sync ref");
+    .expect("sync api");
 
     let synced = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load")
         .expect("row");
-    assert!(synced.price_locked, "sync must not unlock a free price");
-    assert_eq!(synced.override_input_per_million, Some(0.0));
-    assert_eq!(synced.ref_raw_input_per_million, Some(3.0));
+    assert!(
+        synced.has_custom_price(),
+        "sync must not clear explicit free custom price"
+    );
+    assert_eq!(synced.custom_input_per_million, Some(0.0));
+    assert_eq!(synced.api_raw_input_per_million, Some(3.0));
+
+    let filled = fill_missing_custom_prices_sqlx(
+        &pool,
+        &[
+            (
+                base.to_string(),
+                "anthropic".to_string(),
+                LocalCustomPrice {
+                    currency: "USD".to_string(),
+                    input_per_million: 9.0,
+                    cache_read_per_million: 0.9,
+                    cache_write_per_million: 11.25,
+                    reasoning_per_million: 45.0,
+                    output_per_million: 45.0,
+                },
+            ),
+            (
+                "gpt-4o".to_string(),
+                "openai".to_string(),
+                LocalCustomPrice {
+                    currency: "USD".to_string(),
+                    input_per_million: 2.5,
+                    cache_read_per_million: 1.25,
+                    cache_write_per_million: 2.5,
+                    reasoning_per_million: 10.0,
+                    output_per_million: 10.0,
+                },
+            ),
+        ],
+    )
+    .await
+    .expect("fill missing custom prices");
+    assert_eq!(
+        filled, 1,
+        "existing custom free price must never be overwritten"
+    );
+
+    let claude = get_local_model_pricing_sqlx(&pool, base)
+        .await
+        .expect("load claude")
+        .expect("claude row");
+    assert_eq!(claude.custom_input_per_million, Some(0.0));
+    assert_eq!(claude.custom_currency.as_deref(), Some("CNY"));
+
+    let gpt = get_local_model_pricing_sqlx(&pool, "gpt-4o")
+        .await
+        .expect("load gpt")
+        .expect("gpt row");
+    assert_eq!(gpt.custom_currency.as_deref(), Some("USD"));
+    assert_eq!(gpt.custom_input_per_million, Some(2.5));
+    assert_eq!(gpt.custom_cache_read_per_million, Some(1.25));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
     let pool = create_test_pool().await;
-    let _tenant = "t-tags";
     let base = "claude-opus-4-6";
 
-    // 清空不存在底座的标签不能凭空制造空白无价行
     upsert_local_model_tag_ids_sqlx(&pool, base, &[])
         .await
         .expect("clear missing base is noop");
@@ -1129,7 +1191,6 @@ async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
         .expect("load missing")
         .is_none());
 
-    // 打标新建行：price_locked 必须保持 false，价格列全部为 None
     upsert_local_model_tag_ids_sqlx(
         &pool,
         base,
@@ -1141,16 +1202,15 @@ async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
         .await
         .expect("load tagged")
         .expect("row created");
-    assert!(!tagged.price_locked);
-    assert_eq!(tagged.ref_raw_input_per_million, None);
-    assert_eq!(tagged.override_input_per_million, None);
+    assert!(!tagged.has_custom_price());
+    assert_eq!(tagged.api_raw_input_per_million, None);
+    assert_eq!(tagged.custom_input_per_million, None);
     assert_eq!(tagged.tag_ids, vec!["tag_plan", "tag_main"]);
 
-    // 刷新参考价与保存覆盖价都不能抹除 tag_ids
-    upsert_local_ref_price_sqlx(
+    upsert_local_api_price_sqlx(
         &pool,
         base,
-        &LocalReferencePrice {
+        &LocalApiPrice {
             provider: "anthropic".to_string(),
             raw_currency: Some("USD".to_string()),
             input_per_million: Some(15.0),
@@ -1159,11 +1219,11 @@ async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
         },
     )
     .await
-    .expect("upsert ref price");
-    upsert_local_override_price_sqlx(
+    .expect("upsert api price");
+    upsert_local_custom_price_sqlx(
         &pool,
         base,
-        &LocalOverridePrice {
+        &LocalCustomPrice {
             currency: "CNY".to_string(),
             input_per_million: 100.0,
             cache_read_per_million: 10.0,
@@ -1173,18 +1233,17 @@ async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
         },
     )
     .await
-    .expect("upsert override price");
+    .expect("upsert custom price");
 
     let after_prices = get_local_model_pricing_sqlx(&pool, base)
         .await
         .expect("load after prices")
         .expect("row kept");
-    assert!(after_prices.price_locked);
-    assert_eq!(after_prices.ref_raw_input_per_million, Some(15.0));
-    assert_eq!(after_prices.override_input_per_million, Some(100.0));
+    assert!(after_prices.has_custom_price());
+    assert_eq!(after_prices.api_raw_input_per_million, Some(15.0));
+    assert_eq!(after_prices.custom_input_per_million, Some(100.0));
     assert_eq!(after_prices.tag_ids, vec!["tag_plan", "tag_main"]);
 
-    // 二次更新 tag_ids 不能篡改价格与锁定态
     upsert_local_model_tag_ids_sqlx(&pool, base, &[])
         .await
         .expect("clear existing tags");
@@ -1192,8 +1251,8 @@ async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
         .await
         .expect("load after clear")
         .expect("row still kept");
-    assert!(after_clear.price_locked);
-    assert_eq!(after_clear.override_input_per_million, Some(100.0));
+    assert!(after_clear.has_custom_price());
+    assert_eq!(after_clear.custom_input_per_million, Some(100.0));
     assert!(after_clear.tag_ids.is_empty());
 }
 
@@ -1201,10 +1260,10 @@ async fn tag_ids_upsert_preserves_pricing_and_price_upserts_preserve_tags() {
 async fn money_columns_quantize_on_write_and_reject_long_decimals() {
     let pool = create_test_pool().await;
 
-    upsert_local_override_price_sqlx(
+    upsert_local_custom_price_sqlx(
         &pool,
         "tiny-cache-model",
-        &LocalOverridePrice {
+        &LocalCustomPrice {
             currency: "CNY".to_string(),
             input_per_million: 0.000_725_499,
             cache_read_per_million: 0.005_123_456_7,
@@ -1214,12 +1273,12 @@ async fn money_columns_quantize_on_write_and_reject_long_decimals() {
         },
     )
     .await
-    .expect("seed override");
+    .expect("seed custom");
 
-    upsert_local_ref_price_sqlx(
+    upsert_local_api_price_sqlx(
         &pool,
         "tiny-cache-model",
-        &LocalReferencePrice {
+        &LocalApiPrice {
             provider: "google".to_string(),
             raw_currency: Some("USD".to_string()),
             input_per_million: Some(0.018_750_123_4),
@@ -1228,26 +1287,200 @@ async fn money_columns_quantize_on_write_and_reject_long_decimals() {
         },
     )
     .await
-    .expect("seed ref");
+    .expect("seed api");
 
     let row = get_local_model_pricing_sqlx(&pool, "tiny-cache-model")
         .await
         .expect("load row")
         .expect("row exists");
-    assert_eq!(row.override_input_per_million, Some(0.000725));
-    assert_eq!(row.override_cache_read_per_million, Some(0.005123));
-    assert_eq!(row.override_output_per_million, Some(1.234567));
-    assert_eq!(row.ref_raw_input_per_million, Some(0.01875));
-    assert_eq!(row.ref_raw_output_per_million, Some(0.075));
+    assert_eq!(row.custom_input_per_million, Some(0.000725));
+    assert_eq!(row.custom_cache_read_per_million, Some(0.005123));
+    assert_eq!(row.custom_output_per_million, Some(1.234567));
+    assert_eq!(row.api_raw_input_per_million, Some(0.01875));
+    assert_eq!(row.api_raw_output_per_million, Some(0.075));
 
-    let rejected = sqlx::query(
-        "UPDATE local_model_pricing SET override_input_per_million = 0.1234567 \
+    let rejected_custom = sqlx::query(
+        "UPDATE local_model_pricing SET custom_input_per_million = 0.1234567 \
          WHERE base_model_id = 'tiny-cache-model'",
     )
     .execute(&pool)
     .await;
     assert!(
-        rejected.is_err(),
-        "CHECK constraint should reject 7 decimals"
+        rejected_custom.is_err(),
+        "CHECK constraint should reject 7 decimals on custom column"
     );
+
+    let rejected_api = sqlx::query(
+        "UPDATE local_model_pricing SET api_raw_input_per_million = 0.1234567 \
+         WHERE base_model_id = 'tiny-cache-model'",
+    )
+    .execute(&pool)
+    .await;
+    assert!(
+        rejected_api.is_err(),
+        "CHECK constraint should reject 7 decimals on api column"
+    );
+}
+
+#[test]
+fn validate_custom_price_rejects_invalid_values() {
+    let base = LocalCustomPrice {
+        currency: "usd".to_string(),
+        input_per_million: 1.0,
+        cache_read_per_million: 0.1,
+        cache_write_per_million: 1.25,
+        reasoning_per_million: 5.0,
+        output_per_million: 5.0,
+    };
+    assert_eq!(validate_custom_price(&base).unwrap(), "USD");
+
+    for bad_currency in ["", "EUR", "JPY"] {
+        let mut p = base.clone();
+        p.currency = bad_currency.to_string();
+        assert!(validate_custom_price(&p).is_err(), "{bad_currency}");
+    }
+    for bad_val in [-0.01, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut p = base.clone();
+        p.input_per_million = bad_val;
+        assert!(validate_custom_price(&p).is_err(), "{bad_val}");
+        let mut p2 = base.clone();
+        p2.cache_write_per_million = bad_val;
+        assert!(validate_custom_price(&p2).is_err(), "{bad_val}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dual_track_migration_cleans_unlocked_repairs_locked_litellm_and_timestamps() {
+    let path = std::env::temp_dir().join(format!(
+        "assetiweave-dual-track-mig-{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
+    let pool = open_pool_migrated_before(&path, 20261225000001)
+        .await
+        .expect("open pre-#531 pool");
+
+    sqlx::query(
+        r#"
+        INSERT INTO local_model_pricing (
+            base_model_id, provider,
+            ref_source_channel, ref_raw_currency, ref_raw_input_per_million,
+            ref_raw_cache_read_per_million, ref_raw_cache_write_per_million,
+            ref_raw_reasoning_per_million, ref_raw_output_per_million,
+            price_locked, override_currency, override_input_per_million,
+            override_cache_read_per_million, override_cache_write_per_million,
+            override_reasoning_per_million, override_output_per_million,
+            created_at, updated_at
+        ) VALUES
+            ('unlocked-residual', 'openai', 'litellm', 'CNY', 2.0, 0.2, 2.5, 8.0, 8.0,
+             0, 'CNY', 99.0, 9.0, 99.0, 199.0, 199.0, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
+            ('locked-with-ratio', 'anthropic', 'litellm', 'USD', 3.0, 0.3, 3.75, 15.0, 15.0,
+             1, 'USD', 4.0, 0.4, 0.0, 99.0, 20.0, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
+            ('locked-no-ratio', 'custom', 'custom', 'CNY', NULL, NULL, NULL, NULL, NULL,
+             1, '', 6.0, 0.6, 0.0, 0.0, 18.0, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
+            ('locked-free', 'google', 'litellm', 'CNY', 1.0, 0.1, 1.0, 4.0, 4.0,
+             1, 'CNY', 0.0, 5.0, 5.0, 5.0, 0.0, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')
+        "#,
+    )
+    .execute(&pool)
+    .await
+    .expect("seed pre-#531 rows");
+
+    let (sid, tail) = crate::model::id::split_session_id_for_storage("ts-sess", "src", "ts-sess");
+    sqlx::query(
+        "INSERT INTO conversation_sessions (session_id, id_hash_tail, source_id, adapter_id, external_id, \
+            title, missing, created_at, imported_at, execution_origin, user_visible) \
+         VALUES (?1, ?2, 'src', 'ad', 'ts-sess', 'TS', 0, '2026-01-01T00:00:00Z', \
+            '2026-01-01T00:00:00Z', 'user', 1)",
+    )
+    .bind(sid.as_slice())
+    .bind(tail.as_slice())
+    .execute(&pool)
+    .await
+    .expect("seed session");
+    for (idx, started_at) in [
+        (0i64, "1735689600"),       // 10-digit seconds -> 2025-01-01T00:00:00Z
+        (1i64, "1735689600000"),    // 13-digit ms -> 2025-01-01T00:00:00Z
+        (2i64, "1735689600000000"), // 16-digit us -> 2025-01-01T00:00:00Z
+        (3i64, "2026-02-02T03:04:05Z"),
+    ] {
+        sqlx::query(
+            "INSERT INTO conversation_turns (session_id, turn_index, id_key, started_at, imported_at, content_hash) \
+             VALUES (?1, ?2, ?3, ?4, '2026-01-01T00:00:00Z', ?5)",
+        )
+        .bind(sid.as_slice())
+        .bind(idx)
+        .bind((idx as u64).to_be_bytes().as_slice())
+        .bind(started_at)
+        .bind([idx as u8; 32].as_slice())
+        .execute(&pool)
+        .await
+        .expect("seed turn");
+    }
+
+    sqlx::raw_sql(DUAL_TRACK_MIGRATION_SQL)
+        .execute(&pool)
+        .await
+        .expect("apply dual track migration");
+
+    let unlocked = get_local_model_pricing_sqlx(&pool, "unlocked-residual")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!unlocked.has_custom_price());
+    assert_eq!(unlocked.custom_currency, None);
+    assert_eq!(
+        unlocked.api_raw_currency.as_deref(),
+        Some("USD"),
+        "litellm CNY must be corrected to USD"
+    );
+
+    let with_ratio = get_local_model_pricing_sqlx(&pool, "locked-with-ratio")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(with_ratio.custom_currency.as_deref(), Some("USD"));
+    assert_eq!(with_ratio.custom_input_per_million, Some(4.0));
+    assert_eq!(with_ratio.custom_cache_read_per_million, Some(0.4));
+    assert_eq!(with_ratio.custom_cache_write_per_million, Some(5.0)); // 4.0 * (3.75/3.0)
+    assert_eq!(with_ratio.custom_reasoning_per_million, Some(20.0));
+    assert_eq!(with_ratio.custom_output_per_million, Some(20.0));
+
+    let no_ratio = get_local_model_pricing_sqlx(&pool, "locked-no-ratio")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(no_ratio.custom_currency.as_deref(), Some("CNY"));
+    assert_eq!(no_ratio.custom_cache_write_per_million, Some(6.0));
+    assert_eq!(no_ratio.custom_reasoning_per_million, Some(18.0));
+
+    let free = get_local_model_pricing_sqlx(&pool, "locked-free")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(free.has_custom_price());
+    assert_eq!(free.api_raw_currency.as_deref(), Some("USD"));
+    assert_eq!(free.custom_input_per_million, Some(0.0));
+    assert_eq!(free.custom_cache_read_per_million, Some(0.0));
+    assert_eq!(free.custom_cache_write_per_million, Some(0.0));
+    assert_eq!(free.custom_reasoning_per_million, Some(0.0));
+    assert_eq!(free.custom_output_per_million, Some(0.0));
+
+    let timestamps: Vec<String> = sqlx::query_scalar(
+        "SELECT started_at FROM conversation_turns WHERE session_id = ?1 ORDER BY turn_index",
+    )
+    .bind(sid.as_slice())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        timestamps,
+        vec![
+            "2025-01-01T00:00:00Z",
+            "2025-01-01T00:00:00Z",
+            "2025-01-01T00:00:00Z",
+            "2026-02-02T03:04:05Z",
+        ]
+    );
+
+    let _ = std::fs::remove_file(&path);
 }

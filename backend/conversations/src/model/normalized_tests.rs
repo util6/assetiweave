@@ -57,3 +57,42 @@ fn deserialize_normalizes_prompt_kind_and_drops_unknown_values() {
     assert_eq!(unknown.prompt_kind, None);
     assert_eq!(unknown.prompt_tag, None);
 }
+
+#[test]
+fn resolve_turn_started_at_normalizes_unix_timestamps_and_preserves_rfc3339() {
+    assert_eq!(
+        super::resolve_turn_started_at(Some("1787296424"), None, None, "2026-01-01T00:00:00Z"),
+        "2026-08-21T07:13:44Z"
+    );
+    assert_eq!(
+        super::resolve_turn_started_at(Some("1772520880505"), None, None, "2026-01-01T00:00:00Z"),
+        "2026-03-03T06:54:40Z"
+    );
+    assert_eq!(
+        super::resolve_turn_started_at(
+            Some("1772520880505123"),
+            None,
+            None,
+            "2026-01-01T00:00:00Z"
+        ),
+        "2026-03-03T06:54:40Z"
+    );
+    assert_eq!(
+        super::resolve_turn_started_at(
+            Some("2026-11-20T10:00:00+08:00"),
+            None,
+            None,
+            "2026-01-01T00:00:00Z"
+        ),
+        "2026-11-20T10:00:00+08:00"
+    );
+    assert_eq!(
+        super::resolve_turn_started_at(
+            Some("   "),
+            Some("1787296424"),
+            None,
+            "2026-01-01T00:00:00Z"
+        ),
+        "2026-08-21T07:13:44Z"
+    );
+}

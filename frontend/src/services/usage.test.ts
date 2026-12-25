@@ -67,23 +67,31 @@ describe("usage service in browser / mock mode", () => {
   });
 
   it("supports setModelPricingExchangeRate and saveModelPriceEntry outside tauri", async () => {
-    const { setModelPricingExchangeRate, saveModelPriceEntry } =
-      await import("./usage");
-    const updated = await setModelPricingExchangeRate(7.35);
-    expect(updated).toBeDefined();
-    expect(updated.exchangeRate).toBe(7.35);
+    const {
+      clearModelCustomPrice,
+      setModelPricingExchangeRate,
+      saveModelPriceEntry,
+    } = await import("./usage");
+    try {
+      const updated = await setModelPricingExchangeRate(7.35);
+      expect(updated).toBeDefined();
+      expect(updated.exchangeRate).toBe(7.35);
 
-    const saved = await saveModelPriceEntry({
-      provider: "openai",
-      modelPatterns: ["gpt-4o"],
-      currency: "CNY",
-      inputPerMillion: 19.0,
-      cacheReadPerMillion: 9.5,
-      cacheWritePerMillion: 19.0,
-      outputPerMillion: 76.0,
-      reasoningPerMillion: 0,
-    });
-    expect(saved).toBeDefined();
+      const saved = await saveModelPriceEntry({
+        provider: "openai",
+        modelPatterns: ["gpt-4o"],
+        currency: "CNY",
+        inputPerMillion: 19.0,
+        cacheReadPerMillion: 9.5,
+        cacheWritePerMillion: 19.0,
+        outputPerMillion: 76.0,
+        reasoningPerMillion: 0,
+      });
+      expect(saved).toBeDefined();
+    } finally {
+      await clearModelCustomPrice("gpt-4o");
+      await setModelPricingExchangeRate(7.25);
+    }
   });
 
   it("keeps status.localModelsCount consistent with catalog.localModels.length and provides rich localModels & rawModels", async () => {
@@ -120,11 +128,11 @@ describe("usage service in browser / mock mode", () => {
     expect(first.matchSource).toBe("unmatched");
     expect(first.matchedModelId).toBeNull();
 
-    // Includes locked ¥0 free, auto_matched variant, and ignored dirty string
+    // Includes explicit free custom ¥0, auto_matched variant, and ignored dirty string
     expect(
       catalog.localModels.some(
         (m) =>
-          m.priceLocked === true &&
+          m.hasCustomPrice === true &&
           m.inputPerMillion === 0 &&
           m.outputPerMillion === 0 &&
           !m.isIgnored,
@@ -153,12 +161,14 @@ describe("usage service in browser / mock mode", () => {
     ).toBe(true);
   });
 
-  it("supports rebindModelPricingAlias, setModelPricingLock, and setModelPricingIgnored in mock mode", async () => {
+  it("supports rebindModelPricingAlias, clearModelCustomPrice, fillMissingCustomPricesFromApi, and setModelPricingIgnored in mock mode", async () => {
     const {
+      clearModelCustomPrice,
+      fillMissingCustomPricesFromApi,
       getModelPricingCatalog,
       rebindModelPricingAlias,
       saveModelPriceEntry,
-      setModelPricingLock,
+      setModelPricingExchangeRate,
       setModelPricingIgnored,
     } = await import("./usage");
 
@@ -180,9 +190,10 @@ describe("usage service in browser / mock mode", () => {
     expect(rebound.isManualRebind).toBe(true);
     expect(rebound.inputPerMillion).toBe(2.0);
 
-    // 2. Edit price -> auto-locks
+    // 2. Edit price -> saves custom price without lock
     await saveModelPriceEntry({
       ...rebound,
+      currency: "CNY",
       inputPerMillion: 3.5,
       outputPerMillion: 9.0,
     });
@@ -190,19 +201,33 @@ describe("usage service in browser / mock mode", () => {
     rebound = after.localModels!.find(
       (m) => (m.rawModel || m.modelPatterns[0]) === rawName,
     )!;
-    expect(rebound.priceLocked).toBe(true);
+    expect(rebound.hasCustomPrice).toBe(true);
     expect(rebound.inputPerMillion).toBe(3.5);
 
-    // 3. Unlock -> reverts to reference price
-    await setModelPricingLock("deepseek-chat", false);
+    // 3. Clear custom -> reverts to API price
+    await clearModelCustomPrice("deepseek-chat");
     after = await getModelPricingCatalog();
     rebound = after.localModels!.find(
       (m) => (m.rawModel || m.modelPatterns[0]) === rawName,
     )!;
-    expect(rebound.priceLocked).toBe(false);
+    expect(rebound.hasCustomPrice).toBe(false);
     expect(rebound.inputPerMillion).toBe(2.0);
 
-    // 4. Unbind manual alias -> returns to unmatched
+    // 4. Fill missing copies USD API rates verbatim and responds to exchange rate
+    await setModelPricingExchangeRate(10.0);
+    const fillRes = await fillMissingCustomPricesFromApi();
+    expect(fillRes.filledCount).toBeGreaterThanOrEqual(1);
+    const filledCatalog = await getModelPricingCatalog();
+    const gptBase = filledCatalog.baseModels!.find(
+      (b) => b.baseModelId === "gpt-4o",
+    )!;
+    expect(gptBase.hasCustomPrice).toBe(true);
+    expect(gptBase.customCurrency).toBe("USD");
+    expect(gptBase.inputPerMillion).toBe(25.0);
+    await clearModelCustomPrice("gpt-4o");
+    await setModelPricingExchangeRate(7.25);
+
+    // 5. Unbind manual alias -> returns to unmatched
     await rebindModelPricingAlias(rawName, null);
     after = await getModelPricingCatalog();
     rebound = after.localModels!.find(
@@ -212,7 +237,7 @@ describe("usage service in browser / mock mode", () => {
     expect(rebound.matchedModelId).toBeNull();
     expect(rebound.matchSource).toBe("unmatched");
 
-    // 5. Ignore and restore
+    // 6. Ignore and restore
     await setModelPricingIgnored(rawName, unmatched.provider, true);
     after = await getModelPricingCatalog();
     rebound = after.localModels!.find(
@@ -307,7 +332,7 @@ describe("usage service in browser / mock mode", () => {
     );
     expect(baseQwen).toBeDefined();
     expect(baseQwen?.rawModels).toEqual(["qwen-2.5-free"]);
-    expect(baseQwen?.priceLocked).toBe(true);
+    expect(baseQwen?.hasCustomPrice).toBe(true);
 
     try {
       await rebindModelPricingAlias("qwen-2.5-free", "deepseek-chat");
@@ -363,6 +388,7 @@ describe("money precision formatting", () => {
     expect(formatUsageCosts([{ currency: "CNY", amount: 0.000725 }])).toBe(
       "¥0.00",
     );
+    expect(formatUsageCosts([])).toBe("-");
   });
 
   it("validates price input up to 6 decimals", () => {

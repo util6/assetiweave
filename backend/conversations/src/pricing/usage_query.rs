@@ -1,5 +1,5 @@
 use crate::pricing::local_pricing::{LocalPricingResolver, TokenUsage};
-use crate::pricing::pricing::{cny_multiplier, round_money, MatchSource};
+use crate::pricing::pricing::{round_money, MatchSource};
 use crate::pricing::usage::CurrencyCostDto;
 use crate::pricing::usage::UsageDailyTrendBucketDto;
 use crate::pricing::usage::UsageDashboardDto;
@@ -18,7 +18,10 @@ use std::collections::{BTreeMap, HashMap};
 mod usage_query_models;
 use usage_query_models::ModelBreakdownAccumulator;
 
-/// One daily bucket projected with its query-time cost (never persisted).
+/// Placeholder label in the "by model" breakdown for turns whose `model` is blank.
+pub const UNRECORDED_MODEL_LABEL: &str = "未记录模型";
+
+/// One daily bucket projected with its query-time dual-track costs (never persisted).
 pub(super) struct LoadedUsageRow {
     usage_date: NaiveDate,
     adapter_id: String,
@@ -32,9 +35,9 @@ pub(super) struct LoadedUsageRow {
     reasoning_tokens: i64,
     output_tokens: i64,
     total_tokens: i64,
-    cost: f64,
-    cost_basis: String,
-    api_cost: f64,
+    custom_cost: Option<f64>,
+    custom_cost_basis: String,
+    api_cost: Option<f64>,
     api_cost_basis: String,
 }
 
@@ -55,8 +58,11 @@ pub(super) struct LoadedTurnUsageRow {
     cache_write_tokens: i64,
     reasoning_tokens: i64,
     output_tokens: i64,
+    #[cfg_attr(not(test), allow(dead_code))]
     has_host_cost: bool,
+    #[cfg_attr(not(test), allow(dead_code))]
     host_reported_cost: Option<f64>,
+    #[cfg_attr(not(test), allow(dead_code))]
     host_reported_currency: Option<String>,
 }
 
@@ -256,64 +262,57 @@ fn resolve_date_range_at(
     }
 }
 
-/// Computes the query-time CNY cost of one bucket.
-///
-/// A host-reported amount always wins (converted from its currency). Otherwise the
-/// in-memory resolver prices the bucket with the current rate. `Ignored` rows are
-/// covered at ¥0.00; an `Unmatched` row is reported as `cost_basis = "none"`.
-fn cost_for_bucket(
-    provider: &str,
+/// Track A · Pure custom CNY cost of one bucket (`custom_*` only, zero fallback to API
+/// and never overridden by `host_reported_cost`).
+fn custom_cost_for_bucket(
     model: &str,
-    host_reported_cost: Option<f64>,
-    host_reported_currency: Option<&str>,
     tokens: TokenUsage,
     resolver: &LocalPricingResolver,
-    usd_to_cny_rate: f64,
-) -> (f64, String) {
-    if let Some(reported) = host_reported_cost.filter(|cost| *cost > 0.0) {
-        let in_cny = reported * cny_multiplier(host_reported_currency, usd_to_cny_rate);
-        return (in_cny, "host_reported".to_string());
+) -> (Option<f64>, String) {
+    if model.trim().is_empty() {
+        return (None, "none".to_string());
     }
-
-    let Some(resolved) = resolver.resolve(provider, model) else {
-        return (0.0, "none".to_string());
+    let Some(resolved) = resolver.resolve_custom(model) else {
+        return (None, "none".to_string());
     };
     if resolved.match_source == MatchSource::Ignored {
-        return (0.0, "ignored".to_string());
-    }
-    if !resolved.prices.has_price() && !resolved.price_locked {
-        return (0.0, "none".to_string());
+        return (Some(0.0), "ignored".to_string());
     }
     (
-        resolved.prices.cost_cny(&tokens),
-        "catalog_estimated".to_string(),
+        Some(resolved.prices.cost_cny(&tokens)),
+        "user_custom".to_string(),
     )
 }
 
-/// Computes the pure API-reference CNY cost of one bucket, bypassing `host_reported_cost`
-/// and any `price_locked` / `override_*` user overrides.
+/// Track B · Pure API CNY cost of one bucket (`api_raw_*` → bundled seed).
 fn api_cost_for_bucket(
     provider: &str,
     model: &str,
     tokens: TokenUsage,
     resolver: &LocalPricingResolver,
-) -> (f64, String) {
-    let Some(resolved) = resolver.resolve_reference(provider, model) else {
-        return (0.0, "none".to_string());
+) -> (Option<f64>, String) {
+    if model.trim().is_empty() {
+        return (None, "none".to_string());
+    }
+    let Some(resolved) = resolver.resolve_api(provider, model) else {
+        return (None, "none".to_string());
     };
     if resolved.match_source == MatchSource::Ignored {
-        return (0.0, "ignored".to_string());
+        return (Some(0.0), "ignored".to_string());
     }
     if !resolved.prices.has_price() {
-        return (0.0, "none".to_string());
+        return (None, "none".to_string());
     }
     (
-        resolved.prices.cost_cny(&tokens),
+        Some(resolved.prices.cost_cny(&tokens)),
         "catalog_estimated".to_string(),
     )
 }
 
-fn cny_costs(amount: f64) -> Vec<CurrencyCostDto> {
+fn optional_cny_costs(amount: f64, covered: bool) -> Vec<CurrencyCostDto> {
+    if !covered {
+        return Vec::new();
+    }
     vec![CurrencyCostDto {
         currency: "CNY".to_string(),
         amount: round_money(amount),
@@ -402,7 +401,9 @@ where
     let mut reasoning_tokens = 0i64;
     let mut requests_count = 0i64;
     let mut total_cost_cny = 0.0f64;
+    let mut total_cost_covered = false;
     let mut total_api_cost_cny = 0.0f64;
+    let mut total_api_cost_covered = false;
     let mut cost_covered_tokens = 0i64;
     let mut cost_covered_requests = 0i64;
 
@@ -414,7 +415,9 @@ where
         output_tokens: i64,
         cache_tokens: i64,
         cost: f64,
+        cost_covered: bool,
         api_cost: f64,
+        api_cost_covered: bool,
     }
 
     let mut daily_map: BTreeMap<NaiveDate, DailyAgg> = BTreeMap::new();
@@ -436,7 +439,9 @@ where
         output_tokens: i64,
         cache_tokens: i64,
         cost: f64,
+        cost_covered: bool,
         api_cost: f64,
+        api_cost_covered: bool,
     }
     let mut source_map: HashMap<String, SourceAgg> = HashMap::new();
 
@@ -449,7 +454,9 @@ where
         output_tokens: i64,
         cache_tokens: i64,
         cost: f64,
+        cost_covered: bool,
         api_cost: f64,
+        api_cost_covered: bool,
     }
     let mut project_map: HashMap<String, ProjectAgg> = HashMap::new();
     let mut project_cache: HashMap<String, Option<String>> = HashMap::new();
@@ -496,13 +503,16 @@ where
             )
         };
 
-        let resolved = resolver.resolve(&turn.provider, &turn.model);
         if let Some(target) = target_model {
-            let matches = turn.model == target
-                || resolved
-                    .as_ref()
-                    .and_then(|resolved| resolved.base_model_id.as_deref())
-                    == Some(target);
+            let trimmed_model = turn.model.trim();
+            let resolved_base = if trimmed_model.is_empty() {
+                None
+            } else {
+                resolver.resolve_base_model_id(trimmed_model)
+            };
+            let matches = (trimmed_model.is_empty() && target == UNRECORDED_MODEL_LABEL)
+                || turn.model == target
+                || resolved_base.as_deref() == Some(target);
             if !matches {
                 continue;
             }
@@ -515,16 +525,8 @@ where
             reasoning: turn.reasoning_tokens.max(0),
             output: turn.output_tokens.max(0),
         };
-        let (cost, cost_basis) = cost_for_bucket(
-            &turn.provider,
-            &turn.model,
-            // 分组键保证宿主费用桶单一币种；没有宿主费用的桶一律走目录价。
-            turn.host_reported_cost.filter(|_| turn.has_host_cost),
-            turn.host_reported_currency.as_deref(),
-            tokens,
-            &resolver,
-            usd_to_cny_rate,
-        );
+        let (custom_cost, custom_cost_basis) =
+            custom_cost_for_bucket(&turn.model, tokens, &resolver);
         let (api_cost, api_cost_basis) =
             api_cost_for_bucket(&turn.provider, &turn.model, tokens, &resolver);
         let row = LoadedUsageRow {
@@ -545,13 +547,16 @@ where
                 + turn.reasoning_tokens
                 + turn.output_tokens)
                 .max(0),
-            cost,
-            cost_basis,
+            custom_cost,
+            custom_cost_basis,
             api_cost,
             api_cost_basis,
         };
-        let covered = row.cost_basis != "none";
-        let api_covered = row.api_cost_basis != "none";
+        // Summary total track ("预估费用"): custom (including explicit 0) takes precedence,
+        // otherwise fall back to API cost; absent on both tracks stays uncovered.
+        let effective_summary_cost = row.custom_cost.or(row.api_cost);
+        let covered = effective_summary_cost.is_some();
+        let api_covered = row.api_cost.is_some();
 
         {
             let project = project_map
@@ -565,7 +570,9 @@ where
                     output_tokens: 0,
                     cache_tokens: 0,
                     cost: 0.0,
+                    cost_covered: false,
                     api_cost: 0.0,
+                    api_cost_covered: false,
                 });
             project.requests += row.requests_count;
             project.total_tokens += row.total_tokens;
@@ -573,11 +580,13 @@ where
                 row.input_tokens + row.cache_read_tokens + row.cache_write_tokens;
             project.output_tokens += row.reasoning_tokens + row.output_tokens;
             project.cache_tokens += row.cache_read_tokens + row.cache_write_tokens;
-            if covered {
-                project.cost += row.cost;
+            if let Some(cost) = effective_summary_cost {
+                project.cost += cost;
+                project.cost_covered = true;
             }
-            if api_covered {
-                project.api_cost += row.api_cost;
+            if let Some(api_cost) = row.api_cost {
+                project.api_cost += api_cost;
+                project.api_cost_covered = true;
             }
         }
 
@@ -594,13 +603,15 @@ where
         cache_write_tokens += row.cache_write_tokens;
         reasoning_tokens += row.reasoning_tokens;
         requests_count += row.requests_count;
-        if covered {
-            total_cost_cny += row.cost;
+        if let Some(cost) = effective_summary_cost {
+            total_cost_cny += cost;
+            total_cost_covered = true;
             cost_covered_tokens += row.total_tokens;
             cost_covered_requests += row.requests_count;
         }
-        if api_covered {
-            total_api_cost_cny += row.api_cost;
+        if let Some(api_cost) = row.api_cost {
+            total_api_cost_cny += api_cost;
+            total_api_cost_covered = true;
         }
 
         let day = daily_map.entry(row.usage_date).or_default();
@@ -609,14 +620,16 @@ where
         day.input_tokens += row.input_tokens + row.cache_read_tokens + row.cache_write_tokens;
         day.output_tokens += row.reasoning_tokens + row.output_tokens;
         day.cache_tokens += row.cache_read_tokens + row.cache_write_tokens;
-        if covered {
-            day.cost += row.cost;
+        if let Some(cost) = effective_summary_cost {
+            day.cost += cost;
+            day.cost_covered = true;
         }
-        if api_covered {
-            day.api_cost += row.api_cost;
+        if let Some(api_cost) = row.api_cost {
+            day.api_cost += api_cost;
+            day.api_cost_covered = true;
         }
 
-        model_acc.record_row(&resolver, &row, row.cost, row.api_cost);
+        model_acc.record_row(&resolver, &row);
 
         let source = source_map
             .entry(row.source_id.clone())
@@ -628,7 +641,9 @@ where
                 output_tokens: 0,
                 cache_tokens: 0,
                 cost: 0.0,
+                cost_covered: false,
                 api_cost: 0.0,
+                api_cost_covered: false,
             });
         source.requests += row.requests_count;
         source.total_tokens += row.total_tokens;
@@ -636,10 +651,12 @@ where
         source.output_tokens += row.reasoning_tokens + row.output_tokens;
         source.cache_tokens += row.cache_read_tokens + row.cache_write_tokens;
         if covered {
-            source.cost += row.cost;
+            source.cost += effective_summary_cost.unwrap_or(0.0);
+            source.cost_covered = true;
         }
         if api_covered {
-            source.api_cost += row.api_cost;
+            source.api_cost += row.api_cost.unwrap_or(0.0);
+            source.api_cost_covered = true;
         }
     }
 
@@ -657,8 +674,8 @@ where
         cache_write_tokens,
         reasoning_tokens,
         requests_count,
-        costs_by_currency: cny_costs(total_cost_cny),
-        api_costs_by_currency: cny_costs(total_api_cost_cny),
+        costs_by_currency: optional_cny_costs(total_cost_cny, total_cost_covered),
+        api_costs_by_currency: optional_cny_costs(total_api_cost_cny, total_api_cost_covered),
         cost_covered_tokens,
         cost_coverage_ratio,
         cost_covered_requests,
@@ -673,8 +690,8 @@ where
             input_tokens: day.input_tokens,
             output_tokens: day.output_tokens,
             cache_tokens: day.cache_tokens,
-            costs_by_currency: cny_costs(day.cost),
-            api_costs_by_currency: cny_costs(day.api_cost),
+            costs_by_currency: optional_cny_costs(day.cost, day.cost_covered),
+            api_costs_by_currency: optional_cny_costs(day.api_cost, day.api_cost_covered),
         })
         .collect::<Vec<_>>();
 
@@ -710,8 +727,8 @@ where
                 input_tokens: agg.input_tokens,
                 output_tokens: agg.output_tokens,
                 cache_tokens: agg.cache_tokens,
-                costs_by_currency: cny_costs(agg.cost),
-                api_costs_by_currency: cny_costs(agg.api_cost),
+                costs_by_currency: optional_cny_costs(agg.cost, agg.cost_covered),
+                api_costs_by_currency: optional_cny_costs(agg.api_cost, agg.api_cost_covered),
                 status: "active".to_string(),
             }
         })
@@ -729,8 +746,8 @@ where
             input_tokens: agg.input_tokens,
             output_tokens: agg.output_tokens,
             cache_tokens: agg.cache_tokens,
-            costs_by_currency: cny_costs(agg.cost),
-            api_costs_by_currency: cny_costs(agg.api_cost),
+            costs_by_currency: optional_cny_costs(agg.cost, agg.cost_covered),
+            api_costs_by_currency: optional_cny_costs(agg.api_cost, agg.api_cost_covered),
         })
         .collect::<Vec<_>>();
     projects.sort_by_key(|item| std::cmp::Reverse(item.total_tokens));

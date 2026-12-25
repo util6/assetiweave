@@ -138,17 +138,39 @@ impl NormalizedConversationTurn {
     }
 }
 
+/// 把纯数字 Unix 秒（<=10 位）/ 毫秒（11..=13 位）/ 微秒（14..=16 位）时间戳转为 UTC RFC3339。
+/// 非纯数字或越界值原样返回，避免破坏已有 RFC3339 字符串。
+pub fn normalize_turn_timestamp(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if (9..=16).contains(&trimmed.len()) && trimmed.bytes().all(|byte| byte.is_ascii_digit()) {
+        if let Ok(value) = trimmed.parse::<i64>() {
+            let parsed = if trimmed.len() <= 10 {
+                chrono::DateTime::from_timestamp(value, 0)
+            } else if trimmed.len() <= 13 {
+                chrono::DateTime::from_timestamp_millis(value)
+            } else {
+                chrono::DateTime::from_timestamp_micros(value)
+            };
+            if let Some(dt) = parsed {
+                return dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
 /// 轮次开始时间的兜底链。
 ///
-/// 轮次原生时间 → 会话更新时间 → 会话开始时间 → 本次导入时间，确保落库值恒为非空：
-/// 消费方（如 Memory）需要靠它识别回滚重聊后新产生的轮次。
+/// 轮次原生时间 → 会话更新时间 → 会话开始时间 → 本次导入时间，确保落库值恒为非空，
+/// 并把纯数字 Unix 时间戳统一规范化为 UTC RFC3339：
+/// 消费方（如 Memory 与用量看板 `julianday()` 过滤）依赖统一时间格式。
 pub fn resolve_turn_started_at(
     turn_started_at: Option<&str>,
     session_updated_at: Option<&str>,
     session_started_at: Option<&str>,
     imported_at: &str,
 ) -> String {
-    [
+    let chosen = [
         turn_started_at,
         session_updated_at,
         session_started_at,
@@ -158,8 +180,8 @@ pub fn resolve_turn_started_at(
     .flatten()
     .map(str::trim)
     .find(|value| !value.is_empty())
-    .unwrap_or(imported_at)
-    .to_string()
+    .unwrap_or(imported_at);
+    normalize_turn_timestamp(chosen)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

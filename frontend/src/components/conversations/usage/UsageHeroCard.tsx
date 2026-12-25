@@ -3,6 +3,7 @@ import type { UsageHeroOverview } from "../../../types/usage";
 import { formatChineseTokens, formatUsageCosts } from "../../../types/usage";
 import { Zap, ArrowDown, ArrowUp, HardDrive } from "lucide-react";
 import { cn } from "../../../lib/utils";
+import { LazyTooltip } from "../../ui/tooltip";
 
 interface UsageHeroCardProps {
   hero: UsageHeroOverview;
@@ -47,14 +48,16 @@ export const UsageHeroCard: React.FC<UsageHeroCardProps> = ({
                 {hero.requestsCount.toLocaleString()}
               </span>
             </div>
+            <LazyTooltip content="自定义优先，缺省按 API 价" side="left">
+              <div className="flex items-center gap-1.5 text-caption text-on-surface-variant">
+                <span>预估费用</span>
+                <span className="font-bold text-primary font-mono text-body-md">
+                  {formatUsageCosts(hero.costsByCurrency)}
+                </span>
+              </div>
+            </LazyTooltip>
             <div className="flex items-center gap-1.5 text-caption text-on-surface-variant">
-              <span>预估费用</span>
-              <span className="font-bold text-primary font-mono text-body-md">
-                {formatUsageCosts(hero.costsByCurrency)}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 text-caption text-on-surface-variant">
-              <span>API 理论价</span>
+              <span>API 费用</span>
               <span className="font-semibold text-on-surface font-mono text-body-sm">
                 {formatUsageCosts(hero.apiCostsByCurrency ?? [])}
               </span>

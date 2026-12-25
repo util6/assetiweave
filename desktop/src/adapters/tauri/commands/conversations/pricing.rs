@@ -6,8 +6,8 @@ use crate::adapters::app_state::AppState;
 use asset_core::contracts::AppError;
 use asset_core::contracts::AppResult as RuntimeAppResult;
 use asset_service::conversations::{
-    ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
-    ModelTagDefinitionDto, ModelTagUpsertInputDto,
+    FillCustomPricesResultDto, ModelPriceEntryDto, ModelPricingCatalogDto, ModelPricingSourceDto,
+    ModelPricingStatusDto, ModelTagDefinitionDto, ModelTagUpsertInputDto,
 };
 use asset_service::AppService;
 use tauri::State;
@@ -156,14 +156,23 @@ pub(crate) async fn rebind_model_pricing_alias(
 }
 
 #[tauri::command]
-pub(crate) async fn set_model_pricing_lock(
+pub(crate) async fn clear_model_custom_price(
     state: State<'_, AppState>,
     model_id: String,
-    locked: bool,
 ) -> RuntimeAppResult<ModelPricingStatusDto> {
     AppService::from_runtime(&state.runtime)
         .conversations()
-        .set_model_pricing_lock(model_id, locked)
+        .clear_model_custom_price(model_id)
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn fill_missing_custom_prices_from_api(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<FillCustomPricesResultDto> {
+    AppService::from_runtime(&state.runtime)
+        .conversations()
+        .fill_missing_custom_prices_from_api()
         .await
 }
 

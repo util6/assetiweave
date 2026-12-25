@@ -1,3 +1,4 @@
+import { roundMoneyAmount } from "../types/usage";
 import type {
   BaseModelEntry,
   ModelPriceEntry,
@@ -10,7 +11,18 @@ import type {
 import {
   MOCK_LOCAL_SEEDS,
   MOCK_REFERENCE_MODELS,
+  type MockReferenceSeed,
 } from "./usagePricingMockData";
+
+export interface MockCustomPriceRecord {
+  provider: string;
+  currency: "USD" | "CNY";
+  inputPerMillion: number;
+  cacheReadPerMillion: number;
+  cacheWritePerMillion: number;
+  reasoningPerMillion: number;
+  outputPerMillion: number;
+}
 
 export const mockPricingState: {
   exchangeRate: number;
@@ -18,7 +30,7 @@ export const mockPricingState: {
   catalogVersion: string;
   lastUpdatedAt: string;
   manualAliases: Record<string, string>;
-  lockedOverrides: Record<string, ModelPriceEntry>;
+  customOverrides: Record<string, MockCustomPriceRecord>;
   ignoredRawModels: Record<string, boolean>;
   modelTags: ModelTagDefinition[];
   modelTagAssignments: Record<string, string[]>;
@@ -28,22 +40,15 @@ export const mockPricingState: {
   catalogVersion: "litellm-2026-10-05",
   lastUpdatedAt: new Date().toISOString(),
   manualAliases: {},
-  lockedOverrides: {
+  customOverrides: {
     "qwen-2.5-free": {
       provider: "qwen",
-      modelPatterns: ["qwen-2.5-free"],
-      rawModel: "qwen-2.5-free",
-      matchedModelId: "qwen-2.5-free",
-      matchSource: "user_override",
-      priceLocked: true,
-      isIgnored: false,
-      isManualRebind: false,
       currency: "CNY",
       inputPerMillion: 0,
       cacheReadPerMillion: 0,
       cacheWritePerMillion: 0,
-      outputPerMillion: 0,
       reasoningPerMillion: 0,
+      outputPerMillion: 0,
     },
   },
   ignoredRawModels: {
@@ -52,6 +57,10 @@ export const mockPricingState: {
   modelTags: [],
   modelTagAssignments: {},
 };
+
+function multiplierFor(currency: string): number {
+  return currency.toUpperCase() === "USD" ? mockPricingState.exchangeRate : 1;
+}
 
 export function getOrderedMockTagIds(
   baseModelId: string | null | undefined,
@@ -67,7 +76,7 @@ export function getOrderedMockTagIds(
 
 export function findMockReferenceById(
   modelId: string,
-): ModelPriceEntry | undefined {
+): MockReferenceSeed | undefined {
   return MOCK_REFERENCE_MODELS.find(
     (m) =>
       m.matchedModelId === modelId ||
@@ -78,7 +87,7 @@ export function findMockReferenceById(
 
 function findMockPatternMatch(
   normalizedName: string,
-): ModelPriceEntry | undefined {
+): MockReferenceSeed | undefined {
   return MOCK_REFERENCE_MODELS.find((m) =>
     m.modelPatterns.some((pat) => {
       const p = pat.toLowerCase();
@@ -92,7 +101,7 @@ function findMockPatternMatch(
 
 export function autoMatchMockReference(
   rawModel: string,
-): ModelPriceEntry | undefined {
+): MockReferenceSeed | undefined {
   if (/["{}\n\r]/.test(rawModel)) return undefined;
   const normalizedBase = rawModel
     .replace(/\s*\((high|medium|low|minimal|thinking)\)\s*$/i, "")
@@ -104,6 +113,28 @@ export function autoMatchMockReference(
     findMockPatternMatch(normalizedBase) ??
     (stripped !== normalizedBase ? findMockPatternMatch(stripped) : undefined)
   );
+}
+
+function convertCustom(record: MockCustomPriceRecord) {
+  const m = multiplierFor(record.currency);
+  return {
+    inputPerMillion: roundMoneyAmount(record.inputPerMillion * m),
+    cacheReadPerMillion: roundMoneyAmount(record.cacheReadPerMillion * m),
+    cacheWritePerMillion: roundMoneyAmount(record.cacheWritePerMillion * m),
+    reasoningPerMillion: roundMoneyAmount(record.reasoningPerMillion * m),
+    outputPerMillion: roundMoneyAmount(record.outputPerMillion * m),
+  };
+}
+
+function convertApi(ref: MockReferenceSeed) {
+  const m = multiplierFor(ref.apiRawCurrency);
+  return {
+    inputPerMillion: roundMoneyAmount(ref.apiRawInputPerMillion * m),
+    cacheReadPerMillion: roundMoneyAmount(ref.apiRawCacheReadPerMillion * m),
+    cacheWritePerMillion: roundMoneyAmount(ref.apiRawCacheWritePerMillion * m),
+    reasoningPerMillion: roundMoneyAmount(ref.apiRawReasoningPerMillion * m),
+    outputPerMillion: roundMoneyAmount(ref.apiRawOutputPerMillion * m),
+  };
 }
 
 function sortMockLocalEntries(entries: ModelPriceEntry[]): ModelPriceEntry[] {
@@ -119,6 +150,48 @@ function sortMockLocalEntries(entries: ModelPriceEntry[]): ModelPriceEntry[] {
   });
 }
 
+function buildEffectiveEntry(
+  rawModel: string,
+  fallbackProvider: string,
+  baseId: string,
+  matchSource: string,
+  isManualRebind: boolean,
+): ModelPriceEntry {
+  const custom = mockPricingState.customOverrides[baseId];
+  const ref = findMockReferenceById(baseId);
+  const cny = custom
+    ? convertCustom(custom)
+    : ref
+      ? convertApi(ref)
+      : {
+          inputPerMillion: 0,
+          cacheReadPerMillion: 0,
+          cacheWritePerMillion: 0,
+          reasoningPerMillion: 0,
+          outputPerMillion: 0,
+        };
+  return {
+    provider: custom?.provider || ref?.provider || fallbackProvider,
+    modelPatterns: [rawModel],
+    rawModel,
+    matchedModelId: baseId,
+    matchSource,
+    hasCustomPrice: Boolean(custom),
+    isIgnored: false,
+    isManualRebind,
+    tagIds: getOrderedMockTagIds(baseId),
+    currency: "CNY",
+    ...cny,
+    rawCurrency: custom ? custom.currency : (ref?.apiRawCurrency ?? null),
+    rawInputPerMillion: custom
+      ? custom.inputPerMillion
+      : (ref?.apiRawInputPerMillion ?? null),
+    rawOutputPerMillion: custom
+      ? custom.outputPerMillion
+      : (ref?.apiRawOutputPerMillion ?? null),
+  };
+}
+
 function buildMockLocalModels(): ModelPriceEntry[] {
   const entries: ModelPriceEntry[] = MOCK_LOCAL_SEEDS.map((seed) => {
     if (mockPricingState.ignoredRawModels[seed.rawModel]) {
@@ -128,7 +201,7 @@ function buildMockLocalModels(): ModelPriceEntry[] {
         rawModel: seed.rawModel,
         matchedModelId: null,
         matchSource: "ignored",
-        priceLocked: true,
+        hasCustomPrice: false,
         isIgnored: true,
         isManualRebind: false,
         tagIds: [],
@@ -143,66 +216,37 @@ function buildMockLocalModels(): ModelPriceEntry[] {
 
     const manualTargetId = mockPricingState.manualAliases[seed.rawModel];
     if (manualTargetId) {
-      const locked = mockPricingState.lockedOverrides[manualTargetId];
-      const ref = findMockReferenceById(manualTargetId);
-      const source = locked ?? ref;
-      return {
-        provider: source?.provider ?? seed.provider,
-        modelPatterns: [seed.rawModel],
-        rawModel: seed.rawModel,
-        matchedModelId: manualTargetId,
-        matchSource: "manual_rebind",
-        priceLocked: Boolean(locked?.priceLocked),
-        isIgnored: false,
-        isManualRebind: true,
-        tagIds: getOrderedMockTagIds(manualTargetId),
-        currency: "CNY",
-        inputPerMillion: source?.inputPerMillion ?? 0,
-        cacheReadPerMillion: source?.cacheReadPerMillion ?? 0,
-        cacheWritePerMillion: source?.cacheWritePerMillion ?? 0,
-        outputPerMillion: source?.outputPerMillion ?? 0,
-        reasoningPerMillion: source?.reasoningPerMillion ?? 0,
-      };
-    }
-
-    const directLocked = mockPricingState.lockedOverrides[seed.rawModel];
-    if (directLocked) {
-      const baseId = directLocked.matchedModelId ?? seed.rawModel;
-      return {
-        ...directLocked,
-        rawModel: seed.rawModel,
-        modelPatterns: [seed.rawModel],
-        matchedModelId: baseId,
-        matchSource: "user_override",
-        priceLocked: true,
-        isIgnored: false,
-        isManualRebind: false,
-        tagIds: getOrderedMockTagIds(baseId),
-      };
+      return buildEffectiveEntry(
+        seed.rawModel,
+        seed.provider,
+        manualTargetId,
+        "manual_rebind",
+        true,
+      );
     }
 
     const autoRef = autoMatchMockReference(seed.rawModel);
     if (autoRef) {
       const baseId = autoRef.matchedModelId ?? autoRef.modelPatterns[0];
-      const baseLocked = mockPricingState.lockedOverrides[baseId];
-      const effective = baseLocked ?? autoRef;
-      return {
-        provider: effective.provider,
-        modelPatterns: [seed.rawModel],
-        rawModel: seed.rawModel,
-        matchedModelId: baseId,
-        matchSource: baseLocked ? "user_override" : "auto_matched",
-        priceLocked: Boolean(baseLocked?.priceLocked),
-        isIgnored: false,
-        isManualRebind: false,
-        tagIds: getOrderedMockTagIds(baseId),
-        currency: "CNY",
-        inputPerMillion: effective.inputPerMillion,
-        cacheReadPerMillion: effective.cacheReadPerMillion,
-        cacheWritePerMillion: effective.cacheWritePerMillion,
-        outputPerMillion: effective.outputPerMillion,
-        reasoningPerMillion: effective.reasoningPerMillion,
-      };
+      const hasCustom = Boolean(mockPricingState.customOverrides[baseId]);
+      return buildEffectiveEntry(
+        seed.rawModel,
+        seed.provider,
+        baseId,
+        hasCustom ? "user_override" : "auto_matched",
+        false,
+      );
+    }
+
+    const directCustom = mockPricingState.customOverrides[seed.rawModel];
+    if (directCustom) {
+      return buildEffectiveEntry(
+        seed.rawModel,
+        seed.provider,
+        seed.rawModel,
+        "user_override",
+        false,
+      );
     }
 
     return {
@@ -211,7 +255,7 @@ function buildMockLocalModels(): ModelPriceEntry[] {
       rawModel: seed.rawModel,
       matchedModelId: null,
       matchSource: "unmatched",
-      priceLocked: false,
+      hasCustomPrice: false,
       isIgnored: false,
       isManualRebind: false,
       tagIds: [],
@@ -243,9 +287,9 @@ function buildMockRawModels(): RawModelBindingEntry[] {
     const manualTargetId = mockPricingState.manualAliases[seed.rawModel];
     if (manualTargetId) {
       const ref = findMockReferenceById(manualTargetId);
-      const locked = mockPricingState.lockedOverrides[manualTargetId];
+      const custom = mockPricingState.customOverrides[manualTargetId];
       return {
-        provider: (locked ?? ref)?.provider ?? seed.provider,
+        provider: custom?.provider || ref?.provider || seed.provider,
         rawModel: seed.rawModel,
         matchedModelId: manualTargetId,
         matchSource: "manual_rebind" satisfies RawModelMatchSource,
@@ -319,15 +363,15 @@ function buildMockBaseModels(
       .map((entry) => entry.rawModel.trim().toLowerCase()),
   );
 
-  for (const [baseId, locked] of Object.entries(
-    mockPricingState.lockedOverrides,
+  for (const [baseId, custom] of Object.entries(
+    mockPricingState.customOverrides,
   )) {
     if (
       !byBase.has(baseId) &&
       !supersededRawNorms.has(baseId.trim().toLowerCase())
     ) {
       byBase.set(baseId, {
-        provider: locked.provider,
+        provider: custom.provider,
         rawModels: [],
       });
     }
@@ -351,31 +395,57 @@ function buildMockBaseModels(
 
   const baseEntries: BaseModelEntry[] = [];
   for (const [baseModelId, info] of byBase.entries()) {
-    const locked = mockPricingState.lockedOverrides[baseModelId];
+    const custom = mockPricingState.customOverrides[baseModelId];
     const ref = findMockReferenceById(baseModelId);
-    const source = locked ?? ref;
+    const hasCustomPrice = Boolean(custom);
+    const hasApiPrice = Boolean(
+      ref && (ref.apiRawInputPerMillion > 0 || ref.apiRawOutputPerMillion > 0),
+    );
+    const cny = custom
+      ? convertCustom(custom)
+      : ref
+        ? convertApi(ref)
+        : {
+            inputPerMillion: 0,
+            cacheReadPerMillion: 0,
+            cacheWritePerMillion: 0,
+            reasoningPerMillion: 0,
+            outputPerMillion: 0,
+          };
+
     baseEntries.push({
       baseModelId,
-      provider: source?.provider || info.provider || "",
+      provider: custom?.provider || ref?.provider || info.provider || "",
       rawModels: [...info.rawModels].sort((a, b) => a.localeCompare(b)),
       currency: "CNY",
-      inputPerMillion: source?.inputPerMillion ?? 0,
-      cacheReadPerMillion: source?.cacheReadPerMillion ?? 0,
-      cacheWritePerMillion: source?.cacheWritePerMillion ?? 0,
-      outputPerMillion: source?.outputPerMillion ?? 0,
-      reasoningPerMillion: source?.reasoningPerMillion ?? 0,
-      rawCurrency: source?.rawCurrency ?? null,
-      rawInputPerMillion: source?.rawInputPerMillion ?? null,
-      rawOutputPerMillion: source?.rawOutputPerMillion ?? null,
-      priceLocked: Boolean(locked?.priceLocked),
+      ...cny,
+      rawCurrency: custom ? custom.currency : (ref?.apiRawCurrency ?? null),
+      rawInputPerMillion: custom
+        ? custom.inputPerMillion
+        : (ref?.apiRawInputPerMillion ?? null),
+      rawOutputPerMillion: custom
+        ? custom.outputPerMillion
+        : (ref?.apiRawOutputPerMillion ?? null),
+      hasCustomPrice,
+      hasApiPrice,
+      customCurrency: custom?.currency ?? null,
+      customInputPerMillion: custom?.inputPerMillion ?? null,
+      customCacheReadPerMillion: custom?.cacheReadPerMillion ?? null,
+      customCacheWritePerMillion: custom?.cacheWritePerMillion ?? null,
+      customReasoningPerMillion: custom?.reasoningPerMillion ?? null,
+      customOutputPerMillion: custom?.outputPerMillion ?? null,
+      apiRawCurrency: ref?.apiRawCurrency ?? null,
+      apiRawInputPerMillion: ref?.apiRawInputPerMillion ?? null,
+      apiRawCacheReadPerMillion: ref?.apiRawCacheReadPerMillion ?? null,
+      apiRawCacheWritePerMillion: ref?.apiRawCacheWritePerMillion ?? null,
+      apiRawReasoningPerMillion: ref?.apiRawReasoningPerMillion ?? null,
+      apiRawOutputPerMillion: ref?.apiRawOutputPerMillion ?? null,
       tagIds: getOrderedMockTagIds(baseModelId),
     });
   }
 
   const isUnpriced = (entry: BaseModelEntry) =>
-    !entry.priceLocked &&
-    entry.inputPerMillion <= 0 &&
-    entry.outputPerMillion <= 0;
+    !entry.hasCustomPrice && !entry.hasApiPrice;
 
   return baseEntries.sort((a, b) => {
     const u = Number(isUnpriced(b)) - Number(isUnpriced(a));

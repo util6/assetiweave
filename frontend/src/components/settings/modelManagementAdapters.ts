@@ -60,7 +60,17 @@ export interface RawMatchSourceMeta {
 export interface BasePricingStatusMeta {
   label: string;
   tone: "neutral" | "primary" | "create" | "conflict";
-  locked: boolean;
+  isCustom: boolean;
+}
+
+export type CustomPriceCurrency = "USD" | "CNY";
+
+export interface CustomFivePrices {
+  inputPerMillion: number;
+  cacheReadPerMillion: number;
+  cacheWritePerMillion: number;
+  reasoningPerMillion: number;
+  outputPerMillion: number;
 }
 
 function compareAsciiCi(left: string, right: string): number {
@@ -189,22 +199,29 @@ export function resolveCatalogViews(
   };
 
   const baseModels: BaseModelEntry[] = Array.from(baseAcc.values()).map(
-    (item) => ({
-      baseModelId: item.baseModelId,
-      provider: item.provider,
-      rawModels: [...item.rawModels].sort(compareAsciiCi),
-      currency: item.sample.currency || "CNY",
-      inputPerMillion: item.sample.inputPerMillion,
-      cacheReadPerMillion: item.sample.cacheReadPerMillion,
-      cacheWritePerMillion: item.sample.cacheWritePerMillion,
-      outputPerMillion: item.sample.outputPerMillion,
-      reasoningPerMillion: item.sample.reasoningPerMillion,
-      rawCurrency: item.sample.rawCurrency ?? null,
-      rawInputPerMillion: item.sample.rawInputPerMillion ?? null,
-      rawOutputPerMillion: item.sample.rawOutputPerMillion ?? null,
-      priceLocked: Boolean(item.sample.priceLocked),
-      tagIds: orderedTagIds(item.tagIds),
-    }),
+    (item) => {
+      const hasCustom = Boolean(item.sample.hasCustomPrice);
+      const hasApi =
+        !hasCustom &&
+        (item.sample.inputPerMillion > 0 || item.sample.outputPerMillion > 0);
+      return {
+        baseModelId: item.baseModelId,
+        provider: item.provider,
+        rawModels: [...item.rawModels].sort(compareAsciiCi),
+        currency: item.sample.currency || "CNY",
+        inputPerMillion: item.sample.inputPerMillion,
+        cacheReadPerMillion: item.sample.cacheReadPerMillion,
+        cacheWritePerMillion: item.sample.cacheWritePerMillion,
+        outputPerMillion: item.sample.outputPerMillion,
+        reasoningPerMillion: item.sample.reasoningPerMillion,
+        rawCurrency: item.sample.rawCurrency ?? null,
+        rawInputPerMillion: item.sample.rawInputPerMillion ?? null,
+        rawOutputPerMillion: item.sample.rawOutputPerMillion ?? null,
+        hasCustomPrice: hasCustom,
+        hasApiPrice: hasApi,
+        tagIds: orderedTagIds(item.tagIds),
+      };
+    },
   );
 
   baseModels.sort(
@@ -249,28 +266,75 @@ export function getRawMatchSourceMeta(
 }
 
 export function isBaseModelUnpriced(base: BaseModelEntry): boolean {
-  return (
-    !base.priceLocked && base.inputPerMillion <= 0 && base.outputPerMillion <= 0
-  );
+  return !base.hasCustomPrice && !base.hasApiPrice;
 }
 
 export function getBasePricingStatusMeta(
   base: BaseModelEntry,
 ): BasePricingStatusMeta {
-  if (
-    base.priceLocked &&
-    base.inputPerMillion <= 0 &&
-    base.outputPerMillion <= 0
-  ) {
-    return { label: "免费锁定", tone: "primary", locked: true };
+  if (base.hasCustomPrice) {
+    const customInput = base.customInputPerMillion ?? base.inputPerMillion;
+    const customOutput = base.customOutputPerMillion ?? base.outputPerMillion;
+    if (customInput <= 0 && customOutput <= 0) {
+      return { label: "自定义免费", tone: "primary", isCustom: true };
+    }
+    return { label: "自定义价", tone: "primary", isCustom: true };
   }
-  if (base.priceLocked) {
-    return { label: "自定义锁定", tone: "primary", locked: true };
+  if (base.hasApiPrice) {
+    return { label: "API 参考价", tone: "create", isCustom: false };
   }
-  if (base.inputPerMillion > 0 || base.outputPerMillion > 0) {
-    return { label: "参考价生效", tone: "create", locked: false };
+  return { label: "未定价", tone: "conflict", isCustom: false };
+}
+
+export function defaultCustomCurrencyForBase(
+  base: BaseModelEntry,
+): CustomPriceCurrency {
+  const custom = base.customCurrency?.trim().toUpperCase();
+  if (custom === "USD" || custom === "CNY") return custom;
+  const api = base.apiRawCurrency?.trim().toUpperCase();
+  if (api === "USD" || api === "CNY") return api;
+  const raw = base.rawCurrency?.trim().toUpperCase();
+  if (raw === "USD" || raw === "CNY") return raw;
+  return "CNY";
+}
+
+/**
+ * Derives all five same-currency rates from the 3 user-editable inputs without
+ * carrying over stale reasoning/cache_write values from prior edits or currencies.
+ */
+export function deriveCustomFivePrices(
+  base: BaseModelEntry,
+  prices: {
+    inputPerMillion: number;
+    outputPerMillion: number;
+    cacheReadPerMillion: number;
+  },
+): CustomFivePrices {
+  const input = roundMoneyAmount(prices.inputPerMillion);
+  const output = roundMoneyAmount(prices.outputPerMillion);
+  const cacheRead = roundMoneyAmount(prices.cacheReadPerMillion);
+  if (input <= 0 && output <= 0) {
+    return {
+      inputPerMillion: 0,
+      cacheReadPerMillion: 0,
+      cacheWritePerMillion: 0,
+      reasoningPerMillion: 0,
+      outputPerMillion: 0,
+    };
   }
-  return { label: "未定价", tone: "conflict", locked: false };
+  const apiInput = base.apiRawInputPerMillion ?? 0;
+  const apiCacheWrite = base.apiRawCacheWritePerMillion ?? 0;
+  const cacheWrite =
+    apiInput > 0 && apiCacheWrite > 0
+      ? roundMoneyAmount(input * (apiCacheWrite / apiInput))
+      : input;
+  return {
+    inputPerMillion: input,
+    cacheReadPerMillion: cacheRead,
+    cacheWritePerMillion: cacheWrite,
+    reasoningPerMillion: output,
+    outputPerMillion: output,
+  };
 }
 
 export function matchesRawBindingQuery(
@@ -317,27 +381,52 @@ export function parseMoneyInput(raw: string): number | null {
 export function buildBaseModelPriceSavePayload(
   base: BaseModelEntry,
   prices: {
+    currency?: CustomPriceCurrency;
     inputPerMillion: number;
     outputPerMillion: number;
     cacheReadPerMillion: number;
+    exactFivePrices?: CustomFivePrices | null;
   },
 ): ModelPriceEntry {
+  const currency = prices.currency ?? defaultCustomCurrencyForBase(base);
+  const five = prices.exactFivePrices
+    ? {
+        inputPerMillion: roundMoneyAmount(
+          prices.exactFivePrices.inputPerMillion,
+        ),
+        cacheReadPerMillion: roundMoneyAmount(
+          prices.exactFivePrices.cacheReadPerMillion,
+        ),
+        cacheWritePerMillion: roundMoneyAmount(
+          prices.exactFivePrices.cacheWritePerMillion,
+        ),
+        reasoningPerMillion: roundMoneyAmount(
+          prices.exactFivePrices.reasoningPerMillion,
+        ),
+        outputPerMillion: roundMoneyAmount(
+          prices.exactFivePrices.outputPerMillion,
+        ),
+      }
+    : deriveCustomFivePrices(base, prices);
+
   return {
     provider: base.provider,
     modelPatterns: [base.baseModelId],
-    currency: "CNY",
-    inputPerMillion: roundMoneyAmount(prices.inputPerMillion),
-    cacheReadPerMillion: roundMoneyAmount(prices.cacheReadPerMillion),
-    cacheWritePerMillion: roundMoneyAmount(base.cacheWritePerMillion),
-    outputPerMillion: roundMoneyAmount(prices.outputPerMillion),
-    reasoningPerMillion: roundMoneyAmount(base.reasoningPerMillion),
-    rawCurrency: base.rawCurrency ?? null,
-    rawInputPerMillion: base.rawInputPerMillion ?? null,
-    rawOutputPerMillion: base.rawOutputPerMillion ?? null,
+    currency,
+    inputPerMillion: five.inputPerMillion,
+    cacheReadPerMillion: five.cacheReadPerMillion,
+    cacheWritePerMillion: five.cacheWritePerMillion,
+    outputPerMillion: five.outputPerMillion,
+    reasoningPerMillion: five.reasoningPerMillion,
+    rawCurrency: base.apiRawCurrency ?? base.rawCurrency ?? null,
+    rawInputPerMillion:
+      base.apiRawInputPerMillion ?? base.rawInputPerMillion ?? null,
+    rawOutputPerMillion:
+      base.apiRawOutputPerMillion ?? base.rawOutputPerMillion ?? null,
     rawModel: "",
     matchedModelId: base.baseModelId,
     matchSource: "user_override",
-    priceLocked: true,
+    hasCustomPrice: true,
     isIgnored: false,
     isManualRebind: false,
     tagIds: [...base.tagIds],

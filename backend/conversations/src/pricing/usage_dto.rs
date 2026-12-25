@@ -2,9 +2,9 @@ pub use crate::pricing::model_tags::{
     ModelTagDefinitionDto, ModelTagTone, ModelTagUpsertInputDto, SessionModelTagSummaryDto,
 };
 pub use crate::pricing::usage::{
-    BaseModelEntryDto, CurrencyCostDto, ModelPriceEntryDto, ModelPricingCatalogDto,
-    ModelPricingSourceDto, ModelPricingStatusDto, ModelPricingSyncResultDto,
-    RawModelBindingEntryDto, UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter,
-    UsageDateBreakdownDto, UsageHeroOverviewDto, UsageModelBreakdownDto, UsageProjectBreakdownDto,
-    UsageSourceBreakdownDto,
+    BaseModelEntryDto, CurrencyCostDto, FillCustomPricesResultDto, ModelPriceEntryDto,
+    ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
+    ModelPricingSyncResultDto, RawModelBindingEntryDto, UsageDailyTrendBucketDto,
+    UsageDashboardDto, UsageDashboardFilter, UsageDateBreakdownDto, UsageHeroOverviewDto,
+    UsageModelBreakdownDto, UsageProjectBreakdownDto, UsageSourceBreakdownDto,
 };

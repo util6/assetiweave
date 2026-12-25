@@ -144,7 +144,7 @@ const DEFAULT_MOCK_DASHBOARD: UsageDashboardDto = {
       cost: 0,
       apiCost: 28.39,
       currency: "CNY",
-      costBasis: "catalog_estimated",
+      costBasis: "user_custom",
       apiCostBasis: "catalog_estimated",
       unitPricePerMillion: 0,
       apiUnitPricePerMillion: 1.0,

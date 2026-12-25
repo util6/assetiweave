@@ -71,7 +71,8 @@ export const ModelPricingSyncCard: React.FC<ModelPricingSyncCardProps> = ({
               参考汇率与在线同步
             </h3>
             <p className="text-caption text-on-surface-variant">
-              设置美元对人民币基准折算率，或从云端拉取最新参考价目，为未锁定底座模型补齐单价。
+              设置美元对人民币基准折算率（同时驱动 USD 的 API 参考价与 USD
+              自定义价），或从云端拉取最新 API 参考价（不影响自定义价）。
             </p>
           </div>
         </div>

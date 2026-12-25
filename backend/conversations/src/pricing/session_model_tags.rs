@@ -11,14 +11,12 @@ use crate::model::{
 };
 use crate::pricing::local_model_binding_repo::load_local_model_bindings_sqlx;
 use crate::pricing::local_pricing::{normalize_raw_model, LocalPricingResolver};
-use crate::pricing::local_pricing_repo::{
-    load_local_model_pricing_sqlx, load_local_pricing_resolver_sqlx,
-};
+use crate::pricing::local_pricing_repo::load_local_pricing_resolver_sqlx;
 use crate::pricing::model_tag_repo::load_model_tags_sqlx;
 use crate::pricing::model_tags::{
     aggregate_session_model_tags, resolve_ordered_tags, SessionModelCountInput,
 };
-use crate::pricing::pricing::{normalize_model_name, DEFAULT_USD_TO_CNY_RATE};
+use crate::pricing::pricing::DEFAULT_USD_TO_CNY_RATE;
 use crate::pricing::pricing_repo::load_usd_to_cny_rate_sqlx;
 use crate::pricing::session_model_tag_repo::load_session_model_turn_counts_sqlx;
 use crate::pricing::usage_turn_repo::load_distinct_observed_provider_models_sqlx;
@@ -75,21 +73,6 @@ pub(crate) async fn resolve_matching_raw_models_for_tags(
         return Ok(Some(Vec::new()));
     }
 
-    let pricing_rows = load_local_model_pricing_sqlx(pool).await?;
-    let matched_bases: HashSet<String> = pricing_rows
-        .iter()
-        .filter(|row| {
-            row.tag_ids
-                .iter()
-                .any(|tag_id| requested.contains(tag_id.trim()))
-        })
-        .map(|row| normalize_model_name(&row.base_model_id))
-        .filter(|base| !base.is_empty())
-        .collect();
-    if matched_bases.is_empty() {
-        return Ok(Some(Vec::new()));
-    }
-
     let resolver = load_resolver(pool).await?;
     let observed = load_distinct_observed_provider_models_sqlx(pool)
         .await
@@ -102,10 +85,11 @@ pub(crate) async fn resolve_matching_raw_models_for_tags(
         .map(|info| info.model.as_str())
         .chain(bindings.iter().map(|binding| binding.raw_model.as_str()))
     {
-        let Some(base) = resolver.resolve_base_model_id(raw_model) else {
-            continue;
-        };
-        if matched_bases.contains(&normalize_model_name(&base)) {
+        if resolver
+            .resolve_tag_ids(raw_model)
+            .iter()
+            .any(|tag_id| requested.contains(tag_id.trim()))
+        {
             matched.insert(normalize_raw_model(raw_model));
         }
     }

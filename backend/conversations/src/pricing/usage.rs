@@ -308,9 +308,42 @@ pub struct BaseModelEntryDto {
     #[serde(default)]
     pub raw_output_per_million: Option<f64>,
     #[serde(default)]
-    pub price_locked: bool,
+    pub has_custom_price: bool,
+    #[serde(default)]
+    pub has_api_price: bool,
+    #[serde(default)]
+    pub custom_currency: Option<String>,
+    #[serde(default)]
+    pub custom_input_per_million: Option<f64>,
+    #[serde(default)]
+    pub custom_cache_read_per_million: Option<f64>,
+    #[serde(default)]
+    pub custom_cache_write_per_million: Option<f64>,
+    #[serde(default)]
+    pub custom_reasoning_per_million: Option<f64>,
+    #[serde(default)]
+    pub custom_output_per_million: Option<f64>,
+    #[serde(default)]
+    pub api_raw_currency: Option<String>,
+    #[serde(default)]
+    pub api_raw_input_per_million: Option<f64>,
+    #[serde(default)]
+    pub api_raw_cache_read_per_million: Option<f64>,
+    #[serde(default)]
+    pub api_raw_cache_write_per_million: Option<f64>,
+    #[serde(default)]
+    pub api_raw_reasoning_per_million: Option<f64>,
+    #[serde(default)]
+    pub api_raw_output_per_million: Option<f64>,
     #[serde(default)]
     pub tag_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FillCustomPricesResultDto {
+    pub filled_count: usize,
+    pub status: ModelPricingStatusDto,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -334,7 +367,7 @@ pub struct ModelPriceEntryDto {
     #[serde(default)]
     pub match_source: String,
     #[serde(default)]
-    pub price_locked: bool,
+    pub has_custom_price: bool,
     #[serde(default)]
     pub is_ignored: bool,
     #[serde(default)]
