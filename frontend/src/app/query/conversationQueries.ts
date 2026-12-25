@@ -152,6 +152,7 @@ export function flattenConversationSessionPages(
 const CONVERSATION_SESSION_SYNC_SUBKEYS: ReadonlySet<unknown> = new Set([
   "sessions",
   "detail",
+  "skill-invocations",
 ]);
 
 /** 结构化判定：该 QueryKey 是否属于 web recordKind 的会话或适配器视图。 */

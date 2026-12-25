@@ -6,6 +6,7 @@ import type {
   ConversationReturnOrigin,
   ConversationSessionView,
   MemoryOriginSubNavId,
+  SelectedSkillInvocationTarget,
 } from "../../store/ui/conversationUiStore";
 import {
   backLabelKeyForOrigin,
@@ -22,10 +23,7 @@ export interface UseConversationReturnNavigationOptions {
     options?: { popOrigin?: boolean },
   ) => void;
   onReturnToMemory?: (subNavId: MemoryOriginSubNavId) => void;
-  onReturnToSkillInvocations?: (target: {
-    skillId?: string | null;
-    rawPathKey?: string | null;
-  }) => void;
+  onReturnToSkillInvocations?: (target: SelectedSkillInvocationTarget) => void;
   popReturnOrigin: () => ConversationReturnOrigin | null;
   returnStack: ConversationReturnOrigin[];
   sessionView: ConversationSessionView;

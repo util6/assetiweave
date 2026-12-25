@@ -329,7 +329,7 @@ pub(crate) async fn list_visible_human_skill_invocation_facts_sqlx(
            ON t.session_id = csi.session_id AND t.turn_index = csi.turn_index \
          WHERE s.user_visible = 1 \
            AND s.missing = 0 \
-           AND t.prompt_kind IS NULL \
+           AND COALESCE(t.prompt_kind, '') <> 'system' \
            AND (t.turn_kind IS NULL OR t.turn_kind NOT IN ('subagent', 'agent')) ",
     );
     if let Some(slugs) = slug_filter {

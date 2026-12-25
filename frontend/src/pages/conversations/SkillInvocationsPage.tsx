@@ -13,15 +13,13 @@ import {
   conversationSkillInvocationOverviewQueryOptions,
   conversationSkillInvocationSessionsQueryOptions,
 } from "../../app/query/conversationQueries";
+import { DebouncedToolbarSearch } from "../../components/common/DataToolbar";
 import { PageMetrics } from "../../components/common/PageMetrics";
 import { PillTabs } from "../../components/common/PillTabs";
 import { RenderSafeScrollSurface } from "../../components/common/rendering/RenderSafeScrollSurface";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
-import {
-  EmptyPanel,
-} from "../../components/conversations/ConversationColumns";
+import { EmptyPanel } from "../../components/conversations/ConversationColumns";
 import { Badge } from "../../components/foundation/Badge";
-import { Input } from "../../components/ui/input";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { TruncatedText } from "../../components/foundation/TruncatedText";
 import { Button } from "../../components/ui/button";
@@ -151,8 +149,9 @@ export function SkillInvocationsPage({
   );
 
   return (
-    <WorkspacePageShell className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="px-6 pt-5">
+    <WorkspacePageShell
+      collapsedTopInset="hairline"
+      header={
         <PageHeader
           actions={
             onManualOpen ? <ManualHelpButton onOpen={onManualOpen} /> : null
@@ -161,7 +160,9 @@ export function SkillInvocationsPage({
           eyebrow={t("conversation.skillInvocations.eyebrow")}
           title={t("conversation.skillInvocations.title")}
         />
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+      }
+      toolbar={
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <PageMetrics
             className="ml-0 justify-start"
             metrics={[
@@ -188,15 +189,17 @@ export function SkillInvocationsPage({
             }
           />
         </div>
-      </div>
-
-      <div className="mt-4 grid min-h-0 flex-1 grid-cols-[minmax(280px,360px)_minmax(0,1fr)] gap-4 overflow-hidden px-6 pb-5 max-[960px]:grid-cols-1">
+      }
+    >
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,360px)_minmax(0,1fr)] gap-4 overflow-hidden max-[960px]:grid-cols-1">
         <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-theme-card-border bg-theme-card/85 shadow-[var(--theme-shadow-card)] backdrop-blur-xl">
           <div className="border-b border-theme-card-border/70 p-3">
-            <Input
-              aria-label={t("conversation.skillInvocations.searchPlaceholder")}
-              onChange={(event) => setQuery(event.target.value)}
+            <DebouncedToolbarSearch
+              className="w-full"
+              commitDelayMs={250}
+              onChange={setQuery}
               placeholder={t("conversation.skillInvocations.searchPlaceholder")}
+              submitLabel={t("conversation.toolbar.searchSubmit")}
               value={query}
             />
           </div>
@@ -216,12 +219,18 @@ export function SkillInvocationsPage({
                   {skills.map((skill) => {
                     const selected =
                       resolvedSelection?.skillId === skill.skill_id;
+                    const ambiguousOnly =
+                      skill.turn_count === 0 && skill.ambiguous_turn_count > 0;
                     const countLabel =
                       skill.turn_count > 0
                         ? t("conversation.skillInvocations.turnCount", {
                             count: skill.turn_count,
                           })
-                        : t("conversation.skillInvocations.unused");
+                        : ambiguousOnly
+                          ? t("conversation.skillInvocations.ambiguousCount", {
+                              count: skill.ambiguous_turn_count,
+                            })
+                          : t("conversation.skillInvocations.unused");
                     return (
                       <Button
                         className={`h-auto w-full flex-col items-stretch justify-start gap-1.5 rounded-2xl border px-3 py-2.5 text-left shadow-none ${
@@ -244,7 +253,15 @@ export function SkillInvocationsPage({
                             <Sparkles className="size-3.5 shrink-0 text-primary" />
                             <TruncatedText>{skill.skill_name}</TruncatedText>
                           </span>
-                          <Badge tone={skill.turn_count > 0 ? "primary" : "neutral"}>
+                          <Badge
+                            tone={
+                              skill.turn_count > 0
+                                ? "primary"
+                                : ambiguousOnly
+                                  ? "conflict"
+                                  : "neutral"
+                            }
+                          >
                             {countLabel}
                           </Badge>
                         </div>
@@ -252,7 +269,8 @@ export function SkillInvocationsPage({
                           <span className="min-w-0">
                             <TruncatedText>{skill.source_name}</TruncatedText>
                           </span>
-                          {skill.ambiguous_turn_count > 0 ? (
+                          {skill.turn_count > 0 &&
+                          skill.ambiguous_turn_count > 0 ? (
                             <Badge tone="conflict">
                               {t("conversation.skillInvocations.ambiguousCount", {
                                 count: skill.ambiguous_turn_count,
@@ -378,14 +396,14 @@ export function SkillInvocationsPage({
               )}
             </div>
             <div className="w-64 max-w-full">
-              <Input
-                aria-label={t(
-                  "conversation.skillInvocations.sessionSearchPlaceholder",
-                )}
-                onChange={(event) => setSessionQuery(event.target.value)}
+              <DebouncedToolbarSearch
+                className="w-full"
+                commitDelayMs={250}
+                onChange={setSessionQuery}
                 placeholder={t(
                   "conversation.skillInvocations.sessionSearchPlaceholder",
                 )}
+                submitLabel={t("conversation.toolbar.searchSubmit")}
                 value={sessionQuery}
               />
             </div>

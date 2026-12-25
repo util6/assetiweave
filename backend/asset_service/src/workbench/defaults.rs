@@ -49,14 +49,14 @@ pub fn default_navigation_model() -> NavigationModel {
                 "conversations".to_string(),
                 vec![
                     sub_nav("sessions", "Session 浏览", "conversations.sessions"),
+                    sub_nav("web-records", "网页记录浏览", "conversations.web-records"),
+                    sub_nav("usage", "用量统计", "conversations.usage"),
                     localized_sub_nav(
                         "skill-invocations",
                         "Skill 调用",
                         "Skill Invocations",
                         "conversations.skill-invocations",
                     ),
-                    sub_nav("web-records", "网页记录浏览", "conversations.web-records"),
-                    sub_nav("usage", "用量统计", "conversations.usage"),
                 ],
             ),
             (

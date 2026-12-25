@@ -1,4 +1,7 @@
-import type { MemoryOriginSubNavId } from "../store/ui/conversationUiStore";
+import type {
+  MemoryOriginSubNavId,
+  SelectedSkillInvocationTarget,
+} from "../store/ui/conversationUiStore";
 
 export interface ConversationNavigationTarget {
   blockId?: string;
@@ -8,11 +11,7 @@ export interface ConversationNavigationTarget {
   sessionId: string;
   returnOrigin?:
     | { kind: "memory"; subNavId: MemoryOriginSubNavId }
-    | {
-        kind: "skill-invocations";
-        skillId?: string | null;
-        rawPathKey?: string | null;
-      };
+    | ({ kind: "skill-invocations" } & SelectedSkillInvocationTarget);
 }
 
 let conversationNavigationSequence = 0;

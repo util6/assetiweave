@@ -552,4 +552,62 @@ async fn overview_reverse_lookup_dedup_ambiguity_and_skill_times_model_tag_and_f
         .unwrap();
     assert_eq!(page2.len(), 1);
     assert_eq!(page2[0].session.id, s2_id);
+
+    // Multi-select `skill_ids` uses OR semantics (`sk-to-spec-a` OR `sk-unused` matches s1 & s2).
+    let multi = service
+        .conversations()
+        .list_conversation_sessions(ConversationSessionListParams {
+            skill_ids: Some(vec!["sk-to-spec-a".to_string(), "sk-unused".to_string()]),
+            limit: Some(10),
+            offset: Some(0),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(multi.len(), 2);
+
+    // Overview filter modes and `raw_path_key` reverse lookup + `include_ambiguous: false`.
+    let unused_only = service
+        .conversations()
+        .list_conversation_skill_invocation_overview(ConversationSkillInvocationOverviewParams {
+            query: None,
+            filter: Some("unused".to_string()),
+        })
+        .await
+        .unwrap();
+    assert!(unused_only.skills.iter().any(|s| s.skill_id == "sk-unused"));
+    assert!(!unused_only
+        .skills
+        .iter()
+        .any(|s| s.skill_id == "sk-to-spec-a"));
+    assert_eq!(unused_only.total_needs_remapping, 1);
+
+    let remap_hits = service
+        .conversations()
+        .list_conversation_skill_invocation_sessions(ConversationSkillInvocationSessionsParams {
+            skill_id: None,
+            raw_path_key: Some(overview.needs_remapping[0].raw_path_key.clone()),
+            include_ambiguous: true,
+            query: None,
+            limit: Some(10),
+            offset: Some(0),
+        })
+        .await
+        .unwrap();
+    assert_eq!(remap_hits.len(), 1);
+    assert_eq!(remap_hits[0].session_id, s1_id);
+
+    let teach_strict = service
+        .conversations()
+        .list_conversation_skill_invocation_sessions(ConversationSkillInvocationSessionsParams {
+            skill_id: Some("sk-teach-a".to_string()),
+            raw_path_key: None,
+            include_ambiguous: false,
+            query: None,
+            limit: Some(10),
+            offset: Some(0),
+        })
+        .await
+        .unwrap();
+    assert!(teach_strict.is_empty());
 }

@@ -61,7 +61,7 @@ describe("SkillFilterDropdown", () => {
     );
 
     openMenu();
-    fireEvent.click(await screen.findByText("tdd (4)"));
+    fireEvent.click(await screen.findByText("tdd · Repo A (5)"));
     expect(onToggleSkill).toHaveBeenCalledWith("sk-2");
 
     fireEvent.click(

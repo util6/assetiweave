@@ -269,7 +269,7 @@ pub async fn list_conversation_sessions_filtered_sqlx(
              INNER JOIN conversation_turns st \
                ON st.session_id = csi.session_id AND st.turn_index = csi.turn_index \
              WHERE csi.session_id = s.session_id \
-               AND st.prompt_kind IS NULL \
+               AND COALESCE(st.prompt_kind, '') <> 'system' \
                AND (st.turn_kind IS NULL OR st.turn_kind NOT IN ('subagent', 'agent')) \
                AND csi.skill_slug IN (SELECT value FROM json_each(",
         )
@@ -280,12 +280,23 @@ pub async fn list_conversation_sessions_filtered_sqlx(
         if skill_ids.is_empty() {
             return Ok(Vec::new());
         }
-        qb.push("AND s.session_id IN (");
-        let mut sep = qb.separated(", ");
-        for sid in skill_ids {
-            sep.push_bind(sid.as_slice());
-        }
-        sep.push_unseparated(") ");
+        // Pack binary session IDs into a single JSON parameter via `unhex()` to avoid hitting
+        // SQLite's bind-parameter limit on popular skills.
+        let hex_ids: Vec<String> = skill_ids
+            .iter()
+            .map(|sid| {
+                let mut out = String::with_capacity(sid.len() * 2);
+                for byte in sid {
+                    use std::fmt::Write;
+                    let _ = write!(&mut out, "{byte:02x}");
+                }
+                out
+            })
+            .collect();
+        let hex_json = serde_json::to_string(&hex_ids).unwrap_or_else(|_| "[]".to_string());
+        qb.push("AND s.session_id IN (SELECT unhex(value) FROM json_each(")
+            .push_bind(hex_json)
+            .push(")) ");
     }
 
     qb.push(format!(

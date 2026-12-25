@@ -71,8 +71,11 @@ import {
 import { ConversationDetailToolbar } from "./ConversationDetailToolbar";
 import { normalizeAppKind, resolveAppIdentity } from "../../config/appIdentity";
 import { useConversationReturnNavigation } from "./useConversationReturnNavigation";
-import type { ConversationReturnOrigin } from "../../store/ui/conversationUiStore";
-import type { MemoryOriginSubNavId } from "../../store/ui/conversationUiStore";
+import type {
+  ConversationReturnOrigin,
+  MemoryOriginSubNavId,
+  SelectedSkillInvocationTarget,
+} from "../../store/ui/conversationUiStore";
 import { SessionShortIdChip } from "../../components/conversations/SessionShortIdChip";
 import { ModelTagBadgeGroup } from "../../components/conversations/ModelTagBadge";
 import { ConversationBrowserFilterControls } from "../../components/conversations/ConversationBrowserFilterControls";
@@ -220,10 +223,7 @@ export function ConversationsPage({
   onOpenSkillInvocations?: () => void;
   onReady?: () => void;
   onReturnToMemory?: (subNavId: MemoryOriginSubNavId) => void;
-  onReturnToSkillInvocations?: (target: {
-    skillId?: string | null;
-    rawPathKey?: string | null;
-  }) => void;
+  onReturnToSkillInvocations?: (target: SelectedSkillInvocationTarget) => void;
   recordKind?: "session" | "web";
 }) {
   const { t } = useI18n();
@@ -839,11 +839,16 @@ export function ConversationsPage({
         clearSkillFilters();
         return;
       }
-      // 目标会话可能不在首屏分页内：直接按 ID 独立打开并保留跨页返回栈。
-      startedNavigationNonceRef.current = navigationTarget.nonce;
-      openDetachedSession(navigationTarget.sessionId, {
-        returnOrigin: navigationTarget.returnOrigin ?? { kind: "browser" },
-      });
+      if (navigationTarget.returnOrigin?.kind === "skill-invocations") {
+        // Skill 调用视图可跳向首屏 100 条分页之外的历史会话，按 ID 独立打开并保留返回栈。
+        startedNavigationNonceRef.current = navigationTarget.nonce;
+        openDetachedSession(navigationTarget.sessionId, {
+          returnOrigin: navigationTarget.returnOrigin,
+        });
+        return;
+      }
+      notify.error(t("conversation.navigation.sessionMissing"));
+      consumeNavigationTarget(navigationTarget.nonce);
       return;
     }
 
@@ -968,6 +973,10 @@ export function ConversationsPage({
         if (webRecordMode) {
           await queryClient.invalidateQueries({
             queryKey: accountKeys.root(),
+          });
+        } else {
+          await queryClient.invalidateQueries({
+            queryKey: conversationKeys.skillInvocationsPrefix(),
           });
         }
         // 目录陈旧后的会话对账由 sessionsQuery.data 的既有 effect 统一处理，

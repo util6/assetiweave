@@ -98,24 +98,27 @@ pub struct ConversationSkillInvocationSessionHit {
     pub matched_turns: Vec<ConversationSkillInvocationTurnHit>,
 }
 
+fn touch_latest_timestamp(slot: &mut Option<String>, ts: &str) {
+    if slot.as_deref().is_none_or(|current| ts > current) {
+        *slot = Some(ts.to_string());
+    }
+}
+
+fn normalize_remapping_key(raw_path: &str) -> String {
+    let path_info = resolve_real_path_lossy(raw_path);
+    if path_info.normalized_key.is_empty() {
+        raw_path.to_ascii_lowercase()
+    } else {
+        path_info.normalized_key
+    }
+}
+
 #[derive(Debug, Default)]
 struct SkillAccumulator {
     resolved_turns: BTreeSet<(SessionIdBytes, i64)>,
     resolved_sessions: BTreeSet<SessionIdBytes>,
     ambiguous_turns: BTreeSet<(SessionIdBytes, i64)>,
     last_invoked_at: Option<String>,
-}
-
-impl SkillAccumulator {
-    fn touch_timestamp(&mut self, ts: &str) {
-        if self
-            .last_invoked_at
-            .as_deref()
-            .is_none_or(|current| ts > current)
-        {
-            self.last_invoked_at = Some(ts.to_string());
-        }
-    }
 }
 
 #[derive(Debug, Default)]
@@ -125,18 +128,6 @@ struct RemappingAccumulator {
     turns: BTreeSet<(SessionIdBytes, i64)>,
     sessions: BTreeSet<SessionIdBytes>,
     last_invoked_at: Option<String>,
-}
-
-impl RemappingAccumulator {
-    fn touch_timestamp(&mut self, ts: &str) {
-        if self
-            .last_invoked_at
-            .as_deref()
-            .is_none_or(|current| ts > current)
-        {
-            self.last_invoked_at = Some(ts.to_string());
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -280,7 +271,7 @@ impl ConversationsService {
                         let entry = skill_acc.entry(resolved.skill_id.clone()).or_default();
                         entry.resolved_turns.insert(turn_key);
                         entry.resolved_sessions.insert(fact.session_id_bytes);
-                        entry.touch_timestamp(&fact.turn_started_at);
+                        touch_latest_timestamp(&mut entry.last_invoked_at, &fact.turn_started_at);
                         global_resolved_turns.insert((
                             fact.session_id_bytes,
                             fact.turn_index,
@@ -292,17 +283,12 @@ impl ConversationsService {
                     for candidate in attribution.candidates {
                         let entry = skill_acc.entry(candidate.skill_id).or_default();
                         entry.ambiguous_turns.insert(turn_key);
-                        entry.touch_timestamp(&fact.turn_started_at);
+                        touch_latest_timestamp(&mut entry.last_invoked_at, &fact.turn_started_at);
                     }
                 }
                 SkillInvocationResolutionStatus::NeedsRemapping => {
                     if let Some(raw_path) = fact.raw_skill_path {
-                        let path_info = resolve_real_path_lossy(&raw_path);
-                        let key = if path_info.normalized_key.is_empty() {
-                            raw_path.to_ascii_lowercase()
-                        } else {
-                            path_info.normalized_key
-                        };
+                        let key = normalize_remapping_key(&raw_path);
                         let entry = remap_acc
                             .entry(key)
                             .or_insert_with(|| RemappingAccumulator {
@@ -312,7 +298,7 @@ impl ConversationsService {
                             });
                         entry.turns.insert(turn_key);
                         entry.sessions.insert(fact.session_id_bytes);
-                        entry.touch_timestamp(&fact.turn_started_at);
+                        touch_latest_timestamp(&mut entry.last_invoked_at, &fact.turn_started_at);
                     }
                 }
                 SkillInvocationResolutionStatus::Unmatched => {}
@@ -505,11 +491,10 @@ impl ConversationsService {
                 }
             } else if let Some(ref target_key) = wanted_raw_path_key {
                 if attribution.status == SkillInvocationResolutionStatus::NeedsRemapping {
-                    let matches_key = fact.raw_skill_path.as_deref().is_some_and(|raw| {
-                        let resolved = resolve_real_path_lossy(raw);
-                        resolved.normalized_key == *target_key
-                            || raw.to_ascii_lowercase() == *target_key
-                    });
+                    let matches_key = fact
+                        .raw_skill_path
+                        .as_deref()
+                        .is_some_and(|raw| normalize_remapping_key(raw) == *target_key);
                     matches_key.then_some(SkillInvocationResolutionStatus::NeedsRemapping)
                 } else {
                     None

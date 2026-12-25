@@ -119,7 +119,7 @@ describe("SkillInvocationsPage", () => {
     });
 
     fireEvent.change(
-      screen.getByRole("textbox", { name: /Search skill name/i }),
+      screen.getByPlaceholderText(/Search skill name/i),
       { target: { value: "spec" } },
     );
     await waitFor(() => {

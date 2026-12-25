@@ -21,6 +21,7 @@ import { useAppUiStore } from "../store/ui/appUiStore";
 import { useMemoryUiStore } from "../store/ui/memoryUiStore";
 import { useUsageUiStore } from "../store/ui/usageUiStore";
 import { useWorkspaceContext } from "./WorkspaceContext";
+import { createConversationNavigationTarget } from "./navigationTargets";
 
 /** 路由上下文：注入 QueryClient，供 hover 预加载预热目标页数据。 */
 export interface AppRouterContext {
@@ -278,17 +279,18 @@ function ConversationsSkillInvocationsView() {
   return (
     <SkillInvocationsPage
       onJumpToTurn={({ origin, sessionId, turnId }) => {
-        setConversationNavigationTarget(() => ({
-          nonce: `${Date.now().toString(36)}-skill`,
-          recordKind: "session",
-          returnOrigin: {
-            kind: "skill-invocations",
-            skillId: origin.skillId ?? null,
-            rawPathKey: origin.rawPathKey ?? null,
-          },
-          sessionId,
-          turnId,
-        }));
+        setConversationNavigationTarget(() =>
+          createConversationNavigationTarget({
+            recordKind: "session",
+            returnOrigin: {
+              kind: "skill-invocations",
+              skillId: origin.skillId ?? null,
+              rawPathKey: origin.rawPathKey ?? null,
+            },
+            sessionId,
+            turnId,
+          }),
+        );
         navigateToWorkspaceRoute({
           headerTabId: "conversations",
           subNavId: "sessions",

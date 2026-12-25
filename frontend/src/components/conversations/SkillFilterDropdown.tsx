@@ -37,10 +37,13 @@ export function SkillFilterDropdown({
       label={t("conversation.toolbar.skills")}
       onClear={onClear}
       onToggleValue={onToggleSkill}
-      options={skills.map((skill) => ({
-        label: `${skill.skill_name} (${skill.turn_count})`,
-        value: skill.skill_id,
-      }))}
+      options={skills.map((skill) => {
+        const total = skill.turn_count + skill.ambiguous_turn_count;
+        return {
+          label: `${skill.skill_name} · ${skill.source_name} (${total})`,
+          value: skill.skill_id,
+        };
+      })}
       selectedValues={[...selectedSkillIds]}
     />
   );

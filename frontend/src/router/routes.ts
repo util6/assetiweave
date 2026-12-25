@@ -52,7 +52,7 @@ const canonicalM2nHeaderTabs: HeaderTabItem[] = [
   },
 ];
 
-const canonicalM2nSubNavItems: Record<string, SubNavItem[]> = {
+const canonicalSubNavItems: Record<string, SubNavItem[]> = {
   "ai-providers": [
     {
       id: "acp",
@@ -188,7 +188,7 @@ export function normalizeNavigationModelRoutes(
     subNavItems[parentId] = activeItems;
   }
 
-  for (const [parentId, defaults] of Object.entries(canonicalM2nSubNavItems)) {
+  for (const [parentId, defaults] of Object.entries(canonicalSubNavItems)) {
     const existing = subNavItems[parentId] ? [...subNavItems[parentId]] : [];
     for (const defaultItem of defaults) {
       if (!existing.some((item) => item.id === defaultItem.id)) {
