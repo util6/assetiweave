@@ -133,6 +133,7 @@ fn turn_detail(session_id: &str, index: i64, model: &str) -> ConversationTurnDet
         },
         parts: Vec::new(),
         projected_content_nodes: Vec::new(),
+        resolved_skill_mentions: Vec::new(),
     }
 }
 

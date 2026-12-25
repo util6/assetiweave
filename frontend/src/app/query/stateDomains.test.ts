@@ -170,3 +170,27 @@ describe("AI business bindings read model", () => {
     ).toBe(true);
   });
 });
+
+describe("conversation detail Skill pill resolution cache", () => {
+  it("is invalidated by both conversations and skills state domains without affecting adapters", () => {
+    const detailKey = conversationKeys.detail("session", "s-skill");
+    expect(
+      queryKeyMatchesStateDomain(
+        detailKey,
+        STATE_DOMAIN_PREFIXES.conversations(),
+      ),
+    ).toBe(true);
+    expect(
+      queryKeyMatchesStateDomain(detailKey, STATE_DOMAIN_PREFIXES.skills()),
+    ).toBe(true);
+    expect(
+      queryKeyMatchesStateDomain(detailKey, STATE_DOMAIN_PREFIXES.adapters()),
+    ).toBe(false);
+    expect(
+      queryKeyMatchesStateDomain(
+        conversationKeys.sessions("session", "", 1, 100, null),
+        STATE_DOMAIN_PREFIXES.skills(),
+      ),
+    ).toBe(false);
+  });
+});

@@ -95,6 +95,7 @@ impl TestApp {
             Arc::new(NoopMemoryReferences),
             Arc::new(NoopSourceRoots),
             Arc::new(search.clone()),
+            Arc::new(asset_core::contracts::NoopTrackedSkillCatalogPort),
         );
         Self {
             kernel,

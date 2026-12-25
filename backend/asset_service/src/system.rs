@@ -50,6 +50,8 @@ impl AppService {
         let generation_skills: Arc<
             dyn asset_core::contracts::generation_skill::GenerationSkillLibraryPort,
         > = Arc::new(crate::skills::SkillsGenerationLibrary::new(skills.clone()));
+        let tracked_skills: Arc<dyn asset_core::contracts::TrackedSkillCatalogPort> =
+            Arc::new(crate::skills::SkillsTrackedCatalog::new(skills.clone()));
         let conversation_search =
             crate::conversation_search::ConversationSearchService::new(Arc::clone(&kernel));
         let conversations = crate::conversations::ConversationsService::new(
@@ -58,6 +60,7 @@ impl AppService {
             memory_ref_store,
             Arc::clone(&source_roots),
             Arc::new(conversation_search.clone()),
+            tracked_skills,
         );
         let accounts = crate::accounts::AccountsService::new(
             Arc::clone(&kernel),

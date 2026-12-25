@@ -134,6 +134,8 @@ pub struct ConversationTurnDetail {
     pub turn: ConversationTurn,
     pub parts: Vec<ConversationPart>,
     pub projected_content_nodes: Vec<ConversationContentNode>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resolved_skill_mentions: Vec<asset_core::contracts::ResolvedSkillInvocation>,
 }
 
 #[derive(Debug, Clone, Serialize)]

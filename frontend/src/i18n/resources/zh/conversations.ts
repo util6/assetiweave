@@ -711,4 +711,22 @@ export const conversationsZh = {
   "conversation.markdown.untitledTurn": "未命名轮次",
   "conversation.session.untitled": "未命名会话",
   "conversation.markdown.empty": "暂无可预览内容。",
+  "conversation.skillPill.relatedLabel": "关联 Skill",
+  "conversation.skillPill.sourceLabel": "来源",
+  "conversation.skillPill.repoLabel": "仓库",
+  "conversation.skillPill.copyPath": "复制路径",
+  "conversation.skillPill.copiedPath": "已复制路径",
+  "conversation.skillPill.viewDetail": "查看 Skill 详情",
+  "conversation.skillPill.ambiguousBadge": "多源同名待确认",
+  "conversation.skillPill.ambiguousHint":
+    "检测到多个同名受管 Skill，无法唯一归因，请查看候选路径：",
+  "conversation.skillPill.needsRemappingBadge": "待重映射",
+  "conversation.skillPill.needsRemappingHint":
+    "原始本地路径在当前设备不存在，且无法通过 Git 或内置来源自动匹配。",
+  "conversation.skillPill.remapAction": "重新映射路径",
+  "conversation.skillPill.origin.git_repo": "Git 仓库",
+  "conversation.skillPill.origin.system": "内置",
+  "conversation.skillPill.origin.library": "本地库",
+  "conversation.skillPill.origin.local_folder": "本地目录",
+  "conversation.skillPill.origin.app_import": "应用导入",
 } as const;

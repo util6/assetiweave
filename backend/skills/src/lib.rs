@@ -86,7 +86,7 @@ pub use mounting::{
     SkillMountOperationError, TargetPathRule, TargetProfile, TargetProfileDescriptor,
     TargetReconcileResult, TargetScope,
 };
-pub use ports::{SkillsGenerationLibrary, SkillsSourceRootLookup};
+pub use ports::{SkillsGenerationLibrary, SkillsSourceRootLookup, SkillsTrackedCatalog};
 pub use query_helpers::{
     count_rows as count_rows_sqlx, latest_scan_status as latest_scan_status_sqlx,
 };

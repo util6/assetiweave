@@ -15,7 +15,7 @@ impl ConversationsService {
         let session_id =
             crate::storage::resolve_conversation_session_id_prefix_sqlx(pool, &params.session_id)
                 .await?;
-        crate::storage::list_conversation_turn_details_sqlx(
+        let mut turns = crate::storage::list_conversation_turn_details_sqlx(
             pool,
             &session_id,
             params.query.as_deref(),
@@ -23,7 +23,15 @@ impl ConversationsService {
             params.offset.unwrap_or(0),
         )
         .await
-        .map_err(AppError::external)
+        .map_err(AppError::external)?;
+        crate::records::skill_mentions::hydrate_turn_details_skill_mentions(
+            pool,
+            self.tracked_skills.as_ref(),
+            &session_id,
+            &mut turns,
+        )
+        .await?;
+        Ok(turns)
     }
 
     pub async fn get_conversation_turn(
@@ -33,9 +41,18 @@ impl ConversationsService {
         let pool = self.kernel.read_pool();
         let turn_id =
             crate::storage::resolve_conversation_turn_id_prefix_sqlx(pool, &params.turn_id).await?;
-        crate::storage::load_conversation_turn_detail_sqlx(pool, &turn_id)
+        let mut detail = crate::storage::load_conversation_turn_detail_sqlx(pool, &turn_id)
             .await
-            .map_err(AppError::external)
+            .map_err(AppError::external)?;
+        let session_id = detail.turn.session_id.clone();
+        crate::records::skill_mentions::hydrate_turn_details_skill_mentions(
+            pool,
+            self.tracked_skills.as_ref(),
+            &session_id,
+            std::slice::from_mut(&mut detail),
+        )
+        .await?;
+        Ok(detail)
     }
 
     pub async fn list_conversation_blocks(

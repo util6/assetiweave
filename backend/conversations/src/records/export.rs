@@ -16,9 +16,15 @@ impl ConversationsService {
             crate::storage::resolve_conversation_session_id_prefix_sqlx(pool, &params.session_id)
                 .await
                 .map_err(AppError::external)?;
-        let detail = crate::storage::load_conversation_session_detail_sqlx(pool, &session_id)
+        let mut detail = crate::storage::load_conversation_session_detail_sqlx(pool, &session_id)
             .await
             .map_err(AppError::external)?;
+        crate::records::skill_mentions::hydrate_session_detail_skill_mentions(
+            pool,
+            self.tracked_skills.as_ref(),
+            &mut detail,
+        )
+        .await?;
         let adapter = load_export_adapter_for_detail(pool, &detail).await?;
         let source = load_export_source_for_detail(pool, &detail).await?;
         if matches!(params.format, ConversationExportFormat::Rendered) {
@@ -216,7 +222,12 @@ pub fn export_conversation_rendered_markdown(
         {
             continue;
         }
-        let prompt = turn_detail.turn.prompt.trim();
+        let rendered_prompt =
+            crate::records::skill_mentions::render_prompt_with_resolved_skill_links(
+                &turn_detail.turn.prompt,
+                &turn_detail.resolved_skill_mentions,
+            );
+        let prompt = rendered_prompt.trim();
         output.push_str(&format!(
             "\n## {}. {}\n\n{}\n",
             turn_position + 1,

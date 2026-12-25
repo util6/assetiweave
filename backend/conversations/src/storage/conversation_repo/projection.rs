@@ -39,6 +39,7 @@ pub(crate) fn build_turn_details_from_groups(
             turn: group.turn,
             parts,
             projected_content_nodes,
+            resolved_skill_mentions: Vec::new(),
         });
     }
     Ok(details)

@@ -278,3 +278,20 @@ UPDATE skills
 SET description = ?1, updated_at = ?2
 WHERE id = ?3
 "#;
+
+pub const LIST_ENABLED_SKILL_MOUNT_PROVIDERS: &str = r#"
+SELECT m.skill_id, t.provider_id
+FROM skill_mounts m
+INNER JOIN skill_mount_targets t ON t.id = m.target_id
+WHERE m.enabled = 1 AND t.enabled = 1
+"#;
+
+pub const LIST_TRACKED_SKILLS: &str = r#"
+SELECT s.id, s.slug, s.name, s.source_id, src.name AS source_name,
+       src.origin_type, s.relative_path, s.stored_path, s.entry_file,
+       src.git_remote_url
+FROM skills s
+INNER JOIN skill_sources src ON src.id = s.source_id
+WHERE src.enabled = 1
+ORDER BY src.priority ASC, src.name ASC, s.id ASC
+"#;

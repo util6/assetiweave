@@ -67,8 +67,9 @@ export const conversationKeys = {
       sourceId ?? null,
       normalizeModelTagIds(modelTagIds),
     ] as const,
+  detailPrefix: () => [...conversationKeys.root(), "detail"] as const,
   detail: (recordKind: ConversationRecordKind, sessionId: string) =>
-    [...conversationKeys.root(), "detail", recordKind, sessionId] as const,
+    [...conversationKeys.detailPrefix(), recordKind, sessionId] as const,
 };
 
 const DEFAULT_CONVERSATION_STALE_TIME = LOCAL_READ_STALE_TIME_MS;

@@ -1,6 +1,17 @@
 import type { ModelTagDefinition, ModelTagTone } from "./usage";
-
+import type {
+  ResolvedSkillInvocation,
+  SkillInvocationMode,
+  SkillMetadata,
+} from "./skillInvocations";
 export type { ModelTagDefinition, ModelTagTone };
+export type {
+  ResolvedSkillCandidate,
+  ResolvedSkillInvocation,
+  SkillInvocationMode,
+  SkillInvocationResolutionStatus,
+  SkillMetadata,
+} from "./skillInvocations";
 
 export type AssetKind =
   | "prompt"
@@ -24,18 +35,6 @@ export type AssetFormat =
   | "script"
   | "sqlite"
   | "unknown";
-
-export type SkillInvocationMode = "auto" | "manual_only" | "model_only";
-
-export interface SkillMetadata {
-  entry_bytes: number;
-  entry_lines: number;
-  exceeds_line_budget: boolean;
-  exceeds_byte_budget: boolean;
-  exceeds_preload_budget: boolean;
-  has_scripts: boolean;
-  has_references: boolean;
-}
 
 export interface Asset {
   id: string;
@@ -559,6 +558,7 @@ export interface ConversationTurnDetail {
   turn: ConversationTurn;
   parts: ConversationPart[];
   projected_content_nodes: ConversationContentNode[];
+  resolved_skill_mentions?: ResolvedSkillInvocation[];
 }
 
 export interface ConversationSessionDetail {

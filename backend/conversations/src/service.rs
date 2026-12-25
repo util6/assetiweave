@@ -5,6 +5,7 @@ use asset_core::contracts::account_ports::{
 };
 use asset_core::contracts::conversation_search_port::ConversationSearchPort;
 use asset_core::contracts::ports::{MemoryReferencePort, SourceRootLookupPort};
+use asset_core::contracts::skill_invocation_ports::TrackedSkillCatalogPort;
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::runtime::KernelRuntime;
 use sqlx::SqliteConnection;
@@ -18,6 +19,7 @@ pub struct ConversationsService {
     pub(crate) memory_references: Arc<dyn MemoryReferencePort>,
     pub(crate) source_roots: Arc<dyn SourceRootLookupPort>,
     pub(crate) search: Arc<dyn ConversationSearchPort>,
+    pub(crate) tracked_skills: Arc<dyn TrackedSkillCatalogPort>,
 }
 
 impl ConversationsService {
@@ -27,6 +29,7 @@ impl ConversationsService {
         memory_references: Arc<dyn MemoryReferencePort>,
         source_roots: Arc<dyn SourceRootLookupPort>,
         search: Arc<dyn ConversationSearchPort>,
+        tracked_skills: Arc<dyn TrackedSkillCatalogPort>,
     ) -> Self {
         Self {
             kernel,
@@ -34,6 +37,7 @@ impl ConversationsService {
             memory_references,
             source_roots,
             search,
+            tracked_skills,
         }
     }
 

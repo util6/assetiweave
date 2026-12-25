@@ -280,6 +280,25 @@ pub(crate) async fn list_session_skill_invocations_sqlx(
     Ok(out)
 }
 
+pub(crate) async fn load_session_adapter_and_visibility_sqlx(
+    pool: &SqlitePool,
+    session_id: SessionIdBytes,
+) -> StoreResult<Option<(String, bool)>> {
+    let row = sqlx::query(
+        "SELECT adapter_id, user_visible FROM conversation_sessions WHERE session_id = ?1",
+    )
+    .bind(session_id.as_slice())
+    .fetch_optional(pool)
+    .await
+    .map_err(StoreError::external)?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let adapter_id: String = row.try_get("adapter_id").map_err(StoreError::external)?;
+    let user_visible: i64 = row.try_get("user_visible").map_err(StoreError::external)?;
+    Ok(Some((adapter_id, user_visible != 0)))
+}
+
 #[cfg(test)]
 #[path = "skill_invocations_tests.rs"]
 mod tests;

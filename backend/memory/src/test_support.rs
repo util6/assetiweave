@@ -183,6 +183,7 @@ impl AppService {
             memory_references,
             Arc::clone(&source_roots),
             Arc::new(asset_core::contracts::NoopConversationSearchPort),
+            Arc::new(asset_core::contracts::NoopTrackedSkillCatalogPort),
         );
         let inner = MemoryService::new(
             Arc::clone(&kernel),

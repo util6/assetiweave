@@ -752,4 +752,22 @@ export const conversationsEn = {
   "conversation.markdown.untitledTurn": "Untitled turn",
   "conversation.session.untitled": "Untitled session",
   "conversation.markdown.empty": "Nothing to preview yet.",
+  "conversation.skillPill.relatedLabel": "Related skills",
+  "conversation.skillPill.sourceLabel": "Source",
+  "conversation.skillPill.repoLabel": "Repository",
+  "conversation.skillPill.copyPath": "Copy path",
+  "conversation.skillPill.copiedPath": "Path copied",
+  "conversation.skillPill.viewDetail": "View skill detail",
+  "conversation.skillPill.ambiguousBadge": "Multiple sources",
+  "conversation.skillPill.ambiguousHint":
+    "Multiple tracked skills share this slug. Inspect candidates below:",
+  "conversation.skillPill.needsRemappingBadge": "Needs remapping",
+  "conversation.skillPill.needsRemappingHint":
+    "The original local path does not exist on this device and cannot auto-match a Git or built-in skill.",
+  "conversation.skillPill.remapAction": "Remap path",
+  "conversation.skillPill.origin.git_repo": "Git repo",
+  "conversation.skillPill.origin.system": "Built-in",
+  "conversation.skillPill.origin.library": "Library",
+  "conversation.skillPill.origin.local_folder": "Local folder",
+  "conversation.skillPill.origin.app_import": "App import",
 } as const;
