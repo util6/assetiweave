@@ -183,6 +183,20 @@ export function PromptSkillPill({
                       t={t}
                     />
                   ) : null}
+                  {mention.raw_skill_path && onRequestRemap ? (
+                    <Button
+                      onClick={() => {
+                        closePopover();
+                        onRequestRemap(mention);
+                      }}
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                    >
+                      <Wrench className="mr-1.5 size-3.5" />
+                      {t("conversation.skillPill.remapAction")}
+                    </Button>
+                  ) : null}
                   {mention.skill_id && onOpenSkillDetail ? (
                     <Button
                       onClick={() => {

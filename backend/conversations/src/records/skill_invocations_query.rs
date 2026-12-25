@@ -13,7 +13,7 @@ use asset_core::contracts::skill_invocation_ports::{
     TrackedSkillCatalogSnapshot,
 };
 use asset_core::contracts::{AppError, AppResult};
-use asset_core::host::symlink_path::resolve_real_path_lossy;
+use asset_core::host::symlink_path::normalize_remapping_key;
 use asset_core::runtime::KernelRuntime;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -105,15 +105,6 @@ pub struct ConversationSkillInvocationSessionHit {
 fn touch_latest_timestamp(slot: &mut Option<String>, ts: &str) {
     if slot.as_deref().is_none_or(|current| ts > current) {
         *slot = Some(ts.to_string());
-    }
-}
-
-fn normalize_remapping_key(raw_path: &str) -> String {
-    let path_info = resolve_real_path_lossy(raw_path);
-    if path_info.normalized_key.is_empty() {
-        raw_path.to_ascii_lowercase()
-    } else {
-        path_info.normalized_key
     }
 }
 

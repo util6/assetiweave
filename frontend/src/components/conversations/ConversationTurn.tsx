@@ -35,6 +35,8 @@ import {
   injectSkillMentionAnchors,
 } from "./promptSkillMentions";
 import { useOptionalWorkspaceContext } from "../../router/WorkspaceContext";
+import type { ResolvedSkillInvocation } from "../../types/skillInvocations";
+import { SkillPathRemapDialog } from "../skills/SkillPathRemapDialog";
 import type { ConversationCommandProjection } from "../../services/conversationCommandProjection";
 import {
   collectSubagentPortals,
@@ -399,6 +401,8 @@ export const ConversationTurn = memo(function ConversationTurn({
   );
 
   const [promptExpanded, setPromptExpanded] = useState(false);
+  const [remapMention, setRemapMention] =
+    useState<ResolvedSkillInvocation | null>(null);
   const workspaceContext = useOptionalWorkspaceContext();
   const promptSource = model?.turn.prompt ?? "";
   const isSystemPrompt = model?.turn.prompt_kind === "system";
@@ -560,6 +564,7 @@ export const ConversationTurn = memo(function ConversationTurn({
           >
             <MarkdownContent
               onOpenSkillDetail={onOpenSkillDetail}
+              onRequestRemap={setRemapMention}
               skillMentions={skillProjection.inlineMentions}
               t={t}
               value={skillProjection.markdownSource}
@@ -578,6 +583,7 @@ export const ConversationTurn = memo(function ConversationTurn({
                     label={mention.raw_token || mention.skill_slug}
                     mention={mention}
                     onOpenSkillDetail={onOpenSkillDetail}
+                    onRequestRemap={setRemapMention}
                     t={t}
                   />
                 ))}
@@ -620,6 +626,13 @@ export const ConversationTurn = memo(function ConversationTurn({
           />
         )}
       </div>
+      <SkillPathRemapDialog
+        currentSkillId={remapMention?.skill_id ?? null}
+        onClose={() => setRemapMention(null)}
+        open={remapMention !== null}
+        rawPath={remapMention?.raw_skill_path ?? null}
+        skillSlug={remapMention?.skill_slug ?? null}
+      />
     </section>
   );
 });

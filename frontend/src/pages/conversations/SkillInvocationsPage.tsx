@@ -13,6 +13,8 @@ import {
   conversationSkillInvocationOverviewQueryOptions,
   conversationSkillInvocationSessionsQueryOptions,
 } from "../../app/query/conversationQueries";
+import { skillLocalPathRemappingsQueryOptions } from "../../app/query/catalogQueries";
+import { SkillPathRemapDialog } from "../../components/skills/SkillPathRemapDialog";
 import { DebouncedToolbarSearch } from "../../components/common/DataToolbar";
 import { PageMetrics } from "../../components/common/PageMetrics";
 import { PillTabs } from "../../components/common/PillTabs";
@@ -59,6 +61,12 @@ export function SkillInvocationsPage({
   const [query, setQuery] = useState("");
   const [sessionQuery, setSessionQuery] = useState("");
   const [filter, setFilter] = useState<SkillInvocationOverviewFilter>("all");
+  const [remapModal, setRemapModal] = useState<{
+    rawPath: string | null;
+    skillSlug: string | null;
+  } | null>(null);
+  const remappingsQuery = useQuery(skillLocalPathRemappingsQueryOptions());
+  const savedRemappingsCount = remappingsQuery.data?.length ?? 0;
   const selectedTarget = useConversationUiStore(
     (state) => state.selectedSkillInvocationTarget,
   );
@@ -169,7 +177,25 @@ export function SkillInvocationsPage({
       header={
         <PageHeader
           actions={
-            onManualOpen ? <ManualHelpButton onOpen={onManualOpen} /> : null
+            <div className="flex items-center gap-2">
+              {savedRemappingsCount > 0 ? (
+                <Button
+                  className="h-9 rounded-xl"
+                  onClick={() =>
+                    setRemapModal({ rawPath: null, skillSlug: null })
+                  }
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  <Wrench className="mr-1.5 size-3.5" />
+                  {t("conversation.skillRemap.manageAction", {
+                    count: savedRemappingsCount,
+                  })}
+                </Button>
+              ) : null}
+              {onManualOpen ? <ManualHelpButton onOpen={onManualOpen} /> : null}
+            </div>
           }
           description={t("conversation.skillInvocations.description")}
           eyebrow={t("conversation.skillInvocations.eyebrow")}
@@ -389,7 +415,7 @@ export function SkillInvocationsPage({
                   </div>
                 </div>
               ) : activeRemapping ? (
-                <div className="flex flex-col gap-0.5">
+                <div className="flex flex-col gap-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-body-sm font-semibold text-on-surface">
                       {activeRemapping.skill_slug}
@@ -397,6 +423,21 @@ export function SkillInvocationsPage({
                     <Badge tone="conflict">
                       {t("conversation.skillPill.needsRemappingBadge")}
                     </Badge>
+                    <Button
+                      className="h-8 rounded-xl"
+                      onClick={() =>
+                        setRemapModal({
+                          rawPath: activeRemapping.raw_skill_path,
+                          skillSlug: activeRemapping.skill_slug,
+                        })
+                      }
+                      size="sm"
+                      type="button"
+                      variant="default"
+                    >
+                      <Wrench className="mr-1.5 size-3.5" />
+                      {t("conversation.skillPill.remapAction")}
+                    </Button>
                   </div>
                   <span className="font-mono text-caption text-on-surface-variant">
                     <TruncatedText>
@@ -526,6 +567,12 @@ export function SkillInvocationsPage({
           </RenderSafeScrollSurface>
         </section>
       </div>
+      <SkillPathRemapDialog
+        onClose={() => setRemapModal(null)}
+        open={remapModal !== null}
+        rawPath={remapModal?.rawPath ?? null}
+        skillSlug={remapModal?.skillSlug ?? null}
+      />
     </WorkspacePageShell>
   );
 }

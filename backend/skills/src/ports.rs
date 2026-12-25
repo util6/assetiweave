@@ -88,10 +88,12 @@ impl SkillsService {
             });
         }
 
-        Ok(TrackedSkillCatalogSnapshot {
-            skills,
-            remappings: Vec::new(),
-        })
+        let remappings =
+            crate::catalog::remapping_repo::list_skill_local_path_remappings_sqlx(pool)
+                .await
+                .map_err(AppError::external)?;
+
+        Ok(TrackedSkillCatalogSnapshot { skills, remappings })
     }
 }
 

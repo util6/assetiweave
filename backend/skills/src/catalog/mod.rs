@@ -9,6 +9,7 @@ pub mod model;
 pub mod params;
 pub mod read_models;
 pub mod rehydrate;
+pub mod remapping_repo;
 pub mod skill_frontmatter;
 pub mod skill_remote;
 pub mod skill_remote_client;

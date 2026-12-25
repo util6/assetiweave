@@ -99,6 +99,11 @@ export interface SkillInvocationStatsSummary {
   total_invoked_skills: number;
 }
 
+export interface SkillLocalPathRemappingEntry {
+  raw_path_key: string;
+  target_skill_id: string;
+}
+
 export interface ConversationSkillInvocationTurnHit {
   turn_id: string;
   turn_index: number;

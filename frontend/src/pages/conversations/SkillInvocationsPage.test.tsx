@@ -13,6 +13,17 @@ import { I18nProvider } from "../../i18n/I18nProvider";
 import { listConversationSkillInvocationOverview } from "../../services/conversations";
 import { useConversationUiStore } from "../../store/ui/conversationUiStore";
 import { SkillInvocationsPage } from "../../pages/conversations/SkillInvocationsPage";
+import { listSkillLocalPathRemappings } from "../../services/skills/skills";
+
+vi.mock("../../services/skills/skills", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../services/skills/skills")
+  >("../../services/skills/skills");
+  return {
+    ...actual,
+    listSkillLocalPathRemappings: vi.fn().mockResolvedValue([]),
+  };
+});
 
 vi.mock("../../services/conversations", async () => {
   const actual = await vi.importActual<
@@ -161,6 +172,31 @@ describe("SkillInvocationsPage", () => {
         block: "nearest",
         behavior: "smooth",
       });
+    });
+  });
+
+  it("opens SkillPathRemapDialog from the needs_remapping detail header", async () => {
+    vi.mocked(listSkillLocalPathRemappings).mockResolvedValue([]);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider>
+          <SkillInvocationsPage onJumpToTurn={vi.fn()} />
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Needs remapping" }));
+    const remapButton = await screen.findByRole("button", {
+      name: /Remap path/i,
+    });
+    fireEvent.click(remapButton);
+
+    await waitFor(() => {
+      expect(screen.getByText("Remap local Skill path")).toBeTruthy();
     });
   });
 });

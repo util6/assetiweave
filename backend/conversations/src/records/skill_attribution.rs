@@ -11,8 +11,8 @@ use asset_core::contracts::skill_invocation_ports::{
 };
 use asset_core::host::path_utils::display_path_or_original;
 use asset_core::host::symlink_path::{
-    normalize_git_remote_key, normalize_skill_path_key, resolve_real_path_lossy,
-    skill_dir_key_from_path_key, ResolvedLocalPath,
+    normalize_git_remote_key, normalize_remapping_key, normalize_skill_path_key,
+    resolve_real_path_lossy, skill_dir_key_from_path_key, ResolvedLocalPath,
 };
 use asset_core::runtime::app_registry::normalize_app_kind;
 
@@ -213,7 +213,7 @@ impl TrackedSkillCatalogIndex {
             }
         }
         for remapping in &snapshot.remappings {
-            let key = normalize_skill_path_key(&remapping.raw_path_key);
+            let key = normalize_remapping_key(&remapping.raw_path_key);
             if !key.is_empty() && index.by_id.contains_key(&remapping.target_skill_id) {
                 index
                     .remappings

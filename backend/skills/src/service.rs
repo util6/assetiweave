@@ -2,7 +2,7 @@ use crate::mounting::TargetProfileDescriptor;
 use crate::runtime::SkillsRuntime;
 use crate::target_catalog::TargetCatalog;
 use asset_core::contracts::skill_invocation_ports::{
-    SkillInvocationStatsPort, SkillInvocationStatsSummary,
+    SkillInvocationStatsPort, SkillInvocationStatsSummary, SkillLocalPathRemappingEntry,
 };
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::runtime::KernelRuntime;
@@ -33,6 +33,37 @@ impl SkillsService {
         self.skill_invocation_stats
             .summarize_skill_invocations(&snapshot)
             .await
+    }
+
+    pub async fn list_skill_local_path_remappings(
+        &self,
+    ) -> AppResult<Vec<SkillLocalPathRemappingEntry>> {
+        crate::catalog::remapping_repo::list_skill_local_path_remappings_sqlx(
+            self.kernel.read_pool(),
+        )
+        .await
+        .map_err(AppError::external)
+    }
+
+    pub async fn save_skill_local_path_remapping(
+        &self,
+        raw_path: String,
+        target_skill_id: String,
+    ) -> AppResult<SkillLocalPathRemappingEntry> {
+        crate::catalog::remapping_repo::save_skill_local_path_remapping_sqlx(
+            self.kernel.pool(),
+            &raw_path,
+            &target_skill_id,
+        )
+        .await
+    }
+
+    pub async fn delete_skill_local_path_remapping(&self, raw_path: String) -> AppResult<bool> {
+        crate::catalog::remapping_repo::delete_skill_local_path_remapping_sqlx(
+            self.kernel.pool(),
+            &raw_path,
+        )
+        .await
     }
 
     pub fn list_target_profile_descriptors(&self) -> AppResult<Vec<TargetProfileDescriptor>> {
