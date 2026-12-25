@@ -42,6 +42,7 @@ import {
   GroupExclusiveMountControls,
   type GroupMountMode,
 } from "../../components/groups/GroupExclusiveMountControls";
+import { Badge } from "../../components/foundation/Badge";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { AppSkeleton } from "../../components/foundation/skeleton";
 import { TruncatedText } from "../../components/foundation/TruncatedText";
@@ -946,13 +947,13 @@ function GroupRow({
               >
                 {detail.group.name}
               </TruncatedText>
-              <span className="rounded-full border border-theme-control-border bg-theme-control px-2 py-0.5 text-label-caps uppercase text-on-surface-variant">
+              <Badge tone="neutral">
                 {t("group.memberCount", { count: assets.length })}
-              </span>
+              </Badge>
               {!detail.group.enabled && (
-                <span className="rounded-full border border-theme-control-border bg-theme-control px-2 py-0.5 text-label-caps uppercase text-outline">
+                <Badge emphasis="subtle" tone="neutral">
                   {t("group.disabled")}
-                </span>
+                </Badge>
               )}
             </div>
             <TruncatedText

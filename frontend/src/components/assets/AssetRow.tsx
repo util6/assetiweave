@@ -1,9 +1,6 @@
 import clsx from "clsx";
 import { Pencil, Trash2 } from "lucide-react";
-import {
-  assetKindLabel,
-  skillInvocationModeLabel,
-} from "../../i18n/domain";
+import { assetKindLabel, skillInvocationModeLabel } from "../../i18n/domain";
 import { useI18n } from "../../i18n/I18nProvider";
 import type {
   AppShortcut,
@@ -22,6 +19,7 @@ import { InlineMeta } from "./InlineMeta";
 import { MountStatePill } from "./MountStatePill";
 import { QuickMountButtons } from "./QuickMountButtons";
 import { SkillBackupBadge } from "./SkillBackupBadge";
+import { Badge } from "../foundation/Badge";
 import { TruncatedText } from "../foundation/TruncatedText";
 
 export function AssetRow({
@@ -64,9 +62,9 @@ export function AssetRow({
       : null;
   const budgetExceeded = Boolean(
     asset.metadata &&
-      (asset.metadata.exceeds_line_budget ||
-        asset.metadata.exceeds_byte_budget ||
-        asset.metadata.exceeds_preload_budget),
+    (asset.metadata.exceeds_line_budget ||
+      asset.metadata.exceeds_byte_budget ||
+      asset.metadata.exceeds_preload_budget),
   );
   const hasScripts = Boolean(asset.metadata?.has_scripts);
   const hasReferences = Boolean(asset.metadata?.has_references);
@@ -87,45 +85,38 @@ export function AssetRow({
             <TruncatedText className="max-w-full font-mono text-[14px] font-semibold leading-5 text-on-surface">
               {asset.name}
             </TruncatedText>
-            <span
-              className={clsx(
-                "rounded-full border px-2.5 py-1 text-label-caps uppercase shadow-[inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.14)]",
-                kindBadgeClass(asset.kind),
-              )}
-            >
+            <span className={kindBadgeClass(asset.kind)}>
               {assetKindLabel(asset.kind, t)}
             </span>
             <SkillBackupBadge asset={asset} />
             <MountStatePill state={mountSummaryState} />
-            <span className="rounded-full border border-theme-control-border/65 bg-theme-control-hover/55 px-2.5 py-1 text-[10px] font-bold text-on-surface-variant">
-              {t("asset.origin.local")}
-            </span>
+            <Badge tone="neutral">{t("asset.origin.local")}</Badge>
             {invocationMode && (
-              <span className="rounded-full border border-status-update/30 bg-status-update/10 px-2.5 py-1 text-[10px] font-bold uppercase text-status-update">
+              <Badge tone="update">
                 {skillInvocationModeLabel(invocationMode, t)}
-              </span>
+              </Badge>
             )}
             {budgetExceeded && (
-              <span
+              <Badge
                 aria-label={
                   asset.metadata
                     ? `${asset.metadata.entry_lines}L / ${asset.metadata.entry_bytes}B`
                     : t("asset.metadata.budgetExceeded")
                 }
-                className="rounded-full border border-status-conflict/35 bg-status-conflict/10 px-2.5 py-1 text-[10px] font-bold uppercase text-status-conflict"
+                tone="conflict"
               >
                 {t("asset.metadata.budgetExceeded")}
-              </span>
+              </Badge>
             )}
             {hasScripts && (
-              <span className="rounded-full border border-theme-control-border/65 bg-theme-control/80 px-2.5 py-1 font-mono text-[10px] font-semibold text-on-surface-variant">
+              <Badge className="font-mono" tone="neutral">
                 {t("asset.metadata.hasScripts")}
-              </span>
+              </Badge>
             )}
             {hasReferences && (
-              <span className="rounded-full border border-theme-control-border/65 bg-theme-control/80 px-2.5 py-1 font-mono text-[10px] font-semibold text-on-surface-variant">
+              <Badge className="font-mono" tone="neutral">
                 {t("asset.metadata.hasReferences")}
-              </span>
+              </Badge>
             )}
           </div>
           <button

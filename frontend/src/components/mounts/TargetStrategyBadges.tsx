@@ -1,12 +1,9 @@
-import clsx from "clsx";
 import { ArrowRightLeft, RefreshCw } from "lucide-react";
-import {
-  deploymentStrategyLabel,
-  targetScopeLabel,
-} from "../../i18n/domain";
+import { deploymentStrategyLabel, targetScopeLabel } from "../../i18n/domain";
 import { useI18n } from "../../i18n/I18nProvider";
 import type { AssetMountStatus, TargetProfile } from "../../types";
 import { abbreviateHomePath } from "../../utils/path";
+import { Badge } from "../foundation/Badge";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 
@@ -28,7 +25,7 @@ export function needsAntigravityManifestMigration(
 }
 
 export function TargetStrategyBadges({
-  compact = false,
+  compact: _compact = false,
   profile,
   showGlobalScope = true,
 }: {
@@ -39,33 +36,16 @@ export function TargetStrategyBadges({
   const { t } = useI18n();
   const isManifest = profile.deployment_strategy === "manifest_reference";
   const scope = profile.scope ?? "global";
-  const pillPadding = compact ? "px-2 py-0.5" : "px-2.5 py-0.5";
 
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      <span
-        className={clsx(
-          "rounded-full border text-label-caps uppercase",
-          pillPadding,
-          isManifest
-            ? "border-primary-strong/30 bg-primary/10 text-primary"
-            : "border-theme-control-border/70 bg-theme-control text-on-surface-variant",
-        )}
-      >
+      <Badge size="xs" tone={isManifest ? "primary" : "neutral"}>
         {deploymentStrategyLabel(profile.deployment_strategy, t)}
-      </span>
+      </Badge>
       {(showGlobalScope || scope === "workspace") && (
-        <span
-          className={clsx(
-            "rounded-full border text-label-caps uppercase",
-            pillPadding,
-            scope === "workspace"
-              ? "border-status-update/30 bg-status-update/10 text-status-update"
-              : "border-theme-control-border/70 bg-theme-control-hover/65 text-on-surface-variant",
-          )}
-        >
+        <Badge size="xs" tone={scope === "workspace" ? "update" : "neutral"}>
           {targetScopeLabel(scope, t)}
-        </span>
+        </Badge>
       )}
     </span>
   );

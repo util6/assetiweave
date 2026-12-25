@@ -14,6 +14,7 @@ import {
 } from "../apps/AppShortcutIcon";
 import { RenderSafeScrollSurface } from "../common/rendering/RenderSafeScrollSurface";
 import { WorkbenchColumnHeader } from "../common/WorkbenchColumnPrimitives";
+import { Badge } from "../foundation/Badge";
 import { EmptyState as FoundationEmptyState } from "../foundation/EmptyState";
 import { Panel as FoundationPanel } from "../foundation/Panel";
 import { TruncatedText } from "../foundation/TruncatedText";
@@ -487,9 +488,9 @@ function ScopeList({
                 })}
               </span>
             </span>
-            <span className="mt-1 shrink-0 rounded-full border border-theme-control-border bg-theme-control px-2.5 py-0.5 text-label-caps uppercase text-on-surface-variant">
+            <Badge className="mt-1" tone="neutral">
               {t(`appMount.scope.${scope.kind}` as TranslationKey)}
-            </span>
+            </Badge>
           </button>
         );
       })}
@@ -642,9 +643,9 @@ function SkillScopeAssetList({
                   {displayAssetPath(asset)}
                 </TruncatedText>
                 {source && (
-                  <span className="shrink-0 rounded-full border border-theme-control-border bg-theme-control px-2.5 py-0.5 text-label-caps uppercase text-on-surface-variant">
+                  <Badge tone="neutral">
                     {sourceOriginLabel(source.source_origin, t)}
-                  </span>
+                  </Badge>
                 )}
               </div>
             </div>

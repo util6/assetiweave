@@ -17,11 +17,6 @@ export interface ModelTagBadgeItem {
   matchedModels?: readonly string[];
 }
 
-const SIZE_CLASS: Record<ModelTagBadgeSize, string> = {
-  xs: "rounded-full px-2 py-0.5 text-[11px] font-medium normal-case tracking-normal",
-  sm: "rounded-full px-2.5 py-0.5 text-xs font-medium normal-case tracking-normal",
-};
-
 function tooltipText(tag: ModelTagBadgeItem, t: Translator) {
   return t("conversation.session.modelTagTooltip", {
     tag: tag.name,
@@ -45,8 +40,9 @@ export function ModelTagBadge({
   // 支持 ref 透传的 Badge，不能再包一层自定义函数组件。
   const badge = (
     <Badge
-      className={cn(SIZE_CLASS[size], className)}
+      className={className}
       data-model-tag-badge={tag.id}
+      size={size}
       tone={tag.colorTone}
     >
       {tag.name}
@@ -85,8 +81,9 @@ export function ModelTagBadgeGroup({
     const count = hidden.length;
     const overflowBadge = (
       <Badge
-        className={cn(SIZE_CLASS[size], "text-on-surface-variant")}
+        className="text-on-surface-variant"
         data-model-tag-overflow={count}
+        size={size}
         tone="neutral"
       >
         {t ? t("conversation.session.moreModelTags", { count }) : `+${count}`}

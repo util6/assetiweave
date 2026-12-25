@@ -24,8 +24,10 @@ import type {
   Source,
   TargetProfile,
 } from "../../types";
+import { badgeRecipe } from "../../theme/recipes";
 import { abbreviateHomePath } from "../../utils/path";
 import { isManagedSkillSource } from "../../utils/sourcePolicy";
+import { Badge } from "../foundation/Badge";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
 import { SourceBulkMountControls } from "./SourceBulkMountControls";
@@ -116,37 +118,33 @@ export function SourceRow({
             >
               {source.name}
             </TruncatedText>
-            <span className="rounded-full border border-theme-control-border/65 bg-theme-control/65 px-2.5 py-1 text-label-caps uppercase text-on-surface-variant">
-              {sourceKindLabel(source.kind, t)}
-            </span>
-            <span
-              className={clsx(
-                "rounded-full border px-2.5 py-1 text-label-caps uppercase",
+            <Badge tone="neutral">{sourceKindLabel(source.kind, t)}</Badge>
+            <Badge
+              tone={
                 source.source_origin === "app_target" ||
-                  source.source_origin === "app_local"
-                  ? "border-status-conflict/30 bg-status-conflict/10 text-status-conflict"
-                  : "border-theme-control-border bg-theme-control text-on-surface-variant",
-              )}
+                source.source_origin === "app_local"
+                  ? "conflict"
+                  : "neutral"
+              }
             >
               {sourceOriginLabel(source.source_origin, t)}
-            </span>
+            </Badge>
             <span
-              className={clsx(
-                "rounded-full border border-transparent px-2.5 py-1 text-label-caps uppercase",
-                statusTone === "create" &&
-                  "bg-status-create/15 text-status-create",
-                statusTone === "conflict" &&
-                  "bg-status-conflict/15 text-status-conflict",
-                statusTone === "idle" && "bg-theme-control-hover text-outline",
-              )}
+              className={badgeRecipe({
+                emphasis: statusTone === "idle" ? "subtle" : "default",
+                tone:
+                  statusTone === "create"
+                    ? "create"
+                    : statusTone === "conflict"
+                      ? "conflict"
+                      : "neutral",
+              })}
               title={translateScanStatus(source.last_scan_status, t)}
             >
               {t("source.assetCount", { count: assets.length })}
             </span>
             {showUnmanagedArchiveHint && (
-              <span className="rounded-full border border-status-update/30 bg-status-update/10 px-2.5 py-1 text-label-caps text-status-update">
-                {t("source.unmanagedArchiveHint")}
-              </span>
+              <Badge tone="update">{t("source.unmanagedArchiveHint")}</Badge>
             )}
           </div>
 
@@ -158,20 +156,15 @@ export function SourceRow({
                 </TruncatedText>
               )}
               {source.git_branch && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-theme-control-border/70 bg-theme-control px-2.5 py-0.5 font-mono text-label-caps text-on-surface-variant">
-                  <GitBranch size={12} />
+                <Badge className="font-mono" tone="neutral">
+                  <GitBranch aria-hidden />
                   <span>{source.git_branch}</span>
-                </span>
+                </Badge>
               )}
               {source.git_sync_status && (
-                <span
-                  className={clsx(
-                    "rounded-full border px-2.5 py-0.5 text-label-caps uppercase",
-                    gitSyncStatusBadgeClass(source.git_sync_status),
-                  )}
-                >
+                <Badge tone={gitSyncStatusTone(source.git_sync_status)}>
                   {gitSyncStatusLabel(source.git_sync_status, t)}
-                </span>
+                </Badge>
               )}
               {source.git_sync_status === "missing_local" && onRehydrate && (
                 <Button
@@ -306,16 +299,16 @@ function isProtectedSource(source: Source) {
   return isManagedSkillSource(source);
 }
 
-function gitSyncStatusBadgeClass(
+function gitSyncStatusTone(
   status: NonNullable<Source["git_sync_status"]>,
-) {
+): "create" | "update" | "conflict" {
   if (status === "clean") {
-    return "border-status-create/30 bg-status-create/10 text-status-create";
+    return "create";
   }
   if (status === "ahead" || status === "behind") {
-    return "border-status-update/30 bg-status-update/10 text-status-update";
+    return "update";
   }
-  return "border-status-conflict/35 bg-status-conflict/10 text-status-conflict";
+  return "conflict";
 }
 
 function SourceIconButton({

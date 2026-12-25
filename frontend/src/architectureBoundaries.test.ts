@@ -318,7 +318,9 @@ describe("frontend architecture boundaries", () => {
           "frontend/src/components/example/HardCorner.tsx",
         );
         expect(hits.length, blocked).toBeGreaterThan(0);
-        expect(hits[0].message).toMatch(/rounded-xl.*rounded-2xl.*rounded-full/);
+        expect(hits[0].message).toMatch(
+          /rounded-xl.*rounded-2xl.*rounded-full/,
+        );
       }
 
       // Allowed design-system radii and plain non-class strings pass cleanly.
@@ -343,7 +345,7 @@ describe("frontend architecture boundaries", () => {
       const baseline = JSON.parse(readFileSync(baselinePath, "utf8")) as {
         counts: Record<string, number>;
       };
-      const cappedFile = "frontend/src/utils/styles.ts";
+      const cappedFile = "frontend/src/components/assets/MountStatePill.tsx";
       expect(baseline.counts[cappedFile]).toBe(1);
       const grownHits = await lintSnippet(
         `import clsx from "clsx"; export const f = () => clsx("rounded-md", "rounded-sm");`,

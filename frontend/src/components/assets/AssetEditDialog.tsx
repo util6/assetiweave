@@ -1,4 +1,3 @@
-import clsx from "clsx";
 import { FilePenLine } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { assetKindLabel } from "../../i18n/domain";
@@ -21,6 +20,7 @@ import {
   SkillBackupButtonContent,
   SkillBackupInlineProgress,
 } from "../backup/SkillBackupProgress";
+import { Badge } from "../foundation/Badge";
 import { DialogFrame } from "../foundation/DialogFrame";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { Button } from "../ui/button";
@@ -340,9 +340,7 @@ function AssetProfileMountRow({
           <TruncatedText className="font-mono text-code-md font-semibold text-on-surface">
             {profile.name}
           </TruncatedText>
-          <span className="rounded-md border border-theme-control-border bg-theme-control px-2 py-0.5 text-label-caps uppercase text-on-surface-variant">
-            {profile.app_kind}
-          </span>
+          <Badge tone="neutral">{profile.app_kind}</Badge>
         </div>
         <TruncatedText
           as="p"
@@ -351,16 +349,12 @@ function AssetProfileMountRow({
           {displayProfilePath(profile)}
         </TruncatedText>
       </div>
-      <span
-        className={clsx(
-          "rounded-md px-2 py-0.5 text-label-caps uppercase",
-          mounted && "bg-status-create/15 text-status-create",
-          issue && "bg-status-remove/15 text-status-remove",
-          !mounted && !issue && "bg-theme-control-hover text-outline",
-        )}
+      <Badge
+        emphasis={!mounted && !issue ? "subtle" : "default"}
+        tone={mounted ? "create" : issue ? "remove" : "neutral"}
       >
         {t(`mount.display.${displayState}`)}
-      </span>
+      </Badge>
       <Button
         disabled={busy || issue}
         onClick={() => void onToggleMount(profile.id)}
@@ -376,11 +370,7 @@ function AssetProfileMountRow({
 }
 
 function StatusChip({ children }: { children: string }) {
-  return (
-    <span className="rounded-md border border-theme-control-border bg-theme-control px-2 py-0.5 text-label-caps uppercase text-on-surface-variant">
-      {children}
-    </span>
-  );
+  return <Badge tone="neutral">{children}</Badge>;
 }
 
 function ReadonlyRow({

@@ -35,6 +35,7 @@ import {
   AssetToolbar,
   type AssetToolbarViewMode,
 } from "../../components/assets/AssetToolbar";
+import { Badge } from "../../components/foundation/Badge";
 import { MountStatePill } from "../../components/assets/MountStatePill";
 import {
   AppShortcutIconForShortcut,
@@ -911,21 +912,15 @@ function AppMountRow({
               >
                 {profile.name}
               </TruncatedText>
-              <span className="rounded-full border border-theme-control-border bg-theme-control px-2 py-0.5 text-label-caps uppercase text-on-surface-variant">
-                {profile.app_kind}
-              </span>
-              <span
-                className={clsx(
-                  "rounded-full px-2 py-0.5 text-label-caps uppercase",
-                  profile.enabled
-                    ? "bg-status-create/15 text-status-create"
-                    : "bg-theme-control-hover text-outline",
-                )}
+              <Badge tone="neutral">{profile.app_kind}</Badge>
+              <Badge
+                emphasis={profile.enabled ? "default" : "subtle"}
+                tone={profile.enabled ? "create" : "neutral"}
               >
                 {profile.enabled
                   ? t("appMount.status.enabled")
                   : t("appMount.status.disabled")}
-              </span>
+              </Badge>
               <MountStatePill compact state={summaryState} />
               <TargetStrategyBadges compact profile={profile} />
             </div>
