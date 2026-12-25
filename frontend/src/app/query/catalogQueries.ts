@@ -3,6 +3,7 @@ import {
   getNavigationModel,
   getOverview,
   getSkillInvocationStats,
+  listSkillLocalPathRemappings,
   listAppShortcutSettings,
   listAssetMountStatuses,
   listAssets,
@@ -31,6 +32,8 @@ export const catalogKeys = {
   groups: () => [...catalogKeys.root(), "groups"] as const,
   skillSources: () => [...catalogKeys.root(), "skillSources"] as const,
   skillAssets: () => [...catalogKeys.root(), "skillAssets"] as const,
+  skillLocalPathRemappings: () =>
+    [...catalogKeys.root(), "skillLocalPathRemappings"] as const,
 };
 
 export function assetsQueryOptions(kind?: AssetKind) {
@@ -147,6 +150,17 @@ export function skillInvocationStatsQueryOptions() {
   return queryOptions({
     queryKey: conversationKeys.skillInvocationStats(),
     queryFn: () => getSkillInvocationStats(),
+    networkMode: "always",
+    retry: false,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
+  });
+}
+
+export function skillLocalPathRemappingsQueryOptions() {
+  return queryOptions({
+    queryKey: catalogKeys.skillLocalPathRemappings(),
+    queryFn: () => listSkillLocalPathRemappings(),
     networkMode: "always",
     retry: false,
     gcTime: LOCAL_GC_TIME_MS,

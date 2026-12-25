@@ -9,7 +9,10 @@ import type {
   SkillBackupSettings,
   SkillDoctorReport,
 } from "../../types";
-import type { SkillInvocationStatsSummary } from "../../types/skillInvocations";
+import type {
+  SkillInvocationStatsSummary,
+  SkillLocalPathRemappingEntry,
+} from "../../types/skillInvocations";
 import { isTauriRuntime } from "../runtime";
 import { getStoredFallbackProfiles } from "./shared";
 
@@ -57,6 +60,42 @@ export async function getSkillInvocationStats(): Promise<SkillInvocationStatsSum
       total_invoked_skills: 0,
     };
   }
+}
+
+export async function listSkillLocalPathRemappings(): Promise<
+  SkillLocalPathRemappingEntry[]
+> {
+  try {
+    return await invoke<SkillLocalPathRemappingEntry[]>(
+      "list_skill_local_path_remappings",
+    );
+  } catch (error) {
+    if (isTauriRuntime()) {
+      throw error;
+    }
+    return [];
+  }
+}
+
+export async function saveSkillLocalPathRemapping(
+  rawPath: string,
+  targetSkillId: string,
+): Promise<SkillLocalPathRemappingEntry> {
+  return invoke<SkillLocalPathRemappingEntry>(
+    "save_skill_local_path_remapping",
+    {
+      rawPath,
+      targetSkillId,
+    },
+  );
+}
+
+export async function deleteSkillLocalPathRemapping(
+  rawPath: string,
+): Promise<boolean> {
+  return invoke<boolean>("delete_skill_local_path_remapping", {
+    rawPath,
+  });
 }
 
 export async function listSourceAssets(kind?: AssetKind): Promise<Asset[]> {

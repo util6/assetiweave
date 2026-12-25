@@ -10,7 +10,8 @@ pub(crate) mod skills;
 pub(crate) mod sources;
 
 pub(crate) use assets::{
-    delete_asset, get_skill_invocation_stats, list_assets, list_source_assets,
+    delete_asset, delete_skill_local_path_remapping, get_skill_invocation_stats, list_assets,
+    list_skill_local_path_remappings, list_source_assets, save_skill_local_path_remapping,
     update_asset_description,
 };
 pub(crate) use skills::{

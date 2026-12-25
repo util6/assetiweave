@@ -217,6 +217,12 @@ pub fn resolve_real_path_lossy(raw_path: &str) -> ResolvedLocalPath {
     }
 }
 
+/// Normalizes a raw local path string into a canonical remapping lookup key
+/// without touching the filesystem (never calls `canonicalize`).
+pub fn normalize_remapping_key(raw_path: &str) -> String {
+    normalize_skill_path_key(raw_path)
+}
+
 #[cfg(test)]
 #[path = "symlink_path_tests.rs"]
 mod tests;

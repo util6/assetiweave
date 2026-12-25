@@ -69,6 +69,9 @@ mod conversation_skill_resolution;
 #[path = "integration_tests/skill_invocation_stats_consistency.rs"]
 mod skill_invocation_stats_consistency;
 
+#[path = "integration_tests/skill_local_path_remapping.rs"]
+mod skill_local_path_remapping;
+
 #[path = "integration_tests/generation_skill_lifecycle.rs"]
 mod generation_skill_lifecycle;
 

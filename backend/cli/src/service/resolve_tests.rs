@@ -58,6 +58,7 @@ fn asset(id: &str, source_id: &str, name: &str) -> CatalogAsset {
         display_path: format!("~/{name}"),
         repository: None,
         backup_status: None,
+        hidden_asset_ids: Vec::new(),
     }
 }
 

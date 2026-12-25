@@ -253,13 +253,14 @@ export function PromptSkillPill({
                       t={t}
                     />
                   ) : null}
-                  {onRequestRemap ? (
+                  {rawPath && onRequestRemap ? (
                     <Button
                       onClick={() => {
                         closePopover();
                         onRequestRemap(mention);
                       }}
                       size="sm"
+                      type="button"
                       variant="default"
                     >
                       <Wrench className="mr-1.5 size-3.5" />

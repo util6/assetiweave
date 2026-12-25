@@ -295,3 +295,33 @@ INNER JOIN skill_sources src ON src.id = s.source_id
 WHERE src.enabled = 1
 ORDER BY src.priority ASC, src.name ASC, s.id ASC
 "#;
+
+pub const CHECK_ENABLED_SKILL_EXISTS: &str = r#"
+SELECT 1
+FROM skills s
+INNER JOIN skill_sources src ON src.id = s.source_id
+WHERE s.id = ?1 AND src.enabled = 1
+LIMIT 1
+"#;
+
+pub const LIST_SKILL_LOCAL_PATH_REMAPPINGS: &str = r#"
+SELECT r.raw_path_key, r.target_skill_id
+FROM skill_local_path_remappings r
+INNER JOIN skills s ON s.id = r.target_skill_id
+INNER JOIN skill_sources src ON src.id = s.source_id
+WHERE src.enabled = 1
+ORDER BY r.raw_path_key ASC
+"#;
+
+pub const UPSERT_SKILL_LOCAL_PATH_REMAPPING: &str = r#"
+INSERT INTO skill_local_path_remappings (raw_path_key, target_skill_id, created_at, updated_at)
+VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT(raw_path_key) DO UPDATE SET
+    target_skill_id = excluded.target_skill_id,
+    updated_at = excluded.updated_at
+"#;
+
+pub const DELETE_SKILL_LOCAL_PATH_REMAPPING: &str = r#"
+DELETE FROM skill_local_path_remappings
+WHERE raw_path_key = ?1
+"#;

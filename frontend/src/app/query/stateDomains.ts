@@ -127,6 +127,19 @@ export function queryKeyMatchesStateDomain(
 }
 
 /**
+ * 反转查询客户端内属于指定存储域的全部缓存键（统一走 `queryKeyMatchesStateDomain`）。
+ */
+export async function invalidateStateDomain(
+  queryClient: { invalidateQueries: (filters: { predicate: (query: { queryKey: readonly unknown[] }) => boolean }) => Promise<unknown> },
+  domain: StateDomain,
+): Promise<void> {
+  const target = STATE_DOMAIN_PREFIXES[domain]();
+  await queryClient.invalidateQueries({
+    predicate: (query) => queryKeyMatchesStateDomain(query.queryKey, target),
+  });
+}
+
+/**
  * 反向映射：QueryKey 归属于哪个存储域。`memory` / `tasks` 等非存储域
  * 键一律返回 null，让调用方自行决定是否处理。
  */

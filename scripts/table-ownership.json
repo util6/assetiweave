@@ -116,6 +116,11 @@
       "allowed_paths_in_asset_core": [],
       "notes": "由 backend/skills/src/{catalog,mounting}/ 仓储独占 7 张 skill_* 表。"
     },
+    "skill_local_path_remappings": {
+      "owner_crate": "skills",
+      "allowed_paths_in_asset_core": [],
+      "notes": "Spec #534 / #538 [T05] 本机专用跨机本地路径重映射表（永不参与跨机合并），由 backend/skills/src/catalog/remapping_repo.rs 独占写入。"
+    },
     "accounts": {
       "owner_crate": "accounts",
       "allowed_paths_in_asset_core": [],

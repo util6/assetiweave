@@ -28,6 +28,39 @@ pub(crate) async fn get_skill_invocation_stats(
 }
 
 #[tauri::command]
+pub(crate) async fn list_skill_local_path_remappings(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<Vec<asset_core::contracts::SkillLocalPathRemappingEntry>> {
+    AppService::from_runtime(&state.runtime)
+        .skills()
+        .list_skill_local_path_remappings()
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn save_skill_local_path_remapping(
+    state: State<'_, AppState>,
+    raw_path: String,
+    target_skill_id: String,
+) -> RuntimeAppResult<asset_core::contracts::SkillLocalPathRemappingEntry> {
+    AppService::from_runtime(&state.runtime)
+        .skills()
+        .save_skill_local_path_remapping(raw_path, target_skill_id)
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_skill_local_path_remapping(
+    state: State<'_, AppState>,
+    raw_path: String,
+) -> RuntimeAppResult<bool> {
+    AppService::from_runtime(&state.runtime)
+        .skills()
+        .delete_skill_local_path_remapping(raw_path)
+        .await
+}
+
+#[tauri::command]
 pub(crate) async fn list_source_assets(
     state: State<'_, AppState>,
     kind: Option<AssetKind>,
