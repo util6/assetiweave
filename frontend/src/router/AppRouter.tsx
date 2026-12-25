@@ -264,11 +264,23 @@ export function AppRouter() {
     navigateToWorkspaceRoute({ headerTabId: "skills", subNavId: "overview" });
   }
 
+  function openSkillInvocations(skillId: string) {
+    useConversationUiStore
+      .getState()
+      .setSelectedSkillInvocationTarget({ skillId, rawPathKey: null });
+    useConversationUiStore.getState().clearCrossPageReturnOrigins();
+    navigateToWorkspaceRoute({
+      headerTabId: "conversations",
+      subNavId: "skill-invocations",
+    });
+  }
+
   const workspaceContextValue: WorkspaceContextValue = {
     activeSubNavId,
     catalog,
     conversationNavigationTarget,
     focusSkillInCatalog,
+    openSkillInvocations,
     handleMemoryNavigation,
     navigateToWorkspaceRoute,
     onManualOpen: openCurrentManual,

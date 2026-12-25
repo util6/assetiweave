@@ -14,6 +14,8 @@ import { isDirectMountBlockedSource } from "../../utils/mountPolicy";
 import { displayAssetPath } from "../../utils/path";
 import { assetSourceHref, assetSourceLabel } from "../../utils/assetSource";
 import { kindBadgeClass } from "../../utils/styles";
+import type { SkillInvocationCountEntry } from "../../types/skillInvocations";
+import { AssetInvocationMetric } from "./AssetInvocationMetric";
 import { AssetMountPanel } from "./AssetMountPanel";
 import { InlineMeta } from "./InlineMeta";
 import { MountStatePill } from "./MountStatePill";
@@ -29,6 +31,13 @@ export function AssetRow({
   profiles,
   appShortcuts,
   expanded,
+  invocationStats,
+  invocationStatsError = false,
+  invocationStatsLoading = false,
+  invocationTargetSkillId,
+  invocationTracked = true,
+  showInvocationMetric = false,
+  onOpenSkillInvocations,
   onToggleExpanded,
   onToggleMount,
   onRevealPath,
@@ -41,6 +50,13 @@ export function AssetRow({
   profiles: TargetProfile[];
   appShortcuts: AppShortcut[];
   expanded: boolean;
+  invocationStats?: SkillInvocationCountEntry;
+  invocationStatsError?: boolean;
+  invocationStatsLoading?: boolean;
+  invocationTargetSkillId?: string;
+  invocationTracked?: boolean;
+  showInvocationMetric?: boolean;
+  onOpenSkillInvocations?: (skillId: string) => void;
   onToggleExpanded: () => void;
   onToggleMount: (profileId: string) => void;
   onRevealPath: (path: string) => void;
@@ -68,6 +84,8 @@ export function AssetRow({
   );
   const hasScripts = Boolean(asset.metadata?.has_scripts);
   const hasReferences = Boolean(asset.metadata?.has_references);
+  const renderInvocationMetric =
+    showInvocationMetric && asset.kind === "skill";
 
   return (
     <article
@@ -79,7 +97,14 @@ export function AssetRow({
       data-expanded={expanded}
       onClick={onToggleExpanded}
     >
-      <div className="grid min-h-[116px] grid-cols-[minmax(0,1fr)_auto] items-start gap-5 px-5 py-4 max-[980px]:grid-cols-1 max-[980px]:gap-3">
+      <div
+        className={clsx(
+          "grid min-h-[116px] items-center gap-4 px-5 py-4 max-[980px]:grid-cols-1 max-[980px]:items-start max-[980px]:gap-3",
+          renderInvocationMetric
+            ? "grid-cols-[minmax(0,1fr)_auto_auto]"
+            : "grid-cols-[minmax(0,1fr)_auto]",
+        )}
+      >
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <TruncatedText className="max-w-full font-mono text-[14px] font-semibold leading-5 text-on-surface">
@@ -150,6 +175,17 @@ export function AssetRow({
             />
           </div>
         </div>
+        {renderInvocationMetric ? (
+          <AssetInvocationMetric
+            assetId={invocationTargetSkillId ?? asset.id}
+            assetName={asset.name}
+            error={invocationStatsError}
+            loading={invocationStatsLoading}
+            onOpenSkillInvocations={onOpenSkillInvocations}
+            stats={invocationStats}
+            tracked={invocationTracked}
+          />
+        ) : null}
         <div
           className="inline-flex w-fit max-w-full shrink-0 flex-wrap items-center justify-end gap-2 rounded-2xl border border-theme-control-border/65 bg-theme-control p-1.5 shadow-[var(--theme-shadow-control-inset)] max-[980px]:justify-start"
           onClick={(event) => event.stopPropagation()}

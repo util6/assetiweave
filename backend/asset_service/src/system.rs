@@ -40,8 +40,15 @@ impl AppService {
         use std::sync::Arc;
         let kernel = Arc::clone(runtime.kernel());
         let brand_icons = crate::brand_icons::BrandIconsService::new(Arc::clone(&kernel));
-        let skills =
-            crate::skills::SkillsService::new(Arc::clone(&kernel), Arc::clone(runtime.skills()));
+        let skill_invocation_stats: Arc<dyn asset_core::contracts::SkillInvocationStatsPort> =
+            Arc::new(
+                crate::conversations::ConversationsSkillInvocationStats::new(Arc::clone(&kernel)),
+            );
+        let skills = crate::skills::SkillsService::new(
+            Arc::clone(&kernel),
+            Arc::clone(runtime.skills()),
+            skill_invocation_stats,
+        );
         let memory_ref_store: Arc<dyn asset_core::contracts::ports::MemoryReferencePort> = Arc::new(
             crate::memory::MemoryReferenceStore::new(Arc::clone(&kernel)),
         );

@@ -319,6 +319,7 @@ export const commonEn = {
   "toolbar.sort.updatedAt": "By update time",
   "toolbar.sort.name": "By name",
   "toolbar.sort.kind": "By kind",
+  "toolbar.sort.invocations": "By invocations",
   "toolbar.sort.direction.label": "Toggle sort direction",
   "toolbar.sort.direction.descTitle":
     "Current: descending. Click to switch to ascending.",
@@ -333,6 +334,7 @@ export const commonEn = {
   "toolbar.openFolder": "Open folder",
   "toolbar.settings": "Settings",
   "metric.sources": "Sources",
+  "metric.skillInvocations": "Skill Calls",
   "metric.supportedApps": "Supported Apps",
   "metric.assets": "Assets",
   "metric.profiles": "Profiles",
@@ -446,6 +448,25 @@ export const commonEn = {
     "Monitor background tasks, stage execution pipelines, and failure audits in one place.",
   "tasks.filter.all": "All",
   "tasks.filter.running": "Running",
+  "asset.invocations.unit": "calls",
+  "asset.invocations.unitSingular": "call",
+  "asset.invocations.unused": "Unused",
+  "asset.invocations.ambiguous": "Ambiguous",
+  "asset.invocations.loading": "Loading",
+  "asset.invocations.error": "Unavailable",
+  "asset.invocations.untracked": "Disabled",
+  "asset.invocations.openAriaInvoked":
+    "View {{count}} conversation invocations for {{name}}",
+  "asset.invocations.openAriaInvokedWithAmbiguous":
+    "View {{count}} conversation invocations for {{name}} (+{{ambiguous}} ambiguous)",
+  "asset.invocations.openAriaAmbiguous":
+    "View {{count}} ambiguous multi-source invocations for {{name}}",
+  "asset.invocations.openAriaUnused":
+    "View conversation invocations for {{name}} (unused)",
+  "asset.invocations.ariaLoading": "Loading invocation count for {{name}}",
+  "asset.invocations.ariaError": "Invocation count unavailable for {{name}}",
+  "asset.invocations.ariaUntracked":
+    "Invocation tracking disabled for {{name}}",
   "tasks.filter.completed": "Completed",
   "tasks.filter.failed": "Failed",
   "tasks.action.clearCompleted": "Clear Completed",

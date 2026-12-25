@@ -9,6 +9,7 @@ import type {
   SkillBackupSettings,
   SkillDoctorReport,
 } from "../../types";
+import type { SkillInvocationStatsSummary } from "../../types/skillInvocations";
 import { isTauriRuntime } from "../runtime";
 import { getStoredFallbackProfiles } from "./shared";
 
@@ -38,6 +39,23 @@ export async function listAssets(kind?: AssetKind): Promise<Asset[]> {
     return kind
       ? fallbackAssets.filter((asset) => asset.kind === kind)
       : fallbackAssets;
+  }
+}
+
+export async function getSkillInvocationStats(): Promise<SkillInvocationStatsSummary> {
+  try {
+    return await invoke<SkillInvocationStatsSummary>(
+      "get_skill_invocation_stats",
+    );
+  } catch (error) {
+    if (isTauriRuntime()) {
+      throw error;
+    }
+    return {
+      by_skill_id: {},
+      total_turn_invocations: 0,
+      total_invoked_skills: 0,
+    };
   }
 }
 

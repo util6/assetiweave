@@ -48,6 +48,24 @@ fn system_skill_is_canonical_when_the_same_content_is_seen_elsewhere() {
 
     assert_eq!(catalog.len(), 1);
     assert_eq!(catalog[0].asset.source_id, "assetiweave-system-skills");
+    assert_eq!(catalog[0].hidden_asset_ids, vec!["external-skill"]);
+}
+
+#[test]
+fn non_backup_duplicate_content_hash_keeps_hidden_asset_ids_without_fake_backup_status() {
+    let source_a = test_source("repo-a", SourceOrigin::GitRepo);
+    let source_b = test_source("repo-b", SourceOrigin::GitRepo);
+    let assets = vec![
+        test_skill_asset("skill-a", &source_a.id),
+        test_skill_asset("skill-b", &source_b.id),
+    ];
+
+    let catalog = build_catalog_assets(assets, &[source_a, source_b]);
+
+    assert_eq!(catalog.len(), 1);
+    assert!(catalog[0].backup_status.is_none());
+    assert_eq!(catalog[0].asset.id, "skill-a");
+    assert_eq!(catalog[0].hidden_asset_ids, vec!["skill-b"]);
 }
 
 #[test]

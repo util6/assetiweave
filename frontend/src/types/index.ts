@@ -55,6 +55,7 @@ export interface Asset {
   updated_at: string;
   repository?: GitRepositoryInfo | null;
   backup_status?: SkillBackupAssetStatus | null;
+  hidden_asset_ids?: string[];
 }
 
 export interface GitRepositoryInfo {

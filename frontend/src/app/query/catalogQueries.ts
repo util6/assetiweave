@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import {
   getNavigationModel,
   getOverview,
+  getSkillInvocationStats,
   listAppShortcutSettings,
   listAssetMountStatuses,
   listAssets,
@@ -13,6 +14,7 @@ import {
 } from "../../services/catalog";
 import type { AssetKind } from "../../types";
 import { LOCAL_GC_TIME_MS, LOCAL_READ_STALE_TIME_MS } from "./cachePolicy";
+import { conversationKeys } from "./conversationQueries";
 
 export const catalogKeys = {
   root: () => ["catalog"] as const,
@@ -134,6 +136,17 @@ export function skillAssetsQueryOptions() {
   return queryOptions({
     queryKey: catalogKeys.skillAssets(),
     queryFn: () => listSourceAssets("skill"),
+    networkMode: "always",
+    retry: false,
+    gcTime: LOCAL_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
+  });
+}
+
+export function skillInvocationStatsQueryOptions() {
+  return queryOptions({
+    queryKey: conversationKeys.skillInvocationStats(),
+    queryFn: () => getSkillInvocationStats(),
     networkMode: "always",
     retry: false,
     gcTime: LOCAL_GC_TIME_MS,

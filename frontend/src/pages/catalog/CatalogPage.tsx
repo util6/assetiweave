@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { catalogKeys } from "../../app/query/catalogQueries";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  catalogKeys,
+  skillInvocationStatsQueryOptions,
+} from "../../app/query/catalogQueries";
+import { useOptionalWorkspaceContext } from "../../router/WorkspaceContext";
 import { RenderSafeScrollSurface } from "../../components/common/rendering/RenderSafeScrollSurface";
 import {
   ArrowDownWideNarrow,
@@ -61,7 +65,11 @@ export function CatalogPage({
 }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
+  const workspace = useOptionalWorkspaceContext();
   const { startBackup, task: backupTask } = useSkillBackup();
+  const invocationStatsQuery = useQuery(skillInvocationStatsQueryOptions());
+  const invocationStats = invocationStatsQuery.data;
+  const invocationStatsBySkillId = invocationStats?.by_skill_id;
   const [assetViewMode, setAssetViewMode] = useState<AssetViewMode>("list");
   const [kindFilters, setKindFilters] = useState<AssetKind[]>([]);
   const [sourceFilters, setSourceFilters] = useState<string[]>([]);
@@ -75,6 +83,7 @@ export function CatalogPage({
   const visibleAssets = useMemo(
     () =>
       filterAssets(catalog.assets, {
+        invocationStatsBySkillId,
         kindFilters,
         query: catalog.query,
         sortBy,
@@ -84,6 +93,7 @@ export function CatalogPage({
     [
       catalog.assets,
       catalog.query,
+      invocationStatsBySkillId,
       kindFilters,
       sortBy,
       sortDirection,
@@ -290,6 +300,14 @@ export function CatalogPage({
             <PageMetrics
               metrics={[
                 {
+                  label: t("metric.skillInvocations"),
+                  value:
+                    invocationStatsQuery.isLoading ||
+                    invocationStatsQuery.isError
+                      ? "—"
+                      : (invocationStats?.total_turn_invocations ?? 0),
+                },
+                {
                   label: t("metric.sources"),
                   value:
                     catalog.sources.length > 0
@@ -369,8 +387,14 @@ export function CatalogPage({
               <ToolbarSingleSelectDropdown
                 ariaLabel={t("toolbar.sort.label")}
                 icon={<ArrowDownWideNarrow size={15} />}
-                onChange={setSortBy}
+                onChange={(nextSort) => {
+                  setSortBy(nextSort);
+                  if (nextSort === "invocations" && sortBy !== "invocations") {
+                    setSortDirection("desc");
+                  }
+                }}
                 options={[
+                  { label: t("toolbar.sort.invocations"), value: "invocations" },
                   { label: t("toolbar.sort.createdAt"), value: "created" },
                   { label: t("toolbar.sort.updatedAt"), value: "updated" },
                   { label: t("toolbar.sort.name"), value: "name" },
@@ -437,12 +461,17 @@ export function CatalogPage({
             assetMountStatuses={catalog.assetMountStatuses}
             assets={visibleAssets}
             expandedIds={catalog.expandedIds}
+            invocationStatsBySkillId={invocationStatsBySkillId}
+            invocationStatsError={invocationStatsQuery.isError}
+            invocationStatsLoading={invocationStatsQuery.isLoading}
             onDeleteAsset={setDeletingAsset}
             onEditAsset={setEditingAsset}
+            onOpenSkillInvocations={workspace?.openSkillInvocations}
             onRevealPath={(path) => void catalog.revealPath(path)}
             onToggleAsset={catalog.toggleAsset}
             onToggleMount={catalog.toggleMountProfile}
             profiles={catalog.profiles}
+            showInvocationMetric
             sources={catalog.sources}
             viewMode={assetViewMode}
           />

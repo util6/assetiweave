@@ -9,7 +9,10 @@ pub(crate) mod skills;
 #[macro_use]
 pub(crate) mod sources;
 
-pub(crate) use assets::{delete_asset, list_assets, list_source_assets, update_asset_description};
+pub(crate) use assets::{
+    delete_asset, get_skill_invocation_stats, list_assets, list_source_assets,
+    update_asset_description,
+};
 pub(crate) use skills::{
     acquire_skill, backup_skill, backup_skills, cancel_skill_acquire_task,
     check_skill_remote_sources, get_skill_acquire_task, get_skill_backup_settings,

@@ -21,6 +21,7 @@ export interface WorkspaceContextValue {
     subNavId?: string;
   }) => void;
   focusSkillInCatalog?: (skillId: string) => void;
+  openSkillInvocations?: (skillId: string) => void;
 }
 
 export const WorkspaceContext = createContext<WorkspaceContextValue | null>(

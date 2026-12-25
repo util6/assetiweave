@@ -1,6 +1,9 @@
 use crate::mounting::TargetProfileDescriptor;
 use crate::runtime::SkillsRuntime;
 use crate::target_catalog::TargetCatalog;
+use asset_core::contracts::skill_invocation_ports::{
+    SkillInvocationStatsPort, SkillInvocationStatsSummary,
+};
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::runtime::KernelRuntime;
 use std::sync::Arc;
@@ -9,11 +12,27 @@ use std::sync::Arc;
 pub struct SkillsService {
     pub(crate) kernel: Arc<KernelRuntime>,
     pub(crate) skills: Arc<SkillsRuntime>,
+    pub(crate) skill_invocation_stats: Arc<dyn SkillInvocationStatsPort>,
 }
 
 impl SkillsService {
-    pub fn new(kernel: Arc<KernelRuntime>, skills: Arc<SkillsRuntime>) -> Self {
-        Self { kernel, skills }
+    pub fn new(
+        kernel: Arc<KernelRuntime>,
+        skills: Arc<SkillsRuntime>,
+        skill_invocation_stats: Arc<dyn SkillInvocationStatsPort>,
+    ) -> Self {
+        Self {
+            kernel,
+            skills,
+            skill_invocation_stats,
+        }
+    }
+
+    pub async fn get_skill_invocation_stats(&self) -> AppResult<SkillInvocationStatsSummary> {
+        let snapshot = self.load_tracked_skill_catalog_snapshot().await?;
+        self.skill_invocation_stats
+            .summarize_skill_invocations(&snapshot)
+            .await
     }
 
     pub fn list_target_profile_descriptors(&self) -> AppResult<Vec<TargetProfileDescriptor>> {
