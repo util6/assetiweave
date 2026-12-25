@@ -23,6 +23,11 @@ import type {
   ConversationTurnDetail,
   AppErrorView,
 } from "../types";
+import type {
+  ConversationSkillInvocationOverview,
+  ConversationSkillInvocationSessionHit,
+  SkillInvocationOverviewFilter,
+} from "../types/skillInvocations";
 import { conversationTurnTitle } from "../utils/conversationProjection";
 
 export type {
@@ -36,6 +41,8 @@ export interface ConversationSessionListParams {
   query?: string | null;
   /** 多选模型标签筛选，标签之间为 OR 语义。 */
   model_tag_ids?: string[] | null;
+  /** 多选受管 Skill ID 筛选（OR 语义，与模型标签之间为 AND 语义）。 */
+  skill_ids?: string[] | null;
   limit?: number;
   offset?: number;
 }
@@ -1413,6 +1420,58 @@ export async function replayConversationSessionProjection(
     }
 
     return fallbackSessionDetail;
+  }
+}
+
+export interface ConversationSkillInvocationOverviewParams {
+  query?: string | null;
+  filter?: SkillInvocationOverviewFilter;
+}
+
+export interface ConversationSkillInvocationSessionsParams {
+  skill_id?: string | null;
+  raw_path_key?: string | null;
+  include_ambiguous?: boolean;
+  query?: string | null;
+  limit?: number;
+  offset?: number;
+}
+
+export async function listConversationSkillInvocationOverview(
+  params: ConversationSkillInvocationOverviewParams = {},
+): Promise<ConversationSkillInvocationOverview> {
+  try {
+    return await invoke<ConversationSkillInvocationOverview>(
+      "list_conversation_skill_invocation_overview",
+      { params },
+    );
+  } catch (error) {
+    if (isTauriRuntime()) {
+      throw error;
+    }
+    return {
+      skills: [],
+      needs_remapping: [],
+      total_turn_invocations: 0,
+      total_invoked_skills: 0,
+      total_needs_remapping: 0,
+    };
+  }
+}
+
+export async function listConversationSkillInvocationSessions(
+  params: ConversationSkillInvocationSessionsParams,
+): Promise<ConversationSkillInvocationSessionHit[]> {
+  try {
+    return await invoke<ConversationSkillInvocationSessionHit[]>(
+      "list_conversation_skill_invocation_sessions",
+      { params },
+    );
+  } catch (error) {
+    if (isTauriRuntime()) {
+      throw error;
+    }
+    return [];
   }
 }
 

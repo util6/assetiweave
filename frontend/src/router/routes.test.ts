@@ -105,7 +105,11 @@ describe("app route resolution", () => {
     expect(normalized.activeSubNavId).toBe("sessions");
     expect(
       normalized.subNavItems.conversations.map((item) => item.routeKey),
-    ).toEqual(["conversations.sessions", "conversations.web-records"]);
+    ).toEqual([
+      "conversations.sessions",
+      "conversations.web-records",
+      "conversations.skill-invocations",
+    ]);
   });
 
   it("retires rules, profiles, and unimplemented prompt sub-tabs while keeping mcp intact", () => {

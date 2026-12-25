@@ -432,6 +432,7 @@ impl CliService {
             parent_session_id: args.parent.clone(),
             order_asc: false,
             model_tag_ids: None,
+            skill_ids: None,
         };
 
         if !args.unprocessed {

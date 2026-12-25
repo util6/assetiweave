@@ -101,6 +101,44 @@ async fn existing_navigation_gains_memory_without_overwriting_custom_labels() {
 }
 
 #[tokio::test]
+async fn existing_navigation_gains_skill_invocations_sub_nav() {
+    let db_path = std::env::temp_dir().join(format!(
+        "assetiweave-navigation-skill-invocations-{}.sqlite",
+        Uuid::new_v4()
+    ));
+    let database = asset_core::db::Database::open_async(&db_path)
+        .await
+        .expect("open database");
+    let defaults = crate::workbench::default_navigation_model();
+    let mut legacy = defaults.clone();
+    legacy
+        .sub_nav_items
+        .get_mut("conversations")
+        .expect("conversations sub nav")
+        .retain(|item| item.id != "skill-invocations");
+
+    save_navigation_model_sqlx(database.pool(), &legacy)
+        .await
+        .expect("save legacy navigation");
+    ensure_navigation_model_items_sqlx(database.pool(), &defaults)
+        .await
+        .expect("ensure navigation model items");
+    let loaded = load_navigation_model_sqlx(database.pool())
+        .await
+        .expect("load upgraded navigation");
+
+    assert!(loaded.sub_nav_items["conversations"]
+        .iter()
+        .any(|item| item.id == "skill-invocations"
+            && item.route_key == "conversations.skill-invocations"));
+
+    drop(database);
+    let _ = std::fs::remove_file(&db_path);
+    let _ = std::fs::remove_file(db_path.with_extension("sqlite-wal"));
+    let _ = std::fs::remove_file(db_path.with_extension("sqlite-shm"));
+}
+
+#[tokio::test]
 async fn existing_memory_navigation_is_replaced_by_the_two_public_workspaces() {
     let db_path = std::env::temp_dir().join(format!(
         "assetiweave-navigation-memory-cutover-{}.sqlite",

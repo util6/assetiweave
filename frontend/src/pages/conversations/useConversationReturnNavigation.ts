@@ -6,6 +6,7 @@ import type {
   ConversationReturnOrigin,
   ConversationSessionView,
   MemoryOriginSubNavId,
+  SelectedSkillInvocationTarget,
 } from "../../store/ui/conversationUiStore";
 import {
   backLabelKeyForOrigin,
@@ -22,6 +23,7 @@ export interface UseConversationReturnNavigationOptions {
     options?: { popOrigin?: boolean },
   ) => void;
   onReturnToMemory?: (subNavId: MemoryOriginSubNavId) => void;
+  onReturnToSkillInvocations?: (target: SelectedSkillInvocationTarget) => void;
   popReturnOrigin: () => ConversationReturnOrigin | null;
   returnStack: ConversationReturnOrigin[];
   sessionView: ConversationSessionView;
@@ -44,6 +46,7 @@ export function useConversationReturnNavigation({
   effectiveContentSearchDialogOpen,
   handleReturnToParentSession,
   onReturnToMemory,
+  onReturnToSkillInvocations,
   popReturnOrigin,
   returnStack,
   sessionView,
@@ -71,6 +74,11 @@ export function useConversationReturnNavigation({
     if (origin?.kind === "memory") {
       // 未传入 onReturnToMemory（孤立单测）时安全降级为仅关闭会话。
       onReturnToMemory?.(origin.subNavId);
+    } else if (origin?.kind === "skill-invocations") {
+      onReturnToSkillInvocations?.({
+        skillId: origin.skillId ?? null,
+        rawPathKey: origin.rawPathKey ?? null,
+      });
     } else if (origin?.kind === "search-dialog") {
       setReopenSearchHitKey(origin.activeHitKey ?? null);
       setEffectiveContentSearchDialogOpen(true);
@@ -79,6 +87,7 @@ export function useConversationReturnNavigation({
     closeSession,
     handleReturnToParentSession,
     onReturnToMemory,
+    onReturnToSkillInvocations,
     popReturnOrigin,
     setEffectiveContentSearchDialogOpen,
     setPendingParentFocus,

@@ -112,6 +112,13 @@ export const navigationModel: NavigationModel = {
         enabled: true,
       },
       {
+        id: "skill-invocations",
+        label: "Skill Invocations",
+        labels: { zh: "Skill 调用", en: "Skill Invocations" },
+        routeKey: "conversations.skill-invocations",
+        enabled: true,
+      },
+      {
         id: "web-records",
         label: "Web Records",
         routeKey: "conversations.web-records",

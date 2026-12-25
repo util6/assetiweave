@@ -181,6 +181,7 @@ export const commonEn = {
   "nav.sub.mcp.configs": "Config Projection",
   "nav.sub.prompts.overview": "Prompt Overview",
   "nav.sub.conversations.sessions": "Sessions",
+  "nav.sub.conversations.skillInvocations": "Skill Invocations",
   "nav.sub.conversations.webRecords": "Web Records",
   "nav.sub.conversations.usage": "Token Usage",
   "nav.sub.memory.recent": "Recent",

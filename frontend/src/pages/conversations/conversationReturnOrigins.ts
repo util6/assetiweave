@@ -21,6 +21,8 @@ export function backLabelKeyForOrigin(
       return origin.subNavId === "recall"
         ? "conversation.session.backToMemoryRecall"
         : "conversation.session.backToMemoryRecent";
+    case "skill-invocations":
+      return "conversation.session.backToSkillInvocations";
     case "search-dialog":
       return "conversation.session.backToSearch";
     case "parent-session":

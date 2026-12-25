@@ -3,6 +3,7 @@ import type { HeaderTabItem, NavigationModel, SubNavItem } from "./types";
 export type AppRouteId =
   | "catalog"
   | "conversations"
+  | "conversations-skill-invocations"
   | "conversations-usage"
   | "prompts-overview"
   | "web-records"
@@ -51,7 +52,7 @@ const canonicalM2nHeaderTabs: HeaderTabItem[] = [
   },
 ];
 
-const canonicalM2nSubNavItems: Record<string, SubNavItem[]> = {
+const canonicalSubNavItems: Record<string, SubNavItem[]> = {
   "ai-providers": [
     {
       id: "acp",
@@ -95,6 +96,15 @@ const canonicalM2nSubNavItems: Record<string, SubNavItem[]> = {
       label: "团队协作",
       labels: { zh: "团队协作", en: "Team Chat" },
       routeKey: "ai-capabilities.team",
+      enabled: true,
+    },
+  ],
+  conversations: [
+    {
+      id: "skill-invocations",
+      label: "Skill Invocations",
+      labels: { zh: "Skill 调用", en: "Skill Invocations" },
+      routeKey: "conversations.skill-invocations",
       enabled: true,
     },
   ],
@@ -178,7 +188,7 @@ export function normalizeNavigationModelRoutes(
     subNavItems[parentId] = activeItems;
   }
 
-  for (const [parentId, defaults] of Object.entries(canonicalM2nSubNavItems)) {
+  for (const [parentId, defaults] of Object.entries(canonicalSubNavItems)) {
     const existing = subNavItems[parentId] ? [...subNavItems[parentId]] : [];
     for (const defaultItem of defaults) {
       if (!existing.some((item) => item.id === defaultItem.id)) {

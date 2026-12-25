@@ -299,6 +299,129 @@ pub(crate) async fn load_session_adapter_and_visibility_sqlx(
     Ok(Some((adapter_id, user_visible != 0)))
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct VisibleHumanSkillInvocationFactRow {
+    pub session_id_bytes: SessionIdBytes,
+    pub id_hash_tail: crate::model::id::SessionIdTail,
+    pub adapter_id: String,
+    pub session_title: String,
+    pub project_path: Option<String>,
+    pub session_updated_at: String,
+    pub turn_index: i64,
+    pub turn_started_at: String,
+    pub skill_slug: String,
+    pub raw_skill_path: Option<String>,
+}
+
+/// Loads raw invocation facts across visible non-missing main sessions and eligible human turns.
+pub(crate) async fn list_visible_human_skill_invocation_facts_sqlx(
+    pool: &SqlitePool,
+    slug_filter: Option<&[String]>,
+) -> StoreResult<Vec<VisibleHumanSkillInvocationFactRow>> {
+    let mut qb = sqlx::QueryBuilder::<Sqlite>::new(
+        "SELECT csi.session_id, s.id_hash_tail, s.adapter_id, s.title, s.project_path, \
+                COALESCE(s.updated_at, s.imported_at) AS session_updated_at, \
+                csi.turn_index, COALESCE(t.started_at, t.imported_at) AS turn_started_at, \
+                csi.skill_slug, csi.raw_skill_path \
+         FROM conversation_skill_invocations csi \
+         INNER JOIN conversation_sessions s ON s.session_id = csi.session_id \
+         INNER JOIN conversation_turns t \
+           ON t.session_id = csi.session_id AND t.turn_index = csi.turn_index \
+         WHERE s.user_visible = 1 \
+           AND s.missing = 0 \
+           AND COALESCE(t.prompt_kind, '') <> 'system' \
+           AND (t.turn_kind IS NULL OR t.turn_kind NOT IN ('subagent', 'agent')) ",
+    );
+    if let Some(slugs) = slug_filter {
+        if slugs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let json = serde_json::to_string(slugs).unwrap_or_else(|_| "[]".to_string());
+        qb.push("AND csi.skill_slug IN (SELECT value FROM json_each(")
+            .push_bind(json)
+            .push(")) ");
+    }
+    qb.push(
+        "ORDER BY COALESCE(s.updated_at, s.imported_at) DESC, csi.turn_index ASC, csi.occurrence_index ASC",
+    );
+
+    let rows = qb
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(StoreError::external)?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+        let tail_vec: Vec<u8> = row.try_get("id_hash_tail").map_err(StoreError::external)?;
+        let Ok(session_id_bytes) = SessionIdBytes::try_from(sid_vec.as_slice()) else {
+            continue;
+        };
+        let Ok(id_hash_tail) = crate::model::id::SessionIdTail::try_from(tail_vec.as_slice())
+        else {
+            continue;
+        };
+        out.push(VisibleHumanSkillInvocationFactRow {
+            session_id_bytes,
+            id_hash_tail,
+            adapter_id: row.try_get("adapter_id").map_err(StoreError::external)?,
+            session_title: row.try_get("title").map_err(StoreError::external)?,
+            project_path: row.try_get("project_path").map_err(StoreError::external)?,
+            session_updated_at: row
+                .try_get("session_updated_at")
+                .map_err(StoreError::external)?,
+            turn_index: row.try_get("turn_index").map_err(StoreError::external)?,
+            turn_started_at: row
+                .try_get("turn_started_at")
+                .map_err(StoreError::external)?,
+            skill_slug: row.try_get("skill_slug").map_err(StoreError::external)?,
+            raw_skill_path: row
+                .try_get("raw_skill_path")
+                .map_err(StoreError::external)?,
+        });
+    }
+    Ok(out)
+}
+
+/// Decodes prompt previews strictly for the requested paginated `(session_id, turn_index)` keys.
+pub(crate) async fn load_turn_prompt_previews_sqlx(
+    pool: &SqlitePool,
+    keys: &[(SessionIdBytes, i64)],
+) -> StoreResult<std::collections::HashMap<(SessionIdBytes, i64), String>> {
+    let mut previews = std::collections::HashMap::new();
+    if keys.is_empty() {
+        return Ok(previews);
+    }
+    for chunk in keys.chunks(200) {
+        let mut qb = sqlx::QueryBuilder::<Sqlite>::new(
+            "SELECT session_id, turn_index, codec, qa_blob FROM conversation_turn_qa WHERE ",
+        );
+        let mut sep = qb.separated(" OR ");
+        for (sid, turn_index) in chunk {
+            sep.push("(session_id = ")
+                .push_bind_unseparated(sid.as_slice())
+                .push_unseparated(" AND turn_index = ")
+                .push_bind_unseparated(*turn_index)
+                .push_unseparated(")");
+        }
+        let rows = qb
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(StoreError::external)?;
+        for row in rows {
+            let sid_vec: Vec<u8> = row.try_get("session_id").map_err(StoreError::external)?;
+            let Ok(sid) = SessionIdBytes::try_from(sid_vec.as_slice()) else {
+                continue;
+            };
+            let turn_index: i64 = row.try_get("turn_index").map_err(StoreError::external)?;
+            let qa = crate::storage::three_tier::decode_turn_qa_row(&row)?;
+            previews.insert((sid, turn_index), qa.p);
+        }
+    }
+    Ok(previews)
+}
+
 #[cfg(test)]
 #[path = "skill_invocations_tests.rs"]
 mod tests;

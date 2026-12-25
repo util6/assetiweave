@@ -251,7 +251,9 @@ vi.mock("../pages/conversations/ConversationsPage", async () => {
           <output data-testid="conversation-path">{pathname}</output>
           <output data-testid="conversation-origin">
             {navigationTarget?.returnOrigin
-              ? `${navigationTarget.returnOrigin.kind}:${navigationTarget.returnOrigin.subNavId}`
+              ? navigationTarget.returnOrigin.kind === "memory"
+                ? `${navigationTarget.returnOrigin.kind}:${navigationTarget.returnOrigin.subNavId}`
+                : navigationTarget.returnOrigin.kind
               : "none"}
           </output>
           {navigationTarget ? (

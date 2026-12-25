@@ -192,5 +192,24 @@ describe("conversation detail Skill pill resolution cache", () => {
         STATE_DOMAIN_PREFIXES.skills(),
       ),
     ).toBe(false);
+    const skillOverviewKey = conversationKeys.skillInvocationOverview("", "all");
+    expect(
+      queryKeyMatchesStateDomain(
+        skillOverviewKey,
+        STATE_DOMAIN_PREFIXES.conversations(),
+      ),
+    ).toBe(true);
+    expect(
+      queryKeyMatchesStateDomain(
+        skillOverviewKey,
+        STATE_DOMAIN_PREFIXES.skills(),
+      ),
+    ).toBe(true);
+    expect(
+      queryKeyMatchesStateDomain(
+        conversationKeys.skillInvocationSessions("sk-1", null, "", true),
+        STATE_DOMAIN_PREFIXES.skills(),
+      ),
+    ).toBe(true);
   });
 });

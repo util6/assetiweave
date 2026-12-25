@@ -353,6 +353,38 @@ pub struct ConversationSessionListParams {
     /// 多选模型标签过滤（OR 语义）；为空或缺省表示不过滤。
     #[serde(default, alias = "modelTagIds")]
     pub model_tag_ids: Option<Vec<String>>,
+    /// 多选受管 Skill ID 过滤（OR 语义，与模型标签之间为 AND 语义）；为空或缺省表示不过滤。
+    #[serde(default, alias = "skillIds")]
+    pub skill_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct ConversationSkillInvocationOverviewParams {
+    #[serde(default)]
+    pub query: Option<String>,
+    /// `all` | `invoked` | `unused` | `needs_remapping`
+    #[serde(default)]
+    pub filter: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct ConversationSkillInvocationSessionsParams {
+    #[serde(default, alias = "skillId")]
+    pub skill_id: Option<String>,
+    #[serde(default, alias = "rawPathKey")]
+    pub raw_path_key: Option<String>,
+    #[serde(default = "default_true", alias = "includeAmbiguous")]
+    pub include_ambiguous: bool,
+    #[serde(default)]
+    pub query: Option<String>,
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub offset: Option<usize>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

@@ -24,11 +24,21 @@ export type ConversationReturnOrigin =
     }
   | { kind: "memory"; subNavId: MemoryOriginSubNavId }
   | {
+      kind: "skill-invocations";
+      skillId?: string | null;
+      rawPathKey?: string | null;
+    }
+  | {
       kind: "parent-session";
       parentSessionId: string;
       parentTurnIndex?: number | null;
       agentRole?: string;
     };
+
+export interface SelectedSkillInvocationTarget {
+  skillId?: string | null;
+  rawPathKey?: string | null;
+}
 
 /**
  * 按 recordKind 分槽保存的会话页持久 UI 状态。
@@ -53,6 +63,10 @@ export interface ConversationRecordUiSlice {
 
 export interface ConversationUiState {
   slices: Record<ConversationRecordKind, ConversationRecordUiSlice>;
+  selectedSkillInvocationTarget: SelectedSkillInvocationTarget | null;
+  setSelectedSkillInvocationTarget: (
+    target: SelectedSkillInvocationTarget | null,
+  ) => void;
   updateSlice: (
     recordKind: ConversationRecordKind,
     updater: (slice: ConversationRecordUiSlice) => ConversationRecordUiSlice,
@@ -108,6 +122,9 @@ export const useConversationUiStore: UseBoundStore<
   StoreApi<ConversationUiState>
 > = create<ConversationUiState>()((set, get) => ({
   slices: createInitialSlices(),
+  selectedSkillInvocationTarget: null,
+  setSelectedSkillInvocationTarget: (target) =>
+    set({ selectedSkillInvocationTarget: target }),
   updateSlice: (recordKind, updater) =>
     set((state) => ({
       slices: {
@@ -170,14 +187,14 @@ export const useConversationUiStore: UseBoundStore<
   },
   clearCrossPageReturnOrigins: () =>
     set((state) => {
-      const isMemory = (origin: ConversationReturnOrigin) =>
-        origin.kind === "memory";
+      const isCrossPage = (origin: ConversationReturnOrigin) =>
+        origin.kind === "memory" || origin.kind === "skill-invocations";
       const nextSlices = { ...state.slices };
       let changed = false;
       for (const recordKind of ["session", "web"] as const) {
         const current = nextSlices[recordKind];
         const filtered = current.returnStack.filter(
-          (origin) => !isMemory(origin),
+          (origin) => !isCrossPage(origin),
         );
         if (filtered.length !== current.returnStack.length) {
           nextSlices[recordKind] = { ...current, returnStack: filtered };
@@ -186,5 +203,6 @@ export const useConversationUiStore: UseBoundStore<
       }
       return changed ? { slices: nextSlices } : state;
     }),
-  reset: () => set({ slices: createInitialSlices() }),
+  reset: () =>
+    set({ slices: createInitialSlices(), selectedSkillInvocationTarget: null }),
 }));

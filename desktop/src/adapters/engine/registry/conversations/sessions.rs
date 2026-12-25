@@ -86,6 +86,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("query", "Search query"),
             param!("limit", "Maximum number of sessions"),
             param!("offset", "Pagination offset"),
+            param!("skill_ids", "Optional tracked Skill ID filter", ["skillIds"]),
         ],
         Some("aiwc conversation session list")
     ),

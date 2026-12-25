@@ -61,6 +61,18 @@ impl ConversationsService {
         else {
             return Ok(Vec::new());
         };
+        let skill_plan = crate::records::skill_invocations_query::prepare_session_list_skill_plan(
+            pool,
+            self.tracked_skills.as_ref(),
+            params.skill_ids.as_deref(),
+        )
+        .await?;
+        if skill_plan
+            .as_ref()
+            .is_some_and(|plan| plan.skill_slugs.is_empty() || plan.session_ids.is_empty())
+        {
+            return Ok(Vec::new());
+        }
         let parent_session_id = match params
             .parent_session_id
             .as_deref()
@@ -72,7 +84,7 @@ impl ConversationsService {
             }
             None => None,
         };
-        if direct_id_query && parent_session_id.is_none() {
+        if direct_id_query && skill_plan.is_none() && parent_session_id.is_none() {
             let mut items = crate::storage::list_conversation_sessions_by_id_fragment_sqlx(
                 pool,
                 crate::model::ConversationRecordKind::Session,
@@ -118,6 +130,8 @@ impl ConversationsService {
                 parent_session_id: parent_session_id.as_deref(),
                 body_match_session_ids: body_match_session_ids.as_deref(),
                 matching_raw_models_norm: matching_raw_models.as_deref(),
+                skill_slugs: skill_plan.as_ref().map(|p| p.skill_slugs.as_slice()),
+                skill_match_session_ids: skill_plan.as_ref().map(|p| p.session_ids.as_slice()),
                 limit,
                 offset,
                 order_asc: params.order_asc,

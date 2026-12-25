@@ -170,6 +170,7 @@ export function useConversationsController({
   );
 
   const [selectedModelTagIds, setSelectedModelTagIds] = useState<string[]>([]);
+  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
   const [selectedTurnIds, setSelectedTurnIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -513,6 +514,26 @@ export function useConversationsController({
     setSelectedModelTagIds([]);
   }, []);
 
+  const toggleSkillFilter = useCallback((skillId: string) => {
+    setSelectedSkillIds((current) =>
+      current.includes(skillId)
+        ? current.filter((candidate) => candidate !== skillId)
+        : [...current, skillId],
+    );
+  }, []);
+
+  const clearSkillFilters = useCallback(() => {
+    setSelectedSkillIds([]);
+  }, []);
+
+  const pruneSkillFilters = useCallback((validIds: readonly string[]) => {
+    const validIdSet = new Set(validIds);
+    setSelectedSkillIds((current) => {
+      const next = current.filter((skillId) => validIdSet.has(skillId));
+      return next.length === current.length ? current : next;
+    });
+  }, []);
+
   /** 设置页删改标签后，用现有合法 ID 对账，避免幽灵筛选锁死列表。 */
   const pruneModelTagFilters = useCallback((validIds: readonly string[]) => {
     const validIdSet = new Set(validIds);
@@ -531,6 +552,7 @@ export function useConversationsController({
     if (previousRecordKindRef.current === recordKind) return;
     previousRecordKindRef.current = recordKind;
     setSelectedModelTagIds([]);
+    setSelectedSkillIds([]);
     setSelectedTurnIds(new Set());
     setContentQuery("");
     setContentSearchAdapterId(null);
@@ -554,6 +576,7 @@ export function useConversationsController({
     activeSearchTarget,
     appSettings,
     clearModelTagFilters,
+    clearSkillFilters,
     clearSessionDetail,
     closeSession,
     contentQuery,
@@ -578,6 +601,7 @@ export function useConversationsController({
     openSession,
     outputRoot,
     pruneModelTagFilters,
+    pruneSkillFilters,
     popReturnOrigin,
     query,
     returnStack,
@@ -587,6 +611,7 @@ export function useConversationsController({
     selectTurn,
     selectedAppId,
     selectedModelTagIds,
+    selectedSkillIds,
     selectedProjectKey,
     selectedTurnId,
     selectedTurnIds,
@@ -617,6 +642,7 @@ export function useConversationsController({
     toggleContentSearchCardKind,
     toggleContentSearchSemanticRole,
     toggleModelTagFilter,
+    toggleSkillFilter,
     toggleTurnSelection,
     reconcileAppSelection,
     reconcileProjectSelection,

@@ -46,3 +46,62 @@ export interface ResolvedSkillInvocation {
   git_remote_url?: string | null;
   candidates?: ResolvedSkillCandidate[];
 }
+
+export type SkillInvocationOverviewFilter =
+  | "all"
+  | "invoked"
+  | "unused"
+  | "needs_remapping";
+
+export interface ConversationSkillInvocationSummary {
+  skill_id: string;
+  skill_name: string;
+  slug: string;
+  source_id: string;
+  source_name: string;
+  origin_type: string;
+  display_path: string;
+  git_remote_url?: string | null;
+  turn_count: number;
+  session_count: number;
+  ambiguous_turn_count: number;
+  last_invoked_at?: string | null;
+}
+
+export interface ConversationSkillNeedsRemappingItem {
+  raw_path_key: string;
+  raw_skill_path: string;
+  skill_slug: string;
+  turn_count: number;
+  session_count: number;
+  last_invoked_at?: string | null;
+}
+
+export interface ConversationSkillInvocationOverview {
+  skills: ConversationSkillInvocationSummary[];
+  needs_remapping: ConversationSkillNeedsRemappingItem[];
+  total_turn_invocations: number;
+  total_invoked_skills: number;
+  total_needs_remapping: number;
+}
+
+export interface ConversationSkillInvocationTurnHit {
+  turn_id: string;
+  turn_index: number;
+  prompt_preview: string;
+  mention_count: number;
+  attribution_status: SkillInvocationResolutionStatus;
+  started_at: string;
+  raw_skill_path?: string | null;
+}
+
+export interface ConversationSkillInvocationSessionHit {
+  session_id: string;
+  short_id: string;
+  title: string;
+  adapter_id: string;
+  project_path?: string | null;
+  updated_at: string;
+  turn_count: number;
+  matched_turns: ConversationSkillInvocationTurnHit[];
+}
