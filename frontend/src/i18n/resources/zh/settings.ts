@@ -127,11 +127,11 @@ export const settingsZh = {
   "settings.promptOptimization.systemPrompt": "系统提示词",
   "settings.promptOptimization.systemPromptPlaceholder":
     "可使用 {content} 占位符。",
-  "settings.agents.runtimeWorkspaceTitle": "ACP 运行时与市场",
+  "settings.agents.runtimeWorkspaceTitle": "AI 接入与能力路由",
   "settings.agents.runtimeWorkspaceDescription":
-    "ACP Provider 实例管理、连接检测、模型列表刷新以及独立 ACP 市场已迁移至一级「运行时管理」工作区。",
-  "settings.agents.openRuntimeWorkspace": "打开运行时管理",
-  "settings.agents.openRuntimeMarket": "浏览 ACP 市场",
+    "ACP 引擎与市场、Direct HTTP API 端点以及 Agent 账号凭证已统一收敛至一级「AI 接入」；AI 业务槽位路由与对话消费面位于一级「AI 能力」。",
+  "settings.agents.openRuntimeWorkspace": "打开 AI 接入 · ACP",
+  "settings.agents.openRuntimeMarket": "浏览全部 ACP 市场",
   "settings.agents.registrySourceTitle": "ACP 市场注册表源地址",
   "settings.agents.registrySourceDescription":
     "ACP 市场默认从官方 CDN 拉取完整代理目录。上游地址迁移或需要切换镜像、本地快照时，可在此修改；保存后市场会在数秒内自动刷新。",

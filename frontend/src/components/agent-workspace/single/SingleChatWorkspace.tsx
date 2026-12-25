@@ -1,8 +1,16 @@
-import { useState, useRef, useEffect } from "react";
-import { Sparkles, Search, Zap, TestTube2, FileCode2 } from "lucide-react";
+import { useState, useEffect } from "react";
+import {
+  Sparkles,
+  Search,
+  Zap,
+  TestTube2,
+  FileCode2,
+  KeyRound,
+} from "lucide-react";
 import { SingleChatHeader } from "./SingleChatHeader";
 import { AgentSessionWorkspace } from "../../agent-session/AgentSessionWorkspace";
 import { TruncatedText } from "../../foundation/TruncatedText";
+import { Button } from "../../ui/button";
 import {
   SUPPORTED_AGENTS,
   simulateAgentStream,
@@ -11,31 +19,48 @@ import {
   loadStoredAccounts,
   subscribeAgentAccounts,
 } from "../../../services/agentAccountService";
-import type { AgentSessionItemView } from "../../../types/agentSession";
+import {
+  setSingleChatCancel,
+  stopSingleChatStream,
+  useAgentChatUiStore,
+} from "../../../store/ui/agentChatUiStore";
 import { DEFAULT_INTERACTIVE_CAPABILITIES } from "../../../types/agentSession";
 
-export function SingleChatWorkspace() {
+export interface SingleChatWorkspaceProps {
+  /** 跳转到「AI 接入」管理可用引擎与凭证（取代旧本地账号弹窗）。 */
+  onOpenAiProviders?: () => void;
+}
+
+export function SingleChatWorkspace({
+  onOpenAiProviders,
+}: SingleChatWorkspaceProps = {}) {
   const [agents] = useState(SUPPORTED_AGENTS);
-  const [selectedAgentId, setSelectedAgentId] = useState(
-    SUPPORTED_AGENTS[0].id,
+  const selectedAgentId = useAgentChatUiStore((state) => state.selectedAgentId);
+  const selectedModel = useAgentChatUiStore((state) => state.selectedModel);
+  const selectedAccountId = useAgentChatUiStore(
+    (state) => state.selectedAccountId,
   );
+  const items = useAgentChatUiStore((state) => state.items);
+  const draft = useAgentChatUiStore((state) => state.draft);
+  const isExecuting = useAgentChatUiStore((state) => state.isExecuting);
+
+  const setSelectedAgentId = useAgentChatUiStore(
+    (state) => state.setSelectedAgentId,
+  );
+  const setSelectedModel = useAgentChatUiStore(
+    (state) => state.setSelectedModel,
+  );
+  const setSelectedAccountId = useAgentChatUiStore(
+    (state) => state.setSelectedAccountId,
+  );
+  const setItems = useAgentChatUiStore((state) => state.setItems);
+  const setDraft = useAgentChatUiStore((state) => state.setDraft);
+  const setIsExecuting = useAgentChatUiStore((state) => state.setIsExecuting);
+
   const currentAgent =
     agents.find((a) => a.id === selectedAgentId) ?? agents[0];
 
-  const [selectedModel, setSelectedModel] = useState(currentAgent.defaultModel);
   const [accounts, setAccounts] = useState(loadStoredAccounts);
-
-  const providerAccounts = accounts.filter(
-    (a) => a.provider === currentAgent.provider,
-  );
-  const [selectedAccountId, setSelectedAccountId] = useState<string>(
-    providerAccounts[0]?.id ?? "",
-  );
-
-  const [items, setItems] = useState<AgentSessionItemView[]>([]);
-  const [draft, setDraft] = useState("");
-  const [isExecuting, setIsExecuting] = useState(false);
-  const cancelStreamRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     return subscribeAgentAccounts((updated) => {
@@ -43,7 +68,6 @@ export function SingleChatWorkspace() {
     });
   }, []);
 
-  // When agent changes, update model & account
   const handleSelectAgent = (agentId: string) => {
     setSelectedAgentId(agentId);
     const agent = agents.find((a) => a.id === agentId) ?? agents[0];
@@ -68,23 +92,20 @@ export function SingleChatWorkspace() {
       currentAgent.displayName,
       currentAccount?.displayName ?? "默认账号",
       (updatedItems, isFinished) => {
-        setItems(updatedItems);
+        useAgentChatUiStore.getState().setItems(updatedItems);
         if (isFinished) {
-          setIsExecuting(false);
+          useAgentChatUiStore.getState().setIsExecuting(false);
+          setSingleChatCancel(null);
         }
       },
     );
 
-    cancelStreamRef.current = cancel;
+    setSingleChatCancel(cancel);
   };
 
   const handleStop = () => {
-    if (cancelStreamRef.current) {
-      cancelStreamRef.current();
-      cancelStreamRef.current = null;
-    }
+    stopSingleChatStream();
     setIsExecuting(false);
-    // Mark last item as cancelled
     setItems((prev) =>
       prev.map((item, idx) =>
         idx === prev.length - 1 && item.state === "running"
@@ -126,18 +147,33 @@ export function SingleChatWorkspace() {
   ];
 
   return (
-    <div className="flex h-full flex-col bg-theme-background">
-      <SingleChatHeader
-        agents={agents}
-        selectedAgentId={selectedAgentId}
-        selectedModel={selectedModel}
-        selectedAccountId={selectedAccountId}
-        isExecuting={isExecuting}
-        onSelectAgent={handleSelectAgent}
-        onSelectModel={setSelectedModel}
-        onSelectAccount={setSelectedAccountId}
-        onNewChat={handleNewChat}
-      />
+    <div className="flex h-full min-h-0 flex-col bg-theme-background">
+      <div className="flex items-center justify-between border-b border-theme-border/60 bg-theme-panel/40 pr-4 backdrop-blur-md">
+        <div className="min-w-0 flex-1">
+          <SingleChatHeader
+            agents={agents}
+            selectedAgentId={selectedAgentId}
+            selectedModel={selectedModel}
+            selectedAccountId={selectedAccountId}
+            isExecuting={isExecuting}
+            onSelectAgent={handleSelectAgent}
+            onSelectModel={setSelectedModel}
+            onSelectAccount={setSelectedAccountId}
+            onNewChat={handleNewChat}
+          />
+        </div>
+        {onOpenAiProviders ? (
+          <Button
+            className="ml-2 shrink-0 gap-1.5"
+            onClick={onOpenAiProviders}
+            size="sm"
+            variant="outline"
+          >
+            <KeyRound aria-hidden className="size-3.5 text-primary-strong" />
+            <span>AI 接入</span>
+          </Button>
+        ) : null}
+      </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         <AgentSessionWorkspace

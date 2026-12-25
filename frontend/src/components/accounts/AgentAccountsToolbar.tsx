@@ -35,7 +35,7 @@ export interface AgentAccountsToolbarProps {
   brandFilter: AccountBrandFilter;
   onBatchProbe?: () => void;
   onBrandChange: (brand: AccountBrandFilter) => void;
-  onOpenEngineLedger?: () => void;
+  onOpenAcpEngines?: () => void;
   onQueryChange: (query: string) => void;
   onRefresh: () => void;
   onStatusChange: (status: AccountStatusFilter) => void;
@@ -58,7 +58,7 @@ export function AgentAccountsToolbar({
   brandItems,
   onBatchProbe,
   onBrandChange,
-  onOpenEngineLedger,
+  onOpenAcpEngines,
   onQueryChange,
   onRefresh,
   onStatusChange,
@@ -86,12 +86,12 @@ export function AgentAccountsToolbar({
               text={batchProbeLabel}
             />
           ) : null}
-          {onOpenEngineLedger ? (
+          {onOpenAcpEngines ? (
             <ToolbarActionButton
               icon={<ServerCog aria-hidden className="size-4" />}
-              label="引擎台账"
-              onClick={onOpenEngineLedger}
-              text="引擎台账"
+              label="ACP 引擎"
+              onClick={onOpenAcpEngines}
+              text="ACP 引擎"
             />
           ) : null}
           <ToolbarActionButton

@@ -17,7 +17,10 @@ import type { GatewayTemplateView } from "../../types/accountImport";
 import type { DirectHttpWireApi } from "../../types/agentProviders";
 import { DirectHttpAccountFields } from "./DirectHttpAccountFields";
 
+export type AddAccountMode = "gateway" | "oauth" | "direct_http";
+
 export interface AddAccountDialogProps {
+  allowedModes?: readonly AddAccountMode[];
   onClose: () => void;
   onCreated: () => void;
 }
@@ -28,8 +31,6 @@ const HOST_LABEL: Record<string, string> = {
   antigravity: "Antigravity",
   codebuddy: "CodeBuddy",
 };
-
-type AddAccountMode = "gateway" | "oauth" | "direct_http";
 
 const MODES: PillTabItem<AddAccountMode>[] = [
   { id: "gateway", label: "Coding Plan / 网关" },
@@ -56,10 +57,20 @@ const OAUTH_DRIVERS: { label: string; value: string }[] = [
  * ADR-0017 任务句柄，隔离凭证落盘后由后台任务回填身份与协议能力，绝不顶掉本机默认主号。
  */
 export function AddAccountDialog({
+  allowedModes,
   onClose,
   onCreated,
 }: AddAccountDialogProps) {
-  const [mode, setMode] = useState<AddAccountMode>("gateway");
+  const visibleModes = useMemo(
+    () =>
+      allowedModes && allowedModes.length > 0
+        ? MODES.filter((entry) => allowedModes.includes(entry.id))
+        : MODES,
+    [allowedModes],
+  );
+  const [mode, setMode] = useState<AddAccountMode>(
+    () => visibleModes[0]?.id ?? "gateway",
+  );
   const [templates, setTemplates] = useState<GatewayTemplateView[]>([]);
   const [templateId, setTemplateId] = useState("");
   const [host, setHost] = useState("");
@@ -217,10 +228,13 @@ export function AddAccountDialog({
     else void submitOAuth();
   };
 
+  const isApiOnly =
+    visibleModes.length === 1 && visibleModes[0]?.id === "direct_http";
+
   return (
     <DialogFrame
       busy={submitting}
-      closeLabel="关闭添加账号"
+      closeLabel={isApiOnly ? "关闭添加 API 端点" : "关闭添加账号"}
       description={
         mode === "gateway"
           ? "API Key 只写入 0600 敏感环境文件，绝不明文进入控制面数据库。"
@@ -248,23 +262,27 @@ export function AddAccountDialog({
               ? "提交中…"
               : mode === "oauth"
                 ? "开始官方登录"
-                : "创建账号"}
+                : isApiOnly
+                  ? "创建 API 端点"
+                  : "创建账号"}
           </Button>
         </>
       }
       icon={<Plus size={18} />}
       onClose={onClose}
       size="lg"
-      title="添加账号"
+      title={isApiOnly ? "添加 API 端点" : "添加账号"}
     >
       <div className="flex flex-col gap-4">
-        <PillTabs<AddAccountMode>
-          activeId={mode}
-          ariaLabel="添加账号方式"
-          items={MODES}
-          onSelect={(id) => setMode(id)}
-          size="sm"
-        />
+        {visibleModes.length > 1 ? (
+          <PillTabs<AddAccountMode>
+            activeId={mode}
+            ariaLabel="添加账号方式"
+            items={visibleModes}
+            onSelect={(id) => setMode(id)}
+            size="sm"
+          />
+        ) : null}
 
         {mode === "gateway" ? (
           <>

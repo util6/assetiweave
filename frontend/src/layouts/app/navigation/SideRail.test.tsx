@@ -65,6 +65,43 @@ describe("SideRail", () => {
     expect(html).toContain("lucide-brain");
   });
 
+  it("uses distinct icons and overflow protection for AI Providers and AI Capabilities", () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <SideRail
+          activeHeaderTabId="ai-capabilities"
+          activeId="catalog"
+          expanded={true}
+          headerTabs={[
+            ...headerTabs,
+            {
+              id: "ai-providers",
+              label: "AI 接入",
+              labels: { zh: "AI 接入", en: "AI Providers" },
+              enabled: true,
+            },
+            {
+              id: "ai-capabilities",
+              label: "AI 能力",
+              labels: { zh: "AI 能力", en: "AI Capabilities" },
+              enabled: true,
+            },
+          ]}
+          items={railItems}
+          onExpandedChange={vi.fn()}
+          onHeaderTabSelect={vi.fn()}
+          onItemSelect={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(html).toContain("lucide-plug");
+    expect(html).toContain("lucide-cpu");
+    expect(html).toContain("overflow-y-auto");
+    expect(html).toContain(">AI 接入<");
+    expect(html).toContain(">AI 能力<");
+  });
+
   it("turns the collapsed brand icon into a regular intro button", () => {
     const html = renderSideRail(false, {
       ariaLabel: "查看当前版本功能介绍",

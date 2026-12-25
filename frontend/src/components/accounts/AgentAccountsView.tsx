@@ -43,8 +43,8 @@ export interface AgentAccountsViewProps {
   brandFilter?: string | null;
   /** 深链跳转要求定位到的账号实例。 */
   focusInstanceId?: string | null;
-  /** 双向深链：跳回一级「运行时管理 → 已装运行时」引擎台账。 */
-  onOpenEngineLedger?: () => void;
+  /** 双向深链：跳回「AI 接入 → ACP」。 */
+  onOpenAcpEngines?: (driver?: string | null) => void;
 }
 
 type AccountDialogState = {
@@ -64,7 +64,7 @@ type AccountDialogState = {
 export function AgentAccountsView({
   brandFilter = null,
   focusInstanceId = null,
-  onOpenEngineLedger,
+  onOpenAcpEngines,
 }: AgentAccountsViewProps) {
   const statuses = useQuery(providerStatusesQueryOptions());
   const instances = useQuery(providerInstancesQueryOptions());
@@ -82,7 +82,9 @@ export function AgentAccountsView({
 
   useEffect(() => {
     if (!brandFilter) return;
-    const known = accountBrandFilters().some((item) => item.id === brandFilter);
+    const known = accountBrandFilters({ excludeDirectHttp: true }).some(
+      (item) => item.id === brandFilter,
+    );
     if (known) setBrand(brandFilter as AccountBrandFilter);
   }, [brandFilter]);
 
@@ -105,7 +107,7 @@ export function AgentAccountsView({
         statuses: statuses.data ?? [],
         instances: instances.data ?? [],
         runtimes: runtimes.data ?? [],
-      }),
+      }).filter((row) => row.brand !== "direct_http"),
     [statuses.data, instances.data, runtimes.data],
   );
 
@@ -151,15 +153,16 @@ export function AgentAccountsView({
     statuses.isLoading || instances.isLoading || runtimes.isLoading;
   const loadError = statuses.error ?? instances.error ?? runtimes.error;
 
-  const brandItems: PillTabItem<AccountBrandFilter>[] =
-    accountBrandFilters().map((item) => ({
-      id: item.id,
-      label: item.label,
-      count:
-        item.id === "all"
-          ? visibleRows.length
-          : visibleRows.filter((row) => row.brand === item.id).length,
-    }));
+  const brandItems: PillTabItem<AccountBrandFilter>[] = accountBrandFilters({
+    excludeDirectHttp: true,
+  }).map((item) => ({
+    id: item.id,
+    label: item.label,
+    count:
+      item.id === "all"
+        ? visibleRows.length
+        : visibleRows.filter((row) => row.brand === item.id).length,
+  }));
 
   const statusItems: PillTabItem<AccountStatusFilter>[] =
     accountStatusFilters().map((item) => ({ id: item.id, label: item.label }));
@@ -195,7 +198,11 @@ export function AgentAccountsView({
               : undefined
           }
           onBrandChange={setBrand}
-          onOpenEngineLedger={onOpenEngineLedger}
+          onOpenAcpEngines={
+            onOpenAcpEngines
+              ? () => onOpenAcpEngines(brand === "all" ? null : brand)
+              : undefined
+          }
           onQueryChange={setQuery}
           onRefresh={() => void actions.invalidate()}
           onStatusChange={setStatus}

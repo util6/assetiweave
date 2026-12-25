@@ -3,24 +3,33 @@ import type { ConversationRecordKind } from "../../types";
 import type { SettingsPanelId } from "../settings/settingsSchema";
 import type { AiBusinessSlotId } from "../settings/aiBindings";
 
-export type RuntimeTabId = "installed" | "market" | "bindings";
+/** 一级「AI 接入（M）」工作区的三个子页（#532）。 */
+export type AiProvidersTabId = "acp" | "api" | "accounts";
 
-/** 一级「账号」工作区的两个胶囊分段（工单 417）。 */
-export type AccountsTabId = "agent" | "web";
+/** 一级「AI 能力（N）」工作区的三个子页（#532）。 */
+export type AiCapabilitiesTabId = "bindings" | "chat" | "team";
+
+/** 「AI 接入 → ACP」合并视图的状态筛选。 */
+export type AcpStatusFilter = "installed" | "all" | "custom";
+
+export interface AiProvidersDeepLinkTarget {
+  brand?: string | null;
+  instanceId?: string | null;
+  acpFilter?: AcpStatusFilter | null;
+  focusEngine?: string | null;
+}
 
 export interface AppUiState {
   settingsPanel: SettingsPanelId | null;
   iconCenterTargetBrand: string | null;
   scriptMarketRecordKind: ConversationRecordKind | null;
-  runtimeRequestedTab: RuntimeTabId | null;
-  /** 深链跳转后需要在「AI 业务绑定」视图里高亮的槽位。 */
-  runtimeBindingFocusSlot: AiBusinessSlotId | null;
-  /** 深链跳转后需要落到一级「账号」的哪个分段。 */
-  accountsRequestedTab: AccountsTabId | null;
-  /** 深链跳转后「Agent 账号与凭证」需要过滤到的引擎品牌。 */
-  accountsBrandFilter: string | null;
-  /** 深链跳转后需要定位到的账号实例。 */
-  accountsFocusInstanceId: string | null;
+  aiProvidersRequestedTab: AiProvidersTabId | null;
+  aiProvidersBrandFilter: string | null;
+  aiProvidersFocusInstanceId: string | null;
+  aiProvidersAcpFilter: AcpStatusFilter | null;
+  aiProvidersFocusEngine: string | null;
+  aiCapabilitiesRequestedTab: AiCapabilitiesTabId | null;
+  aiCapabilitiesBindingFocusSlot: AiBusinessSlotId | null;
   logViewerOpen: boolean;
   taskCenterOpen: boolean;
   conversationSearchDialogOpen: boolean;
@@ -31,13 +40,16 @@ export interface AppUiState {
   closeSettings(): void;
   openScriptMarket(recordKind?: ConversationRecordKind): void;
   closeScriptMarket(): void;
-  requestRuntimeTab(tab: RuntimeTabId, focusSlot?: AiBusinessSlotId): void;
-  clearRuntimeRequestedTab(): void;
-  requestAccountsTab(
-    tab: AccountsTabId,
-    target?: { brand?: string | null; instanceId?: string | null },
+  requestAiProvidersTab(
+    tab: AiProvidersTabId,
+    target?: AiProvidersDeepLinkTarget,
   ): void;
-  clearAccountsRequestedTab(): void;
+  clearAiProvidersRequestedTab(): void;
+  requestAiCapabilitiesTab(
+    tab: AiCapabilitiesTabId,
+    focusSlot?: AiBusinessSlotId,
+  ): void;
+  clearAiCapabilitiesRequestedTab(): void;
   setLogViewerOpen(open: boolean): void;
   setTaskCenterOpen(open: boolean): void;
   setConversationSearchDialogOpen(open: boolean): void;
@@ -50,11 +62,13 @@ export const useAppUiStore: UseBoundStore<StoreApi<AppUiState>> =
     settingsPanel: null,
     iconCenterTargetBrand: null,
     scriptMarketRecordKind: null,
-    runtimeRequestedTab: null,
-    runtimeBindingFocusSlot: null,
-    accountsRequestedTab: null,
-    accountsBrandFilter: null,
-    accountsFocusInstanceId: null,
+    aiProvidersRequestedTab: null,
+    aiProvidersBrandFilter: null,
+    aiProvidersFocusInstanceId: null,
+    aiProvidersAcpFilter: null,
+    aiProvidersFocusEngine: null,
+    aiCapabilitiesRequestedTab: null,
+    aiCapabilitiesBindingFocusSlot: null,
     logViewerOpen: false,
     taskCenterOpen: false,
     conversationSearchDialogOpen: false,
@@ -72,24 +86,29 @@ export const useAppUiStore: UseBoundStore<StoreApi<AppUiState>> =
     openScriptMarket: (recordKind: ConversationRecordKind = "session") =>
       set({ scriptMarketRecordKind: recordKind, settingsPanel: null }),
     closeScriptMarket: () => set({ scriptMarketRecordKind: null }),
-    requestRuntimeTab: (tab: RuntimeTabId, focusSlot?: AiBusinessSlotId) =>
+    requestAiProvidersTab: (tab, target) =>
       set({
-        runtimeRequestedTab: tab,
-        runtimeBindingFocusSlot: focusSlot ?? null,
+        aiProvidersRequestedTab: tab,
+        aiProvidersBrandFilter: target?.brand ?? null,
+        aiProvidersFocusInstanceId: target?.instanceId ?? null,
+        aiProvidersAcpFilter: target?.acpFilter ?? null,
+        aiProvidersFocusEngine: target?.focusEngine ?? null,
       }),
-    clearRuntimeRequestedTab: () => set({ runtimeRequestedTab: null }),
-    requestAccountsTab: (tab, target) =>
+    clearAiProvidersRequestedTab: () =>
       set({
-        accountsRequestedTab: tab,
-        accountsBrandFilter: target?.brand ?? null,
-        accountsFocusInstanceId: target?.instanceId ?? null,
+        aiProvidersRequestedTab: null,
+        aiProvidersBrandFilter: null,
+        aiProvidersFocusInstanceId: null,
+        aiProvidersAcpFilter: null,
+        aiProvidersFocusEngine: null,
       }),
-    clearAccountsRequestedTab: () =>
+    requestAiCapabilitiesTab: (tab, focusSlot) =>
       set({
-        accountsRequestedTab: null,
-        accountsBrandFilter: null,
-        accountsFocusInstanceId: null,
+        aiCapabilitiesRequestedTab: tab,
+        aiCapabilitiesBindingFocusSlot: focusSlot ?? null,
       }),
+    clearAiCapabilitiesRequestedTab: () =>
+      set({ aiCapabilitiesRequestedTab: null }),
     setLogViewerOpen: (open: boolean) => set({ logViewerOpen: open }),
     setTaskCenterOpen: (open: boolean) => set({ taskCenterOpen: open }),
     setConversationSearchDialogOpen: (open: boolean) =>

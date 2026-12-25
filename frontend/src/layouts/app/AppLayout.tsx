@@ -243,14 +243,26 @@ export function AppLayout({
             onAppShortcutsChange={onAppShortcutsChange}
             onClose={handleCloseSettings}
             onNavigationModelChange={onNavigationModelChange}
-            onOpenRuntimeWorkspace={(tab = "installed", focusSlot) => {
+            onOpenAiProviders={(tab = "acp", acpFilter) => {
               handleCloseSettings();
-              useAppUiStore.getState().requestRuntimeTab(tab, focusSlot);
-              const runtimeTab = navigationModel.headerTabs.find(
-                (item) => item.id === "runtime",
+              useAppUiStore.getState().requestAiProvidersTab(tab, {
+                acpFilter: acpFilter ?? null,
+              });
+              const providersTab = navigationModel.headerTabs.find(
+                (item) => item.id === "ai-providers",
               );
-              if (runtimeTab) {
-                onHeaderTabSelect(runtimeTab);
+              if (providersTab) {
+                onHeaderTabSelect(providersTab);
+              }
+            }}
+            onOpenAiCapabilities={(tab = "bindings", focusSlot) => {
+              handleCloseSettings();
+              useAppUiStore.getState().requestAiCapabilitiesTab(tab, focusSlot);
+              const capabilitiesTab = navigationModel.headerTabs.find(
+                (item) => item.id === "ai-capabilities",
+              );
+              if (capabilitiesTab) {
+                onHeaderTabSelect(capabilitiesTab);
               }
             }}
             onSkillBackupLibraryChange={onSkillBackupLibraryChange}

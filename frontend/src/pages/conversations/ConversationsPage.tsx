@@ -105,7 +105,11 @@ import {
 } from "../../components/conversations/AppSessionBrowser";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   conversationAdaptersQueryOptions,
   conversationKeys,
@@ -204,7 +208,6 @@ export function ConversationsPage({
   navigationTarget,
   onManualOpen,
   onNavigationTargetConsumed,
-  onOpenAccountsWebTab,
   onOpenSettings,
   onReady,
   onReturnToMemory,
@@ -215,8 +218,6 @@ export function ConversationsPage({
   navigationTarget?: ConversationNavigationTarget | null;
   onManualOpen: () => void;
   onNavigationTargetConsumed?: (nonce: string) => void;
-  /** 深链：网页记录工具栏 → 一级「账号 → 网页同步账号」（工单 417）。 */
-  onOpenAccountsWebTab?: () => void;
   onOpenSettings: (panel?: SettingsPanelId) => void;
   onReady?: () => void;
   onReturnToMemory?: (subNavId: MemoryOriginSubNavId) => void;
@@ -506,8 +507,7 @@ export function ConversationsPage({
   );
   const { contentVisibility, contentTypeCounts } =
     useConversationContentVisibility({
-      defaultVisibility:
-        appSettings.conversations.contentCardDefaultVisibility,
+      defaultVisibility: appSettings.conversations.contentCardDefaultVisibility,
       groups: cardGroups,
       overrides: contentVisibilityOverrides,
       selectedTurnDetail,
@@ -1076,12 +1076,20 @@ export function ConversationsPage({
     try {
       if (webRecordMode) {
         const selected = selectedWebSourceId
-          ? webAccountWorkspace.accounts.find((item) => item.web_sync?.source_id === selectedWebSourceId)
+          ? webAccountWorkspace.accounts.find(
+              (item) => item.web_sync?.source_id === selectedWebSourceId,
+            )
           : undefined;
-        await (selected ? webAccountWorkspace.syncAccount(selected) : webAccountWorkspace.syncAll());
+        await (selected
+          ? webAccountWorkspace.syncAccount(selected)
+          : webAccountWorkspace.syncAll());
         return;
       }
-      await startSync({ dry_run: false, record_kind: currentRecordKind, source_id: null });
+      await startSync({
+        dry_run: false,
+        record_kind: currentRecordKind,
+        source_id: null,
+      });
     } catch (error) {
       notify.error(errorMessage(error));
     }
@@ -1401,7 +1409,6 @@ export function ConversationsPage({
                 accounts={webAccountWorkspace.accounts}
                 loading={webAccountWorkspace.accountsLoading}
                 onManageAccounts={webAccountWorkspace.openManage}
-                onOpenAccountsWorkspace={onOpenAccountsWebTab}
                 onSelectAccount={webAccountWorkspace.selectAccount}
                 onSyncAccount={(account) =>
                   void webAccountWorkspace.syncAccount(account)

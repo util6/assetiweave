@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { TeamHeader } from "./TeamHeader";
 import { TeamParallelLanes } from "./TeamParallelLanes";
 import { TeamBroadcastBar } from "./TeamBroadcastBar";
@@ -12,33 +12,38 @@ import {
   simulateAgentStream,
 } from "../../../services/agentTeamService";
 import { loadStoredAccounts } from "../../../services/agentAccountService";
-import type {
-  TeamDefinition,
-  TeamViewMode,
-  TeamLaneSession,
-  AgentProvider,
-} from "../../../types/agentWorkspace";
+import {
+  setTeamLaneCancel,
+  stopTeamLaneStream,
+  useAgentChatUiStore,
+} from "../../../store/ui/agentChatUiStore";
+import type { AgentProvider } from "../../../types/agentWorkspace";
 import { DEFAULT_INTERACTIVE_CAPABILITIES } from "../../../types/agentSession";
 
+/**
+ * 「AI 能力 → 团队协作」工作区（#532）：
+ * 状态全部托管在 `useAgentChatUiStore`，在子导航之间往返切换不会卸载中断或丢失会话。
+ */
 export function TeamWorkspace() {
-  const [teams, setTeams] = useState<TeamDefinition[]>(loadStoredTeams);
-  const [currentTeamId, setCurrentTeamId] = useState<string>(
-    teams[0]?.id ?? "",
-  );
-  const currentTeam = teams.find((t) => t.id === currentTeamId) ?? teams[0];
+  const teams = useAgentChatUiStore((state) => state.teams);
+  const currentTeamId = useAgentChatUiStore((state) => state.currentTeamId);
+  const activeMemberId = useAgentChatUiStore((state) => state.activeMemberId);
+  const viewMode = useAgentChatUiStore((state) => state.viewMode);
+  const laneSessions = useAgentChatUiStore((state) => state.laneSessions);
 
-  const [activeMemberId, setActiveMemberId] = useState<string>(
-    currentTeam?.leaderMemberId ?? currentTeam?.members[0]?.memberId ?? "",
+  const setTeams = useAgentChatUiStore((state) => state.setTeams);
+  const setCurrentTeamId = useAgentChatUiStore(
+    (state) => state.setCurrentTeamId,
   );
-  const [viewMode, setViewMode] = useState<TeamViewMode>("parallel");
+  const setActiveMemberId = useAgentChatUiStore(
+    (state) => state.setActiveMemberId,
+  );
+  const setViewMode = useAgentChatUiStore((state) => state.setViewMode);
+  const setLaneSessions = useAgentChatUiStore((state) => state.setLaneSessions);
+
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
-  // Per-member session state
-  const [laneSessions, setLaneSessions] = useState<
-    Record<string, TeamLaneSession>
-  >({});
-
-  const cancelMapRef = useRef<Record<string, () => void>>({});
+  const currentTeam = teams.find((t) => t.id === currentTeamId) ?? teams[0];
 
   // Ensure activeMemberId is valid when currentTeam changes
   useEffect(() => {
@@ -50,14 +55,7 @@ export function TeamWorkspace() {
         currentTeam.leaderMemberId || currentTeam.members[0]?.memberId || "",
       );
     }
-  }, [currentTeamId, currentTeam]);
-
-  // Clean up streaming on unmount
-  useEffect(() => {
-    return () => {
-      Object.values(cancelMapRef.current).forEach((cancel) => cancel());
-    };
-  }, []);
+  }, [activeMemberId, currentTeam, currentTeamId, setActiveMemberId]);
 
   if (!currentTeam) {
     return (
@@ -105,7 +103,8 @@ export function TeamWorkspace() {
   };
 
   const handleSendToLane = (memberId: string, promptText?: string) => {
-    const session = laneSessions[memberId] ?? {
+    const currentSessions = useAgentChatUiStore.getState().laneSessions;
+    const session = currentSessions[memberId] ?? {
       memberId,
       sessionRef: `lane_${memberId}`,
       items: [],
@@ -116,7 +115,6 @@ export function TeamWorkspace() {
     const text = (promptText ?? session.draft).trim();
     if (!text || session.isExecuting) return;
 
-    // Reset draft and set executing
     setLaneSessions((prev) => ({
       ...prev,
       [memberId]: {
@@ -138,25 +136,29 @@ export function TeamWorkspace() {
       `${member?.name ?? "成员"} (${agentDef.displayName.split(" ")[0]})`,
       account?.displayName ?? "绑定账号",
       (updatedItems, isFinished) => {
-        setLaneSessions((prev) => ({
+        useAgentChatUiStore.getState().setLaneSessions((prev) => ({
           ...prev,
           [memberId]: {
-            ...prev[memberId],
+            ...(prev[memberId] ?? {
+              memberId,
+              sessionRef: `lane_${memberId}`,
+              draft: "",
+            }),
             items: updatedItems,
             isExecuting: !isFinished,
           },
         }));
+        if (isFinished) {
+          setTeamLaneCancel(memberId, null);
+        }
       },
     );
 
-    cancelMapRef.current[memberId] = cancel;
+    setTeamLaneCancel(memberId, cancel);
   };
 
   const handleStopLane = (memberId: string) => {
-    if (cancelMapRef.current[memberId]) {
-      cancelMapRef.current[memberId]();
-      delete cancelMapRef.current[memberId];
-    }
+    stopTeamLaneStream(memberId);
     setLaneSessions((prev) => {
       const session = prev[memberId];
       if (!session) return prev;
@@ -192,11 +194,9 @@ export function TeamWorkspace() {
 
   const handleBroadcast = (prompt: string, mode: "all" | "leader") => {
     if (mode === "leader") {
-      // Send only to the leader
       handleSendToLane(currentTeam.leaderMemberId, prompt);
       setActiveMemberId(currentTeam.leaderMemberId);
     } else {
-      // Send concurrently to all team members!
       currentTeam.members.forEach((m) => {
         handleSendToLane(m.memberId, prompt);
       });
@@ -216,8 +216,7 @@ export function TeamWorkspace() {
     SUPPORTED_AGENTS[0];
 
   return (
-    <div className="flex h-full flex-col bg-theme-background">
-      {/* Top Team Header */}
+    <div className="flex h-full min-h-0 flex-col bg-theme-background">
       <TeamHeader
         teams={teams}
         currentTeam={currentTeam}
@@ -229,10 +228,8 @@ export function TeamWorkspace() {
         onOpenCreateModal={() => setIsCreateModalOpen(true)}
       />
 
-      {/* Main Workspace Body */}
       <div className="relative flex min-h-0 flex-1 flex-col">
         {viewMode === "parallel" ? (
-          /* Parallel Lanes View */
           <TeamParallelLanes
             members={currentTeam.members}
             laneSessions={laneSessions}
@@ -242,7 +239,6 @@ export function TeamWorkspace() {
             onUpdateMemberAccount={handleUpdateMemberAccount}
           />
         ) : (
-          /* Single Focused Member Lane View */
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex h-11 items-center justify-between border-b border-theme-border/50 bg-theme-panel/40 px-4 backdrop-blur-xs">
               <div className="flex items-center gap-2">
@@ -289,14 +285,12 @@ export function TeamWorkspace() {
           </div>
         )}
 
-        {/* Global Team Broadcast Composer at bottom */}
         <TeamBroadcastBar
           onBroadcast={handleBroadcast}
           memberCount={currentTeam.members.length}
         />
       </div>
 
-      {/* Team Create Modal */}
       <TeamCreateModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}

@@ -46,14 +46,27 @@ export function accountBrandLabel(brand: string): string {
   return BRAND_LABELS[brand] ?? brand;
 }
 
-/** 品牌筛选胶囊项：「全部」+ 五大主力 Agent。 */
-export function accountBrandFilters(): {
+/** 主力 ACP Agent 品牌顺序（不含 Direct HTTP API，后者归属「AI 接入 → API」）。 */
+export const ACP_ACCOUNT_BRANDS = [
+  "codex",
+  "claude",
+  "antigravity",
+  "opencode",
+  "codebuddy",
+] as const;
+
+export function accountBrandFilters(options?: {
+  excludeDirectHttp?: boolean;
+}): {
   id: AccountBrandFilter;
   label: string;
 }[] {
+  const brands = options?.excludeDirectHttp
+    ? ACP_ACCOUNT_BRANDS
+    : ACCOUNT_BRANDS;
   return [
     { id: "all", label: "全部" },
-    ...ACCOUNT_BRANDS.map((brand) => ({
+    ...brands.map((brand) => ({
       id: brand as AccountBrandFilter,
       label: accountBrandLabel(brand),
     })),

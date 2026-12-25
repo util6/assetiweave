@@ -34,10 +34,13 @@ function errorMessage(error: unknown): string {
 }
 
 export function RuntimeWorkspaceRedirectPanel({
-  onOpenRuntimeWorkspace,
+  onOpenAiProviders,
   onOpenAiBusinessBindings,
 }: {
-  onOpenRuntimeWorkspace: (tab: "installed" | "market" | "bindings") => void;
+  onOpenAiProviders: (
+    tab: "acp" | "api" | "accounts",
+    acpFilter?: "installed" | "all" | "custom",
+  ) => void;
   onOpenAiBusinessBindings: (slotId: AiBusinessSlotId) => void;
 }) {
   const { t } = useI18n();
@@ -108,7 +111,7 @@ export function RuntimeWorkspaceRedirectPanel({
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                onClick={() => onOpenRuntimeWorkspace("installed")}
+                onClick={() => onOpenAiProviders("acp", "installed")}
                 size="sm"
                 type="button"
                 variant="default"
@@ -116,7 +119,7 @@ export function RuntimeWorkspaceRedirectPanel({
                 {t("settings.agents.openRuntimeWorkspace")}
               </Button>
               <Button
-                onClick={() => onOpenRuntimeWorkspace("market")}
+                onClick={() => onOpenAiProviders("acp", "all")}
                 size="sm"
                 type="button"
                 variant="outline"

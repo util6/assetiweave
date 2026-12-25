@@ -66,4 +66,45 @@ describe("memory navigation labels", () => {
       ),
     ).toBe("Knowledge Ledger");
   });
+
+  it("uses localized labels for AI Providers and AI Capabilities tabs and sub-nav items", () => {
+    expect(
+      headerTabLabel(
+        { id: "ai-providers", label: "AI 接入", enabled: true },
+        t,
+        "zh",
+      ),
+    ).toBe("nav.header.aiProviders");
+    expect(
+      headerTabLabel(
+        { id: "ai-capabilities", label: "AI 能力", enabled: true },
+        t,
+        "en",
+      ),
+    ).toBe("nav.header.aiCapabilities");
+    expect(
+      subNavLabel(
+        {
+          id: "acp",
+          label: "ACP",
+          routeKey: "ai-providers.acp",
+          enabled: true,
+        },
+        t,
+        "zh",
+      ),
+    ).toBe("nav.sub.aiProviders.acp");
+    expect(
+      subNavLabel(
+        {
+          id: "bindings",
+          label: "能力路由",
+          routeKey: "ai-capabilities.bindings",
+          enabled: true,
+        },
+        t,
+        "zh",
+      ),
+    ).toBe("nav.sub.aiCapabilities.bindings");
+  });
 });

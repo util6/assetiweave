@@ -1472,451 +1472,367 @@ export const manualDocuments = [
     },
   ),
   manual(
-    "agent.workspace",
+    "ai-providers.acp",
     {
-      title: "Agent 工作区使用手册",
-      subtitle: "管理多智能体团队协作与账号会话",
+      title: "ACP 接入与市场使用手册",
+      subtitle: "在同一视图管理已安装引擎、能力契约真值与 ACP 注册表市场",
       overview:
-        "Agent 工作区用于统筹管理团队协作架构、多账号并发调度、并行会话处理与智能体执行监控。",
+        "AI 接入 · ACP 将原「已装运行时台账」与「ACP 市场」合二为一：默认聚焦已安装引擎并展示可执行路径、启动参数、就地探活与协议能力真值矩阵，切换到「全部市场」即可发现并受管安装官方 ACP 注册表代理。",
       sections: [
         {
-          heading: "团队与账号管理",
-          body: "支持根据任务规划构建 Agent 团队，指派 Leader 与队员角色，按平台配置认证账号并监控限流状态。",
+          heading: "已安装引擎与市场筛选",
+          body: "通过顶部状态胶囊在「已安装」「全部市场」「自定义命令」之间切换，搜索、分发形态与仅看可更新筛选统一生效。",
           outcomes: [
-            "便捷切换不同供应商与平台的认证凭据，支持限流自动规避。",
-            "构建多角色 Agent 团队流水线，协同处理复杂长任务。",
+            "区分系统环境原生引擎、应用受管包与本地自定义 ACP 命令。",
+            "在已安装引擎详情中直接选定账号发起探活并查看真实能力契约矩阵。",
+            "为未安装注册表代理选择分发形态并一键受管安装或升级。",
           ],
           items: [
-            "在顶栏账号切换器中快速切换当前使用的账号凭据。",
-            "在团队面板创建或编辑协作团队，分配各角色职责。",
-            "实时观察并行泳道执行活动与阶段进展。",
+            "点击「已安装」优先审阅本机可用引擎与关联账号计数。",
+            "点击「+ 登记自定义命令」录入不在官方注册表内的本地 ACP 命令。",
+            "点击「在「账号凭证」中查看该引擎」跳转到对应品牌的多账号视图。",
           ],
-          cautions: ["被限流的账号应等待额度恢复或切换备用账号。"],
-          keywords: ["Agent", "团队", "多账号", "工作区"],
+          cautions: [
+            "应用绝不会覆盖或删除由官方安装器维护的原生可执行文件。",
+            "Direct HTTP API 端点不在 ACP 视图管理，请前往「AI 接入 → API」。",
+          ],
+          keywords: ["ACP", "市场", "已安装", "能力矩阵", "自定义命令"],
         },
       ],
     },
     {
-      title: "Agent Workspace Manual",
-      subtitle: "Manage multi-agent teams, accounts, and collaboration",
+      title: "AI Providers · ACP Manual",
+      subtitle:
+        "Manage installed engines, capability truth, and the ACP registry in one view",
       overview:
-        "The Agent Workspace coordinates multi-agent team structures, concurrent account scheduling, and task execution monitoring.",
+        "AI Providers · ACP unifies Installed Runtimes and the ACP Market: it defaults to installed engines with executable paths, launch args, in-place probes, and capability truth matrices, while switching to All Market reveals official ACP registry packages for managed installation.",
       sections: [
         {
-          heading: "Team and Account Orchestration",
-          body: "Organize Agent teams with leaders and members, manage provider accounts, and track rate limits.",
+          heading: "Installed engines and market discovery",
+          body: "Switch between Installed, All Market, and Custom Commands with shared search, distribution, and updates-only filters.",
           outcomes: [
-            "Seamlessly switch provider credentials and avoid rate limits.",
-            "Form multi-agent teams to collaboratively execute long-running jobs.",
+            "Distinguish system-path native engines, app-managed packages, and custom ACP commands.",
+            "Probe an installed engine in place using a chosen enabled account and inspect its capability matrix.",
+            "Install, upgrade, or safely uninstall managed registry entries.",
           ],
           items: [
-            "Quickly switch active account credentials from the header selector.",
-            "Create or edit collaborative teams and assign role responsibilities.",
-            "Monitor parallel lane activities and stage progress in real time.",
+            "Use Installed to inspect local engines and enabled account counts.",
+            "Click Register Custom Command to add a local ACP command outside the official registry.",
+            "Jump straight to AI Providers · Accounts filtered to the engine brand.",
           ],
           cautions: [
-            "Rate-limited accounts should wait for quota reset or switch to backup accounts.",
+            "The app never overwrites or removes binaries maintained by upstream installers.",
+            "Direct HTTP API endpoints are managed under AI Providers · API, not ACP.",
           ],
-          keywords: ["Agent", "Team", "Multi-account", "Workspace"],
-        },
-      ],
-    },
-  ),
-  manual(
-    "runtime.installed",
-    {
-      title: "已装运行时与模型使用手册",
-      subtitle: "查看 ACP 运行时状态、主动探活并补充自定义模型",
-      overview:
-        "运行时管理展示独立控制面中已发现、已安装或手工登记的 ACP 运行时、握手探活结果与模型清单。",
-      sections: [
-        {
-          heading: "主动探活与模型补充",
-          body: "打开页面时只读取控制面缓存，不会在后台隐式拉起子进程；仅点击主动探活或切换启停状态时更新控制面状态。",
-          outcomes: [
-            "清晰区分系统环境、应用受管与本地自定义 ACP 命令三种来源形态。",
-            "通过主动探活流水线验证连通性、认证状态并刷新动态发现模型清单。",
-            "在内置与发现清单之外为实例补充私有自定义模型 ID。",
+          keywords: [
+            "ACP",
+            "market",
+            "installed",
+            "capabilities",
+            "custom command",
           ],
-          items: [
-            "点击「主动探活」在任务中心发起两阶段连接握手与模型刷新。",
-            "点击「添加本地自定义 ACP 命令」登记本机可执行路径与字面量参数。",
-            "在「自定义补充模型」文本框中按行填写模型 ID 并保存。",
-          ],
-          cautions: [
-            "停用实例不会删除本机或受管目录中的可执行文件。",
-            "手动填写的模型 ID 仅用于补充调用，不会覆盖动态发现或内置清单。",
-          ],
-          keywords: ["运行时", "ACP", "探活", "自定义命令", "模型"],
-        },
-      ],
-    },
-    {
-      title: "Installed Runtimes & Models Manual",
-      subtitle: "Inspect ACP runtime health, run probes, and add custom models",
-      overview:
-        "Installed Runtimes & Models shows ACP runtimes from the independent control plane together with probe status and model catalogs.",
-      sections: [
-        {
-          heading: "Probing and Custom Models",
-          body: "Opening the workspace only reads cached control-plane projections without spawning child processes; probes and enable toggles run explicitly.",
-          outcomes: [
-            "Distinguish system PATH discoveries, app-managed installs, and custom ACP commands.",
-            "Trigger the two-stage probe pipeline to verify connectivity, auth, and dynamic models.",
-            "Append instance-scoped custom model IDs alongside discovered and manifest entries.",
-          ],
-          items: [
-            "Click Active Probe to launch the two-stage handshake and model discovery task.",
-            "Click Add Custom ACP Command to register a local executable and literal arguments.",
-            "Edit Custom Model Supplements line by line and save to persist.",
-          ],
-          cautions: [
-            "Disabling an instance leaves installed binaries intact on disk.",
-            "Custom model supplements extend rather than overwrite discovered models.",
-          ],
-          keywords: ["Runtime", "ACP", "Probe", "Custom Command", "Models"],
         },
       ],
     },
   ),
   manual(
-    "accounts.agent",
+    "ai-providers.api",
     {
-      title: "Agent 账号与凭证使用手册",
-      subtitle: "集中治理 AI 身份、OAuth 凭证与兼容网关密钥",
+      title: "Direct HTTP API 接入使用手册",
+      subtitle: "管理 OpenAI 家族无二进制直连 API 端点与模型列表",
       overview:
-        "Agent 账号与凭证把名下所有 AI 身份、OAuth 令牌与兼容网关密钥当作一等资产集中审阅：左侧按引擎分组列出本机默认槽位与受管账号，右侧详情面板编辑身份、职责与成本备注、模型偏好与敏感环境变量。",
+        "AI 接入 · API 专职管理零本地二进制的 OpenAI 家族 Direct HTTP 端点（Base URL、Wire API、API Key、探活与模型偏好），与本地 ACP 运行时市场彻底解耦。",
       sections: [
         {
-          heading: "常用流程",
-          body: "适合第一次进入账号中心时使用，按从引擎分组到单个账号的顺序建立判断。",
+          heading: "端点配置与探活",
+          body: "新增端点时仅将 API Key 写入受保护的 0600 敏感环境文件，不落明文到控制面数据库。",
           outcomes: [
-            "快速确认每个主力引擎下有哪些账号，以及哪个是本机默认槽位。",
-            "在列表与详情之间往返，完成改名、备注、启停与删除等日常治理。",
-            "把账号的职责定位与成本约束写清楚，供后续业务绑定按号分流。",
+            "区分 Chat Completions 与 Responses 两种 OpenAI 协议形态。",
+            "就地发起连通性探活、刷新真实模型清单并管理收藏与隐藏模型。",
+            "就绪后的 API 端点可直接参与「AI 能力 → 能力路由」的无状态槽位绑定。",
           ],
           items: [
-            "用顶部分组筛选在「全部」与单个引擎品牌之间切换。",
-            "选中账号后在右侧详情面板编辑显示名、强调色与职责备注。",
-            "需要验证连通性时触发单账号探活，而不是批量刷新全部账号。",
-            "确认不再使用后删除受管账号；本机默认槽位只允许停用、不允许删除。",
+            "点击「+ 添加 API 端点」录入 Base URL、Wire API、API Key 与可选默认模型。",
+            "点击单端点「探活」刷新连通态与模型目录。",
+            "不再使用时可停用或删除该端点，关联槽位会显式提示需修复。",
           ],
           cautions: [
-            "本机默认槽位直连原厂主目录，任何账号写操作都不会改动其中的原厂文件。",
-            "删除受管账号会清理其隔离凭证目录，操作前先确认该账号没有正在进行的任务。",
+            "Direct HTTP 仅声明无状态一问一答能力，不会进入有状态工具会话槽位下拉。",
+            "请勿将真实密钥填写到显示名或备注字段。",
           ],
-          keywords: ["账号", "凭证", "OAuth", "本机默认", "职责备注"],
+          keywords: ["API", "Direct HTTP", "OpenAI", "模型", "探活"],
         },
+      ],
+    },
+    {
+      title: "Direct HTTP API Providers Manual",
+      subtitle:
+        "Manage binary-free OpenAI-family Direct HTTP endpoints and model catalogs",
+      overview:
+        "AI Providers · API exclusively manages zero-binary OpenAI-family Direct HTTP endpoints (Base URL, Wire API, API Key, probing, and model preferences), decoupled from the local ACP market.",
+      sections: [
         {
-          heading: "状态判断",
-          body: "用于区分账号自身的启用状态、认证方式与隔离布局，避免把缓存状态当成真实文件状态。",
+          heading: "Endpoint setup and probing",
+          body: "API keys are written strictly to protected 0600 environment files, never plaintext database columns.",
           outcomes: [
-            "分清账号是官方订阅、兼容网关还是原生 API Key。",
-            "理解凭证薄叠加层与独立数据目录两种隔离布局的差别。",
-            "在绑定失效或探活失败时知道先检查账号侧还是运行时侧。",
+            "Choose between OpenAI Chat Completions and Responses wire protocols.",
+            "Probe connectivity, refresh live model lists, and manage favorite or hidden models.",
+            "Route ready endpoints into stateless slots under AI Capabilities · Routing.",
           ],
           items: [
-            "认证方式徽章区分 OAuth 账号、兼容网关与原生密钥。",
-            "隔离布局标明会话存储是共享原厂目录还是按账号独立。",
-            "探活失败先看该账号的凭证是否仍然有效，再排查引擎本身。",
+            "Click Add API Endpoint to configure Base URL, Wire API, API Key, and default model.",
+            "Run Probe on an endpoint to verify reachability and refresh models.",
+            "Disable or delete unused endpoints; bound slots surface explicit repair alerts.",
           ],
           cautions: [
-            "启用状态只决定该账号是否参与业务绑定，不等于凭证仍然有效。",
-            "同一引擎下共享原厂会话目录的账号可以原地换号续接，但不能因此认为凭证可互换。",
+            "Direct HTTP declares stateless inference only and will not appear in stateful tool-session slots.",
+            "Never paste secrets into display names or plain notes.",
           ],
-          keywords: ["状态", "认证方式", "隔离布局", "探活", "业务绑定"],
+          keywords: ["API", "Direct HTTP", "OpenAI", "models", "probe"],
         },
+      ],
+    },
+  ),
+  manual(
+    "ai-providers.accounts",
+    {
+      title: "Agent 账号凭证使用手册",
+      subtitle: "集中治理多账号 OAuth 凭据、兼容网关密钥与配额",
+      overview:
+        "AI 接入 · 账号凭证承接全部非 Direct HTTP 的外部 Agent 账号与凭证（Codex、Claude Code、Antigravity、OpenCode、CodeBuddy 及自定义 ACP），支持网格/列表双视图、按品牌折叠、外部导入、官方 OAuth 隔离登录与批量探活。",
+      sections: [
         {
-          heading: "敏感信息",
-          body: "说明密钥与环境变量的落盘边界，避免把敏感值写进不该写的地方。",
+          heading: "多账号隔离与日常治理",
+          body: "每个引擎有且仅有一个本机默认槽位（不可删除）；受管多账号采用凭据隔离或数据隔离目录，互不顶号。",
           outcomes: [
-            "确认 API Key 与令牌只落在受保护的凭证存储中。",
-            "理解敏感环境变量按实例隔离，不会污染原厂全局配置。",
+            "快速审阅各品牌下账号的连通状态、探活结果与配额窗口。",
+            "通过 OAuth 隔离登录、外部导入或兼容网关模板新增账号。",
+            "与「AI 接入 · ACP」和「AI 能力 · 能力路由」双向深链跳转。",
           ],
           items: [
-            "敏感环境变量按账号实例单独保存，不写入控制面数据库明文字段。",
-            "更换密钥后重新探活，确认新凭证确实生效。",
+            "使用品牌与状态筛选聚焦需处理账号，必要时发起单号或批量探活。",
+            "点击工具栏「ACP 引擎」返回「AI 接入 → ACP」检查二进制与协议能力。",
+            "在账号详情的「承载的 AI 业务槽位」一键定位至对应路由槽位。",
           ],
           cautions: [
-            "不要把密钥粘贴到职责备注等普通文本字段，那些字段会被当作普通内容展示。",
-            "受管凭证目录为私有权限，复制或移动该目录可能导致凭证失效。",
+            "Direct HTTP API 端点已独立迁入「AI 接入 → API」，不在此视图重复显示。",
+            "启用状态不等于凭证有效，绑定前请先完成探活确认。",
           ],
-          keywords: ["密钥", "环境变量", "权限", "凭证存储"],
+          keywords: ["账号凭证", "OAuth", "多账号", "配额", "探活"],
         },
       ],
     },
     {
       title: "Agent Accounts & Credentials Manual",
-      subtitle: "Govern AI identities, OAuth credentials and gateway keys in one place",
+      subtitle:
+        "Govern multi-account OAuth credentials, gateway keys, and quotas",
       overview:
-        "Agent Accounts & Credentials treats every AI identity, OAuth token and compatible-gateway key as a first-class asset: the left pane groups the native default slot and managed accounts per engine, while the right detail panel edits identity, role and cost notes, model preferences and sensitive environment variables.",
+        "AI Providers · Accounts owns all non-Direct-HTTP external Agent credentials (Codex, Claude Code, Antigravity, OpenCode, CodeBuddy, and custom ACP), offering grid/list density, brand grouping, external import, isolated OAuth login, and batch probing.",
       sections: [
         {
-          heading: "Common flows",
-          body: "Use this when you first enter the account centre, moving from engine groups down to a single account.",
+          heading: "Isolation and daily governance",
+          body: "Each engine retains one native default slot (cannot be deleted); managed accounts isolate credentials or data directories cleanly.",
           outcomes: [
-            "See which accounts exist under each flagship engine and which one is the native default slot.",
-            "Move between list and detail to rename, annotate, enable, disable and delete accounts.",
-            "Record each account's role and cost constraints so later business bindings can route by account.",
+            "Review connectivity, probe verdicts, and quota windows across brands.",
+            "Add accounts via isolated OAuth login, external import, or gateway templates.",
+            "Navigate cleanly between ACP engines and AI Capabilities · Routing.",
           ],
           items: [
-            "Use the group filter to switch between All and a single engine brand.",
-            "Select an account and edit its display name, accent colour and role notes in the detail panel.",
-            "Trigger a single-account probe when you need to verify connectivity, rather than refreshing every account.",
-            "Delete a managed account once it is no longer needed; the native default slot can only be disabled, never deleted.",
+            "Filter by brand or attention status and run targeted or batch probes.",
+            "Click ACP Engines in the toolbar to inspect binaries and protocol capabilities.",
+            "Jump directly from an account's bound slots card into AI Capabilities · Routing.",
           ],
           cautions: [
-            "The native default slot points straight at the vendor home directory; no account write ever modifies vendor files there.",
-            "Deleting a managed account removes its isolated credential directory, so confirm no task is still using it.",
+            "Direct HTTP endpoints live under AI Providers · API and are not duplicated here.",
+            "Enabled state does not guarantee live validity; probe before binding.",
           ],
-          keywords: ["account", "credential", "OAuth", "native default", "role notes"],
-        },
-        {
-          heading: "Reading status",
-          body: "Distinguishes an account's enabled state, auth method and storage layout so cached status is not mistaken for real file state.",
-          outcomes: [
-            "Tell official subscriptions, compatible gateways and raw API keys apart.",
-            "Understand the difference between a thin credential overlay and an isolated data directory.",
-            "Know whether to inspect the account side or the runtime side when a binding fails or a probe errors.",
-          ],
-          items: [
-            "The auth-method badge distinguishes OAuth accounts, compatible gateways and raw keys.",
-            "The storage layout shows whether session storage is shared with the vendor directory or isolated per account.",
-            "When a probe fails, check whether that account's credential is still valid before investigating the engine itself.",
-          ],
-          cautions: [
-            "Enabled state only decides whether the account participates in business bindings; it does not mean the credential is still valid.",
-            "Accounts of one engine that share a vendor session directory can resume in place after switching, but their credentials are not interchangeable.",
-          ],
-          keywords: ["status", "auth method", "storage layout", "probe", "binding"],
-        },
-        {
-          heading: "Sensitive data",
-          body: "Explains where keys and environment variables land so secrets are never written where they should not be.",
-          outcomes: [
-            "Confirm API keys and tokens only ever reach the protected credential store.",
-            "Understand that sensitive environment variables are isolated per instance and never pollute vendor global config.",
-          ],
-          items: [
-            "Sensitive environment variables are stored per account instance, never as plaintext columns in the control-plane database.",
-            "After replacing a key, re-probe to confirm the new credential actually works.",
-          ],
-          cautions: [
-            "Never paste a key into ordinary text fields such as role notes; those are rendered as plain content.",
-            "Managed credential directories are private; copying or moving them can invalidate the credential.",
-          ],
-          keywords: ["key", "environment variable", "permission", "credential store"],
+          keywords: ["accounts", "credentials", "OAuth", "quota", "probe"],
         },
       ],
     },
   ),
   manual(
-    "runtime.market",
+    "ai-capabilities.bindings",
     {
-      title: "ACP 市场使用手册",
-      subtitle: "在核心原生引擎与官方 ACP 注册表之间安装与升级运行时",
+      title: "AI 能力路由使用手册",
+      subtitle: "把五个原子业务槽位按能力契约绑定到 M 侧提供方",
       overview:
-        "ACP 市场分为上下两个分区：上方固定展示五大核心原生引擎（Codex、Claude Code、Antigravity、OpenCode、CodeBuddy），下方展示官方 ACP 注册表（CDN）的其余全部代理。搜索、分发形态与仅看可更新筛选同时作用于两个分区，筛选后为空的分区会自动隐藏。",
+        "AI 能力 · 能力路由是 M-to-N 能力总线的默认首屏，集中管理对话卡片翻译、提示词优化、记忆认知提炼、记忆深度召回与外部工具调用（external.inference）五个槽位；账号下拉硬过滤为净列表，失效时显式告警而绝不静默换绑。",
       sections: [
         {
-          heading: "核心原生引擎",
-          body: "五大主力引擎始终出现在市场中，即使远端注册表没有为它们发布条目。OpenCode 与 CodeBuddy 由应用受管交付；Codex、Claude Code 与 Antigravity 由各自官方安装器维护，应用只做系统环境探测。",
+          heading: "能力门控与精准跳转",
+          body: "槽位按无状态一次性任务与带工具的有状态会话分组，候选同时汇总符合协议能力契约的 ACP 账号与 Direct HTTP API 端点。",
           outcomes: [
-            "区分「应用可受管安装」与「系统环境探测」两类核心引擎。",
-            "为不受管引擎直接打开官方安装指引，并跳到已装运行时或账号继续治理。",
-            "避免把远端封装别名误认成第二个同名核心引擎卡片。",
+            "看清每个槽位当前绑定的提供方、模型覆盖与真实就绪状态。",
+            "了解未进入下拉的候选数量及单一阻断原因。",
+            "一键跳转至对应 Direct HTTP API 或 Agent 账号凭证修复问题。",
           ],
           items: [
-            "对 OpenCode / CodeBuddy 使用安装、升级与安全卸载按钮。",
-            "对 Codex / Claude Code / Antigravity 查看本地版本、官方安装指引并重新探测。",
-            "用「在「已装运行时」中查看」「在「账号」中查看」深链继续排查。",
+            "在槽位卡片中选择符合能力的提供方实例与目标模型。",
+            "点击「测试当前绑定」按需发起真实端到端连通校验。",
+            "外部工具调用槽位可供 aiwc ai run 与编辑器插件消费，不暴露底层模型与协议参数。",
           ],
           cautions: [
-            "应用绝不会覆盖或删除由官方安装器维护的原生可执行文件。",
-            "同一核心引擎只应出现一张卡片；出现重复说明注册表源异常。",
+            "未探活确认或缺少必需协议能力的实例不会出现在下拉列表中。",
+            "换实例后旧模型覆盖会清空并回到跟随实例默认模型。",
           ],
-          keywords: ["核心引擎", "Codex", "Claude Code", "Antigravity", "OpenCode", "CodeBuddy"],
-        },
-        {
-          heading: "官方 ACP 注册表",
-          body: "下方分区展示远端或离线快照中的其余全部代理，按注册表原始顺序排列，并声明当前主机可用的分发形态。",
-          outcomes: [
-            "看懂二进制包、npx、uvx 三种分发形态在当前平台的可用性。",
-            "用四态版本比对判断已安装条目是最新、可更新还是领先远端。",
-            "在离线缓存或内置快照降级时仍然能读到完整目录。",
+          keywords: [
+            "能力路由",
+            "M-to-N",
+            "槽位",
+            "external.inference",
+            "能力门控",
           ],
-          items: [
-            "顶部搜索可按名称、ID 或描述过滤两个分区。",
-            "分发形态筛选与「仅看可更新」统一作用于全集。",
-            "点击「刷新目录」联网重新拉取注册表并校验最新版本。",
-          ],
-          cautions: [
-            "标注「不适配当前平台」的二进制包无法在本机安装。",
-            "安全卸载会先停用关联实例，若存在活跃会话租约仍会被拦截。",
-          ],
-          keywords: ["注册表", "分发形态", "四态更新", "离线缓存", "安全卸载"],
         },
       ],
     },
     {
-      title: "ACP Market Manual",
-      subtitle: "Install and upgrade runtimes across core engines and the official ACP registry",
+      title: "AI Capabilities · Routing Manual",
+      subtitle:
+        "Bind the five atomic business slots to capability-compliant providers",
       overview:
-        "The ACP Market renders two regions: the five core native engines (Codex, Claude Code, Antigravity, OpenCode, CodeBuddy) pinned on top, and every remaining agent from the official ACP registry (CDN) below. Search, distribution form and updates-only filters apply to both regions at once, and an empty region hides itself.",
+        "AI Capabilities · Routing is the default landing view of the M-to-N capability bus, covering card translation, prompt optimization, memory cognition, memory recall, and external tool inference (external.inference) with hard-filtered net candidate lists and explicit repair alerts.",
       sections: [
         {
-          heading: "Core native engines",
-          body: "The five flagship engines are always present even when the remote registry publishes nothing for them. OpenCode and CodeBuddy are delivered as app-managed runtimes; Codex, Claude Code and Antigravity are maintained by their own upstream installers and only probed by the app.",
+          heading: "Capability gating and deep links",
+          body: "Slots are grouped by stateless ephemeral and stateful tool-session workloads, pulling compliant ACP accounts and Direct HTTP API endpoints together.",
           outcomes: [
-            "Tell app-managed engines apart from system-environment engines.",
-            "Open the official install guide for unmanaged engines and continue in Installed Runtimes or Accounts.",
-            "Never mistake a registry wrapper alias for a second core engine card.",
+            "See the bound instance, model override, and live readiness of every slot.",
+            "Inspect hidden candidate counts and exact blocking reasons under each selector.",
+            "Jump straight to AI Providers · API or AI Providers · Accounts to fix issues.",
           ],
           items: [
-            "Use install, upgrade and safe uninstall for OpenCode and CodeBuddy.",
-            "For Codex, Claude Code and Antigravity read the local version, open the official install guide and re-probe.",
-            "Follow the deep links into Installed Runtimes and Accounts for further triage.",
+            "Select a compliant provider instance and model override on any slot card.",
+            "Trigger Test Binding on demand to verify end-to-end execution.",
+            "external.inference powers aiwc ai run and editor plugins without leaking provider internals.",
           ],
           cautions: [
-            "The app never overwrites or removes native executables maintained by an upstream installer.",
-            "Each core engine must appear exactly once; duplicates mean the registry source is unhealthy.",
+            "Unconfirmed or under-capable instances never enter the dropdown list.",
+            "Changing the bound instance resets the model override to follow the instance default.",
           ],
-          keywords: ["core engine", "Codex", "Claude Code", "Antigravity", "OpenCode", "CodeBuddy"],
-        },
-        {
-          heading: "Official ACP registry",
-          body: "The lower region lists every remaining agent from the remote or offline snapshot in registry order, declaring which distribution forms are usable on this host.",
-          outcomes: [
-            "Read per-platform availability of binary archive, npx and uvx forms.",
-            "Use the four-state verdict to tell up-to-date, update-available and ahead-of-remote apart.",
-            "Keep a complete catalog even when degraded to an offline cache or the builtin snapshot.",
+          keywords: [
+            "routing",
+            "M-to-N",
+            "slot",
+            "external.inference",
+            "capability gate",
           ],
-          items: [
-            "The search box filters both regions by name, id or description.",
-            "Distribution form and updates-only filters apply to the whole catalog.",
-            "Click Refresh Catalog to re-fetch the registry and re-evaluate versions.",
-          ],
-          cautions: [
-            "A binary marked as not matching this platform cannot be installed here.",
-            "Safe uninstall disables linked instances first and is still blocked while a session lease is active.",
-          ],
-          keywords: ["registry", "distribution", "four-state update", "offline cache", "safe uninstall"],
         },
       ],
     },
   ),
   manual(
-    "runtime.bindings",
+    "ai-capabilities.chat",
     {
-      title: "AI 业务绑定使用手册",
-      subtitle: "把四个业务槽位绑定到具体运行时实例与目标模型",
+      title: "智能体单聊使用手册",
+      subtitle: "在无嵌套顶栏的全高画布中开展单智能体交互",
       overview:
-        "AI 业务绑定把全系统调用 AI 能力的业务收敛为四个槽位，每个槽位绑定到具体的运行时实例与目标模型；账号下拉是硬过滤的净列表，被过滤的账号（已停用 / 未安装或未就绪 / 未连通 / 未探活 / 能力不满足）一律不进入下拉，只在控件下方给出准确的隐藏数量与直达「账号」工作区探活的深链；已绑定账号失活时槽位保持显式「绑定需修复」告警，系统绝不会在后台自动改绑到其他实例。",
+        "AI 能力 · 智能体单聊已直接平铺在顶部子导航中，移除多余的二级视图栏以释放更多纵向聊天空间；在能力路由、智能体单聊与团队协作之间切换时会保留消息、草稿与执行状态。",
       sections: [
         {
-          heading: "槽位与候选",
-          body: "槽位按无状态瞬时与有状态工具会话两类分组展示，候选实例来自控制面已登记的账号实例。",
+          heading: "会话交互与状态保活",
+          body: "单聊工作区与控制面账号体系统一联动，切页查看路由配置不会中断或清空当前会话。",
           outcomes: [
-            "看清每个槽位当前绑定了哪个实例、哪个模型。",
-            "读懂控件下方的隐藏提示：数量与归因（已停用 / 未安装或未就绪 / 未连通 / 未探活 / 能力不满足）都由后端按实际分桶给出。",
-            "在绑定需修复时知道该补哪个能力或该去账号侧探活。",
+            "以更紧凑的全高视口开展单智能体交互。",
+            "切换至能力路由或团队协作后再切回时无缝衔接未发送草稿与消息。",
+            "一键跳转至「AI 接入」管理可用引擎与凭证。",
           ],
           items: [
-            "在槽位卡片里选择运行时实例与目标模型。",
-            "点击「重新探活」为该实例刷新能力与模型真值。",
-            "点击「前往「账号」探活」或「在「账号」中查看」跳到账号工作区。",
+            "在顶栏选择智能体、模型与账号并发送指令或点击快捷提示词。",
+            "点击「新会话」清空当前记录开始新一轮对话。",
           ],
           cautions: [
-            "未探活确认的实例不会进入下拉，被过滤的账号一律不塞灰项。",
-            "已绑定账号失活时槽位只呈现「绑定需修复」，绝不自动改绑到别的实例。",
-            "换实例后旧的模型覆盖不再成立，会回到跟随实例默认模型。",
+            "当前单聊流式执行仍处于模拟工作区阶段，后续将接入真实运行时。",
           ],
-          keywords: ["业务绑定", "槽位", "探活", "能力门控", "模型"],
+          keywords: ["智能体单聊", "保活", "AI 能力", "全高画布"],
         },
       ],
     },
     {
-      title: "AI Business Bindings Manual",
-      subtitle: "Bind the four business slots to concrete runtime instances and models",
+      title: "AI Capabilities · Single Chat Manual",
+      subtitle:
+        "Converse with a single agent in a full-height canvas without nested tab bars",
       overview:
-        "AI Business Bindings collapses every AI-consuming feature into four slots, each bound to one runtime instance and one target model; the account dropdown is a hard-filtered net list, so a filtered account (disabled / not installed or not ready / disconnected / unprobed / capability missing) never enters the dropdown and is only reported under the control as an accurate hidden count with a deep link into the Accounts workspace to probe it, and a bound account that went inactive keeps an explicit binding-needs-repair alert that is never silently re-bound to another instance.",
+        "AI Capabilities · Single Chat sits directly in the top sub-navigation without an extra nested tab bar, preserving vertical chat height and keeping messages, drafts, and stream state alive when switching between Routing, Single Chat, and Team Chat.",
       sections: [
         {
-          heading: "Slots and candidates",
-          body: "Slots are grouped into stateless-ephemeral and stateful tool-session classes, and candidates come from the accounts registered in the control plane.",
+          heading: "Interaction and state preservation",
+          body: "Single Chat links out to AI Providers for credentials rather than keeping a separate legacy account popup.",
           outcomes: [
-            "See which instance and model each slot is currently bound to.",
-            "Read the helper line under the control: both the count and the reasons (disabled / not installed or not ready / disconnected / unprobed / capability missing) come from the backend's actual buckets.",
-            "Know which capability to add or which account to re-probe when a binding needs repair.",
+            "Gain vertical reading room on compact laptop displays.",
+            "Check routing settings mid-conversation without losing drafts or messages.",
+            "Jump directly to AI Providers to manage engines and credentials.",
           ],
           items: [
-            "Pick the runtime instance and target model inside a slot card.",
-            "Click Re-probe to refresh capability and model truth for that instance.",
-            "Click Go to Accounts to probe, or View in Accounts to jump to the accounts workspace.",
+            "Choose an agent, model, and account from the compact header and send a prompt.",
+            "Click New Chat to start a fresh session.",
           ],
           cautions: [
-            "Unconfirmed instances never enter the dropdown, and a filtered account is never rendered as a greyed-out row.",
-            "A bound account that went inactive only surfaces as a binding-needs-repair alert and is never silently re-bound.",
-            "Switching instance invalidates the old model override and falls back to the instance default model.",
+            "Single Chat currently uses a simulated stream pending live runtime integration.",
           ],
-          keywords: ["binding", "slot", "probe", "capability gate", "model"],
+          keywords: [
+            "single chat",
+            "state preservation",
+            "AI capabilities",
+            "canvas",
+          ],
         },
       ],
     },
   ),
   manual(
-    "accounts.web",
+    "ai-capabilities.team",
     {
-      title: "网页同步账号使用手册",
-      subtitle: "管理对话记录同步所需的网页账号登录态",
+      title: "团队协作使用手册",
+      subtitle: "在同一全高工作区协调多成员并行泳道与广播指令",
       overview:
-        "网页同步账号负责对话记录同步链路所需的网页侧登录态：在这里登录、刷新或停用网页账号，其状态独立于 Agent 账号与凭证，互不影响。",
+        "AI 能力 · 团队协作提供多智能体并行泳道与聚焦单成员两种协作视图，直接挂接在「AI 能力」顶部子导航下，并与能力路由、智能体单聊共享切页状态保活。",
       sections: [
         {
-          heading: "登录态与同步",
-          body: "网页账号只服务对话记录同步，不参与任何 AI 业务绑定或运行时台账。",
+          heading: "并行泳道与广播协作",
+          body: "支持创建团队、为组长与队员分配不同引擎账号、向全体成员广播或聚焦单个成员续聊。",
           outcomes: [
-            "确认当前有哪些网页账号处于可同步状态。",
-            "在登录态失效时知道该重新登录还是该停用该账号。",
-            "理解网页账号与 Agent 账号是完全独立的两套凭证。",
+            "消除多层嵌套顶栏，保留宽敞的并行泳道视野。",
+            "切到能力路由或单聊再切回时完整保留各成员泳道草稿与消息。",
           ],
           items: [
-            "新增或重新登录网页账号以恢复同步。",
-            "停用不再需要的网页账号，停止其同步任务。",
-            "同步失败时先确认账号状态，再回到对话记录查看结果。",
+            "使用广播栏向组长或全员同步下发指令。",
+            "在并行泳道与单成员聚焦模式之间按需切换。",
           ],
           cautions: [
-            "停用网页账号不会删除已同步到本机的对话记录。",
-            "网页账号的登录态不会影响 Agent 账号与运行时。",
+            "当前团队泳道执行仍处于模拟阶段，账号配置入口已统一收口至「AI 接入」。",
           ],
-          keywords: ["网页账号", "同步", "登录态", "对话记录"],
+          keywords: ["团队协作", "并行泳道", "广播", "AI 能力"],
         },
       ],
     },
     {
-      title: "Web Sync Accounts Manual",
-      subtitle: "Manage the web-side logins conversation sync depends on",
+      title: "AI Capabilities · Team Chat Manual",
+      subtitle:
+        "Coordinate parallel multi-agent lanes and broadcasts in one full-height workspace",
       overview:
-        "Web Sync Accounts owns the web-side login state the conversation sync pipeline needs: sign in, refresh or disable web accounts here, and their state stays independent from Agent accounts and credentials.",
+        "AI Capabilities · Team Chat offers parallel multi-agent lanes and focused single-member views directly under AI Capabilities sub-navigation, keeping lane messages and drafts alive across tab switches.",
       sections: [
         {
-          heading: "Login state and sync",
-          body: "Web accounts only serve conversation sync; they never take part in AI business bindings or the runtime ledger.",
+          heading: "Parallel lanes and broadcasts",
+          body: "Create teams, assign per-member engine accounts, broadcast to everyone or the leader, and drill into a single lane.",
           outcomes: [
-            "See which web accounts are currently able to sync.",
-            "Know whether to sign in again or disable an account when its login state breaks.",
-            "Understand that web accounts and Agent accounts are two completely separate credential sets.",
+            "Eliminate nested header chrome for cleaner parallel lane density.",
+            "Switch to Routing or Single Chat without resetting team lane state.",
           ],
           items: [
-            "Add or re-sign-in a web account to restore sync.",
-            "Disable a web account you no longer need to stop its sync tasks.",
-            "When sync fails, check account state first and then return to Conversations for the result.",
+            "Use the broadcast bar to dispatch instructions to the leader or all members.",
+            "Toggle between parallel lanes and focused member view.",
           ],
           cautions: [
-            "Disabling a web account never deletes conversations already synced to this machine.",
-            "Web account login state has no effect on Agent accounts or runtimes.",
+            "Team lanes currently use simulated execution; account management now lives under AI Providers.",
           ],
-          keywords: ["web account", "sync", "login state", "conversations"],
+          keywords: [
+            "team chat",
+            "parallel lanes",
+            "broadcast",
+            "AI capabilities",
+          ],
         },
       ],
     },

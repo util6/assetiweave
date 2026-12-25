@@ -35,8 +35,6 @@ export interface WebAccountToolbarControlProps {
   syncRunning: boolean;
   t: Translator;
   className?: string;
-  /** 深链：跳到一级「账号 → 网页同步账号」工作区（工单 417）。 */
-  onOpenAccountsWorkspace?: () => void;
 }
 
 const STATUS_DOT_CLASS: Record<AccountStatus, string> = {
@@ -97,7 +95,6 @@ export function WebAccountToolbarControl({
   syncRunning,
   t,
   className,
-  onOpenAccountsWorkspace,
 }: WebAccountToolbarControlProps) {
   const [open, setOpen] = useState(false);
 
@@ -359,16 +356,6 @@ export function WebAccountToolbarControl({
                 <Settings2 aria-hidden="true" className="size-3.5 shrink-0" />
                 <span>{t("conversation.webAccounts.manage")}</span>
               </DropdownMenuPrimitive.Item>
-
-              {onOpenAccountsWorkspace ? (
-                <DropdownMenuPrimitive.Item
-                  className="flex h-9 cursor-default items-center gap-2 rounded-xl px-2 text-body-sm text-on-surface-variant outline-none transition-[background-color,color] duration-200 hover:bg-theme-control-hover hover:text-on-surface"
-                  onSelect={() => onOpenAccountsWorkspace()}
-                >
-                  <Layers aria-hidden="true" className="size-3.5 shrink-0" />
-                  <span>在「账号」工作区中管理</span>
-                </DropdownMenuPrimitive.Item>
-              ) : null}
             </div>
           </DropdownMenuPrimitive.Content>
         </DropdownMenuPrimitive.Portal>

@@ -60,7 +60,7 @@ function renderPanel() {
         <div data-testid="redirect-panel-host">
           <RuntimeWorkspaceRedirectPanel
             onOpenAiBusinessBindings={vi.fn()}
-            onOpenRuntimeWorkspace={vi.fn()}
+            onOpenAiProviders={vi.fn()}
           />
         </div>
         <NotificationBanner />

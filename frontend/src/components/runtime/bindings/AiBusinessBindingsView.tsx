@@ -116,11 +116,11 @@ export function AiBusinessBindingsView({
       <EmptyState
         description={
           bindingsQuery.isLoading
-            ? "正在读取四个业务槽位的绑定与能力门控…"
+            ? "正在读取五个业务槽位的绑定与能力门控…"
             : "当前没有可展示的业务槽位。"
         }
         icon={<Link2 className="size-5" />}
-        title="AI 业务绑定"
+        title="能力路由"
       />
     );
   }
@@ -134,9 +134,10 @@ export function AiBusinessBindingsView({
         <Panel padding="md" variant="muted">
           <p className="text-body-sm text-on-surface-variant">
             全系统调用 AI
-            能力的业务收敛为四个槽位，每个槽位绑定到具体运行时实例。
-            账号下拉是净列表：只有已启用、已探活确认、当前连通可用且满足该槽位必需能力的账号才会出现；
-            被隐藏的账号会在控件下方注明数量并给出探活入口。
+            能力的业务收敛为五个业务槽位，每个槽位绑定到具体提供方实例（ACP
+            账号或 Direct HTTP API）。
+            账号下拉是净列表：只有已启用、已探活确认、当前连通可用且满足该槽位必需能力的实例才会出现；
+            被隐藏的实例会在控件下方注明数量并给出探活入口。
             绑定失效时系统绝不会在后台偷换到其他实例。
           </p>
         </Panel>

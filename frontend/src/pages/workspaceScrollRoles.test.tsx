@@ -22,7 +22,8 @@ import { CatalogPage } from "./catalog/CatalogPage";
 import { SkillGroupsPage } from "./groups/SkillGroupsPage";
 import { SkillMountsPage } from "./mounts/SkillMountsPage";
 import { SourcesPage } from "./sources/SourcesPage";
-import { AccountsPage } from "./accounts/AccountsPage";
+import { AiProvidersPage } from "./ai-providers/AiProvidersPage";
+import { AiCapabilitiesPage } from "./ai-capabilities/AiCapabilitiesPage";
 
 vi.mock("../services/agentProviders", () => ({
   listProviderStatuses: async () => [
@@ -73,7 +74,15 @@ vi.mock("../services/agentProviders", () => ({
   createGatewayInstance: vi.fn(),
   startOfficialOAuthLogin: vi.fn(),
   registerCustomProviderRuntime: vi.fn(),
-  getAcpMarketCatalog: vi.fn(),
+  getAcpMarketCatalog: async () => ({
+    source: "builtin_fallback",
+    offline: true,
+    fetchedAt: null,
+    cachedAt: null,
+    notice: null,
+    entries: [],
+  }),
+  getAiBusinessBindings: async () => ({ slots: [] }),
   refreshAcpMarketCatalog: vi.fn(),
   checkAcpMarketUpdates: vi.fn(),
   installAcpMarketRuntime: vi.fn(),
@@ -181,7 +190,8 @@ function renderWithShellProviders(ui: ReactElement) {
   );
 }
 
-describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {  afterEach(() => {
+describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {
+  afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -475,8 +485,10 @@ describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {  a
     expect(header?.getAttribute("data-collapsed")).toBe("true");
   });
 
-  it("AccountsPage 使用有界壳层，全宽账号画布是唯一 primary 滚动面", async () => {
-    const { container } = renderWithShellProviders(<AccountsPage />);
+  it("AiProvidersPage(accounts) 使用有界壳层，全宽账号画布是唯一 primary 滚动面", async () => {
+    const { container } = renderWithShellProviders(
+      <AiProvidersPage activeSubNavId="accounts" />,
+    );
 
     await screen.findByLabelText("账号列表");
     expect(container.querySelector(".app-bounded-route")).toBeTruthy();
@@ -489,7 +501,6 @@ describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {  a
     const locals = container.querySelectorAll<HTMLElement>(
       '[data-scroll-role="local"]',
     );
-    // 工单 431 取消左右分栏：全宽画布是唯一滚动面，不再有 local 侧栏。
     expect(primaries).toHaveLength(1);
     expect(locals).toHaveLength(0);
     expect(header?.getAttribute("data-collapsed")).toBe("false");
@@ -499,5 +510,16 @@ describe("Prototype A 工作区壳层与主/副滚动面 DOM 契约", () => {  a
       fireEvent.scroll(primaries[0]!, { target: { scrollTop: 400 } });
     });
     expect(header?.getAttribute("data-collapsed")).toBe("true");
+  });
+
+  it("AiCapabilitiesPage(chat) 不套双层 Tab 壳层并使用受限全高视口", () => {
+    const { container } = renderWithShellProviders(
+      <AiCapabilitiesPage activeSubNavId="chat" />,
+    );
+
+    expect(container.querySelector(".app-bounded-route")).toBeNull();
+    expect(
+      container.querySelector(".h-\\[var\\(--app-route-viewport-height\\)\\]"),
+    ).toBeTruthy();
   });
 });

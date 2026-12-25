@@ -198,7 +198,8 @@ export function GlobalSettingsDialog({
   onClose,
   onAppShortcutsChange,
   onNavigationModelChange,
-  onOpenRuntimeWorkspace,
+  onOpenAiProviders,
+  onOpenAiCapabilities,
   onSkillBackupLibraryChange,
   open,
 }: {
@@ -208,8 +209,12 @@ export function GlobalSettingsDialog({
   onClose?: () => void;
   onAppShortcutsChange: (shortcuts: AppShortcut[]) => void;
   onNavigationModelChange: (model: NavigationModel) => void;
-  onOpenRuntimeWorkspace?: (
-    tab?: "installed" | "market" | "bindings",
+  onOpenAiProviders?: (
+    tab?: "acp" | "api" | "accounts",
+    acpFilter?: "installed" | "all" | "custom",
+  ) => void;
+  onOpenAiCapabilities?: (
+    tab?: "bindings" | "chat" | "team",
     focusSlot?: AiBusinessSlotId,
   ) => void;
   onSkillBackupLibraryChange?: () => Promise<void> | void;
@@ -507,26 +512,32 @@ export function GlobalSettingsDialog({
     onAppShortcutsChange(nextAppShortcuts);
   }
 
-  function openRuntimeWorkspace(
-    tab: "installed" | "market" | "bindings" = "installed",
-    focusSlot?: AiBusinessSlotId,
+  function openAiProviders(
+    tab: "acp" | "api" | "accounts" = "acp",
+    acpFilter?: "installed" | "all" | "custom",
   ) {
-    if (onOpenRuntimeWorkspace) {
-      // 不传 focusSlot 时保持单参调用，避免给旧宿主塞一个 undefined 形参。
-      if (focusSlot) {
-        onOpenRuntimeWorkspace(tab, focusSlot);
+    if (onOpenAiProviders) {
+      if (acpFilter) {
+        onOpenAiProviders(tab, acpFilter);
       } else {
-        onOpenRuntimeWorkspace(tab);
+        onOpenAiProviders(tab);
       }
       return;
     }
-    useAppUiStore.getState().requestRuntimeTab(tab, focusSlot);
+    useAppUiStore.getState().requestAiProvidersTab(tab, {
+      acpFilter: acpFilter ?? null,
+    });
     handleDialogClose();
   }
 
-  /** 深链：关闭设置弹窗，切到「运行时管理 → AI 业务绑定」并定位目标业务行。 */
+  /** 深链：关闭设置弹窗，切到「AI 能力 → 能力路由」并定位目标业务行。 */
   function openAiBusinessBindings(slotId: AiBusinessSlotId) {
-    openRuntimeWorkspace("bindings", slotId);
+    if (onOpenAiCapabilities) {
+      onOpenAiCapabilities("bindings", slotId);
+      return;
+    }
+    useAppUiStore.getState().requestAiCapabilitiesTab("bindings", slotId);
+    handleDialogClose();
   }
 
   async function duplicateMemorySkill() {
@@ -1138,7 +1149,7 @@ export function GlobalSettingsDialog({
             {activePanel === "agents.runtime" && (
               <RuntimeWorkspaceRedirectPanel
                 onOpenAiBusinessBindings={openAiBusinessBindings}
-                onOpenRuntimeWorkspace={openRuntimeWorkspace}
+                onOpenAiProviders={openAiProviders}
               />
             )}
 

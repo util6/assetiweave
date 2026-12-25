@@ -201,3 +201,183 @@ async fn navigation_model_updates_through_sqlx_path() {
     drop(service);
     fs::remove_dir_all(root).ok();
 }
+
+#[tokio::test]
+async fn legacy_runtime_accounts_agent_tabs_migrate_to_m2n_idempotently() {
+    let cases = [
+        ("runtime", "installed", "ai-providers", "acp"),
+        ("runtime", "market", "ai-providers", "acp"),
+        ("runtime", "bindings", "ai-capabilities", "bindings"),
+        ("accounts", "agent", "ai-providers", "accounts"),
+        ("accounts", "web", "conversations", "web-records"),
+        ("agent", "workspace", "ai-capabilities", "chat"),
+        ("team", "overview", "ai-capabilities", "team"),
+    ];
+
+    for (old_tab, old_sub, expected_tab, expected_sub) in cases {
+        let db_path = std::env::temp_dir().join(format!(
+            "assetiweave-navigation-m2n-{old_tab}-{old_sub}-{}.sqlite",
+            Uuid::new_v4()
+        ));
+        let database = asset_core::db::Database::open_async(&db_path)
+            .await
+            .expect("open database");
+        let defaults = crate::workbench::default_navigation_model();
+        let mut legacy = defaults.clone();
+        legacy
+            .header_tabs
+            .retain(|tab| tab.id != "ai-providers" && tab.id != "ai-capabilities");
+        legacy.sub_nav_items.remove("ai-providers");
+        legacy.sub_nav_items.remove("ai-capabilities");
+        legacy.header_tabs[0].label = "我的技能".to_string();
+        legacy.header_tabs.push(HeaderTabItem {
+            id: "accounts".to_string(),
+            label: "账号".to_string(),
+            labels: None,
+            asset_kind: None,
+            enabled: true,
+        });
+        legacy.header_tabs.push(HeaderTabItem {
+            id: "agent".to_string(),
+            label: "智能体工作台".to_string(),
+            labels: None,
+            asset_kind: None,
+            enabled: true,
+        });
+        legacy.header_tabs.push(HeaderTabItem {
+            id: "runtime".to_string(),
+            label: "运行时管理".to_string(),
+            labels: None,
+            asset_kind: None,
+            enabled: true,
+        });
+        legacy.header_tabs.push(HeaderTabItem {
+            id: "team".to_string(),
+            label: "Team".to_string(),
+            labels: None,
+            asset_kind: None,
+            enabled: false,
+        });
+        legacy.sub_nav_items.insert(
+            "accounts".to_string(),
+            vec![
+                SubNavItem {
+                    id: "agent".to_string(),
+                    label: "Agent".to_string(),
+                    labels: None,
+                    route_key: "accounts.agent".to_string(),
+                    enabled: true,
+                },
+                SubNavItem {
+                    id: "web".to_string(),
+                    label: "Web".to_string(),
+                    labels: None,
+                    route_key: "accounts.web".to_string(),
+                    enabled: true,
+                },
+            ],
+        );
+        legacy.sub_nav_items.insert(
+            "agent".to_string(),
+            vec![SubNavItem {
+                id: "workspace".to_string(),
+                label: "Workspace".to_string(),
+                labels: None,
+                route_key: "agent.workspace".to_string(),
+                enabled: true,
+            }],
+        );
+        legacy.sub_nav_items.insert(
+            "runtime".to_string(),
+            vec![
+                SubNavItem {
+                    id: "installed".to_string(),
+                    label: "Installed".to_string(),
+                    labels: None,
+                    route_key: "runtime.installed".to_string(),
+                    enabled: true,
+                },
+                SubNavItem {
+                    id: "market".to_string(),
+                    label: "Market".to_string(),
+                    labels: None,
+                    route_key: "runtime.market".to_string(),
+                    enabled: true,
+                },
+                SubNavItem {
+                    id: "bindings".to_string(),
+                    label: "Bindings".to_string(),
+                    labels: None,
+                    route_key: "runtime.bindings".to_string(),
+                    enabled: true,
+                },
+            ],
+        );
+        legacy.sub_nav_items.insert(
+            "team".to_string(),
+            vec![SubNavItem {
+                id: "overview".to_string(),
+                label: "团队与花名册".to_string(),
+                labels: None,
+                route_key: "team.overview".to_string(),
+                enabled: true,
+            }],
+        );
+        legacy.active_header_tab_id = old_tab.to_string();
+        legacy.active_sub_nav_id = old_sub.to_string();
+
+        save_navigation_model_sqlx(database.pool(), &legacy)
+            .await
+            .expect("save legacy");
+        ensure_navigation_model_items_sqlx(database.pool(), &defaults)
+            .await
+            .expect("migrate once");
+        let after_first = load_navigation_model_sqlx(database.pool())
+            .await
+            .expect("load after first");
+
+        assert_eq!(after_first.active_header_tab_id, expected_tab);
+        assert_eq!(after_first.active_sub_nav_id, expected_sub);
+        assert_eq!(after_first.header_tabs[0].label, "我的技能");
+        for retired in ["accounts", "agent", "runtime", "team"] {
+            assert!(!after_first.header_tabs.iter().any(|tab| tab.id == retired));
+            assert!(!after_first.sub_nav_items.contains_key(retired));
+        }
+        assert_eq!(
+            after_first.sub_nav_items["ai-providers"]
+                .iter()
+                .map(|item| item.route_key.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "ai-providers.acp",
+                "ai-providers.api",
+                "ai-providers.accounts"
+            ]
+        );
+        assert_eq!(
+            after_first.sub_nav_items["ai-capabilities"]
+                .iter()
+                .map(|item| item.route_key.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "ai-capabilities.bindings",
+                "ai-capabilities.chat",
+                "ai-capabilities.team"
+            ]
+        );
+
+        // Verify idempotency on second run.
+        ensure_navigation_model_items_sqlx(database.pool(), &defaults)
+            .await
+            .expect("migrate twice");
+        let after_second = load_navigation_model_sqlx(database.pool())
+            .await
+            .expect("load after second");
+        assert_eq!(after_first, after_second);
+
+        drop(database);
+        let _ = std::fs::remove_file(&db_path);
+        let _ = std::fs::remove_file(db_path.with_extension("sqlite-wal"));
+        let _ = std::fs::remove_file(db_path.with_extension("sqlite-shm"));
+    }
+}

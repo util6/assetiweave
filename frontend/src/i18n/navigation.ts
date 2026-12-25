@@ -51,7 +51,8 @@ const headerLabelKeys: Partial<Record<string, TranslationKey>> = {
   profiles: "nav.header.profiles",
   conversations: "nav.header.conversations",
   memory: "nav.header.memory",
-  runtime: "nav.header.runtime",
+  "ai-providers": "nav.header.aiProviders",
+  "ai-capabilities": "nav.header.aiCapabilities",
 };
 
 const headerDefaultLabels: Partial<Record<string, string[]>> = {
@@ -62,7 +63,8 @@ const headerDefaultLabels: Partial<Record<string, string[]>> = {
   profiles: ["Profiles", "目标配置"],
   conversations: ["Conversations", "对话记录"],
   memory: ["Memory", "记忆"],
-  runtime: ["Runtime", "运行时管理"],
+  "ai-providers": ["AI Providers", "AI 接入"],
+  "ai-capabilities": ["AI Capabilities", "AI 能力"],
 };
 
 const subNavLabelKeys: Partial<Record<string, TranslationKey>> = {
@@ -87,11 +89,12 @@ const subNavLabelKeys: Partial<Record<string, TranslationKey>> = {
   "conversations.usage": "nav.sub.conversations.usage",
   "memory.recent": "nav.sub.memory.recent",
   "memory.recall": "nav.sub.memory.recall",
-  "runtime.installed": "nav.sub.runtime.installed",
-  "runtime.market": "nav.sub.runtime.market",
-  "runtime.bindings": "nav.sub.runtime.bindings",
-  "accounts.agent": "nav.sub.accounts.agent",
-  "accounts.web": "nav.sub.accounts.web",
+  "ai-providers.acp": "nav.sub.aiProviders.acp",
+  "ai-providers.api": "nav.sub.aiProviders.api",
+  "ai-providers.accounts": "nav.sub.aiProviders.accounts",
+  "ai-capabilities.bindings": "nav.sub.aiCapabilities.bindings",
+  "ai-capabilities.chat": "nav.sub.aiCapabilities.chat",
+  "ai-capabilities.team": "nav.sub.aiCapabilities.team",
 };
 
 const subNavDefaultLabels: Partial<Record<string, string[]>> = {
@@ -116,11 +119,12 @@ const subNavDefaultLabels: Partial<Record<string, string[]>> = {
   "conversations.usage": ["Token Usage", "用量统计", "Token 用量"],
   "memory.recent": ["Recent", "近期"],
   "memory.recall": ["Recall", "深度回忆"],
-  "runtime.installed": ["Installed Runtimes & Models", "已装运行时与模型"],
-  "runtime.market": ["ACP Market", "ACP 市场"],
-  "runtime.bindings": ["AI Business Bindings", "AI 业务绑定"],
-  "accounts.agent": ["Agent Accounts & Credentials", "Agent 账号与凭证"],
-  "accounts.web": ["Web Sync Accounts", "网页同步账号"],
+  "ai-providers.acp": ["ACP"],
+  "ai-providers.api": ["API"],
+  "ai-providers.accounts": ["Accounts", "账号凭证"],
+  "ai-capabilities.bindings": ["Routing", "能力路由"],
+  "ai-capabilities.chat": ["Single Chat", "智能体单聊"],
+  "ai-capabilities.team": ["Team Chat", "团队协作"],
 };
 
 export function railLabel(item: RailMenuItem, t: Translator, locale: Locale) {

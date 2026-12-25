@@ -253,8 +253,8 @@ describe("GlobalSettingsDialog", () => {
     vi.unstubAllGlobals();
   });
 
-  it("exposes a clean runtime workspace jump entry and normalizes legacy agent panels", () => {
-    const onOpenRuntimeWorkspace = vi.fn();
+  it("exposes clean AI Providers jump entries and normalizes legacy agent panels", () => {
+    const onOpenAiProviders = vi.fn();
     render(
       <GlobalSettingsDialog
         appShortcuts={[]}
@@ -263,7 +263,7 @@ describe("GlobalSettingsDialog", () => {
         onAppShortcutsChange={vi.fn()}
         onClose={vi.fn()}
         onNavigationModelChange={vi.fn()}
-        onOpenRuntimeWorkspace={onOpenRuntimeWorkspace}
+        onOpenAiProviders={onOpenAiProviders}
         open
       />,
     );
@@ -286,14 +286,14 @@ describe("GlobalSettingsDialog", () => {
         name: "settings.agents.openRuntimeWorkspace",
       }),
     );
-    expect(onOpenRuntimeWorkspace).toHaveBeenCalledWith("installed");
+    expect(onOpenAiProviders).toHaveBeenCalledWith("acp", "installed");
 
     fireEvent.click(
       screen.getByRole("button", {
         name: "settings.agents.openRuntimeMarket",
       }),
     );
-    expect(onOpenRuntimeWorkspace).toHaveBeenCalledWith("market");
+    expect(onOpenAiProviders).toHaveBeenCalledWith("acp", "all");
   });
 
   it("renders every built-in APP icon as an editable row in the shared APP settings list", () => {
@@ -383,8 +383,8 @@ describe("GlobalSettingsDialog", () => {
     );
   });
 
-  it("deep-links from a settings panel to the AI business bindings view", async () => {
-    const onOpenRuntimeWorkspace = vi.fn();
+  it("deep-links from a settings panel to the AI capabilities routing view", async () => {
+    const onOpenAiCapabilities = vi.fn();
     render(
       <GlobalSettingsDialog
         appShortcuts={[]}
@@ -393,7 +393,7 @@ describe("GlobalSettingsDialog", () => {
         onAppShortcutsChange={vi.fn()}
         onClose={vi.fn()}
         onNavigationModelChange={vi.fn()}
-        onOpenRuntimeWorkspace={onOpenRuntimeWorkspace}
+        onOpenAiCapabilities={onOpenAiCapabilities}
         open
       />,
     );
@@ -407,7 +407,7 @@ describe("GlobalSettingsDialog", () => {
       screen.getAllByRole("button", { name: /前往 AI 业务绑定/ })[0],
     );
 
-    expect(onOpenRuntimeWorkspace).toHaveBeenCalledWith(
+    expect(onOpenAiCapabilities).toHaveBeenCalledWith(
       "bindings",
       "memory.cognition",
     );
@@ -509,7 +509,7 @@ describe("GlobalSettingsDialog", () => {
   ] as const)(
     "deep-links the %s panel to its own AI business slot",
     async (initialPanel, slotId) => {
-      const onOpenRuntimeWorkspace = vi.fn();
+      const onOpenAiCapabilities = vi.fn();
       render(
         <GlobalSettingsDialog
           appShortcuts={[]}
@@ -518,7 +518,7 @@ describe("GlobalSettingsDialog", () => {
           onAppShortcutsChange={vi.fn()}
           onClose={vi.fn()}
           onNavigationModelChange={vi.fn()}
-          onOpenRuntimeWorkspace={onOpenRuntimeWorkspace}
+          onOpenAiCapabilities={onOpenAiCapabilities}
           open
         />,
       );
@@ -532,7 +532,7 @@ describe("GlobalSettingsDialog", () => {
         screen.getAllByRole("button", { name: /前往 AI 业务绑定/ })[0],
       );
 
-      expect(onOpenRuntimeWorkspace).toHaveBeenCalledWith("bindings", slotId);
+      expect(onOpenAiCapabilities).toHaveBeenCalledWith("bindings", slotId);
     },
   );
 

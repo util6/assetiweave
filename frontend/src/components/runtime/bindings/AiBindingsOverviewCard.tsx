@@ -33,14 +33,14 @@ export function AiBindingsOverviewCard({
       <div className="flex flex-wrap items-center gap-2">
         <Link2 className="size-4 text-primary" />
         <span className="text-body-md font-semibold text-on-surface">
-          AI 业务绑定
+          AI 能力路由
         </span>
         {bindingsQuery.isLoading ? (
           <Badge tone="neutral">读取中…</Badge>
         ) : broken.length > 0 ? (
           <Badge tone="conflict">绑定需修复 · {broken.length} 个槽位</Badge>
         ) : (
-          <Badge tone="create">四个槽位全部就绪</Badge>
+          <Badge tone="create">全部槽位就绪</Badge>
         )}
       </div>
 

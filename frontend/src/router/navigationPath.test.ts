@@ -46,31 +46,61 @@ describe("navigationPath", () => {
     expect(navigationPath(model, "recall")).toBe("/memory/recall");
   });
 
-  it("maps agent workspace tab to its route path", () => {
-    const model = {
+  it("maps ai-providers and ai-capabilities sub pages to their route paths", () => {
+    const providersModel = {
       ...fallbackNavigationModel,
-      activeHeaderTabId: "agent",
+      activeHeaderTabId: "ai-providers",
     };
-    expect(navigationPath(model, "workspace")).toBe("/agent/workspace");
+    expect(navigationPath(providersModel, "acp")).toBe("/ai-providers/acp");
+    expect(navigationPath(providersModel, "api")).toBe("/ai-providers/api");
+    expect(navigationPath(providersModel, "accounts")).toBe(
+      "/ai-providers/accounts",
+    );
+
+    const capabilitiesModel = {
+      ...fallbackNavigationModel,
+      activeHeaderTabId: "ai-capabilities",
+    };
+    expect(navigationPath(capabilitiesModel, "bindings")).toBe(
+      "/ai-capabilities/bindings",
+    );
+    expect(navigationPath(capabilitiesModel, "chat")).toBe(
+      "/ai-capabilities/chat",
+    );
+    expect(navigationPath(capabilitiesModel, "team")).toBe(
+      "/ai-capabilities/team",
+    );
   });
 
-  it("maps the flattened runtime and accounts sub pages to their route paths", () => {
+  it("redirects legacy runtime, accounts, and agent route keys to their new M-to-N destinations", () => {
     const runtimeModel = {
       ...fallbackNavigationModel,
       activeHeaderTabId: "runtime",
     };
-    expect(navigationPath(runtimeModel, "installed")).toBe(
-      "/runtime/installed",
+    expect(navigationPath(runtimeModel, "installed")).toBe("/ai-providers/acp");
+    expect(navigationPath(runtimeModel, "market")).toBe("/ai-providers/acp");
+    expect(navigationPath(runtimeModel, "bindings")).toBe(
+      "/ai-capabilities/bindings",
     );
-    expect(navigationPath(runtimeModel, "market")).toBe("/runtime/market");
-    expect(navigationPath(runtimeModel, "bindings")).toBe("/runtime/bindings");
 
     const accountsModel = {
       ...fallbackNavigationModel,
       activeHeaderTabId: "accounts",
     };
-    expect(navigationPath(accountsModel, "agent")).toBe("/accounts/agent");
-    expect(navigationPath(accountsModel, "web")).toBe("/accounts/web");
+    expect(navigationPath(accountsModel, "agent")).toBe(
+      "/ai-providers/accounts",
+    );
+    expect(navigationPath(accountsModel, "web")).toBe(
+      "/conversations/web-records",
+    );
+
+    const agentModel = {
+      ...fallbackNavigationModel,
+      activeHeaderTabId: "agent",
+    };
+    expect(navigationPath(agentModel, "workspace")).toBe(
+      "/ai-capabilities/chat",
+    );
   });
 
   it("routes retired conversation tabs and unimplemented tabs to /under-construction", () => {

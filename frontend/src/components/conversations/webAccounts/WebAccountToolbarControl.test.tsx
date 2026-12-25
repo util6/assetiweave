@@ -54,7 +54,6 @@ function Harness({
   onSyncAccount = vi.fn(),
   onSyncAll = vi.fn(),
   onManageAccounts = vi.fn(),
-  onOpenAccountsWorkspace,
 }: {
   accounts: AccountView[];
   loading?: boolean;
@@ -64,7 +63,6 @@ function Harness({
   onSyncAccount?: (account: AccountView) => void;
   onSyncAll?: () => void;
   onManageAccounts?: () => void;
-  onOpenAccountsWorkspace?: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -72,7 +70,6 @@ function Harness({
       accounts={accounts}
       loading={loading}
       onManageAccounts={onManageAccounts}
-      onOpenAccountsWorkspace={onOpenAccountsWorkspace}
       onSelectAccount={onSelectAccount}
       onSyncAccount={onSyncAccount}
       onSyncAll={onSyncAll}
@@ -210,14 +207,12 @@ describe("WebAccountToolbarControl", () => {
     const onSyncAccount = vi.fn();
     const onSyncAll = vi.fn();
     const onManageAccounts = vi.fn();
-    const onOpenAccountsWorkspace = vi.fn();
 
     const { rerender } = render(
       <I18nProvider>
         <Harness
           accounts={accounts}
           onManageAccounts={onManageAccounts}
-          onOpenAccountsWorkspace={onOpenAccountsWorkspace}
           onSelectAccount={onSelectAccount}
           onSyncAccount={onSyncAccount}
           onSyncAll={onSyncAll}
@@ -246,7 +241,6 @@ describe("WebAccountToolbarControl", () => {
         <Harness
           accounts={accounts}
           onManageAccounts={onManageAccounts}
-          onOpenAccountsWorkspace={onOpenAccountsWorkspace}
           onSelectAccount={onSelectAccount}
           onSyncAccount={onSyncAccount}
           onSyncAll={onSyncAll}
@@ -287,12 +281,9 @@ describe("WebAccountToolbarControl", () => {
       await screen.findByRole("menuitem", { name: "Manage Accounts" }),
     );
     expect(onManageAccounts).toHaveBeenCalledTimes(2);
-
-    openAccountMenu();
-    fireEvent.click(
-      await screen.findByRole("menuitem", { name: "在「账号」工作区中管理" }),
-    );
-    expect(onOpenAccountsWorkspace).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole("menuitem", { name: "在「账号」工作区中管理" }),
+    ).toBeNull();
 
     // Switch back to All Accounts
     openAccountMenu();

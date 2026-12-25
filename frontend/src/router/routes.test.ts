@@ -17,13 +17,53 @@ describe("app route resolution", () => {
     expect(routePaths).toContain("/prompts/overview");
     expect(routePaths).toContain("/memory/recent");
     expect(routePaths).toContain("/memory/recall");
-    expect(routePaths).toContain("/agent/workspace");
-    expect(routePaths).toContain("/runtime/installed");
-    expect(routePaths).toContain("/runtime/market");
-    expect(routePaths).toContain("/runtime/bindings");
-    expect(routePaths).toContain("/accounts/agent");
-    expect(routePaths).toContain("/accounts/web");
+    expect(routePaths).toContain("/ai-providers/acp");
+    expect(routePaths).toContain("/ai-providers/api");
+    expect(routePaths).toContain("/ai-providers/accounts");
+    expect(routePaths).toContain("/ai-capabilities/bindings");
+    expect(routePaths).toContain("/ai-capabilities/chat");
+    expect(routePaths).toContain("/ai-capabilities/team");
     expect(routePaths).toContain("/under-construction");
+  });
+
+  it("migrates retired accounts, agent, and runtime tabs to ai-providers and ai-capabilities", () => {
+    const cases: [string, string, string, string][] = [
+      ["runtime", "installed", "ai-providers", "acp"],
+      ["runtime", "market", "ai-providers", "acp"],
+      ["runtime", "bindings", "ai-capabilities", "bindings"],
+      ["accounts", "agent", "ai-providers", "accounts"],
+      ["accounts", "web", "conversations", "web-records"],
+      ["agent", "workspace", "ai-capabilities", "chat"],
+      ["team", "overview", "ai-capabilities", "team"],
+    ];
+
+    for (const [oldTab, oldSub, nextTab, nextSub] of cases) {
+      const normalized = normalizeNavigationModelRoutes({
+        ...fallbackNavigationModel,
+        activeHeaderTabId: oldTab,
+        activeSubNavId: oldSub,
+        headerTabs: [
+          ...fallbackNavigationModel.headerTabs.filter(
+            (tab) => tab.id !== "ai-providers" && tab.id !== "ai-capabilities",
+          ),
+          { id: "accounts", label: "Accounts", enabled: true },
+          { id: "agent", label: "Agent", enabled: true },
+          { id: "runtime", label: "Runtime", enabled: true },
+          { id: "team", label: "Team", enabled: false },
+        ],
+      });
+
+      expect(normalized.activeHeaderTabId).toBe(nextTab);
+      expect(normalized.activeSubNavId).toBe(nextSub);
+      expect(normalized.headerTabs.map((tab) => tab.id)).not.toContain(
+        "accounts",
+      );
+      expect(normalized.headerTabs.map((tab) => tab.id)).not.toContain("agent");
+      expect(normalized.headerTabs.map((tab) => tab.id)).not.toContain(
+        "runtime",
+      );
+      expect(normalized.headerTabs.map((tab) => tab.id)).not.toContain("team");
+    }
   });
 
   it("normalizes retired conversation sub-navigation entries to the sessions tab", () => {

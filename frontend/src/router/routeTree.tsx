@@ -63,17 +63,13 @@ const UnderConstructionPage = lazyRouteComponent(
   () => import("../pages/under-construction/UnderConstructionPage"),
   "UnderConstructionPage",
 );
-const AgentWorkspacePage = lazyRouteComponent(
-  () => import("../pages/agent-workspace/AgentWorkspacePage"),
-  "AgentWorkspacePage",
+const AiProvidersPage = lazyRouteComponent(
+  () => import("../pages/ai-providers/AiProvidersPage"),
+  "AiProvidersPage",
 );
-const RuntimeManagementPage = lazyRouteComponent(
-  () => import("../pages/runtime/RuntimeManagementPage"),
-  "RuntimeManagementPage",
-);
-const AccountsPage = lazyRouteComponent(
-  () => import("../pages/accounts/AccountsPage"),
-  "AccountsPage",
+const AiCapabilitiesPage = lazyRouteComponent(
+  () => import("../pages/ai-capabilities/AiCapabilitiesPage"),
+  "AiCapabilitiesPage",
 );
 
 function ListPending() {
@@ -230,13 +226,6 @@ function ConversationsWebRecordsView() {
           current?.nonce === nonce ? null : current,
         )
       }
-      onOpenAccountsWebTab={() => {
-        useAppUiStore.getState().requestAccountsTab("web");
-        navigateToWorkspaceRoute({
-          headerTabId: "accounts",
-          subNavId: "web",
-        });
-      }}
       onOpenSettings={onOpenSettings}
       onReturnToMemory={(subNavId) =>
         navigateToWorkspaceRoute({ headerTabId: "memory", subNavId })
@@ -280,48 +269,39 @@ function MemoryRecallView() {
   );
 }
 
-function AgentWorkspaceView() {
-  return <AgentWorkspacePage />;
-}
-
-function RuntimeManagementView({ subNavId }: { subNavId: string }) {
+function AiProvidersView({ subNavId }: { subNavId: string }) {
   const { navigateToWorkspaceRoute } = useWorkspaceContext();
   return (
-    <RuntimeManagementPage
+    <AiProvidersPage
       activeSubNavId={subNavId}
       onNavigateSubNav={(nextSubNavId) =>
         navigateToWorkspaceRoute({
-          headerTabId: "runtime",
+          headerTabId: "ai-providers",
           subNavId: nextSubNavId,
         })
       }
-      onOpenAccounts={(target) => {
-        useAppUiStore.getState().requestAccountsTab("agent", target);
-        navigateToWorkspaceRoute({
-          headerTabId: "accounts",
-          subNavId: "agent",
-        });
-      }}
     />
   );
 }
 
-function AccountsView({ subNavId }: { subNavId: string }) {
+function AiCapabilitiesView({ subNavId }: { subNavId: string }) {
   const { navigateToWorkspaceRoute } = useWorkspaceContext();
   return (
-    <AccountsPage
+    <AiCapabilitiesPage
       activeSubNavId={subNavId}
       onNavigateSubNav={(nextSubNavId) =>
         navigateToWorkspaceRoute({
-          headerTabId: "accounts",
+          headerTabId: "ai-capabilities",
           subNavId: nextSubNavId,
         })
       }
-      onOpenEngineLedger={() => {
-        useAppUiStore.getState().requestRuntimeTab("installed");
+      onOpenAiProviders={({ tab, instanceId }) => {
+        useAppUiStore.getState().requestAiProvidersTab(tab, {
+          instanceId: instanceId ?? null,
+        });
         navigateToWorkspaceRoute({
-          headerTabId: "runtime",
-          subNavId: "installed",
+          headerTabId: "ai-providers",
+          subNavId: tab,
         });
       }}
     />
@@ -468,46 +448,83 @@ export const memoryRecallRoute = createRoute({
   pendingComponent: ColumnsPending,
 });
 
-export const agentWorkspaceRoute = createRoute({
+export const aiProvidersAcpRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/ai-providers/acp",
+  component: () => <AiProvidersView subNavId="acp" />,
+  pendingComponent: ColumnsPending,
+});
+
+export const aiProvidersApiRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/ai-providers/api",
+  component: () => <AiProvidersView subNavId="api" />,
+  pendingComponent: CardsPending,
+});
+
+export const aiProvidersAccountsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/ai-providers/accounts",
+  component: () => <AiProvidersView subNavId="accounts" />,
+  pendingComponent: CardsPending,
+});
+
+export const aiCapabilitiesBindingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/ai-capabilities/bindings",
+  component: () => <AiCapabilitiesView subNavId="bindings" />,
+  pendingComponent: CardsPending,
+});
+
+export const aiCapabilitiesChatRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/ai-capabilities/chat",
+  component: () => <AiCapabilitiesView subNavId="chat" />,
+  pendingComponent: ColumnsPending,
+});
+
+export const aiCapabilitiesTeamRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/ai-capabilities/team",
+  component: () => <AiCapabilitiesView subNavId="team" />,
+  pendingComponent: ColumnsPending,
+});
+
+// 历史 URL 重定向兜底（兼容旧书签与深链）
+export const legacyAgentWorkspaceRedirect = createRoute({
   getParentRoute: () => rootRoute,
   path: "/agent/workspace",
-  component: AgentWorkspaceView,
-  pendingComponent: ColumnsPending,
+  component: () => <Navigate to="/ai-capabilities/chat" />,
 });
 
-export const runtimeInstalledRoute = createRoute({
+export const legacyRuntimeInstalledRedirect = createRoute({
   getParentRoute: () => rootRoute,
   path: "/runtime/installed",
-  component: () => <RuntimeManagementView subNavId="installed" />,
-  pendingComponent: ColumnsPending,
+  component: () => <Navigate to="/ai-providers/acp" />,
 });
 
-export const runtimeMarketRoute = createRoute({
+export const legacyRuntimeMarketRedirect = createRoute({
   getParentRoute: () => rootRoute,
   path: "/runtime/market",
-  component: () => <RuntimeManagementView subNavId="market" />,
-  pendingComponent: ColumnsPending,
+  component: () => <Navigate to="/ai-providers/acp" />,
 });
 
-export const runtimeBindingsRoute = createRoute({
+export const legacyRuntimeBindingsRedirect = createRoute({
   getParentRoute: () => rootRoute,
   path: "/runtime/bindings",
-  component: () => <RuntimeManagementView subNavId="bindings" />,
-  pendingComponent: ColumnsPending,
+  component: () => <Navigate to="/ai-capabilities/bindings" />,
 });
 
-export const accountsAgentRoute = createRoute({
+export const legacyAccountsAgentRedirect = createRoute({
   getParentRoute: () => rootRoute,
   path: "/accounts/agent",
-  component: () => <AccountsView subNavId="agent" />,
-  pendingComponent: ColumnsPending,
+  component: () => <Navigate to="/ai-providers/accounts" />,
 });
 
-export const accountsWebRoute = createRoute({
+export const legacyAccountsWebRedirect = createRoute({
   getParentRoute: () => rootRoute,
   path: "/accounts/web",
-  component: () => <AccountsView subNavId="web" />,
-  pendingComponent: ColumnsPending,
+  component: () => <Navigate to="/conversations/web-records" />,
 });
 
 export const underConstructionRoute = createRoute({
@@ -535,12 +552,18 @@ export const routeTree = rootRoute.addChildren([
   promptsOverviewRoute,
   memoryRecentRoute,
   memoryRecallRoute,
-  agentWorkspaceRoute,
-  runtimeInstalledRoute,
-  runtimeMarketRoute,
-  runtimeBindingsRoute,
-  accountsAgentRoute,
-  accountsWebRoute,
+  aiProvidersAcpRoute,
+  aiProvidersApiRoute,
+  aiProvidersAccountsRoute,
+  aiCapabilitiesBindingsRoute,
+  aiCapabilitiesChatRoute,
+  aiCapabilitiesTeamRoute,
+  legacyAgentWorkspaceRedirect,
+  legacyRuntimeInstalledRedirect,
+  legacyRuntimeMarketRedirect,
+  legacyRuntimeBindingsRedirect,
+  legacyAccountsAgentRedirect,
+  legacyAccountsWebRedirect,
   underConstructionRoute,
   wildcardRoute,
 ]);

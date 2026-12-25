@@ -19,8 +19,8 @@ import { useAiBusinessBindings } from "../../runtime/bindings/useAiBusinessBindi
  * 当前账号所承载的 AI 业务槽位列表（工单 431）。
  *
  * 只读：这里不写绑定，只负责「这把钥匙现在替哪些业务干活」以及一键跳到
- * 「AI 业务绑定」的对应槽位。跳转同时写 `runtimeRequestedTab` 深链，
- * 落地后由 `RuntimeManagementPage` 高亮该槽位。
+ * 「AI 能力 → 能力路由」的对应槽位。跳转同时写 `aiCapabilitiesRequestedTab` 深链，
+ * 落地后由 `AiCapabilitiesPage` 高亮该槽位。
  */
 export function AccountBoundSlotsPanel({ instanceId }: { instanceId: string }) {
   const workspace = useContext(WorkspaceContext);
@@ -35,9 +35,9 @@ export function AccountBoundSlotsPanel({ instanceId }: { instanceId: string }) {
   }, [bindings.data, instanceId]);
 
   const openBindings = (slotId: AiBusinessSlotId) => {
-    useAppUiStore.getState().requestRuntimeTab("bindings", slotId);
+    useAppUiStore.getState().requestAiCapabilitiesTab("bindings", slotId);
     workspace?.navigateToWorkspaceRoute({
-      headerTabId: "runtime",
+      headerTabId: "ai-capabilities",
       subNavId: "bindings",
     });
   };
@@ -55,7 +55,8 @@ export function AccountBoundSlotsPanel({ instanceId }: { instanceId: string }) {
 
       {boundSlots.length === 0 ? (
         <p className="mt-3 text-body-sm text-on-surface-variant">
-          该账号尚未承载任何 AI 业务槽位。到「运行时管理 → AI 业务绑定」可以把它绑定到具体业务。
+          该账号尚未承载任何 AI 业务槽位。到「AI 能力 →
+          能力路由」可以把它绑定到具体业务。
         </p>
       ) : (
         <ul className="mt-3 flex flex-col gap-2">
@@ -82,7 +83,7 @@ export function AccountBoundSlotsPanel({ instanceId }: { instanceId: string }) {
                   </div>
                 </div>
                 <Button
-                  aria-label={`前往 AI 业务绑定 ${meta?.label ?? slot.slot}`}
+                  aria-label={`前往能力路由 ${meta?.label ?? slot.slot}`}
                   onClick={() => openBindings(slot.slot)}
                   size="sm"
                   type="button"

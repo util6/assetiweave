@@ -1,6 +1,8 @@
 //! Default workbench navigation model (owned by the composition root).
 
-use asset_core::contracts::{HeaderTabItem, NavigationModel, RailMenuItem, SubNavItem};
+use asset_core::contracts::{
+    HeaderTabItem, LocalizedNavigationLabels, NavigationModel, RailMenuItem, SubNavItem,
+};
 use std::collections::BTreeMap;
 
 pub fn default_navigation_model() -> NavigationModel {
@@ -20,7 +22,8 @@ pub fn default_navigation_model() -> NavigationModel {
             header_tab("profiles", "Profiles", Some("profile")),
             header_tab("conversations", "Conversations", None),
             header_tab("memory", "Memory", None),
-            header_tab("runtime", "运行时管理", None),
+            localized_header_tab("ai-providers", "AI 接入", "AI Providers"),
+            localized_header_tab("ai-capabilities", "AI 能力", "AI Capabilities"),
         ],
         sub_nav_items: BTreeMap::from([
             (
@@ -80,13 +83,27 @@ pub fn default_navigation_model() -> NavigationModel {
                 ],
             ),
             (
-                // ACP 运行时是一级业务域，与对话 Adapter 市场各自独立（#379）。
-                "runtime".to_string(),
-                vec![sub_nav(
-                    "installed",
-                    "已装运行时与模型",
-                    "runtime.installed",
-                )],
+                // M 侧外部 AI 能力提供方（#532）：ACP（市场+台账）/ API（Direct HTTP）/ 账号凭证。
+                "ai-providers".to_string(),
+                vec![
+                    localized_sub_nav("acp", "ACP", "ACP", "ai-providers.acp"),
+                    localized_sub_nav("api", "API", "API", "ai-providers.api"),
+                    localized_sub_nav("accounts", "账号凭证", "Accounts", "ai-providers.accounts"),
+                ],
+            ),
+            (
+                // N 侧能力总线与轻量消费面（#532）：默认首屏为能力路由。
+                "ai-capabilities".to_string(),
+                vec![
+                    localized_sub_nav(
+                        "bindings",
+                        "能力路由",
+                        "Routing",
+                        "ai-capabilities.bindings",
+                    ),
+                    localized_sub_nav("chat", "智能体单聊", "Single Chat", "ai-capabilities.chat"),
+                    localized_sub_nav("team", "团队协作", "Team Chat", "ai-capabilities.team"),
+                ],
             ),
         ]),
     }
@@ -114,11 +131,37 @@ fn header_tab(id: &str, label: &str, asset_kind: Option<&str>) -> HeaderTabItem 
     }
 }
 
+fn localized_header_tab(id: &str, zh: &str, en: &str) -> HeaderTabItem {
+    HeaderTabItem {
+        id: id.to_string(),
+        label: zh.to_string(),
+        labels: Some(LocalizedNavigationLabels {
+            zh: Some(zh.to_string()),
+            en: Some(en.to_string()),
+        }),
+        asset_kind: None,
+        enabled: true,
+    }
+}
+
 fn sub_nav(id: &str, label: &str, route_key: &str) -> SubNavItem {
     SubNavItem {
         id: id.to_string(),
         label: label.to_string(),
         labels: None,
+        route_key: route_key.to_string(),
+        enabled: true,
+    }
+}
+
+fn localized_sub_nav(id: &str, zh: &str, en: &str, route_key: &str) -> SubNavItem {
+    SubNavItem {
+        id: id.to_string(),
+        label: zh.to_string(),
+        labels: Some(LocalizedNavigationLabels {
+            zh: Some(zh.to_string()),
+            en: Some(en.to_string()),
+        }),
         route_key: route_key.to_string(),
         enabled: true,
     }

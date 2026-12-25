@@ -36,7 +36,6 @@
     "frontend/src/layouts/app/WindowTitleBar.tsx": 1,
     "frontend/src/layouts/app/navigation/SideRail.tsx": 5,
     "frontend/src/manuals/ManualHelpButton.tsx": 1,
-    "frontend/src/pages/agent-workspace/AgentWorkspacePage.tsx": 1,
     "frontend/src/pages/conversations/ConversationsPage.tsx": 1,
     "frontend/src/pages/groups/SkillGroupsPage.tsx": 1,
     "frontend/src/pages/mounts/SkillMountsPage.tsx": 3,

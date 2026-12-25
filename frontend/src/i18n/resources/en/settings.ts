@@ -131,11 +131,11 @@ export const settingsEn = {
   "settings.promptOptimization.systemPrompt": "System prompt",
   "settings.promptOptimization.systemPromptPlaceholder":
     "Supports the {content} placeholder.",
-  "settings.agents.runtimeWorkspaceTitle": "ACP Runtime & Market",
+  "settings.agents.runtimeWorkspaceTitle": "AI Providers & Routing",
   "settings.agents.runtimeWorkspaceDescription":
-    "ACP Provider instances, connection probes, model discovery, and the ACP Market now live in the top-level Runtime workspace.",
-  "settings.agents.openRuntimeWorkspace": "Open Runtime Workspace",
-  "settings.agents.openRuntimeMarket": "Browse ACP Market",
+    "ACP engines and market, Direct HTTP API endpoints, and Agent credentials now live in the top-level AI Providers workspace; slot routing and interactive chat live under AI Capabilities.",
+  "settings.agents.openRuntimeWorkspace": "Open AI Providers · ACP",
+  "settings.agents.openRuntimeMarket": "Browse All ACP Market",
   "settings.agents.registrySourceTitle": "ACP market registry source",
   "settings.agents.registrySourceDescription":
     "The ACP Market pulls the full agent catalog from the official CDN. Change this when upstream moves, or to use a mirror or a local snapshot; the market refreshes automatically within seconds of saving.",

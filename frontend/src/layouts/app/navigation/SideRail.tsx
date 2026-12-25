@@ -69,16 +69,18 @@ export function SideRail({
     >
       <div
         className={clsx(
-          "flex w-full flex-col gap-2",
+          "flex min-h-0 w-full flex-1 flex-col gap-2",
           expanded ? "items-stretch" : "items-center",
         )}
       >
         {primaryAction ? (
-          <div className="mb-2 flex w-full justify-center">{primaryAction}</div>
+          <div className="mb-2 flex w-full shrink-0 justify-center">
+            {primaryAction}
+          </div>
         ) : null}
         <div
           className={clsx(
-            "mb-4 flex w-full items-center gap-2",
+            "mb-4 flex w-full shrink-0 items-center gap-2",
             expanded ? "justify-between" : "flex-col",
           )}
         >
@@ -105,7 +107,7 @@ export function SideRail({
 
       <div
         className={clsx(
-          "flex w-full flex-col gap-2",
+          "flex w-full shrink-0 flex-col gap-2 pt-2",
           expanded ? "items-stretch" : "items-center",
         )}
       >
@@ -253,29 +255,51 @@ function HeaderTabRailGroup({
   return (
     <nav
       className={clsx(
-        "flex w-full flex-col gap-2",
+        "flex min-h-0 w-full flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden pr-0.5",
         expanded ? "items-stretch" : "items-center",
       )}
       aria-label={t("nav.aria.assetTypes")}
     >
-      {tabs.map((tab) => {
+      {tabs.map((tab, index) => {
         const label = headerTabLabel(tab, t, locale);
         const selected = tab.id === activeId;
+        const prevTab = index > 0 ? tabs[index - 1] : null;
+        const showDivider =
+          prevTab !== null && headerTabGroup(prevTab) !== headerTabGroup(tab);
 
         return (
-          <RailButton
-            active={selected}
-            expanded={expanded}
-            icon={headerTabIcon(tab)}
+          <div
+            className={clsx(
+              "flex w-full flex-col",
+              expanded ? "items-stretch" : "items-center",
+            )}
             key={tab.id}
-            label={label}
-            onPrefetch={() => onPrefetch?.(tab)}
-            onClick={() => onSelect(tab)}
-          />
+          >
+            {showDivider ? (
+              <div
+                aria-hidden="true"
+                className="mb-2 h-px w-full bg-theme-nav-active-border/25"
+              />
+            ) : null}
+            <RailButton
+              active={selected}
+              expanded={expanded}
+              icon={headerTabIcon(tab)}
+              label={label}
+              onPrefetch={() => onPrefetch?.(tab)}
+              onClick={() => onSelect(tab)}
+            />
+          </div>
         );
       })}
     </nav>
   );
+}
+
+function headerTabGroup(tab: HeaderTabItem): "assets" | "knowledge" | "ai" {
+  if (tab.id === "conversations" || tab.id === "memory") return "knowledge";
+  if (tab.id === "ai-providers" || tab.id === "ai-capabilities") return "ai";
+  return "assets";
 }
 
 function RailGroup({
@@ -376,7 +400,8 @@ function RailButton({
 function headerTabIcon(tab: HeaderTabItem): NavigationIcon {
   if (tab.id === "conversations") return "file-text";
   if (tab.id === "memory") return "brain";
-  if (tab.id === "runtime") return "rocket";
+  if (tab.id === "ai-providers") return "plug";
+  if (tab.id === "ai-capabilities") return "cpu";
 
   switch (tab.assetKind) {
     case "skill":
