@@ -391,8 +391,34 @@ pub async fn apply_reprojected_sessions_sqlx(
             &origin.session.source_id,
             &origin.session.external_id,
         );
+        // Fast read-only pre-check so unchanged sessions never acquire a write lock.
+        let mut read_tx = asset_core::db::begin_read_snapshot(pool).await?;
+        let precheck_invocations =
+            crate::storage::skill_invocations::list_session_skill_invocations_tx(
+                &mut read_tx,
+                session_id,
+                &origin.session.id,
+            )
+            .await?;
+        read_tx.commit().await.map_err(StoreError::external)?;
+        match build_reprojected_prepared_turns(origin, next, session_id, &precheck_invocations) {
+            Ok(None) => {
+                report.skipped_unchanged_sessions += 1;
+                continue;
+            }
+            Ok(Some(_)) => {}
+            Err(err) => {
+                tracing::warn!(
+                    session_id = %origin.session.id,
+                    error = %err,
+                    "skipping legacy session reprojection due to QA invariant check"
+                );
+                report.failed_sessions += 1;
+                continue;
+            }
+        }
         // Reprojection NEVER writes `conversation_turn_qa` or translations.
-        // Read existing invocations inside the write transaction to avoid TOCTOU,
+        // Re-read existing invocations inside the write transaction to avoid TOCTOU,
         // and bump `StateDomain::Conversations` atomically in the same transaction (ADR-0025).
         let tables = ThreeTierTables::for_kind(ConversationRecordKind::Session);
         let mut tx = begin_immediate_with_retry(pool, 8).await?;

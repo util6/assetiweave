@@ -427,7 +427,8 @@ async fn local_path_remapping_persists_bumps_skills_revision_and_cascades_on_del
             offset: None,
         })
         .await
-        .unwrap();
+        .unwrap()
+        .items;
     assert_eq!(sessions_after_clear.len(), 1);
     assert_eq!(
         sessions_after_clear[0].matched_turns[0].attribution_status,

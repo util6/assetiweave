@@ -9,7 +9,7 @@ use asset_core::contracts::skill_invocation_ports::{
 use asset_core::contracts::{AppError, AppErrorView, AppResult};
 use asset_core::host::symlink_path::resolve_real_path_lossy;
 use sqlx::Row;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -66,11 +66,32 @@ impl SkillsService {
             .await
             .map_err(AppError::external)?;
 
-        let mut skills = Vec::with_capacity(skill_rows.len());
+        let mut unique_paths = BTreeSet::new();
+        let mut raw_rows = Vec::with_capacity(skill_rows.len());
         for row in skill_rows {
-            let skill_id: String = row.try_get("id").map_err(AppError::external)?;
             let stored_path: String = row.try_get("stored_path").map_err(AppError::external)?;
-            let resolved_real_path = resolve_real_path_lossy(&stored_path).canonical_path;
+            if !stored_path.trim().is_empty() {
+                unique_paths.insert(stored_path.clone());
+            }
+            raw_rows.push((row, stored_path));
+        }
+
+        let resolved_paths: HashMap<String, Option<String>> =
+            tokio::task::spawn_blocking(move || {
+                let mut resolved = HashMap::with_capacity(unique_paths.len());
+                for path in unique_paths {
+                    let canonical = resolve_real_path_lossy(&path).canonical_path;
+                    resolved.insert(path, canonical);
+                }
+                resolved
+            })
+            .await
+            .map_err(AppError::external)?;
+
+        let mut skills = Vec::with_capacity(raw_rows.len());
+        for (row, stored_path) in raw_rows {
+            let skill_id: String = row.try_get("id").map_err(AppError::external)?;
+            let resolved_real_path = resolved_paths.get(&stored_path).cloned().flatten();
             let mounted_provider_ids = mounts_by_skill.remove(&skill_id).unwrap_or_default();
             skills.push(TrackedSkillDescriptor {
                 skill_id,

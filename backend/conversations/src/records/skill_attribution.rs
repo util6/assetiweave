@@ -3,12 +3,13 @@
 //! Lives inside the `conversations` slice so `asset_core::contracts` stays zero-logic.
 //! Both read-time turn hydration and future cross-slice aggregation reuse this single index.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use asset_core::contracts::skill_invocation_ports::{
     ResolvedSkillCandidate, SkillAttributionResult, SkillInvocationFact,
     SkillInvocationResolutionStatus, TrackedSkillCatalogSnapshot, TrackedSkillDescriptor,
 };
+use asset_core::contracts::{AppError, AppResult};
 use asset_core::host::path_utils::display_path_or_original;
 use asset_core::host::symlink_path::{
     normalize_git_remote_key, normalize_remapping_key, normalize_skill_path_key,
@@ -174,6 +175,32 @@ fn is_cross_machine_auto_origin(origin_type: &str) -> bool {
     matches!(origin_type, "git_repo" | "system")
 }
 
+/// Deduplicates raw Skill paths and resolves them on a blocking worker thread
+/// so async query/hydration paths never invoke filesystem canonicalization inline.
+pub(crate) async fn resolve_unique_raw_paths_blocking<'a>(
+    raw_paths: impl IntoIterator<Item = &'a str>,
+) -> AppResult<HashMap<String, ResolvedLocalPath>> {
+    let unique: BTreeSet<String> = raw_paths
+        .into_iter()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .collect();
+    if unique.is_empty() {
+        return Ok(HashMap::new());
+    }
+    tokio::task::spawn_blocking(move || {
+        let mut resolved = HashMap::with_capacity(unique.len());
+        for path in unique {
+            let info = resolve_real_path_lossy(&path);
+            resolved.insert(path, info);
+        }
+        resolved
+    })
+    .await
+    .map_err(AppError::external)
+}
+
 #[derive(Debug, Default)]
 pub struct TrackedSkillCatalogIndex {
     skills: Vec<TrackedSkillDescriptor>,
@@ -230,6 +257,9 @@ impl TrackedSkillCatalogIndex {
     }
 
     /// Resolves a persisted Skill invocation fact using live host path canonicalization.
+    /// Production async paths must use [`resolve_unique_raw_paths_blocking`] plus
+    /// [`Self::resolve_skill_invocation_with_path`].
+    #[cfg(test)]
     pub fn resolve_skill_invocation(&self, fact: &SkillInvocationFact) -> SkillAttributionResult {
         let resolved_path = fact
             .raw_skill_path

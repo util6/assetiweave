@@ -11,7 +11,7 @@ use crate::translation::translations::upsert_translation_sqlx_tx;
 use asset_core::db::database_pool::{begin_immediate, DatabasePoolProfile};
 use sha2::{Digest, Sha256};
 use sqlx::{Column, Row, SqlitePool, ValueRef};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 const ALL_MERGE_TABLES: &[(&str, &str)] = &[

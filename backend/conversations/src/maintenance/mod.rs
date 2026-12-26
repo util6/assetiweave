@@ -8,6 +8,7 @@ pub mod conversation_merge;
 pub mod conversation_skill_backfill;
 pub mod maintenance_repo;
 pub mod merge_repo;
+mod merge_sql;
 pub mod migration;
 pub mod migration_hook;
 pub mod reproject;

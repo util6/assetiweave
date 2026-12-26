@@ -460,3 +460,62 @@ fn canonical_local_path_match_prefers_exact_source_even_with_duplicate_slug() {
     assert_eq!(resolved.status, SkillInvocationResolutionStatus::Resolved);
     assert_eq!(resolved.resolved.unwrap().skill_id, "s2");
 }
+
+#[tokio::test]
+async fn resolve_unique_raw_paths_blocking_dedups_and_matches_sync_resolution() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let skill_file = dir.path().join("SKILL.md");
+    std::fs::write(&skill_file, "# demo").expect("write SKILL.md");
+    let existing = skill_file.to_string_lossy().to_string();
+    let padded = format!("  {existing}  ");
+    let missing = dir
+        .path()
+        .join("missing/SKILL.md")
+        .to_string_lossy()
+        .to_string();
+
+    let resolved = resolve_unique_raw_paths_blocking([
+        existing.as_str(),
+        padded.as_str(),
+        "   ",
+        "",
+        missing.as_str(),
+        missing.as_str(),
+    ])
+    .await
+    .expect("blocking resolution");
+
+    assert_eq!(resolved.len(), 2);
+    assert_eq!(
+        resolved.get(&existing),
+        Some(&resolve_real_path_lossy(&existing))
+    );
+    assert_eq!(
+        resolved.get(&missing),
+        Some(&resolve_real_path_lossy(&missing))
+    );
+
+    let snapshot = TrackedSkillCatalogSnapshot {
+        skills: vec![skill(
+            "s-live",
+            "demo",
+            "Local",
+            "local_folder",
+            "demo",
+            &existing,
+            "SKILL.md",
+            &[],
+        )],
+        remappings: Vec::new(),
+    };
+    let index = TrackedSkillCatalogIndex::from_snapshot(&snapshot);
+    let fact = SkillInvocationFact {
+        skill_slug: "demo".to_string(),
+        adapter_id: "codex".to_string(),
+        raw_skill_path: Some(existing.clone()),
+    };
+    assert_eq!(
+        index.resolve_skill_invocation_with_path(&fact, resolved.get(&existing)),
+        index.resolve_skill_invocation(&fact)
+    );
+}

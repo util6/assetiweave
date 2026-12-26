@@ -343,6 +343,73 @@ async fn skill_backfill_pipeline_rescues_missing_codex_cards_and_keeps_hashes_st
     .unwrap();
     assert_eq!(inline_slugs, vec!["to-spec"]);
 
+    // Verify Option A: rescued `missing = 1` main sessions surface across overview, sessions page, and skill stats!
+    sqlx::query(
+        "INSERT INTO skill_sources (id, name, origin_type, root_path, enabled, priority, created_at, updated_at) \
+         VALUES ('src-missing-check', 'Missing Check', 'git_repo', '/repos/missing-check', 1, 0, '2026-12-26T00:00:00Z', '2026-12-26T00:00:00Z')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO skills (id, source_id, slug, name, relative_path, stored_path, entry_file, discovered_at, updated_at) \
+         VALUES ('sk-to-spec-missing', 'src-missing-check', 'to-spec', 'to-spec', 'skills/to-spec', '/repos/missing-check/skills/to-spec', 'SKILL.md', '2026-12-26T00:00:00Z', '2026-12-26T00:00:00Z')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+
+    let missing_overview = service
+        .conversations()
+        .list_conversation_skill_invocation_overview(
+            asset_service::conversations::ConversationSkillInvocationOverviewParams {
+                query: Some("to-spec".to_string()),
+                filter: Some("invoked".to_string()),
+            },
+        )
+        .await
+        .unwrap();
+    let to_spec_summary = missing_overview
+        .skills
+        .iter()
+        .find(|s| s.skill_id == "sk-to-spec-missing")
+        .expect("rescued missing=1 session must surface in overview");
+    assert_eq!(to_spec_summary.turn_count, 1);
+    assert_eq!(to_spec_summary.session_count, 1);
+
+    let missing_page = service
+        .conversations()
+        .list_conversation_skill_invocation_sessions(
+            asset_service::conversations::ConversationSkillInvocationSessionsParams {
+                skill_id: Some("sk-to-spec-missing".to_string()),
+                raw_path_key: None,
+                include_ambiguous: true,
+                query: None,
+                limit: Some(10),
+                offset: Some(0),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing_page.total_sessions, 1);
+    assert!(!missing_page.has_more);
+    assert_eq!(missing_page.next_offset, None);
+    assert_eq!(
+        missing_page.items[0].session_id,
+        stable_id(
+            "conversation-session",
+            &["opencode-missing", "missing-inline-1"]
+        )
+    );
+
+    let skill_stats = service.skills().get_skill_invocation_stats().await.unwrap();
+    let to_spec_stat = skill_stats
+        .by_skill_id
+        .get("sk-to-spec-missing")
+        .expect("rescued missing=1 session must surface in skill invocation stats");
+    assert_eq!(to_spec_stat.turn_count, 1);
+    assert_eq!(to_spec_stat.session_count, 1);
+
     // Legacy Codex session: codex.skill card rescued as legacy_card and stripped from turn detail.
     let rescued: Vec<(String, String, Option<String>)> = sqlx::query_as(
         "SELECT csi.skill_slug, csi.syntax_kind, csi.raw_skill_path \

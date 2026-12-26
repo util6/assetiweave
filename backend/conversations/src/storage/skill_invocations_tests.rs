@@ -409,3 +409,109 @@ async fn replace_except_preserves_selected_turn_indices_and_visibility_helpers_w
         .unwrap()
         .is_empty());
 }
+
+#[tokio::test]
+async fn turn_scoped_lookup_and_missing_session_facts_work() {
+    let (_temp, pool) = open_db("turn-scoped-and-missing").await;
+    let (canonical_id, sid_bytes) = seed_three_tier_session_sqlx(
+        &pool,
+        &SeedSessionRow {
+            source_id: "src-codex",
+            adapter_id: "codex",
+            external_id: "ext-missing-turn-scoped",
+            title: "Missing Turn Scoped",
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE conversation_sessions SET missing = 1 WHERE session_id = ?1")
+        .bind(sid_bytes.as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
+    for (idx, prompt) in [(0, "第0轮 /alpha"), (1, "第1轮 /beta"), (2, "第2轮 /gamma")] {
+        seed_three_tier_turn_sqlx(
+            &pool,
+            &SeedTurnRow {
+                session_id: sid_bytes,
+                canonical_session_id: &canonical_id,
+                turn_index: idx,
+                prompt,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let rows = [
+        prepare_turn_skill_invocations(
+            sid_bytes,
+            0,
+            "第0轮 /alpha",
+            &[NormalizedSkillMention {
+                slug: "alpha".to_string(),
+                syntax_kind: "slash".to_string(),
+                raw_token: Some("/alpha".to_string()),
+                char_start: Some(4),
+                char_end: Some(10),
+                explicit_path: None,
+            }],
+        ),
+        prepare_turn_skill_invocations(
+            sid_bytes,
+            1,
+            "第1轮 /beta",
+            &[NormalizedSkillMention {
+                slug: "beta".to_string(),
+                syntax_kind: "slash".to_string(),
+                raw_token: Some("/beta".to_string()),
+                char_start: Some(4),
+                char_end: Some(9),
+                explicit_path: None,
+            }],
+        ),
+        prepare_turn_skill_invocations(
+            sid_bytes,
+            2,
+            "第2轮 /gamma",
+            &[NormalizedSkillMention {
+                slug: "gamma".to_string(),
+                syntax_kind: "slash".to_string(),
+                raw_token: Some("/gamma".to_string()),
+                char_start: Some(4),
+                char_end: Some(10),
+                explicit_path: None,
+            }],
+        ),
+    ]
+    .concat();
+    let mut tx = asset_core::db::begin_immediate(&pool).await.unwrap();
+    insert_turn_skill_invocations_tx(&mut tx, &rows)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let empty = list_session_skill_invocations_for_turns_sqlx(&pool, &canonical_id, &[])
+        .await
+        .unwrap();
+    assert!(empty.is_empty());
+
+    let scoped = list_session_skill_invocations_for_turns_sqlx(&pool, &canonical_id, &[0, 2])
+        .await
+        .unwrap();
+    assert_eq!(
+        scoped
+            .iter()
+            .map(|r| (r.turn_index, r.skill_slug.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(0, "alpha"), (2, "gamma")]
+    );
+
+    let facts = list_visible_human_skill_invocation_facts_sqlx(&pool, Some(&["beta".to_string()]))
+        .await
+        .unwrap();
+    assert_eq!(facts.len(), 1);
+    assert_eq!(facts[0].session_id_bytes, sid_bytes);
+    assert_eq!(facts[0].turn_index, 1);
+}

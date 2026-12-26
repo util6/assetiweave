@@ -112,7 +112,7 @@ pub(crate) async fn list_conversation_skill_invocation_overview(
 pub(crate) async fn list_conversation_skill_invocation_sessions(
     state: State<'_, AppState>,
     params: ConversationSkillInvocationSessionsParams,
-) -> RuntimeAppResult<Vec<asset_service::conversations::ConversationSkillInvocationSessionHit>> {
+) -> RuntimeAppResult<asset_service::conversations::ConversationSkillInvocationSessionsPage> {
     AppService::from_runtime(&state.runtime)
         .conversations()
         .list_conversation_skill_invocation_sessions(params)

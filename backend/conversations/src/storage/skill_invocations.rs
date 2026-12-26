@@ -305,6 +305,37 @@ pub(crate) async fn list_session_skill_invocations_sqlx(
         .collect()
 }
 
+/// Loads persisted Skill invocations strictly for the requested `turn_indices`.
+pub(crate) async fn list_session_skill_invocations_for_turns_sqlx(
+    pool: &SqlitePool,
+    canonical_session_id: &str,
+    turn_indices: &[i64],
+) -> StoreResult<Vec<ConversationSkillInvocation>> {
+    if turn_indices.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some((sid_bytes, _)) = parse_canonical_session_id_parts(canonical_session_id) else {
+        return Ok(Vec::new());
+    };
+    let turns_json = serde_json::to_string(turn_indices).map_err(StoreError::external)?;
+    let rows = sqlx::query(
+        "SELECT turn_index, occurrence_index, char_start, char_end, \
+                skill_slug, syntax_kind, raw_token, raw_skill_path \
+         FROM conversation_skill_invocations \
+         WHERE session_id = ?1 \
+           AND turn_index IN (SELECT value FROM json_each(?2)) \
+         ORDER BY turn_index ASC, occurrence_index ASC",
+    )
+    .bind(sid_bytes.as_slice())
+    .bind(&turns_json)
+    .fetch_all(pool)
+    .await
+    .map_err(StoreError::external)?;
+    rows.iter()
+        .map(|row| decode_invocation_row(canonical_session_id, row))
+        .collect()
+}
+
 pub(crate) async fn load_session_adapter_and_visibility_sqlx(
     pool: &SqlitePool,
     session_id: SessionIdBytes,
@@ -338,7 +369,8 @@ pub(crate) struct VisibleHumanSkillInvocationFactRow {
     pub raw_skill_path: Option<String>,
 }
 
-/// Loads raw invocation facts across visible non-missing main sessions and eligible human turns.
+/// Loads raw invocation facts across visible main sessions (including rescued `missing = 1`
+/// sessions whose local logs were deleted) and eligible human turns.
 pub(crate) async fn list_visible_human_skill_invocation_facts_sqlx(
     pool: &SqlitePool,
     slug_filter: Option<&[String]>,
@@ -353,7 +385,6 @@ pub(crate) async fn list_visible_human_skill_invocation_facts_sqlx(
          INNER JOIN conversation_turns t \
            ON t.session_id = csi.session_id AND t.turn_index = csi.turn_index \
          WHERE s.user_visible = 1 \
-           AND s.missing = 0 \
            AND COALESCE(t.prompt_kind, '') <> 'system' \
            AND (t.turn_kind IS NULL OR t.turn_kind NOT IN ('subagent', 'agent')) ",
     );
