@@ -162,4 +162,37 @@ describe("conversationUiStore", () => {
     // 缺省集合为空：有效可见性由全局默认配置 + 当前窗口显式覆写叠加派生。
     expect(slices.session.contentVisibility).toEqual({});
   });
+
+  it("persists model tag filters, skill filters, and SkillInvocationsPage filters across remounts", () => {
+    const store = useConversationUiStore.getState();
+    store.updateSlice("session", (slice) => ({
+      ...slice,
+      selectedModelTagIds: ["tag-a"],
+      selectedSkillIds: ["sk-1"],
+    }));
+    store.setSkillInvocationsQuery("retro");
+    store.setSkillInvocationsSessionQuery("spec");
+    store.setSkillInvocationsFilter("needs_remapping");
+    store.setSkillInvocationsListScrollTop(180);
+    store.setSkillInvocationsSessionsScrollTop(360);
+
+    const state = useConversationUiStore.getState();
+    expect(state.slices.session.selectedModelTagIds).toEqual(["tag-a"]);
+    expect(state.slices.session.selectedSkillIds).toEqual(["sk-1"]);
+    expect(state.skillInvocationsQuery).toBe("retro");
+    expect(state.skillInvocationsSessionQuery).toBe("spec");
+    expect(state.skillInvocationsFilter).toBe("needs_remapping");
+    expect(state.skillInvocationsListScrollTop).toBe(180);
+    expect(state.skillInvocationsSessionsScrollTop).toBe(360);
+
+    state.reset();
+    const afterReset = useConversationUiStore.getState();
+    expect(afterReset.slices.session.selectedModelTagIds).toEqual([]);
+    expect(afterReset.slices.session.selectedSkillIds).toEqual([]);
+    expect(afterReset.skillInvocationsQuery).toBe("");
+    expect(afterReset.skillInvocationsSessionQuery).toBe("");
+    expect(afterReset.skillInvocationsFilter).toBe("all");
+    expect(afterReset.skillInvocationsListScrollTop).toBe(0);
+    expect(afterReset.skillInvocationsSessionsScrollTop).toBe(0);
+  });
 });

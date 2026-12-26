@@ -7,14 +7,31 @@ import {
   Outlet,
 } from "@tanstack/react-router";
 import { webAccountsQueryOptions } from "../app/query/accountQueries";
-import { skillLocalPathRemappingsQueryOptions } from "../app/query/catalogQueries";
+import {
+  groupsQueryOptions,
+  skillAssetsQueryOptions,
+  skillInvocationStatsQueryOptions,
+  skillLocalPathRemappingsQueryOptions,
+  skillSourcesQueryOptions,
+} from "../app/query/catalogQueries";
 import {
   conversationAdaptersQueryOptions,
   conversationSessionsInfiniteQueryOptions,
   conversationSkillInvocationOverviewQueryOptions,
 } from "../app/query/conversationQueries";
-import { memoryRecentSnapshotQueryOptions } from "../app/query/memoryQueries";
+import {
+  memoryRecallSessionQueryOptions,
+  memoryRecentSnapshotQueryOptions,
+} from "../app/query/memoryQueries";
+import {
+  accountUsageSourcesQueryOptions,
+  acpMarketCatalogQueryOptions,
+  providerInstancesQueryOptions,
+  providerRuntimesQueryOptions,
+  providerStatusesQueryOptions,
+} from "../app/query/providerQueries";
 import { usageDashboardQueryOptions } from "../app/query/usageQueries";
+import { aiBusinessBindingsQueryOptions } from "../components/runtime/bindings/useAiBusinessBindings";
 import { AppSkeleton } from "../components/foundation/skeleton";
 import { buildRecentQueryParams } from "../components/memory/recent/recentModel";
 import { TaskNotificationBubble } from "../components/tasks/TaskNotificationBubble";
@@ -311,24 +328,33 @@ function PromptsOverviewView() {
 }
 
 function MemoryRecentView() {
-  const { handleMemoryNavigation } = useWorkspaceContext();
+  const { handleMemoryNavigation, onManualOpen } = useWorkspaceContext();
   return (
-    <MemoryPage activeSubNavId="recent" onNavigate={handleMemoryNavigation} />
+    <MemoryPage
+      activeSubNavId="recent"
+      onManualOpen={onManualOpen}
+      onNavigate={handleMemoryNavigation}
+    />
   );
 }
 
 function MemoryRecallView() {
-  const { handleMemoryNavigation } = useWorkspaceContext();
+  const { handleMemoryNavigation, onManualOpen } = useWorkspaceContext();
   return (
-    <MemoryPage activeSubNavId="recall" onNavigate={handleMemoryNavigation} />
+    <MemoryPage
+      activeSubNavId="recall"
+      onManualOpen={onManualOpen}
+      onNavigate={handleMemoryNavigation}
+    />
   );
 }
 
 function AiProvidersView({ subNavId }: { subNavId: string }) {
-  const { navigateToWorkspaceRoute } = useWorkspaceContext();
+  const { navigateToWorkspaceRoute, onManualOpen } = useWorkspaceContext();
   return (
     <AiProvidersPage
       activeSubNavId={subNavId}
+      onManualOpen={onManualOpen}
       onNavigateSubNav={(nextSubNavId) =>
         navigateToWorkspaceRoute({
           headerTabId: "ai-providers",
@@ -339,11 +365,24 @@ function AiProvidersView({ subNavId }: { subNavId: string }) {
   );
 }
 
+function AiProvidersAcpView() {
+  return <AiProvidersView subNavId="acp" />;
+}
+
+function AiProvidersApiView() {
+  return <AiProvidersView subNavId="api" />;
+}
+
+function AiProvidersAccountsView() {
+  return <AiProvidersView subNavId="accounts" />;
+}
+
 function AiCapabilitiesView({ subNavId }: { subNavId: string }) {
-  const { navigateToWorkspaceRoute } = useWorkspaceContext();
+  const { navigateToWorkspaceRoute, onManualOpen } = useWorkspaceContext();
   return (
     <AiCapabilitiesPage
       activeSubNavId={subNavId}
+      onManualOpen={onManualOpen}
       onNavigateSubNav={(nextSubNavId) =>
         navigateToWorkspaceRoute({
           headerTabId: "ai-capabilities",
@@ -363,6 +402,18 @@ function AiCapabilitiesView({ subNavId }: { subNavId: string }) {
   );
 }
 
+function AiCapabilitiesBindingsView() {
+  return <AiCapabilitiesView subNavId="bindings" />;
+}
+
+function AiCapabilitiesChatView() {
+  return <AiCapabilitiesView subNavId="chat" />;
+}
+
+function AiCapabilitiesTeamView() {
+  return <AiCapabilitiesView subNavId="team" />;
+}
+
 function UnderConstructionView() {
   const { onManualOpen } = useWorkspaceContext();
   return <UnderConstructionPage onManualOpen={onManualOpen} />;
@@ -378,12 +429,19 @@ function prefetchConversationBrowser(
 ): void {
   const { queryClient } = context;
   if (!queryClient) return;
-  const { selectedWebSourceId, query } =
+  const { selectedModelTagIds, selectedSkillIds, selectedWebSourceId, query } =
     useConversationUiStore.getState().slices[recordKind];
   const sourceId = recordKind === "web" ? selectedWebSourceId : null;
   void queryClient.prefetchQuery(conversationAdaptersQueryOptions(recordKind));
   void queryClient.prefetchInfiniteQuery(
-    conversationSessionsInfiniteQueryOptions(recordKind, query, sourceId),
+    conversationSessionsInfiniteQueryOptions(
+      recordKind,
+      query,
+      sourceId,
+      selectedModelTagIds,
+      undefined,
+      selectedSkillIds,
+    ),
   );
   if (recordKind === "web") {
     void queryClient.prefetchQuery(webAccountsQueryOptions());
@@ -393,10 +451,68 @@ function prefetchConversationBrowser(
 function prefetchSkillInvocations(context: AppRouterContext): void {
   const { queryClient } = context;
   if (!queryClient) return;
+  const { skillInvocationsFilter, skillInvocationsQuery } =
+    useConversationUiStore.getState();
   void queryClient.prefetchQuery(
-    conversationSkillInvocationOverviewQueryOptions("", "all"),
+    conversationSkillInvocationOverviewQueryOptions(
+      skillInvocationsQuery,
+      skillInvocationsFilter,
+    ),
   );
   void queryClient.prefetchQuery(skillLocalPathRemappingsQueryOptions());
+}
+
+function prefetchSkillsOverview(context: AppRouterContext): void {
+  const { queryClient } = context;
+  if (!queryClient) return;
+  void queryClient.prefetchQuery(skillInvocationStatsQueryOptions());
+}
+
+function prefetchSkillsSources(context: AppRouterContext): void {
+  const { queryClient } = context;
+  if (!queryClient) return;
+  void queryClient.prefetchQuery(skillSourcesQueryOptions());
+  void queryClient.prefetchQuery(skillAssetsQueryOptions());
+}
+
+function prefetchSkillGroups(context: AppRouterContext): void {
+  const { queryClient } = context;
+  if (!queryClient) return;
+  void queryClient.prefetchQuery(groupsQueryOptions());
+}
+
+function prefetchAiProvidersAcp(context: AppRouterContext): void {
+  const { queryClient } = context;
+  if (!queryClient) return;
+  void queryClient.prefetchQuery(acpMarketCatalogQueryOptions());
+  void queryClient.prefetchQuery(providerStatusesQueryOptions());
+  void queryClient.prefetchQuery(providerInstancesQueryOptions());
+  void queryClient.prefetchQuery(providerRuntimesQueryOptions());
+}
+
+function prefetchAiProvidersAccountsOrApi(context: AppRouterContext): void {
+  const { queryClient } = context;
+  if (!queryClient) return;
+  void queryClient.prefetchQuery(providerStatusesQueryOptions());
+  void queryClient.prefetchQuery(providerInstancesQueryOptions());
+  void queryClient.prefetchQuery(providerRuntimesQueryOptions());
+  void queryClient.prefetchQuery(accountUsageSourcesQueryOptions());
+}
+
+function prefetchAiCapabilitiesBindings(context: AppRouterContext): void {
+  const { queryClient } = context;
+  if (!queryClient) return;
+  void queryClient.prefetchQuery(aiBusinessBindingsQueryOptions());
+  void queryClient.prefetchQuery(providerInstancesQueryOptions());
+}
+
+function prefetchMemoryRecall(context: AppRouterContext): void {
+  const { queryClient } = context;
+  if (!queryClient) return;
+  const sessionId = useMemoryUiStore.getState().recallSessionId;
+  if (sessionId) {
+    void queryClient.prefetchQuery(memoryRecallSessionQueryOptions(sessionId));
+  }
 }
 
 function prefetchUsageDashboard(context: AppRouterContext): void {
@@ -442,6 +558,7 @@ export const skillsOverviewRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/skills/overview",
   component: CatalogView,
+  loader: ({ context }) => prefetchSkillsOverview(context),
   pendingComponent: ListPending,
 });
 
@@ -449,6 +566,7 @@ export const skillsSourcesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/skills/sources",
   component: SourcesView,
+  loader: ({ context }) => prefetchSkillsSources(context),
   pendingComponent: ListPending,
 });
 
@@ -456,6 +574,7 @@ export const skillsGroupsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/skills/groups",
   component: SkillGroupsView,
+  loader: ({ context }) => prefetchSkillGroups(context),
   pendingComponent: ColumnsPending,
 });
 
@@ -463,6 +582,7 @@ export const skillsMountsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/skills/mounts",
   component: SkillMountsView,
+  loader: ({ context }) => prefetchSkillGroups(context),
   pendingComponent: ColumnsPending,
 });
 
@@ -517,48 +637,53 @@ export const memoryRecallRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/memory/recall",
   component: MemoryRecallView,
+  loader: ({ context }) => prefetchMemoryRecall(context),
   pendingComponent: ColumnsPending,
 });
 
 export const aiProvidersAcpRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/ai-providers/acp",
-  component: () => <AiProvidersView subNavId="acp" />,
+  component: AiProvidersAcpView,
+  loader: ({ context }) => prefetchAiProvidersAcp(context),
   pendingComponent: ColumnsPending,
 });
 
 export const aiProvidersApiRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/ai-providers/api",
-  component: () => <AiProvidersView subNavId="api" />,
+  component: AiProvidersApiView,
+  loader: ({ context }) => prefetchAiProvidersAccountsOrApi(context),
   pendingComponent: CardsPending,
 });
 
 export const aiProvidersAccountsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/ai-providers/accounts",
-  component: () => <AiProvidersView subNavId="accounts" />,
+  component: AiProvidersAccountsView,
+  loader: ({ context }) => prefetchAiProvidersAccountsOrApi(context),
   pendingComponent: CardsPending,
 });
 
 export const aiCapabilitiesBindingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/ai-capabilities/bindings",
-  component: () => <AiCapabilitiesView subNavId="bindings" />,
+  component: AiCapabilitiesBindingsView,
+  loader: ({ context }) => prefetchAiCapabilitiesBindings(context),
   pendingComponent: CardsPending,
 });
 
 export const aiCapabilitiesChatRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/ai-capabilities/chat",
-  component: () => <AiCapabilitiesView subNavId="chat" />,
+  component: AiCapabilitiesChatView,
   pendingComponent: ColumnsPending,
 });
 
 export const aiCapabilitiesTeamRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/ai-capabilities/team",
-  component: () => <AiCapabilitiesView subNavId="team" />,
+  component: AiCapabilitiesTeamView,
   pendingComponent: ColumnsPending,
 });
 

@@ -34,10 +34,14 @@ import type {
 import type { Translator } from "../../i18n/I18nProvider";
 import { EmptyState } from "../foundation/EmptyState";
 import { Panel } from "../foundation/Panel";
+import { AppSkeleton } from "../foundation/skeleton";
 import { ResizableColumns } from "../layout/ResizableColumns";
+import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
+import { useCollapsibleHeader } from "../common/CollapsibleHeader";
 import {
   RenderActivityProvider,
   RenderSafeScrollSurface,
+  useRestoredScrollTop,
   VirtualizedCollection,
   VIRTUALIZATION_MIN_ITEMS,
   renderingFlags,
@@ -57,6 +61,7 @@ export function MemoryRecallWorkspace({
 }) {
   const queryClient = useQueryClient();
 
+  const collapsible = useCollapsibleHeader();
   const recallScrollRef = useRef<HTMLDivElement | null>(null);
   const recallSessionId = useMemoryUiStore((state) => state.recallSessionId);
   const setRecallSessionId = useMemoryUiStore(
@@ -68,6 +73,13 @@ export function MemoryRecallWorkspace({
   );
   const query = useMemoryUiStore((state) => state.recallDraft);
   const setQuery = useMemoryUiStore((state) => state.setRecallDraft);
+  const setRecallScrollTop = useMemoryUiStore(
+    (state) => state.setRecallScrollTop,
+  );
+  const [initialRecallScrollTop] = useState(
+    () => useMemoryUiStore.getState().recallScrollTop,
+  );
+  const reportRecallScrollTop = useRafScrollReporter(setRecallScrollTop);
 
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(!recallSessionId);
@@ -85,6 +97,17 @@ export function MemoryRecallWorkspace({
   const loading = recallSessionId
     ? sessionQuery.isLoading && !session
     : creating;
+  const turnsVirtualized =
+    (session?.turns.length ?? 0) >= VIRTUALIZATION_MIN_ITEMS;
+
+  useRestoredScrollTop({
+    collapsible,
+    ready: Boolean(session) && session!.turns.length > 0,
+    resetKey: session?.id ?? "memory-recall",
+    scrollElementRef: recallScrollRef,
+    targetScrollTop: initialRecallScrollTop,
+    virtualized: turnsVirtualized,
+  });
 
   const cacheSession = useCallback(
     (next: MemoryRecallSession) => {
@@ -215,10 +238,11 @@ export function MemoryRecallWorkspace({
 
   if (loading) {
     return (
-      <EmptyState
-        description={t("common.loading")}
-        icon={<LoaderCircle className="animate-spin" size={20} />}
-        title={t("common.loading")}
+      <AppSkeleton
+        label={t("common.loading")}
+        layout="columns"
+        layoutProps={{ columns: 2 }}
+        scope="content"
       />
     );
   }
@@ -348,6 +372,9 @@ export function MemoryRecallWorkspace({
         <div className="flex min-h-0 flex-1 flex-col gap-4 pt-3">
           <RenderSafeScrollSurface
             className="min-h-0 flex-1 pr-1"
+            onScroll={(event) =>
+              reportRecallScrollTop(event.currentTarget.scrollTop)
+            }
             ref={recallScrollRef}
             scrollRole="primary"
             tabIndex={0}

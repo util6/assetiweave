@@ -484,6 +484,27 @@ describe("AiBusinessBindingsView", () => {
     );
   });
 
+  it("renders a cards skeleton while bindings query is loading", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <AiBusinessBindingsView />
+      </QueryClientProvider>,
+    );
+    expect(container.querySelector(".ui-skeleton")).toBeTruthy();
+    expect(screen.queryByText("当前没有可展示的业务槽位。")).toBeNull();
+  });
+
+  it("consumes focusSlot after scrolling so deep-link highlight does not leak", async () => {
+    const onFocusSlotConsumed = vi.fn();
+    renderView({ focusSlot: "translation.card", onFocusSlotConsumed });
+
+    await screen.findByText("对话卡片翻译");
+    expect(onFocusSlotConsumed).toHaveBeenCalledTimes(1);
+  });
+
   it("surfaces external switch and channel notices on affected slots", async () => {
     settingsState.current = {
       ...defaultSettings,

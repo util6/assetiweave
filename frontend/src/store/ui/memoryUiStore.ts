@@ -26,6 +26,7 @@ export interface MemoryUiState {
   recallSessionId: string | null;
   recallProjectPath: string;
   recallDraft: string;
+  recallScrollTop: number;
 
   setView(view: RecentViewMode): void;
   setStatusFilter(statusFilter: RecentStatusFilter): void;
@@ -42,6 +43,7 @@ export interface MemoryUiState {
   setRecallSessionId(sessionId: string | null): void;
   setRecallProjectPath(projectPath: string): void;
   setRecallDraft(draft: string): void;
+  setRecallScrollTop(top: number): void;
   reset(): void;
 }
 
@@ -52,6 +54,7 @@ function createInitialMemoryUiState() {
     onlyLastSync: false,
     recallDraft: "",
     recallProjectPath: "",
+    recallScrollTop: 0,
     recallSessionId: null,
     recentScrollTop: 0,
     searchQuery: "",
@@ -96,5 +99,9 @@ export const useMemoryUiStore: UseBoundStore<StoreApi<MemoryUiState>> =
     setRecallSessionId: (recallSessionId) => set({ recallSessionId }),
     setRecallProjectPath: (recallProjectPath) => set({ recallProjectPath }),
     setRecallDraft: (recallDraft) => set({ recallDraft }),
+    setRecallScrollTop: (recallScrollTop) =>
+      set((state) =>
+        state.recallScrollTop === recallScrollTop ? state : { recallScrollTop },
+      ),
     reset: () => set(createInitialMemoryUiState()),
   }));

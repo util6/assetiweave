@@ -21,7 +21,7 @@ import type { AgentProvider } from "../../../types/agentWorkspace";
 import { DEFAULT_INTERACTIVE_CAPABILITIES } from "../../../types/agentSession";
 
 /**
- * 「AI 能力 → 团队协作」工作区（#532）：
+ * 「AI 能力 → 团队协作」工作区（工单 532）：
  * 状态全部托管在 `useAgentChatUiStore`，在子导航之间往返切换不会卸载中断或丢失会话。
  */
 export function TeamWorkspace() {

@@ -134,6 +134,14 @@ describe("MemoryRecallWorkspace", () => {
     vi.unstubAllGlobals();
   });
 
+  it("renders a two-column skeleton while initial session creation is pending", () => {
+    mockCreateMemoryRecallSession.mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+    const { container } = render(<MemoryRecallWorkspace t={t} />);
+    expect(container.querySelector(".ui-skeleton")).toBeTruthy();
+  });
+
   it("preserves initial no-session empty state without pushing a notification toast", async () => {
     mockCreateMemoryRecallSession.mockRejectedValueOnce(
       new Error("Desktop required"),

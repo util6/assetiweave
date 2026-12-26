@@ -9,6 +9,7 @@ export {
 export type { RenderActivityProviderProps } from "./RenderActivityProvider";
 export { RenderSafeScrollSurface } from "./RenderSafeScrollSurface";
 export type { RenderSafeScrollSurfaceProps } from "./RenderSafeScrollSurface";
+export { PrimaryScrollRestorer } from "./PrimaryScrollRestorer";
 export { useRestoredScrollTop } from "./restoreScrollTop";
 export type { UseRestoredScrollTopOptions } from "./restoreScrollTop";
 export { createRenderScheduler } from "./RenderScheduler";

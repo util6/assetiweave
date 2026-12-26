@@ -10,14 +10,17 @@ import {
 } from "../../components/memory/recent/recentModel";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { useI18n } from "../../i18n/I18nProvider";
+import { ManualHelpButton } from "../../manuals/ManualHelpButton";
 import { useMemoryUiStore } from "../../store/ui/memoryUiStore";
 import type { MemoryNavigationTarget } from "../../types/memory";
 
 export function MemoryPage({
   activeSubNavId,
+  onManualOpen,
   onNavigate,
 }: {
   activeSubNavId: string;
+  onManualOpen?: () => void;
   onNavigate?: (target: MemoryNavigationTarget) => void;
 }) {
   const { t } = useI18n();
@@ -75,6 +78,9 @@ export function MemoryPage({
           eyebrow={t("memory.page.eyebrow")}
           icon={<Brain size={16} />}
           title={t(isRecall ? "memory.recall.title" : "memory.recent.title")}
+          titleAction={
+            onManualOpen ? <ManualHelpButton onOpen={onManualOpen} /> : undefined
+          }
         />
       }
     >

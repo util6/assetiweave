@@ -398,6 +398,34 @@ describe("SkillInvocationsPage", () => {
     expect(notify.success).not.toHaveBeenCalled();
   });
 
+  it("persists query, sessionQuery, and filter across unmount and remount", async () => {
+    const first = renderPage();
+    await waitFor(() => {
+      expect(screen.getByText("Spec Session")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Needs remapping" }));
+    const skillSearch = screen.getByPlaceholderText(/Search skill name/i);
+    fireEvent.change(skillSearch, { target: { value: "foo" } });
+    fireEvent.keyDown(skillSearch, { key: "Enter" });
+    await waitFor(() => {
+      expect(listConversationSkillInvocationOverview).toHaveBeenCalledWith({
+        query: "foo",
+        filter: "needs_remapping",
+      });
+    });
+    first.unmount();
+
+    renderPage();
+    const restoredSearch = screen.getByPlaceholderText(
+      /Search skill name/i,
+    ) as HTMLInputElement;
+    expect(restoredSearch.value).toBe("foo");
+    expect(useConversationUiStore.getState().skillInvocationsFilter).toBe(
+      "needs_remapping",
+    );
+  });
+
   it("disables backfill action while TaskCenter reports an active skill backfill task", async () => {
     vi.mocked(useOptionalTaskCenter).mockReturnValue({
       tasks: [

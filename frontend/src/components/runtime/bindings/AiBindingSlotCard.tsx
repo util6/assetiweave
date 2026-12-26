@@ -46,7 +46,7 @@ export interface AiBindingSlotCardProps {
   onSelectModel: (slotId: AiBusinessSlotId, modelId: string | null) => void;
   onReprobe: (instanceId: string) => void;
   /** 双向深链：跳到一级「账号」工作区；`null` 表示不带实例定位（用于探活入口）。 */
-  onOpenAccount?: (instanceId: string | null) => void;
+  onOpenAccount?: (instanceId: string | null, driver?: string | null) => void;
   /** 用户点击「测试当前绑定」时触发；`modelId` 为 `null` 表示跟随实例默认模型。 */
   onVerify?: (instanceId: string, modelId: string | null) => void;
   verifying?: boolean;
@@ -277,7 +277,12 @@ export function AiBindingSlotCard({
           </Button>
           {onOpenAccount && slot.providerInstanceId ? (
             <Button
-              onClick={() => onOpenAccount(slot.providerInstanceId!)}
+              onClick={() =>
+                onOpenAccount(
+                  slot.providerInstanceId!,
+                  boundCandidate?.driver ?? null,
+                )
+              }
               size="sm"
               variant="ghost"
             >

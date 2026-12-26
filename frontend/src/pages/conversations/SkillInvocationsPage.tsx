@@ -10,12 +10,15 @@ import {
 } from "../../app/query/conversationQueries";
 import { PageMetrics } from "../../components/common/PageMetrics";
 import {
+  PrimaryScrollRestorer,
   RenderActivityProvider,
+  useRestoredScrollTop,
   VirtualizedCollection,
   VIRTUALIZATION_MIN_ITEMS,
   renderingFlags,
   type VirtualizedCollectionHandle,
 } from "../../components/common/rendering";
+import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import {
   ColumnPanel,
@@ -54,7 +57,6 @@ import type { AppShortcut } from "../../types";
 import type {
   ConversationSkillInvocationSummary,
   ConversationSkillNeedsRemappingItem,
-  SkillInvocationOverviewFilter,
 } from "../../types/skillInvocations";
 
 const SKILL_INVOCATION_COLUMNS: ResizableColumnConfig[] = [
@@ -83,9 +85,34 @@ export function SkillInvocationsPage({
   onManualOpen?: () => void;
 }) {
   const { t } = useI18n();
-  const [query, setQuery] = useState("");
-  const [sessionQuery, setSessionQuery] = useState("");
-  const [filter, setFilter] = useState<SkillInvocationOverviewFilter>("all");
+  const query = useConversationUiStore((state) => state.skillInvocationsQuery);
+  const setQuery = useConversationUiStore(
+    (state) => state.setSkillInvocationsQuery,
+  );
+  const sessionQuery = useConversationUiStore(
+    (state) => state.skillInvocationsSessionQuery,
+  );
+  const setSessionQuery = useConversationUiStore(
+    (state) => state.setSkillInvocationsSessionQuery,
+  );
+  const filter = useConversationUiStore((state) => state.skillInvocationsFilter);
+  const setFilter = useConversationUiStore(
+    (state) => state.setSkillInvocationsFilter,
+  );
+  const setListScrollTop = useConversationUiStore(
+    (state) => state.setSkillInvocationsListScrollTop,
+  );
+  const setSessionsScrollTop = useConversationUiStore(
+    (state) => state.setSkillInvocationsSessionsScrollTop,
+  );
+  const [initialListScrollTop] = useState(
+    () => useConversationUiStore.getState().skillInvocationsListScrollTop,
+  );
+  const [initialSessionsScrollTop] = useState(
+    () => useConversationUiStore.getState().skillInvocationsSessionsScrollTop,
+  );
+  const reportListScrollTop = useRafScrollReporter(setListScrollTop);
+  const reportSessionsScrollTop = useRafScrollReporter(setSessionsScrollTop);
   const [backfilling, setBackfilling] = useState(false);
   const [remapModal, setRemapModal] = useState<{
     rawPath: string | null;
@@ -278,6 +305,14 @@ export function SkillInvocationsPage({
     renderingFlags.conversationListVirtualization &&
     hits.length >= VIRTUALIZATION_MIN_ITEMS;
 
+  useRestoredScrollTop({
+    ready: skills.length > 0 || remappings.length > 0,
+    resetKey: "skill-invocations-list",
+    scrollElementRef: skillListScrollRef,
+    targetScrollTop: initialListScrollTop,
+    virtualized: skillsVirtualized,
+  });
+
   return (
     <WorkspacePageShell
       collapsedTopInset="hairline"
@@ -332,6 +367,13 @@ export function SkillInvocationsPage({
         />
       }
     >
+      <PrimaryScrollRestorer
+        ready={hits.length > 0}
+        resetKey={selectionKey(resolvedSelection) || "skill-invocations-sessions"}
+        scrollElementRef={sessionListScrollRef}
+        targetScrollTop={initialSessionsScrollTop}
+        virtualized={hitsVirtualized}
+      />
       <ResizableColumns
         ariaLabel={t("layout.resizeColumns")}
         className="conversation-surface h-full min-h-0 flex-1 rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]"
@@ -353,6 +395,9 @@ export function SkillInvocationsPage({
             )
           }
           icon={<Sparkles size={16} />}
+          onScroll={(event) =>
+            reportListScrollTop(event.currentTarget.scrollTop)
+          }
           scrollRef={skillListScrollRef}
           scrollRole="local"
           title={t("conversation.skillInvocations.skillsColumnTitle")}
@@ -479,6 +524,9 @@ export function SkillInvocationsPage({
             ) : undefined
           }
           icon={<MessageSquareText size={16} />}
+          onScroll={(event) =>
+            reportSessionsScrollTop(event.currentTarget.scrollTop)
+          }
           scrollRef={sessionListScrollRef}
           scrollRole="primary"
           subheader={sessionSubheader}

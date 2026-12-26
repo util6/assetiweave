@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { catalogKeys } from "../../app/query/catalogQueries";
 import { useSkillBackup } from "../../app/backgroundTasks/SkillBackupProvider";
 import { useCatalogTasks } from "../../app/backgroundTasks/CatalogTaskProvider";
+import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
 import { notify } from "../../store/notifications/notificationStore";
+import { useSkillsUiStore } from "../../store/ui/skillsUiStore";
 import {
   ArrowDownWideNarrow,
   Columns3,
@@ -29,7 +31,10 @@ import {
   ToolbarSingleSelectDropdown,
   ToolbarSortDirectionButton,
 } from "../../components/common/DataToolbar";
-import { RenderSafeScrollSurface } from "../../components/common/rendering/RenderSafeScrollSurface";
+import {
+  PrimaryScrollRestorer,
+  RenderSafeScrollSurface,
+} from "../../components/common/rendering";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { AppSkeleton } from "../../components/foundation/skeleton";
@@ -127,11 +132,53 @@ export function SourcesPage({
   const [deletingAsset, setDeletingAsset] = useState<Asset | null>(null);
   const [assetGroups, setAssetGroups] = useState<AssetGroupDetail[]>([]);
   const [assetActionBusy, setAssetActionBusy] = useState(false);
-  const [viewMode, setViewMode] = useState<SourceViewMode>("list");
-  const [kindFilters, setKindFilters] = useState<SourceKind[]>([]);
-  const [statusFilters, setStatusFilters] = useState<SourceStatusFilter[]>([]);
-  const [sortBy, setSortBy] = useState<SourceSortBy>("priority");
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
+  const viewMode = useSkillsUiStore((state) => state.sources.viewMode);
+  const kindFilters = useSkillsUiStore((state) => state.sources.kindFilters);
+  const statusFilters = useSkillsUiStore(
+    (state) => state.sources.statusFilters,
+  );
+  const sortBy = useSkillsUiStore((state) => state.sources.sortBy);
+  const sortDirection = useSkillsUiStore(
+    (state) => state.sources.sortDirection,
+  );
+  const updateSources = useSkillsUiStore((state) => state.updateSources);
+  const setSourcesScrollTop = useSkillsUiStore(
+    (state) => state.setSourcesScrollTop,
+  );
+  const setViewMode = (nextMode: SourceViewMode) =>
+    updateSources((slice) => ({ ...slice, viewMode: nextMode }));
+  const setKindFilters = (
+    next: SourceKind[] | ((current: SourceKind[]) => SourceKind[]),
+  ) =>
+    updateSources((slice) => ({
+      ...slice,
+      kindFilters: typeof next === "function" ? next(slice.kindFilters) : next,
+    }));
+  const setStatusFilters = (
+    next:
+      | SourceStatusFilter[]
+      | ((current: SourceStatusFilter[]) => SourceStatusFilter[]),
+  ) =>
+    updateSources((slice) => ({
+      ...slice,
+      statusFilters:
+        typeof next === "function" ? next(slice.statusFilters) : next,
+    }));
+  const setSortBy = (nextSort: SourceSortBy) =>
+    updateSources((slice) => ({ ...slice, sortBy: nextSort }));
+  const setSortDirection = (
+    next: ("asc" | "desc") | ((current: "asc" | "desc") => "asc" | "desc"),
+  ) =>
+    updateSources((slice) => ({
+      ...slice,
+      sortDirection:
+        typeof next === "function" ? next(slice.sortDirection) : next,
+    }));
+  const [initialScrollTop] = useState(
+    () => useSkillsUiStore.getState().sources.scrollTop,
+  );
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const reportScrollTop = useRafScrollReporter(setSourcesScrollTop);
   const currentEditingAsset = editingAsset
     ? (sources.sourceAssets.find((asset) => asset.id === editingAsset.id) ??
       assets.find((asset) => asset.id === editingAsset.id) ??
@@ -604,23 +651,33 @@ export function SourcesPage({
       visibleSources.length > 0 ? (
         sourceListNode
       ) : (
-        <RenderSafeScrollSurface
-          aria-label={t("source.page.title")}
-          className="min-h-0 flex-1"
-          scrollRole="primary"
-          tabIndex={0}
-        >
-          {sources.loading ? (
-            <AppSkeleton
-              label={t("common.loading")}
-              layout="list"
-              layoutProps={{ rows: 6 }}
-              scope="content"
-            />
-          ) : (
-            sourceListNode
-          )}
-        </RenderSafeScrollSurface>
+        <>
+          <PrimaryScrollRestorer
+            ready={!sources.loading && visibleSources.length > 0}
+            resetKey={`sources-${viewMode}`}
+            scrollElementRef={scrollRef}
+            targetScrollTop={initialScrollTop}
+          />
+          <RenderSafeScrollSurface
+            aria-label={t("source.page.title")}
+            className="min-h-0 flex-1"
+            onScroll={(event) => reportScrollTop(event.currentTarget.scrollTop)}
+            ref={scrollRef}
+            scrollRole="primary"
+            tabIndex={0}
+          >
+            {sources.loading ? (
+              <AppSkeleton
+                label={t("common.loading")}
+                layout="list"
+                layoutProps={{ rows: 6 }}
+                scope="content"
+              />
+            ) : (
+              sourceListNode
+            )}
+          </RenderSafeScrollSurface>
+        </>
       )}
 
       <SourceImportDialog

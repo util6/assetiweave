@@ -1,10 +1,18 @@
-import { LayoutGrid, List, RefreshCw, ServerCog, Sparkles } from "lucide-react";
+import {
+  Download,
+  LayoutGrid,
+  List,
+  Plus,
+  RefreshCw,
+  ServerCog,
+  Sparkles,
+} from "lucide-react";
 
 import {
   DataToolbar,
+  DebouncedToolbarSearch,
   ToolbarActionButton,
   ToolbarCluster,
-  ToolbarSearch,
   ToolbarViewToggle,
   type ToolbarViewOption,
 } from "../common/DataToolbar";
@@ -33,8 +41,10 @@ export interface AgentAccountsToolbarProps {
   batchProbing?: boolean;
   brandItems: PillTabItem<AccountBrandFilter>[];
   brandFilter: AccountBrandFilter;
+  onAddAccount?: () => void;
   onBatchProbe?: () => void;
   onBrandChange: (brand: AccountBrandFilter) => void;
+  onImport?: () => void;
   onOpenAcpEngines?: () => void;
   onQueryChange: (query: string) => void;
   onRefresh: () => void;
@@ -47,7 +57,7 @@ export interface AgentAccountsToolbarProps {
 }
 
 /**
- * 账号画布的唯一工具栏：品牌筛选胶囊 / 关键词搜索 / 状态筛选 / 网格⇄列表切换。
+ * 账号画布的唯一工具栏：品牌筛选胶囊 / 关键词搜索 / 状态筛选 / 主操作 / 网格⇄列表切换。
  *
  * 页面内不再自绘筛选行 —— 工作台严守「页头 + 唯一工具栏 + 主内容区」。
  */
@@ -56,8 +66,10 @@ export function AgentAccountsToolbar({
   batchProbing = false,
   brandFilter,
   brandItems,
+  onAddAccount,
   onBatchProbe,
   onBrandChange,
+  onImport,
   onOpenAcpEngines,
   onQueryChange,
   onRefresh,
@@ -72,6 +84,23 @@ export function AgentAccountsToolbar({
     <DataToolbar
       actions={
         <>
+          {onAddAccount ? (
+            <ToolbarActionButton
+              icon={<Plus aria-hidden className="size-4" />}
+              label="添加账号"
+              onClick={onAddAccount}
+              primary
+              text="添加账号"
+            />
+          ) : null}
+          {onImport ? (
+            <ToolbarActionButton
+              icon={<Download aria-hidden className="size-4" />}
+              label="外部导入"
+              onClick={onImport}
+              text="外部导入"
+            />
+          ) : null}
           {onBatchProbe ? (
             <ToolbarActionButton
               disabled={batchProbing}
@@ -111,8 +140,9 @@ export function AgentAccountsToolbar({
       ariaLabel="Agent 账号与凭证工具栏"
       leading={
         <>
-          <ToolbarSearch
+          <DebouncedToolbarSearch
             ariaLabel="搜索账号"
+            commitDelayMs={200}
             onChange={(value) => onQueryChange(value)}
             placeholder="搜索显示名 / 邮箱 / 订阅标签"
             value={query}

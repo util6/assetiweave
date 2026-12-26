@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useSkillsUiStore } from "../../store/ui/skillsUiStore";
 import type {
   AppShortcut,
   Asset,
@@ -58,10 +59,19 @@ export function SourceList({
   viewMode: "list" | "columns";
 }) {
   const { t } = useI18n();
-  const [expandedSourceIds, setExpandedSourceIds] = useState<Set<string>>(
-    new Set(),
+  const expandedSourceIdList = useSkillsUiStore(
+    (state) => state.sources.expandedSourceIds,
   );
-  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const selectedSourceId = useSkillsUiStore(
+    (state) => state.sources.selectedSourceId,
+  );
+  const updateSources = useSkillsUiStore((state) => state.updateSources);
+  const expandedSourceIds = useMemo(
+    () => new Set(expandedSourceIdList),
+    [expandedSourceIdList],
+  );
+  const setSelectedSourceId = (id: string | null) =>
+    updateSources((slice) => ({ ...slice, selectedSourceId: id }));
   const mountStatusesByAssetId =
     groupMountStatusesByAssetId(assetMountStatuses);
   const assetsBySourceId = useMemo(
@@ -70,15 +80,12 @@ export function SourceList({
   );
 
   function toggleSourceExpanded(sourceId: string) {
-    setExpandedSourceIds((current) => {
-      const next = new Set(current);
-      if (next.has(sourceId)) {
-        next.delete(sourceId);
-      } else {
-        next.add(sourceId);
-      }
-      return next;
-    });
+    updateSources((slice) => ({
+      ...slice,
+      expandedSourceIds: slice.expandedSourceIds.includes(sourceId)
+        ? slice.expandedSourceIds.filter((id) => id !== sourceId)
+        : [...slice.expandedSourceIds, sourceId],
+    }));
   }
 
   if (sources.length === 0) {

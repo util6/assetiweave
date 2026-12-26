@@ -1,17 +1,21 @@
-import { useEffect, useState } from "react";
-import { Download, Plug, Plus } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Plug } from "lucide-react";
 
 import { AddAccountDialog } from "../../components/accounts/AddAccountDialog";
 import { AgentAccountsView } from "../../components/accounts/AgentAccountsView";
 import { ExternalImportDialog } from "../../components/accounts/ExternalImportDialog";
 import { AcpProvidersView } from "../../components/ai-providers/acp/AcpProvidersView";
 import { DirectHttpApiView } from "../../components/ai-providers/api/DirectHttpApiView";
+import {
+  PageMetrics,
+  type PageMetric,
+} from "../../components/common/PageMetrics";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { PageHeader } from "../../components/foundation/PageHeader";
-import { Button } from "../../components/ui/button";
+import { ManualHelpButton } from "../../manuals/ManualHelpButton";
+import { useAiProvidersUiStore } from "../../store/ui/aiProvidersUiStore";
 import {
   useAppUiStore,
-  type AcpStatusFilter,
   type AiProvidersTabId,
 } from "../../store/ui/appUiStore";
 
@@ -24,15 +28,17 @@ function normalizeSubNavId(value: string): AiProvidersTabId {
 }
 
 /**
- * 一级「AI 接入（M）」工作区（#532）：
+ * 一级「AI 接入（M）」工作区（工单 532）：
  * 统一收口所有外部 AI 能力提供方：ACP（市场+台账合一）、API（OpenAI Direct HTTP）、
- * 账号凭证（ACP 多账号）。网页同步账号已回归「对话记录 → 网页记录」。
+ * 账号凭证（ACP 多账号）。Header 仅承载指标胶囊与手册按钮，操作按钮统一归入唯一 DataToolbar。
  */
 export function AiProvidersPage({
   activeSubNavId = "acp",
+  onManualOpen,
   onNavigateSubNav,
 }: {
   activeSubNavId?: string;
+  onManualOpen?: () => void;
   onNavigateSubNav?: (subNavId: AiProvidersTabId) => void;
 } = {}) {
   const requestedTab = useAppUiStore((state) => state.aiProvidersRequestedTab);
@@ -54,23 +60,36 @@ export function AiProvidersPage({
     "add-account" | "add-api" | "import" | null
   >(null);
   const [reloadToken, setReloadToken] = useState(0);
-  const [deepLink, setDeepLink] = useState<{
-    brand: string | null;
-    instanceId: string | null;
-    acpFilter: AcpStatusFilter | null;
-    focusEngine: string | null;
-  }>({ brand: null, instanceId: null, acpFilter: null, focusEngine: null });
+  const [headerMetrics, setHeaderMetrics] = useState<PageMetric[]>([]);
 
   const activeView = normalizeSubNavId(activeSubNavId);
 
+  const handleMetricsChange = useCallback((metrics: PageMetric[]) => {
+    setHeaderMetrics(metrics);
+  }, []);
+
+  useEffect(() => {
+    setHeaderMetrics([]);
+  }, [activeView]);
+
   useEffect(() => {
     if (!requestedTab) return;
-    setDeepLink({
-      brand: brandFilter,
-      instanceId: focusInstanceId,
-      acpFilter: requestedAcpFilter,
-      focusEngine: requestedFocusEngine,
-    });
+    const providersUi = useAiProvidersUiStore.getState();
+    if (requestedTab === "acp") {
+      providersUi.applyAcpDeepLink({
+        statusFilter: requestedAcpFilter,
+        focusEngine: requestedFocusEngine ?? undefined,
+      });
+    } else if (requestedTab === "api") {
+      if (focusInstanceId) {
+        providersUi.setApiFocusInstanceId(focusInstanceId);
+      }
+    } else {
+      providersUi.applyAccountsDeepLink({
+        brand: brandFilter,
+        instanceId: focusInstanceId ?? undefined,
+      });
+    }
     if (requestedTab !== activeView) {
       onNavigateSubNav?.(requestedTab);
       return;
@@ -87,73 +106,53 @@ export function AiProvidersPage({
     requestedTab,
   ]);
 
-  const headerActions =
-    activeView === "api" ? (
-      <Button onClick={() => setDialog("add-api")} size="sm" variant="default">
-        <Plus aria-hidden className="mr-1.5 size-4" />
-        添加 API 端点
-      </Button>
-    ) : activeView === "accounts" ? (
-      <div className="flex items-center gap-2">
-        <Button
-          onClick={() => setDialog("add-account")}
-          size="sm"
-          variant="default"
-        >
-          <Plus aria-hidden className="mr-1.5 size-4" />
-          添加账号
-        </Button>
-        <Button onClick={() => setDialog("import")} size="sm" variant="outline">
-          <Download aria-hidden className="mr-1.5 size-4" />
-          外部导入
-        </Button>
-      </div>
-    ) : null;
-
   return (
     <WorkspacePageShell
       collapsedTopInset="hairline"
       header={
         <PageHeader
-          actions={headerActions}
+          actions={
+            headerMetrics.length > 0 ? (
+              <PageMetrics metrics={headerMetrics} />
+            ) : undefined
+          }
           description="统一管理外部 AI 能力提供方：ACP 引擎与市场、Direct HTTP API 端点与多账号凭证。"
           eyebrow="外部能力提供方"
           icon={<Plug size={16} />}
           title="AI 接入"
+          titleAction={
+            onManualOpen ? <ManualHelpButton onOpen={onManualOpen} /> : undefined
+          }
         />
       }
     >
       {activeView === "acp" ? (
         <AcpProvidersView
-          focusEngine={deepLink.focusEngine}
-          initialStatusFilter={deepLink.acpFilter}
+          onMetricsChange={handleMetricsChange}
           onOpenAccounts={(target) => {
-            setDeepLink({
+            useAiProvidersUiStore.getState().applyAccountsDeepLink({
               brand: target.brand ?? null,
-              instanceId: target.instanceId ?? null,
-              acpFilter: null,
-              focusEngine: null,
+              instanceId: target.instanceId ?? undefined,
             });
             onNavigateSubNav?.("accounts");
           }}
         />
       ) : activeView === "api" ? (
         <DirectHttpApiView
-          focusInstanceId={deepLink.instanceId}
           key={`api-${reloadToken}`}
           onAddEndpoint={() => setDialog("add-api")}
+          onMetricsChange={handleMetricsChange}
         />
       ) : (
         <AgentAccountsView
-          brandFilter={deepLink.brand}
-          focusInstanceId={deepLink.instanceId}
           key={`accounts-${reloadToken}`}
+          onAddAccount={() => setDialog("add-account")}
+          onImport={() => setDialog("import")}
+          onMetricsChange={handleMetricsChange}
           onOpenAcpEngines={(driver) => {
-            setDeepLink({
-              brand: null,
-              instanceId: null,
-              acpFilter: "installed",
-              focusEngine: driver ?? null,
+            useAiProvidersUiStore.getState().applyAcpDeepLink({
+              statusFilter: "installed",
+              focusEngine: driver ?? undefined,
             });
             onNavigateSubNav?.("acp");
           }}

@@ -129,7 +129,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
         >
           <table className="w-full text-left text-body-sm">
             <thead>
-              <tr className="border-b border-theme-border/40 text-caption font-semibold text-on-surface-variant">
+              <tr className="border-b border-theme-card-border/40 text-caption font-semibold text-on-surface-variant">
                 <th scope="col" className="pb-2.5 pl-2 pr-3">
                   模型
                 </th>
@@ -165,7 +165,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-theme-border/20">
+            <tbody className="divide-y divide-theme-card-border/20">
               {models.length === 0 ? (
                 <tr>
                   <td
@@ -299,7 +299,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
           <div className="overflow-x-auto -mx-1 px-1">
             <table className="w-full text-left text-body-sm">
               <thead>
-                <tr className="border-b border-theme-border/40 text-caption font-semibold text-on-surface-variant">
+                <tr className="border-b border-theme-card-border/40 text-caption font-semibold text-on-surface-variant">
                   <th className="pb-3 pl-2 pr-3">实例</th>
                   <th className="pb-3 pr-3 text-right">输入 Tokens</th>
                   <th className="pb-3 pr-3 text-right">缓存 Tokens</th>
@@ -315,7 +315,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-theme-border/20">
+              <tbody className="divide-y divide-theme-card-border/20">
                 {sources.length === 0 ? (
                   <tr>
                     <td
@@ -401,7 +401,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
 
         {/* Bottom metadata banner to fill natural vertical space */}
         {sources.length > 0 && (
-          <div className="mt-4 pt-3.5 border-t border-theme-border/20 flex flex-wrap items-center justify-between gap-2 text-caption text-on-surface-variant">
+          <div className="mt-4 pt-3.5 border-t border-theme-card-border/20 flex flex-wrap items-center justify-between gap-2 text-caption text-on-surface-variant">
             <span className="flex items-center gap-1.5 font-medium">
               <span className="size-2 rounded-full bg-status-create animate-pulse" />
               <span>已连接 {sources.length} 个本地活跃会话来源</span>
@@ -438,7 +438,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
         <div className="overflow-x-auto -mx-1 px-1">
           <table className="w-full text-left text-body-sm">
             <thead>
-              <tr className="border-b border-theme-border/40 text-caption font-semibold text-on-surface-variant">
+              <tr className="border-b border-theme-card-border/40 text-caption font-semibold text-on-surface-variant">
                 <th className="pb-2.5 pl-2 pr-4">项目</th>
                 <th className="pb-2.5 pr-4 text-right">输入 Tokens</th>
                 <th className="pb-2.5 pr-4 text-right">缓存 Tokens</th>
@@ -457,7 +457,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-theme-border/20">
+            <tbody className="divide-y divide-theme-card-border/20">
               {projects.length === 0 ? (
                 <tr>
                   <td
@@ -549,7 +549,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
 
         {/* Pagination Bar for Projects Table */}
         {totalProjectPages > 1 && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-theme-border/30 pt-3 text-caption text-on-surface-variant">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-theme-card-border/30 pt-3 text-caption text-on-surface-variant">
             <div className="flex items-center gap-1.5 font-medium">
               <span className="font-mono text-on-surface font-semibold">
                 第 {validProjectPage} / {totalProjectPages} 页
@@ -600,7 +600,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
         <div className="overflow-x-auto -mx-1 px-1">
           <table className="w-full text-left text-body-sm">
             <thead>
-              <tr className="border-b border-theme-border/40 text-caption font-semibold text-on-surface-variant">
+              <tr className="border-b border-theme-card-border/40 text-caption font-semibold text-on-surface-variant">
                 <th className="pb-2.5 pl-2 pr-4">日期</th>
                 <th className="pb-2.5 pr-4 text-right">输入 Tokens</th>
                 <th className="pb-2.5 pr-4 text-right">缓存 Tokens</th>
@@ -619,7 +619,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-theme-border/20">
+            <tbody className="divide-y divide-theme-card-border/20">
               {dates.length === 0 ? (
                 <tr>
                   <td
@@ -668,7 +668,7 @@ export const UsageBreakdownTables: React.FC<UsageBreakdownTablesProps> = ({
 
         {/* Pagination Bar for Dates Table */}
         {totalDatePages > 1 && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-theme-border/30 pt-3 text-caption text-on-surface-variant">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-theme-card-border/30 pt-3 text-caption text-on-surface-variant">
             <div className="flex items-center gap-1.5 font-medium">
               <span className="font-mono text-on-surface font-semibold">
                 第 {validDatePage} / {totalDatePages} 页

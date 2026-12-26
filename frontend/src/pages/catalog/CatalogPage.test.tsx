@@ -13,6 +13,7 @@ import type { CatalogController } from "../../hooks/catalog/useCatalogController
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { WorkspaceContext } from "../../router/WorkspaceContext";
 import { getSkillInvocationStats } from "../../services/catalog";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import type { Asset } from "../../types";
 import { CatalogPage } from "./CatalogPage";
 
@@ -132,6 +133,15 @@ function renderCatalogPage(openSkillInvocations = vi.fn()) {
 }
 
 beforeEach(() => {
+  resetWorkspaceUiStores();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   vi.stubGlobal("localStorage", {
     getItem: () => "en",
     setItem: vi.fn(),
@@ -165,6 +175,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetWorkspaceUiStores();
   vi.clearAllMocks();
 });
 

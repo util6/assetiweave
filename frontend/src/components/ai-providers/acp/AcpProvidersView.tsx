@@ -19,6 +19,7 @@ import {
   providerRuntimesQueryOptions,
   providerStatusesQueryOptions,
 } from "../../../app/query/providerQueries";
+import { useRafScrollReporter } from "../../../hooks/useRafScrollReporter";
 import {
   checkAcpMarketUpdates,
   checkProviderRuntime,
@@ -29,20 +30,27 @@ import {
   upgradeAcpMarketRuntime,
 } from "../../../services/agentProviders";
 import { notify } from "../../../store/notifications/notificationStore";
+import { useAiProvidersUiStore } from "../../../store/ui/aiProvidersUiStore";
 import type { AcpStatusFilter } from "../../../store/ui/appUiStore";
-import type { AcpDistributionKind } from "../../../types/agentProviders";
 import type { TaskView } from "../../../types/taskCenter";
 import { AppBrandBadge } from "../../apps/AppBrandBadge";
+import { ColumnPanel, EmptyPanel } from "../../common/ColumnPanel";
 import { ConfirmDialog } from "../../common/ConfirmDialog";
 import {
   DataToolbar,
+  DebouncedToolbarSearch,
   ToolbarActionButton,
   ToolbarCluster,
-  ToolbarSearch,
 } from "../../common/DataToolbar";
-import { PageMetrics } from "../../common/PageMetrics";
+import type { PageMetric } from "../../common/PageMetrics";
 import { PillTabs, type PillTabItem } from "../../common/PillTabs";
-import { RenderSafeScrollSurface } from "../../common/rendering/RenderSafeScrollSurface";
+import {
+  RenderActivityProvider,
+  useRestoredScrollTop,
+  VirtualizedCollection,
+  VIRTUALIZATION_MIN_ITEMS,
+  renderingFlags,
+} from "../../common/rendering";
 import { WorkspaceToolbarSlot } from "../../common/WorkspacePageShell";
 import { Badge } from "../../foundation/Badge";
 import { EmptyState } from "../../foundation/EmptyState";
@@ -90,9 +98,12 @@ const DISTRIBUTION_TABS: PillTabItem<MarketDistributionFilter>[] = [
   { id: "uvx", label: "uvx" },
 ];
 
+type AcpListStreamItem =
+  | { kind: "header"; key: string; title: string; count: number }
+  | { kind: "row"; key: string; row: AcpProviderRow };
+
 export interface AcpProvidersViewProps {
-  initialStatusFilter?: AcpStatusFilter | null;
-  focusEngine?: string | null;
+  onMetricsChange?: (metrics: PageMetric[]) => void;
   onOpenAccounts: (target: {
     brand?: string | null;
     instanceId?: string | null;
@@ -100,12 +111,12 @@ export interface AcpProvidersViewProps {
 }
 
 /**
- * 「AI 接入 → ACP」统一视图（#532）：
- * 合并原「已装运行时台账」与「ACP 市场」，默认聚焦已安装引擎并保留自定义命令与市场装卸能力。
+ * 「AI 接入 → ACP」统一视图（工单 532）：
+ * 合并已装引擎台账与官方 ACP 市场，指标上浮至外层 PageHeader 随顶栏同步折叠，
+ * WorkspaceToolbarSlot 内仅承载唯一 DataToolbar。
  */
 export function AcpProvidersView({
-  initialStatusFilter = null,
-  focusEngine = null,
+  onMetricsChange,
   onOpenAccounts,
 }: AcpProvidersViewProps) {
   const queryClient = useQueryClient();
@@ -121,17 +132,38 @@ export function AcpProvidersView({
     trackSubmittedTask,
   } = useProviderTaskProgress();
 
-  const [statusFilter, setStatusFilter] = useState<AcpStatusFilter>(
-    initialStatusFilter ?? "installed",
+  const statusFilter = useAiProvidersUiStore((state) => state.acp.statusFilter);
+  const distribution = useAiProvidersUiStore((state) => state.acp.distribution);
+  const updatesOnly = useAiProvidersUiStore((state) => state.acp.updatesOnly);
+  const query = useAiProvidersUiStore((state) => state.acp.query);
+  const selectedId = useAiProvidersUiStore((state) => state.acp.selectedId);
+  const selectedAccountByDriver = useAiProvidersUiStore(
+    (state) => state.acp.selectedAccountByDriver,
   );
-  const [distribution, setDistribution] =
-    useState<MarketDistributionFilter>("all");
-  const [updatesOnly, setUpdatesOnly] = useState(false);
-  const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(focusEngine);
-  const [selectedAccountByDriver, setSelectedAccountByDriver] = useState<
-    Record<string, string>
-  >({});
+  const setStatusFilter = useAiProvidersUiStore(
+    (state) => state.setAcpStatusFilter,
+  );
+  const setDistribution = useAiProvidersUiStore(
+    (state) => state.setAcpDistribution,
+  );
+  const setUpdatesOnly = useAiProvidersUiStore(
+    (state) => state.setAcpUpdatesOnly,
+  );
+  const setQuery = useAiProvidersUiStore((state) => state.setAcpQuery);
+  const setSelectedId = useAiProvidersUiStore((state) => state.setAcpSelectedId);
+  const setSelectedAccount = useAiProvidersUiStore(
+    (state) => state.setAcpSelectedAccount,
+  );
+  const setAcpListScrollTop = useAiProvidersUiStore(
+    (state) => state.setAcpListScrollTop,
+  );
+
+  const [initialListScrollTop] = useState(
+    () => useAiProvidersUiStore.getState().acp.listScrollTop,
+  );
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
+  const reportListScrollTop = useRafScrollReporter(setAcpListScrollTop);
+
   const [probingInstanceId, setProbingInstanceId] = useState<string | null>(
     null,
   );
@@ -142,14 +174,6 @@ export function AcpProvidersView({
   const [uninstallTarget, setUninstallTarget] = useState<AcpProviderRow | null>(
     null,
   );
-
-  useEffect(() => {
-    if (initialStatusFilter) setStatusFilter(initialStatusFilter);
-  }, [initialStatusFilter]);
-
-  useEffect(() => {
-    if (focusEngine) setSelectedId(focusEngine);
-  }, [focusEngine]);
 
   useEffect(() => {
     const clear = () => setProbingInstanceId(null);
@@ -191,6 +215,15 @@ export function AcpProvidersView({
     [rows],
   );
 
+  useEffect(() => {
+    onMetricsChange?.([
+      { label: "已安装", value: installedCount },
+      { label: "自定义命令", value: customCount },
+      { label: "市场总数", value: rows.length },
+      { label: "可更新", value: updatableCount },
+    ]);
+  }, [customCount, installedCount, onMetricsChange, rows.length, updatableCount]);
+
   const filteredRows = useMemo(
     () =>
       filterAcpProviderRows(rows, {
@@ -206,6 +239,56 @@ export function AcpProvidersView({
     () => partitionAcpProviderRows(filteredRows),
     [filteredRows],
   );
+
+  const listItems = useMemo<AcpListStreamItem[]>(() => {
+    const next: AcpListStreamItem[] = [];
+    if (installedCore.length > 0) {
+      next.push({
+        kind: "header",
+        key: "header:core",
+        title: "核心原生引擎 · 已安装",
+        count: installedCore.length,
+      });
+      for (const row of installedCore) {
+        next.push({ kind: "row", key: `row:${row.id}`, row });
+      }
+    }
+    if (installedOther.length > 0) {
+      next.push({
+        kind: "header",
+        key: "header:other",
+        title: "受管与自定义命令 · 已安装",
+        count: installedOther.length,
+      });
+      for (const row of installedOther) {
+        next.push({ kind: "row", key: `row:${row.id}`, row });
+      }
+    }
+    if (registryAvailable.length > 0) {
+      next.push({
+        kind: "header",
+        key: "header:registry",
+        title: "官方 ACP 注册表",
+        count: registryAvailable.length,
+      });
+      for (const row of registryAvailable) {
+        next.push({ kind: "row", key: `row:${row.id}`, row });
+      }
+    }
+    return next;
+  }, [installedCore, installedOther, registryAvailable]);
+
+  const listVirtualized =
+    renderingFlags.conversationListVirtualization &&
+    listItems.length >= VIRTUALIZATION_MIN_ITEMS;
+
+  useRestoredScrollTop({
+    ready: listItems.length > 0,
+    resetKey: "acp-providers-list",
+    scrollElementRef: listScrollRef,
+    targetScrollTop: initialListScrollTop,
+    virtualized: listVirtualized,
+  });
 
   const activeRow =
     filteredRows.find(
@@ -291,7 +374,7 @@ export function AcpProvidersView({
         setRegisteringCustom(false);
       }
     },
-    [invalidateProviders],
+    [invalidateProviders, setSelectedId, setStatusFilter],
   );
 
   const handleProbeEngineAccount = useCallback(
@@ -322,6 +405,13 @@ export function AcpProvidersView({
   }, [runTargetTask, uninstallTarget]);
 
   const offlineTooltip = catalog ? formatOfflineSourceTooltip(catalog) : null;
+  const cacheTimeLabel = catalog
+    ? `缓存时间：${formatMarketTimestamp(catalog.cachedAt ?? catalog.fetchedAt)}`
+    : null;
+  const sourceTooltip =
+    offlineTooltip && cacheTimeLabel
+      ? `${offlineTooltip}\n${cacheTimeLabel}`
+      : (offlineTooltip ?? cacheTimeLabel);
   const degradedNotice = catalog ? formatDegradedCatalogNotice(catalog) : null;
   const lastNoticeRef = useRef<string | null>(null);
   const marketBusy = activeMarketTask !== null || submittingMarket;
@@ -343,9 +433,9 @@ export function AcpProvidersView({
   }, [degradedNotice]);
 
   const loading =
-    marketQuery.isLoading &&
-    statusesQuery.isLoading &&
-    instancesQuery.isLoading &&
+    marketQuery.isLoading ||
+    statusesQuery.isLoading ||
+    instancesQuery.isLoading ||
     runtimesQuery.isLoading;
 
   const probeInstanceId = activeRow?.ledger
@@ -378,51 +468,26 @@ export function AcpProvidersView({
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <WorkspaceToolbarSlot>
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-          <PageMetrics
-            metrics={[
-              { label: "已安装", value: installedCount },
-              { label: "自定义命令", value: customCount },
-              { label: "市场总数", value: rows.length },
-              { label: "可更新", value: updatableCount },
-            ]}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            {catalog ? (
-              <>
-                {offlineTooltip ? (
-                  <LazyTooltip content={offlineTooltip}>
-                    <Badge
-                      className="cursor-help focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong/55"
-                      tabIndex={0}
-                      tone={catalog.offline ? "update" : "create"}
-                    >
-                      {marketSourceLabel(catalog.source)}
-                    </Badge>
-                  </LazyTooltip>
-                ) : (
-                  <Badge tone={catalog.offline ? "update" : "create"}>
-                    {marketSourceLabel(catalog.source)}
-                  </Badge>
-                )}
-                <span className="text-label-caps text-on-surface-variant">
-                  缓存时间：
-                  {formatMarketTimestamp(catalog.cachedAt ?? catalog.fetchedAt)}
-                </span>
-              </>
-            ) : null}
-            {activeMarketTask ? (
-              <Badge tone="primary">
-                <Loader2 aria-hidden className="mr-1 size-3 animate-spin" />
-                {formatTaskStageSummary(activeMarketTask)}
-              </Badge>
-            ) : null}
-          </div>
-        </div>
-
         <DataToolbar
           actions={
             <>
+              {catalog && sourceTooltip ? (
+                <LazyTooltip content={sourceTooltip}>
+                  <Badge
+                    className="cursor-help focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong/55"
+                    tabIndex={0}
+                    tone={catalog.offline ? "update" : "create"}
+                  >
+                    {marketSourceLabel(catalog.source)}
+                  </Badge>
+                </LazyTooltip>
+              ) : null}
+              {activeMarketTask ? (
+                <Badge tone="primary">
+                  <Loader2 aria-hidden className="mr-1 size-3 animate-spin" />
+                  {formatTaskStageSummary(activeMarketTask)}
+                </Badge>
+              ) : null}
               <ToolbarActionButton
                 icon={<Plus aria-hidden className="size-4" />}
                 label="登记自定义命令"
@@ -462,8 +527,9 @@ export function AcpProvidersView({
           compact
           leading={
             <>
-              <ToolbarSearch
+              <DebouncedToolbarSearch
                 ariaLabel="搜索 ACP 引擎或市场条目"
+                commitDelayMs={200}
                 onChange={(value) => setQuery(value)}
                 placeholder="搜索 ACP 引擎名称或 ID"
                 value={query}
@@ -489,7 +555,7 @@ export function AcpProvidersView({
               <ToolbarActionButton
                 icon={<Filter aria-hidden className="size-4" />}
                 label={`仅看可更新 (${updatableCount})`}
-                onClick={() => setUpdatesOnly((prev) => !prev)}
+                onClick={() => setUpdatesOnly(!updatesOnly)}
                 primary={updatesOnly}
                 text={`仅看可更新 (${updatableCount})`}
               />
@@ -499,7 +565,7 @@ export function AcpProvidersView({
       </WorkspaceToolbarSlot>
 
       {loading ? (
-        <AppSkeleton label="Loading" layout="columns" />
+        <AppSkeleton label="Loading" layout="columns" scope="content" />
       ) : filteredRows.length === 0 ? (
         <EmptyState
           actions={
@@ -524,46 +590,75 @@ export function AcpProvidersView({
         />
       ) : (
         <ResizableColumns
-          className="min-h-0 flex-1"
+          ariaLabel="调整 ACP 列表与详情列宽"
+          className="conversation-surface h-full min-h-0 flex-1 rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]"
           columns={[
-            { defaultWeight: 0.44, minSize: "260px" },
-            { defaultWeight: 0.56, minSize: "320px" },
+            { defaultWeight: 0.42, minSize: "260px" },
+            { defaultWeight: 0.58, minSize: "320px" },
           ]}
           storageKey="ai-providers.acp.columns"
         >
-          <RenderSafeScrollSurface
-            aria-label="ACP 列表"
-            className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1"
+          <ColumnPanel
+            badge={<Badge tone="neutral">{filteredRows.length}</Badge>}
+            icon={<Store size={16} />}
+            onScroll={(event) =>
+              reportListScrollTop(event.currentTarget.scrollTop)
+            }
+            scrollRef={listScrollRef}
             scrollRole="local"
+            title="ACP 列表"
           >
-            {installedCore.length > 0 ? (
-              <AcpSection
-                activeId={activeRow?.id ?? null}
-                activeTaskForTarget={activeTaskForTarget}
-                onSelect={setSelectedId}
-                rows={installedCore}
-                title="核心原生引擎 · 已安装"
-              />
-            ) : null}
-            {installedOther.length > 0 ? (
-              <AcpSection
-                activeId={activeRow?.id ?? null}
-                activeTaskForTarget={activeTaskForTarget}
-                onSelect={setSelectedId}
-                rows={installedOther}
-                title="受管与自定义命令 · 已安装"
-              />
-            ) : null}
-            {registryAvailable.length > 0 ? (
-              <AcpSection
-                activeId={activeRow?.id ?? null}
-                activeTaskForTarget={activeTaskForTarget}
-                onSelect={setSelectedId}
-                rows={registryAvailable}
-                title="官方 ACP 注册表"
-              />
-            ) : null}
-          </RenderSafeScrollSurface>
+            <div className="p-2.5">
+              <RenderActivityProvider scrollElementRef={listScrollRef}>
+                <div className="render-safe-scroll-content">
+                  <VirtualizedCollection
+                    className={
+                      listVirtualized ? undefined : "flex flex-col gap-1.5"
+                    }
+                    deferredRenderingEnabled={
+                      renderingFlags.deferredSkeletonRendering &&
+                      listVirtualized
+                    }
+                    enabled={renderingFlags.conversationListVirtualization}
+                    estimateSize={(item) => (item.kind === "header" ? 28 : 74)}
+                    fallback={(item) =>
+                      item.kind === "header" ? (
+                        <div
+                          aria-hidden="true"
+                          className="h-6 w-32 rounded-full bg-theme-control/50"
+                        />
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className="h-[68px] animate-pulse rounded-xl border border-theme-card-border/45 bg-theme-control/25"
+                        />
+                      )
+                    }
+                    gap={6}
+                    getItemKey={(item) => item.key}
+                    items={listItems}
+                    minItems={VIRTUALIZATION_MIN_ITEMS}
+                    renderItem={(item) =>
+                      item.kind === "header" ? (
+                        <h3 className="px-1 pt-1 text-label-caps uppercase text-on-surface-variant">
+                          {item.title} ({item.count})
+                        </h3>
+                      ) : (
+                        <AcpProviderListRow
+                          active={item.row.id === activeRow?.id}
+                          activeTask={activeTaskForTarget(item.row.id)}
+                          onSelect={() => setSelectedId(item.row.id)}
+                          row={item.row}
+                        />
+                      )
+                    }
+                    scrollElementRef={listScrollRef}
+                    size="compact"
+                  />
+                </div>
+              </RenderActivityProvider>
+            </div>
+          </ColumnPanel>
 
           {activeRow ? (
             <AcpProviderDetailPanel
@@ -587,10 +682,7 @@ export function AcpProvidersView({
               }
               onRequestUninstall={() => setUninstallTarget(activeRow)}
               onSelectProbeInstance={(driver, instanceId) =>
-                setSelectedAccountByDriver((prev) => ({
-                  ...prev,
-                  [driver]: instanceId,
-                }))
+                setSelectedAccount(driver, instanceId)
               }
               onUpgrade={(form) => {
                 if (!activeRow.market) return;
@@ -608,7 +700,7 @@ export function AcpProvidersView({
               selectedStatus={selectedStatus}
             />
           ) : (
-            <EmptyState title="选择一个 ACP 引擎查看详情" />
+            <EmptyPanel>选择一个 ACP 引擎查看详情</EmptyPanel>
           )}
         </ResizableColumns>
       )}
@@ -638,37 +730,6 @@ export function AcpProvidersView({
         tone="danger"
       />
     </div>
-  );
-}
-
-function AcpSection({
-  title,
-  rows,
-  activeId,
-  activeTaskForTarget,
-  onSelect,
-}: {
-  title: string;
-  rows: AcpProviderRow[];
-  activeId: string | null;
-  activeTaskForTarget: (targetId: string) => TaskView | null;
-  onSelect: (id: string) => void;
-}) {
-  return (
-    <section className="flex flex-col gap-1.5">
-      <h3 className="px-1 text-label-caps uppercase text-on-surface-variant">
-        {title} ({rows.length})
-      </h3>
-      {rows.map((row) => (
-        <AcpProviderListRow
-          active={row.id === activeId}
-          activeTask={activeTaskForTarget(row.id)}
-          key={row.id}
-          onSelect={() => onSelect(row.id)}
-          row={row}
-        />
-      ))}
-    </section>
   );
 }
 

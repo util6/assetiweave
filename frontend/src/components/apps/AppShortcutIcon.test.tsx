@@ -1,14 +1,23 @@
 /* @vitest-environment jsdom */
 
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  publishBrandIconRegistry,
+  resetBrandIconRegistryForTests,
+} from "../../store/brandIcons/brandIconStore";
 import type { AppShortcutIconSvg } from "../../types";
 import {
   AppShortcutIcon,
+  AppShortcutIconForShortcut,
   APP_SHORTCUT_ICON_FRAME_CLASS,
   appShortcutIconFrameStyle,
   resolveAppShortcutAccentColor,
 } from "./AppShortcutIcon";
+
+afterEach(() => {
+  resetBrandIconRegistryForTests();
+});
 
 describe("AppShortcutIcon", () => {
   it("renders a built-in icon from the unified SVG asset catalog", () => {
@@ -159,5 +168,82 @@ describe("AppShortcutIcon", () => {
     expect(resolveAppShortcutAccentColor("open_code")).toBe("#6366f1");
     expect(resolveAppShortcutAccentColor("chatgpt-web")).toBe("#10a37f");
     expect(resolveAppShortcutAccentColor("mystery-app")).toBeUndefined();
+  });
+
+  it("prefers Icon Center customized SVG and accent color across AppShortcutIcon, AppShortcutIconForShortcut, and accent helper", () => {
+    const customSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18"/></svg>';
+    publishBrandIconRegistry([
+      {
+        brandKey: "claude",
+        displayName: "Claude",
+        aliases: ["claude-code"],
+        accentColor: "#112233",
+        legacyIcon: "C",
+        svgContent: customSvg,
+        source: "user",
+        sourceUrl: null,
+        contentHash: "hash-custom-claude",
+        updatedAt: "2026-12-26T00:00:00Z",
+        customized: true,
+      },
+    ]);
+
+    const directHtml = renderToStaticMarkup(
+      <AppShortcutIcon
+        appKind="claude"
+        className="icon"
+        displayIcon="app:claude"
+        iconSvg={{ paths: [{ d: "M1 1h2v2H1z" }], viewBox: "0 0 24 24" }}
+      />,
+    );
+    expect(directHtml).toContain("<rect");
+    expect(directHtml).not.toContain("M1 1h2v2H1z");
+    expect(directHtml).not.toContain("M4.709 15.955");
+
+    const shortcutHtml = renderToStaticMarkup(
+      <AppShortcutIconForShortcut
+        className="icon"
+        shortcut={{
+          profileId: "claude-code",
+          profileName: "Claude Code",
+          appKind: "claude",
+          displayIcon: "app:claude",
+          accentColor: "#d97757",
+          enabled: true,
+        }}
+      />,
+    );
+    expect(shortcutHtml).toContain("<rect");
+    expect(shortcutHtml).not.toContain("M4.709 15.955");
+
+    expect(resolveAppShortcutAccentColor("claude-code")).toBe("#112233");
+  });
+
+  it("renders text fallback when Icon Center explicitly overrides a brand to empty SVG", () => {
+    publishBrandIconRegistry([
+      {
+        brandKey: "codex",
+        displayName: "Codex",
+        aliases: [],
+        accentColor: "#223344",
+        legacyIcon: "CX",
+        svgContent: "",
+        source: "user",
+        sourceUrl: null,
+        contentHash: "hash-text-codex",
+        updatedAt: "2026-12-26T00:00:00Z",
+        customized: true,
+      },
+    ]);
+
+    const html = renderToStaticMarkup(
+      <AppShortcutIcon
+        appKind="codex"
+        className="icon"
+        displayIcon="app:codex"
+      />,
+    );
+    expect(html).toContain(">CX<");
   });
 });

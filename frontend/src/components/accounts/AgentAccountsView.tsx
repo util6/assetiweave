@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { KeyRound, ServerCog } from "lucide-react";
 
@@ -8,11 +8,18 @@ import {
   providerRuntimesQueryOptions,
   providerStatusesQueryOptions,
 } from "../../app/query/providerQueries";
+import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
 import { refreshAccountUsageSources } from "../../services/agentProviders";
+import { useAiProvidersUiStore } from "../../store/ui/aiProvidersUiStore";
 import type { AccountUsageSource } from "../../types/agentProviders";
+import { useCollapsibleHeader } from "../common/CollapsibleHeader";
 import { ConfirmDialog } from "../common/ConfirmDialog";
+import type { PageMetric } from "../common/PageMetrics";
 import type { PillTabItem } from "../common/PillTabs";
-import { RenderSafeScrollSurface } from "../common/rendering/RenderSafeScrollSurface";
+import {
+  RenderSafeScrollSurface,
+  useRestoredScrollTop,
+} from "../common/rendering";
 import { WorkspaceToolbarSlot } from "../common/WorkspacePageShell";
 import { EmptyState } from "../foundation/EmptyState";
 import { AppSkeleton } from "../foundation/skeleton";
@@ -31,7 +38,6 @@ import {
   type AccountBrandFilter,
   type AccountRow,
   type AccountStatusFilter,
-  type AccountViewMode,
 } from "./accountsModel";
 import { AccountInfoDialog } from "./dialogs/AccountInfoDialog";
 import { AccountModelsDialog } from "./dialogs/AccountModelsDialog";
@@ -39,10 +45,12 @@ import { AccountRuntimeDialog } from "./dialogs/AccountRuntimeDialog";
 import { useAccountActions } from "./useAccountActions";
 
 export interface AgentAccountsViewProps {
-  /** 深链跳转要求过滤到的引擎品牌；`null` 表示不做品牌过滤。 */
-  brandFilter?: string | null;
-  /** 深链跳转要求定位到的账号实例。 */
-  focusInstanceId?: string | null;
+  /** 新增账号动作（置于唯一工具栏）。 */
+  onAddAccount?: () => void;
+  /** 外部导入动作（置于唯一工具栏）。 */
+  onImport?: () => void;
+  /** 将指标胶囊上报至外层可折叠页头。 */
+  onMetricsChange?: (metrics: PageMetric[]) => void;
   /** 双向深链：跳回「AI 接入 → ACP」。 */
   onOpenAcpEngines?: (driver?: string | null) => void;
 }
@@ -56,42 +64,61 @@ type AccountDialogState = {
  * 「Agent 账号与凭证」全宽原子画布（工单 431）。
  *
  * 取消 50/50 左右分栏与纵向 6 卡片详情：主画布 100% 呈现账号视图，
- * 唯一工具栏负责品牌 / 关键词 / 状态筛选与「卡片网格 ⇄ 紧凑列表」切换，
+ * 唯一工具栏负责品牌 / 关键词 / 状态筛选 / 主操作与「卡片网格 ⇄ 紧凑列表」切换，
  * 详情按职责拆成三类 `DialogFrame` 轻量弹窗。
  *
  * 所有交互反馈统一走全局通知广播站 —— 这里绝不渲染顶部错误横幅。
  */
 export function AgentAccountsView({
-  brandFilter = null,
-  focusInstanceId = null,
+  onAddAccount,
+  onImport,
+  onMetricsChange,
   onOpenAcpEngines,
 }: AgentAccountsViewProps) {
+  const collapsible = useCollapsibleHeader();
   const statuses = useQuery(providerStatusesQueryOptions());
   const instances = useQuery(providerInstancesQueryOptions());
   const runtimes = useQuery(providerRuntimesQueryOptions());
   const usageSources = useQuery(accountUsageSourcesQueryOptions());
   const actions = useAccountActions();
 
-  const [brand, setBrand] = useState<AccountBrandFilter>("all");
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<AccountStatusFilter>("all");
-  const [viewMode, setViewMode] = useState<AccountViewMode>("grid");
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const brand = useAiProvidersUiStore((state) => state.accounts.brand);
+  const query = useAiProvidersUiStore((state) => state.accounts.query);
+  const status = useAiProvidersUiStore((state) => state.accounts.status);
+  const viewMode = useAiProvidersUiStore((state) => state.accounts.viewMode);
+  const collapsed = useAiProvidersUiStore((state) => state.accounts.collapsed);
+  const focusInstanceId = useAiProvidersUiStore(
+    (state) => state.accounts.focusInstanceId,
+  );
+  const setBrand = useAiProvidersUiStore((state) => state.setAccountsBrand);
+  const setQuery = useAiProvidersUiStore((state) => state.setAccountsQuery);
+  const setStatus = useAiProvidersUiStore((state) => state.setAccountsStatus);
+  const setViewMode = useAiProvidersUiStore(
+    (state) => state.setAccountsViewMode,
+  );
+  const toggleBrandCollapsed = useAiProvidersUiStore(
+    (state) => state.toggleAccountsBrandCollapsed,
+  );
+  const setFocusInstanceId = useAiProvidersUiStore(
+    (state) => state.setAccountsFocusInstanceId,
+  );
+  const setAccountsScrollTop = useAiProvidersUiStore(
+    (state) => state.setAccountsScrollTop,
+  );
+  const [initialScrollTop] = useState(
+    () => useAiProvidersUiStore.getState().accounts.scrollTop,
+  );
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const reportScrollTop = useRafScrollReporter(setAccountsScrollTop);
+
   const [dialog, setDialog] = useState<AccountDialogState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!brandFilter) return;
-    const known = accountBrandFilters({ excludeDirectHttp: true }).some(
-      (item) => item.id === brandFilter,
-    );
-    if (known) setBrand(brandFilter as AccountBrandFilter);
-  }, [brandFilter]);
-
-  useEffect(() => {
     if (!focusInstanceId) return;
     setDialog({ kind: "info", instanceId: focusInstanceId });
-  }, [focusInstanceId]);
+    setFocusInstanceId(null);
+  }, [focusInstanceId, setFocusInstanceId]);
 
   const usageByInstance = useMemo(() => {
     const map = new Map<string, AccountUsageSource>();
@@ -120,6 +147,31 @@ export function AgentAccountsView({
     () => groupAccountsByBrand(visibleRows, brand),
     [visibleRows, brand],
   );
+  const enabledCount = useMemo(
+    () => rows.filter((row) => row.enabled).length,
+    [rows],
+  );
+  const attentionCount = useMemo(
+    () => filterAccountRows(rows, { query: "", status: "attention" }).length,
+    [rows],
+  );
+
+  useEffect(() => {
+    onMetricsChange?.([
+      { label: "账号数", value: rows.length },
+      { label: "已启用", value: enabledCount },
+      { label: "待处理", tone: attentionCount > 0 ? "conflict" : "default", value: attentionCount },
+    ]);
+  }, [attentionCount, enabledCount, onMetricsChange, rows.length]);
+
+  useRestoredScrollTop({
+    collapsible,
+    ready: groups.length > 0,
+    resetKey: "ai-providers-accounts",
+    scrollElementRef: scrollRef,
+    targetScrollTop: initialScrollTop,
+    virtualized: false,
+  });
 
   // 进入工作区只触发一次带冷却的自动批量刷新；`manual_only` 账号由后端硬跳过。
   useEffect(() => {
@@ -188,6 +240,7 @@ export function AgentAccountsView({
           batchProbing={actions.busy.isBatchProbing()}
           brandFilter={brand}
           brandItems={brandItems}
+          onAddAccount={onAddAccount}
           onBatchProbe={
             visibleEnabledIds.length > 0
               ? () =>
@@ -198,6 +251,7 @@ export function AgentAccountsView({
               : undefined
           }
           onBrandChange={setBrand}
+          onImport={onImport}
           onOpenAcpEngines={
             onOpenAcpEngines
               ? () => onOpenAcpEngines(brand === "all" ? null : brand)
@@ -215,7 +269,7 @@ export function AgentAccountsView({
       </WorkspaceToolbarSlot>
 
       {loading ? (
-        <AppSkeleton label="Loading" layout="cards" />
+        <AppSkeleton label="Loading" layout="cards" scope="content" />
       ) : loadError ? (
         <EmptyState
           description={toMessage(loadError)}
@@ -238,6 +292,8 @@ export function AgentAccountsView({
         <RenderSafeScrollSurface
           aria-label="账号列表"
           className="min-h-0 flex-1 overflow-y-auto pr-1"
+          onScroll={(event) => reportScrollTop(event.currentTarget.scrollTop)}
+          ref={scrollRef}
           scrollRole="primary"
           tabIndex={0}
         >
@@ -258,12 +314,7 @@ export function AgentAccountsView({
                         })
                     : undefined
                 }
-                onToggle={() =>
-                  setCollapsed((current) => ({
-                    ...current,
-                    [group.brand]: !current[group.brand],
-                  }))
-                }
+                onToggle={() => toggleBrandCollapsed(group.brand)}
                 probingGroup={actions.busy.isBatchProbing(
                   `group:${group.brand}`,
                 )}

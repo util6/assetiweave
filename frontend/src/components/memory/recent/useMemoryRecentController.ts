@@ -91,9 +91,13 @@ export function useMemoryRecentController({
   const toggleCollapsedTopicKey = useMemoryUiStore(
     (state) => state.toggleCollapsedTopicKey,
   );
-  const recentScrollTop = useMemoryUiStore((state) => state.recentScrollTop);
-  const setRecentScrollTop = useMemoryUiStore(
-    (state) => state.setRecentScrollTop,
+  const getRecentScrollTop = useCallback(
+    () => useMemoryUiStore.getState().recentScrollTop,
+    [],
+  );
+  const setRecentScrollTop = useCallback(
+    (top: number) => useMemoryUiStore.getState().setRecentScrollTop(top),
+    [],
   );
 
   const statusFilter = controlledStatusFilter ?? storedStatusFilter;
@@ -596,7 +600,7 @@ export function useMemoryRecentController({
     projectOptions,
     rawProjects,
     recentQuery,
-    recentScrollTop,
+    getRecentScrollTop,
     reslicing,
     rightHeaderMeta,
     searchQuery,

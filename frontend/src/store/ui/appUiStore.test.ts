@@ -45,6 +45,31 @@ describe("appUiStore", () => {
     expect(useAppUiStore.getState().taskCenterOpen).toBe(false);
   });
 
+  it("清理 AI 能力深链高亮槽位并支持 reset 全量复位", () => {
+    useAppUiStore
+      .getState()
+      .requestAiCapabilitiesTab("bindings", "translation.card");
+    useAppUiStore.getState().clearAiCapabilitiesRequestedTab();
+    expect(useAppUiStore.getState().aiCapabilitiesRequestedTab).toBeNull();
+    expect(useAppUiStore.getState().aiCapabilitiesBindingFocusSlot).toBe(
+      "translation.card",
+    );
+
+    useAppUiStore.getState().clearAiCapabilitiesBindingFocusSlot();
+    expect(useAppUiStore.getState().aiCapabilitiesBindingFocusSlot).toBeNull();
+
+    useAppUiStore.getState().openSettings("general.storage");
+    useAppUiStore
+      .getState()
+      .requestAiProvidersTab("accounts", { brand: "claude" });
+    useAppUiStore.getState().setTaskCenterOpen(true);
+    useAppUiStore.getState().reset();
+    expect(useAppUiStore.getState().settingsPanel).toBeNull();
+    expect(useAppUiStore.getState().aiProvidersRequestedTab).toBeNull();
+    expect(useAppUiStore.getState().aiProvidersBrandFilter).toBeNull();
+    expect(useAppUiStore.getState().taskCenterOpen).toBe(false);
+  });
+
   it("AppRouter 不再自持 settingsOpen / settingsPanel / logViewerOpen useState", async () => {
     const { readFileSync } = await import("node:fs");
     const source = readFileSync(

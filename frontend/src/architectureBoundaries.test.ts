@@ -648,27 +648,93 @@ function checkPageReuseSnippet(code: string, relativePath: string): string[] {
   return hits;
 }
 
-const QUERY_SKELETON_ALLOWLIST = new Set<string>([
-  // Thin tab-switcher shell; each child panel owns its own query and skeleton state.
-  "frontend/src/pages/ai-capabilities/AiCapabilitiesPage.tsx",
-]);
+const QUERY_SKELETON_ALLOWLIST = new Set<string>();
 
 function checkQuerySkeletonSnippet(
   code: string,
   relativePath: string,
 ): string[] {
   if (QUERY_SKELETON_ALLOWLIST.has(relativePath)) return [];
-  const usesQuery = /\buse(?:Infinite)?Query\s*\(/.test(code);
+  const usesQuery =
+    /\b(?:use(?:Infinite)?Query|useAiBusinessBindings)\s*\(/.test(code);
   if (!usesQuery) return [];
   const hasSkeleton = /<(?:[A-Za-z0-9]*Skeleton|ConversationLoadingState)\b/.test(
     code,
   );
   if (!hasSkeleton) {
     return [
-      `${relativePath}: query-backed page must render a *Skeleton / ConversationLoadingState placeholder while pending (ADR-0010)`,
+      `${relativePath}: query-backed page/view must render a *Skeleton / ConversationLoadingState placeholder while pending (ADR-0010)`,
     ];
   }
   return [];
+}
+
+function checkWorkspaceToolbarSlotSnippet(
+  code: string,
+  relativePath: string,
+): string[] {
+  const hits: string[] = [];
+  let cursor = 0;
+  while (cursor < code.length) {
+    const start = code.indexOf("<WorkspaceToolbarSlot", cursor);
+    if (start < 0) break;
+    const end = code.indexOf("</WorkspaceToolbarSlot>", start);
+    if (end < 0) break;
+    const block = code.slice(start, end);
+    if (/<PageMetrics\b/.test(block)) {
+      hits.push(
+        `${relativePath}: do not place <PageMetrics> inside <WorkspaceToolbarSlot>; lift it into <PageHeader actions={<PageMetrics />} /> so it collapses with the header`,
+      );
+    }
+    cursor = end + "</WorkspaceToolbarSlot>".length;
+  }
+  return hits;
+}
+
+function extractValidTailwindThemeColors(tailwindConfigSource: string): Set<string> {
+  const colors = new Set<string>();
+  const pattern = /"(theme-[a-z-]+)"\s*:/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(tailwindConfigSource)) !== null) {
+    colors.add(match[1]);
+  }
+  return colors;
+}
+
+const OUT_OF_SCOPE_MOCK_THEME_ALLOWLIST = [
+  "frontend/src/components/agent-workspace/",
+  "frontend/src/components/agent-session/",
+  "frontend/src/components/common/AccountPill.tsx",
+  "frontend/src/components/common/AccountManagerModal.tsx",
+  // Out-of-scope chat/team branches inside AiCapabilitiesPage.tsx still use bg-theme-background.
+  "frontend/src/pages/ai-capabilities/AiCapabilitiesPage.tsx",
+];
+
+function checkUndefinedThemeTokensSnippet(
+  code: string,
+  relativePath: string,
+  validThemeColors: ReadonlySet<string>,
+): string[] {
+  if (
+    OUT_OF_SCOPE_MOCK_THEME_ALLOWLIST.some(
+      (prefix) => relativePath === prefix || relativePath.startsWith(prefix),
+    )
+  ) {
+    return [];
+  }
+  const hits: string[] = [];
+  const pattern =
+    /\b(?:bg|text|border|divide|ring|from|to|via)-(theme-[a-z-]+)\b/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(code)) !== null) {
+    const token = match[1];
+    if (!validThemeColors.has(token)) {
+      hits.push(
+        `${relativePath}: undefined Tailwind theme color token "${token}" (not declared in frontend/tailwind.config.ts)`,
+      );
+    }
+  }
+  return hits;
 }
 
 function findMatchingBrace(code: string, openBraceIndex: number): number {
@@ -714,10 +780,7 @@ function findMatchingBrace(code: string, openBraceIndex: number): number {
   return code.length - 1;
 }
 
-const SILENT_SUBMIT_ALLOWLIST = new Set<string>([
-  // Pre-existing interactive OAuth login toast (outside #534 scope); follow-up cleanup tracked separately.
-  "frontend/src/components/accounts/AddAccountDialog.tsx",
-]);
+const SILENT_SUBMIT_ALLOWLIST = new Set<string>();
 
 function checkSilentBackgroundSubmitSnippet(
   code: string,
@@ -742,10 +805,22 @@ function checkSilentBackgroundSubmitSnippet(
       hits.push(
         `${relativePath}: async handler awaiting start* background task must not call notify.success()`,
       );
+    } else if (
+      /\bawait\s+[A-Za-z0-9_.]*(?:Sync|sync|refresh|install|upgrade|uninstall|checkUpdates|mutateAsync)[A-Za-z0-9_]*\s*\(/.test(
+        body,
+      ) &&
+      /\bnotify\.success\s*\([^)]*(?:已提交|已开始|已在后台|后台启动)/.test(body)
+    ) {
+      hits.push(
+        `${relativePath}: async handler submitting background work must not show a "submitted/started in background" notify.success()`,
+      );
     }
   }
   return hits;
 }
+
+const REQUIRED_ROUTE_LOADER_PATTERN =
+  /^\/(?:conversations|memory|ai-providers|skills)\/|^\/ai-capabilities\/bindings$/;
 
 function checkConversationRouteLoaders(routeTreeSource: string): string[] {
   const hits: string[] = [];
@@ -755,11 +830,25 @@ function checkConversationRouteLoaders(routeTreeSource: string): string[] {
     const openBrace = routeTreeSource.indexOf("{", match.index);
     const closeBrace = findMatchingBrace(routeTreeSource, openBrace);
     const body = routeTreeSource.slice(openBrace, closeBrace + 1);
-    const pathMatch = body.match(/path:\s*["'](\/conversations\/[^"']+)["']/);
+    const pathMatch = body.match(/path:\s*["']([^"']+)["']/);
     if (!pathMatch) continue;
-    if (!/\bloader\s*:/.test(body)) {
+    const routePath = pathMatch[1];
+    if (REQUIRED_ROUTE_LOADER_PATTERN.test(routePath)) {
+      if (!/\bloader\s*:/.test(body)) {
+        hits.push(
+          `routeTree.tsx: route "${routePath}" must define a loader: prefetch function`,
+        );
+      }
+    }
+    if (
+      routePath !== "/" &&
+      routePath !== "*" &&
+      routePath !== "/under-construction" &&
+      !/<Navigate\b/.test(body) &&
+      /\bcomponent\s*:\s*\(\s*\)\s*=>/.test(body)
+    ) {
       hits.push(
-        `routeTree.tsx: route "${pathMatch[1]}" must define a loader: prefetch function`,
+        `routeTree.tsx: route "${routePath}" must use a named stable component instead of an inline arrow function`,
       );
     }
   }
@@ -856,7 +945,43 @@ describe("#534 retro/correct 自动化门禁与真实错例反证", () => {
     expect(violations).toEqual([]);
   });
 
-  it("requires skeleton loading states on query-backed pages (ADR-0010)", () => {
+  it("keeps AppShortcutIcon wired to Icon Center useBrandIconRegistry", () => {
+    const source = readFileSync(
+      path.resolve(sourceRoot, "components/apps/AppShortcutIcon.tsx"),
+      "utf8",
+    );
+    expect(source).toContain("useBrandIconRegistry");
+    expect(source).toMatch(/useBrandIconRegistry\s*\(\s*\)/);
+  });
+
+  it("forbids PageMetrics inside WorkspaceToolbarSlot so header capsules collapse together", () => {
+    const badSlot = `
+      <WorkspaceToolbarSlot>
+        <div><PageMetrics metrics={[]} /></div>
+        <DataToolbar ariaLabel="x" leading={null} actions={null} />
+      </WorkspaceToolbarSlot>
+    `;
+    expect(
+      checkWorkspaceToolbarSlotSnippet(
+        badSlot,
+        "frontend/src/components/ai-providers/acp/BadView.tsx",
+      ).length,
+    ).toBe(1);
+
+    const files = [
+      ...collectProdTsFiles(path.resolve(sourceRoot, "pages")),
+      ...collectProdTsFiles(path.resolve(sourceRoot, "components")),
+    ].filter((file) => file.endsWith(".tsx"));
+    const violations = files.flatMap((file) =>
+      checkWorkspaceToolbarSlotSnippet(
+        readFileSync(file, "utf8"),
+        path.relative(repoRoot, file).split(path.sep).join("/"),
+      ),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it("requires skeleton loading states on query-backed pages and workspace views (ADR-0010)", () => {
     const badNoSkeleton = `
       // mentions SomeSkeleton in a comment only
       export function BadQueryPage() {
@@ -871,10 +996,26 @@ describe("#534 retro/correct 自动化门禁与真实错例反证", () => {
       ).length,
     ).toBeGreaterThan(0);
 
-    const pageFiles = collectProdTsFiles(path.resolve(sourceRoot, "pages")).filter(
-      (file) => file.endsWith(".tsx"),
-    );
-    const violations = pageFiles.flatMap((file) =>
+    const badView = `
+      export function BadView() {
+        const q = useAiBusinessBindings();
+        return <div>{q.data?.slots.length}</div>;
+      }
+    `;
+    expect(
+      checkQuerySkeletonSnippet(
+        badView,
+        "frontend/src/components/runtime/bindings/BadView.tsx",
+      ).length,
+    ).toBe(1);
+
+    const targetFiles = [
+      ...collectProdTsFiles(path.resolve(sourceRoot, "pages")),
+      ...collectProdTsFiles(path.resolve(sourceRoot, "components")).filter(
+        (file) => /(?:View|Workspace)\.tsx$/.test(file),
+      ),
+    ].filter((file) => file.endsWith(".tsx"));
+    const violations = targetFiles.flatMap((file) =>
       checkQuerySkeletonSnippet(
         readFileSync(file, "utf8"),
         path.relative(repoRoot, file).split(path.sep).join("/"),
@@ -883,7 +1024,39 @@ describe("#534 retro/correct 自动化门禁与真实错例反证", () => {
     expect(violations).toEqual([]);
   });
 
-  it("enforces silent background task submission without *StartedToast or notify.success after await start*", () => {
+  it("forbids undefined Tailwind theme-* color classes outside out-of-scope chat/team mock shell", () => {
+    const tailwindConfig = readFileSync(
+      path.resolve(repoRoot, "frontend/tailwind.config.ts"),
+      "utf8",
+    );
+    const validThemeColors = extractValidTailwindThemeColors(tailwindConfig);
+    expect(validThemeColors.has("theme-card-border")).toBe(true);
+    expect(validThemeColors.has("theme-border")).toBe(false);
+
+    expect(
+      checkUndefinedThemeTokensSnippet(
+        `<div className="border-theme-border divide-theme-border" />`,
+        "frontend/src/components/conversations/usage/Bad.tsx",
+        validThemeColors,
+      ).length,
+    ).toBe(2);
+
+    const files = [
+      ...collectProdTsFiles(path.resolve(sourceRoot, "pages")),
+      ...collectProdTsFiles(path.resolve(sourceRoot, "components")),
+      ...collectProdTsFiles(path.resolve(sourceRoot, "layouts")),
+    ];
+    const violations = files.flatMap((file) =>
+      checkUndefinedThemeTokensSnippet(
+        readFileSync(file, "utf8"),
+        path.relative(repoRoot, file).split(path.sep).join("/"),
+        validThemeColors,
+      ),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it("enforces silent background task submission without *StartedToast or notify.success after await start*/sync*", () => {
     const badSubmit = `
       async function handleStartBackfill() {
         try {
@@ -915,6 +1088,19 @@ describe("#534 retro/correct 自动化门禁与真实错例反证", () => {
       ).length,
     ).toBe(1);
 
+    const badMutateSubmit = `
+      const handleSyncNow = async () => {
+        await syncMutation.mutateAsync();
+        notify.success("已提交远程图标同步任务");
+      };
+    `;
+    expect(
+      checkSilentBackgroundSubmitSnippet(
+        badMutateSubmit,
+        "frontend/src/components/settings/IconCenterSettingsPanel.tsx",
+      ).length,
+    ).toBe(1);
+
     const prodFiles = collectProdTsFiles(sourceRoot);
     const violations = prodFiles.flatMap((file) =>
       checkSilentBackgroundSubmitSnippet(
@@ -925,7 +1111,7 @@ describe("#534 retro/correct 自动化门禁与真实错例反证", () => {
     expect(violations).toEqual([]);
   });
 
-  it("requires every /conversations/* route in routeTree.tsx to define a loader prefetch", () => {
+  it("requires loader prefetches and named components across all in-scope data routes in routeTree.tsx", () => {
     const badRouteTree = `
       export const conversationsSkillInvocationsRoute = createRoute({
         getParentRoute: () => rootRoute,
@@ -933,8 +1119,14 @@ describe("#534 retro/correct 自动化门禁与真实错例反证", () => {
         component: ConversationsSkillInvocationsView,
         pendingComponent: ColumnsPending,
       });
+      export const aiProvidersAcpRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/ai-providers/acp",
+        component: () => <AiProvidersView subNavId="acp" />,
+        pendingComponent: ColumnsPending,
+      });
     `;
-    expect(checkConversationRouteLoaders(badRouteTree).length).toBe(1);
+    expect(checkConversationRouteLoaders(badRouteTree).length).toBe(3);
 
     const routeTree = readFileSync(
       path.resolve(sourceRoot, "router/routeTree.tsx"),

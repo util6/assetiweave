@@ -168,6 +168,11 @@ describe("IconCenterSettingsPanel", () => {
     await waitFor(() => {
       expect(syncIconRegistry).toHaveBeenCalledTimes(1);
     });
+    expect(
+      useNotificationStore
+        .getState()
+        .notifications.some((n) => n.message?.includes("已提交远程图标同步")),
+    ).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: /恢复默认/ }));
     await waitFor(() => {

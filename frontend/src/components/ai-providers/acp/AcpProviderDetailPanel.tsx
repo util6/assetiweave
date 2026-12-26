@@ -6,9 +6,12 @@ import {
   Globe2,
   Loader2,
   RefreshCw,
+  Store,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useRafScrollReporter } from "../../../hooks/useRafScrollReporter";
+import { useAiProvidersUiStore } from "../../../store/ui/aiProvidersUiStore";
 import type {
   AcpDistributionKind,
   CapabilityProbeState,
@@ -18,7 +21,9 @@ import type {
 import type { TaskView } from "../../../types/taskCenter";
 import { abbreviateHomePath } from "../../../utils/path";
 import { AppBrandBadge } from "../../apps/AppBrandBadge";
-import { RenderSafeScrollSurface } from "../../common/rendering/RenderSafeScrollSurface";
+import { useCollapsibleHeader } from "../../common/CollapsibleHeader";
+import { ColumnPanel } from "../../common/ColumnPanel";
+import { useRestoredScrollTop } from "../../common/rendering";
 import { Badge } from "../../foundation/Badge";
 import { Panel } from "../../foundation/Panel";
 import { TruncatedText } from "../../foundation/TruncatedText";
@@ -60,7 +65,7 @@ export interface AcpProviderDetailPanelProps {
 }
 
 /**
- * 「AI 接入 → ACP」右侧详情面板（#532）：
+ * 「AI 接入 → ACP」右侧详情面板（工单 532）：
  * - 已安装项：路径、默认参数、关联账号、就地选账号探活、完整能力真值矩阵与受管维护动作；
  * - 未安装项：简洁市场元数据、分发形态切换与一键安装（不渲染空白能力矩阵）。
  */
@@ -82,6 +87,23 @@ export function AcpProviderDetailPanel({
 }: AcpProviderDetailPanelProps) {
   const entry = row.market;
   const ledger = row.ledger;
+  const collapsible = useCollapsibleHeader();
+  const detailScrollRef = useRef<HTMLDivElement | null>(null);
+  const setAcpDetailScrollTop = useAiProvidersUiStore(
+    (state) => state.setAcpDetailScrollTop,
+  );
+  const [initialDetailScrollTop] = useState(
+    () => useAiProvidersUiStore.getState().acp.detailScrollTop,
+  );
+  const reportDetailScrollTop = useRafScrollReporter(setAcpDetailScrollTop);
+  useRestoredScrollTop({
+    collapsible,
+    ready: Boolean(row),
+    resetKey: row.id,
+    scrollElementRef: detailScrollRef,
+    targetScrollTop: initialDetailScrollTop,
+    virtualized: false,
+  });
 
   const usable = entry ? usableDistributions(entry) : [];
   const defaultDist = entry ? pickPreferredDistribution(entry) : null;
@@ -120,10 +142,19 @@ export function AcpProviderDetailPanel({
   }));
 
   return (
-    <RenderSafeScrollSurface
-      className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto pr-1"
+    <ColumnPanel
+      badge={
+        <Badge size="sm" tone={statusBadge.tone}>
+          {statusBadge.label}
+        </Badge>
+      }
+      icon={<Store size={16} />}
+      onScroll={(event) => reportDetailScrollTop(event.currentTarget.scrollTop)}
+      scrollRef={detailScrollRef}
       scrollRole="primary"
+      title={row.name}
     >
+      <div className="flex flex-col gap-3 p-3">
       <Panel className="shrink-0" padding="md">
         <div className="flex items-start gap-3">
           <AppBrandBadge
@@ -526,7 +557,8 @@ export function AcpProviderDetailPanel({
           </div>
         </Panel>
       ) : null}
-    </RenderSafeScrollSurface>
+      </div>
+    </ColumnPanel>
   );
 }
 

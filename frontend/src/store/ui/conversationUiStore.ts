@@ -4,6 +4,7 @@ import {
   type ConversationContentVisibility,
   type ConversationRecordKind,
 } from "../../types";
+import type { SkillInvocationOverviewFilter } from "../../types/skillInvocations";
 
 export type ConversationSessionView = "browser" | "detail";
 export type ConversationSessionSortBy =
@@ -55,6 +56,8 @@ export interface ConversationRecordUiSlice {
   query: string;
   sessionSortBy: ConversationSessionSortBy;
   sessionSortDirection: "asc" | "desc";
+  selectedModelTagIds: string[];
+  selectedSkillIds: string[];
   contentVisibility: ConversationContentVisibility;
   selectedWebSourceId: string | null;
   browserScrollTop: number;
@@ -64,9 +67,19 @@ export interface ConversationRecordUiSlice {
 export interface ConversationUiState {
   slices: Record<ConversationRecordKind, ConversationRecordUiSlice>;
   selectedSkillInvocationTarget: SelectedSkillInvocationTarget | null;
+  skillInvocationsQuery: string;
+  skillInvocationsSessionQuery: string;
+  skillInvocationsFilter: SkillInvocationOverviewFilter;
+  skillInvocationsListScrollTop: number;
+  skillInvocationsSessionsScrollTop: number;
   setSelectedSkillInvocationTarget: (
     target: SelectedSkillInvocationTarget | null,
   ) => void;
+  setSkillInvocationsQuery: (query: string) => void;
+  setSkillInvocationsSessionQuery: (query: string) => void;
+  setSkillInvocationsFilter: (filter: SkillInvocationOverviewFilter) => void;
+  setSkillInvocationsListScrollTop: (top: number) => void;
+  setSkillInvocationsSessionsScrollTop: (top: number) => void;
   updateSlice: (
     recordKind: ConversationRecordKind,
     updater: (slice: ConversationRecordUiSlice) => ConversationRecordUiSlice,
@@ -98,9 +111,11 @@ export function createConversationRecordUiSlice(): ConversationRecordUiSlice {
     query: "",
     returnStack: [],
     selectedAppId: null,
+    selectedModelTagIds: [],
     selectedProjectKey: null,
     selectedQuestionId: null,
     selectedSessionId: null,
+    selectedSkillIds: [],
     selectedWebSourceId: null,
     sessionSortBy: "updated",
     sessionSortDirection: "desc",
@@ -123,8 +138,31 @@ export const useConversationUiStore: UseBoundStore<
 > = create<ConversationUiState>()((set, get) => ({
   slices: createInitialSlices(),
   selectedSkillInvocationTarget: null,
+  skillInvocationsQuery: "",
+  skillInvocationsSessionQuery: "",
+  skillInvocationsFilter: "all",
+  skillInvocationsListScrollTop: 0,
+  skillInvocationsSessionsScrollTop: 0,
   setSelectedSkillInvocationTarget: (target) =>
     set({ selectedSkillInvocationTarget: target }),
+  setSkillInvocationsQuery: (skillInvocationsQuery) =>
+    set({ skillInvocationsQuery }),
+  setSkillInvocationsSessionQuery: (skillInvocationsSessionQuery) =>
+    set({ skillInvocationsSessionQuery }),
+  setSkillInvocationsFilter: (skillInvocationsFilter) =>
+    set({ skillInvocationsFilter }),
+  setSkillInvocationsListScrollTop: (top) =>
+    set((state) =>
+      state.skillInvocationsListScrollTop === top
+        ? state
+        : { skillInvocationsListScrollTop: top },
+    ),
+  setSkillInvocationsSessionsScrollTop: (top) =>
+    set((state) =>
+      state.skillInvocationsSessionsScrollTop === top
+        ? state
+        : { skillInvocationsSessionsScrollTop: top },
+    ),
   updateSlice: (recordKind, updater) =>
     set((state) => ({
       slices: {
@@ -204,5 +242,13 @@ export const useConversationUiStore: UseBoundStore<
       return changed ? { slices: nextSlices } : state;
     }),
   reset: () =>
-    set({ slices: createInitialSlices(), selectedSkillInvocationTarget: null }),
+    set({
+      slices: createInitialSlices(),
+      selectedSkillInvocationTarget: null,
+      skillInvocationsQuery: "",
+      skillInvocationsSessionQuery: "",
+      skillInvocationsFilter: "all",
+      skillInvocationsListScrollTop: 0,
+      skillInvocationsSessionsScrollTop: 0,
+    }),
 }));

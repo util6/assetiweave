@@ -167,9 +167,6 @@ export function AddAccountDialog({
         driver: oauthDriver,
         displayName: displayName.trim() || null,
       });
-      notify.success(
-        "官方 OAuth 隔离登录已在后台启动，请在任务中心查看授权进度",
-      );
       onCreated();
       onClose();
     } catch (error) {

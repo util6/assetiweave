@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Globe2,
@@ -15,18 +15,25 @@ import {
   providerRuntimesQueryOptions,
   providerStatusesQueryOptions,
 } from "../../../app/query/providerQueries";
+import { useRafScrollReporter } from "../../../hooks/useRafScrollReporter";
+import { useAiProvidersUiStore } from "../../../store/ui/aiProvidersUiStore";
 import type { AccountUsageSource } from "../../../types/agentProviders";
+import { useCollapsibleHeader } from "../../common/CollapsibleHeader";
 import { ConfirmDialog } from "../../common/ConfirmDialog";
 import {
   DataToolbar,
+  DebouncedToolbarSearch,
   ToolbarActionButton,
   ToolbarCluster,
-  ToolbarSearch,
   ToolbarViewToggle,
   type ToolbarViewOption,
 } from "../../common/DataToolbar";
+import type { PageMetric } from "../../common/PageMetrics";
 import { PillTabs, type PillTabItem } from "../../common/PillTabs";
-import { RenderSafeScrollSurface } from "../../common/rendering/RenderSafeScrollSurface";
+import {
+  RenderSafeScrollSurface,
+  useRestoredScrollTop,
+} from "../../common/rendering";
 import { WorkspaceToolbarSlot } from "../../common/WorkspacePageShell";
 import { EmptyState } from "../../foundation/EmptyState";
 import { AppSkeleton } from "../../foundation/skeleton";
@@ -34,6 +41,7 @@ import { Button } from "../../ui/button";
 import type { AccountItemProps } from "../../accounts/AccountAtomicParts";
 import { AccountGridCard } from "../../accounts/AccountGridCard";
 import { AccountListRow } from "../../accounts/AccountListRow";
+import { resolveAccountConnectivity } from "../../accounts/accountConnectivity";
 import { toMessage } from "../../accounts/accountVerification";
 import {
   accountStatusFilters,
@@ -62,8 +70,8 @@ const VIEW_OPTIONS: ToolbarViewOption<AccountViewMode>[] = [
 ];
 
 export interface DirectHttpApiViewProps {
-  focusInstanceId?: string | null;
   onAddEndpoint: () => void;
+  onMetricsChange?: (metrics: PageMetric[]) => void;
 }
 
 type DialogState = {
@@ -72,29 +80,49 @@ type DialogState = {
 };
 
 /**
- * 「AI 接入 → API」一等视图（#532）：
+ * 「AI 接入 → API」一等视图（工单 532）：
  * 专注管理零本地二进制的 OpenAI 家族 Direct HTTP 端点，与 ACP 市场完全解耦。
  */
 export function DirectHttpApiView({
-  focusInstanceId = null,
   onAddEndpoint,
+  onMetricsChange,
 }: DirectHttpApiViewProps) {
+  const collapsible = useCollapsibleHeader();
   const statuses = useQuery(providerStatusesQueryOptions());
   const instances = useQuery(providerInstancesQueryOptions());
   const runtimes = useQuery(providerRuntimesQueryOptions());
   const usageSources = useQuery(accountUsageSourcesQueryOptions());
   const actions = useAccountActions();
 
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<AccountStatusFilter>("all");
-  const [viewMode, setViewMode] = useState<AccountViewMode>("grid");
+  const query = useAiProvidersUiStore((state) => state.api.query);
+  const status = useAiProvidersUiStore((state) => state.api.status);
+  const viewMode = useAiProvidersUiStore((state) => state.api.viewMode);
+  const focusInstanceId = useAiProvidersUiStore(
+    (state) => state.api.focusInstanceId,
+  );
+  const setQuery = useAiProvidersUiStore((state) => state.setApiQuery);
+  const setStatus = useAiProvidersUiStore((state) => state.setApiStatus);
+  const setViewMode = useAiProvidersUiStore((state) => state.setApiViewMode);
+  const setFocusInstanceId = useAiProvidersUiStore(
+    (state) => state.setApiFocusInstanceId,
+  );
+  const setApiScrollTop = useAiProvidersUiStore(
+    (state) => state.setApiScrollTop,
+  );
+  const [initialScrollTop] = useState(
+    () => useAiProvidersUiStore.getState().api.scrollTop,
+  );
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const reportScrollTop = useRafScrollReporter(setApiScrollTop);
+
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
   useEffect(() => {
     if (!focusInstanceId) return;
     setDialog({ kind: "info", instanceId: focusInstanceId });
-  }, [focusInstanceId]);
+    setFocusInstanceId(null);
+  }, [focusInstanceId, setFocusInstanceId]);
 
   const usageByInstance = useMemo(() => {
     const map = new Map<string, AccountUsageSource>();
@@ -123,6 +151,34 @@ export function DirectHttpApiView({
     () => visibleRows.filter((row) => row.enabled).map((row) => row.instanceId),
     [visibleRows],
   );
+  const enabledCount = useMemo(
+    () => rows.filter((row) => row.enabled).length,
+    [rows],
+  );
+  const readyCount = useMemo(
+    () =>
+      rows.filter(
+        (row) => resolveAccountConnectivity(row).status === "connected",
+      ).length,
+    [rows],
+  );
+
+  useEffect(() => {
+    onMetricsChange?.([
+      { label: "端点数", value: rows.length },
+      { label: "已启用", value: enabledCount },
+      { label: "已就绪", value: readyCount },
+    ]);
+  }, [enabledCount, onMetricsChange, readyCount, rows.length]);
+
+  useRestoredScrollTop({
+    collapsible,
+    ready: visibleRows.length > 0,
+    resetKey: "ai-providers-api",
+    scrollElementRef: scrollRef,
+    targetScrollTop: initialScrollTop,
+    virtualized: false,
+  });
 
   const itemProps = useCallback(
     (row: AccountRow): AccountItemProps => ({
@@ -160,6 +216,13 @@ export function DirectHttpApiView({
         <DataToolbar
           actions={
             <>
+              <ToolbarActionButton
+                icon={<Plus aria-hidden className="size-4" />}
+                label="添加 API 端点"
+                onClick={onAddEndpoint}
+                primary
+                text="添加 API 端点"
+              />
               {enabledIds.length > 0 ? (
                 <ToolbarActionButton
                   disabled={actions.busy.isBatchProbing()}
@@ -196,8 +259,9 @@ export function DirectHttpApiView({
           ariaLabel="Direct HTTP API 工具栏"
           leading={
             <>
-              <ToolbarSearch
+              <DebouncedToolbarSearch
                 ariaLabel="搜索 API 端点"
+                commitDelayMs={200}
                 onChange={(value) => setQuery(value)}
                 placeholder="搜索端点名称 / 实例 ID"
                 value={query}
@@ -217,7 +281,7 @@ export function DirectHttpApiView({
       </WorkspaceToolbarSlot>
 
       {loading ? (
-        <AppSkeleton label="Loading" layout="cards" />
+        <AppSkeleton label="Loading" layout="cards" scope="content" />
       ) : loadError ? (
         <EmptyState
           description={toMessage(loadError)}
@@ -246,6 +310,8 @@ export function DirectHttpApiView({
         <RenderSafeScrollSurface
           aria-label="Direct HTTP API 列表"
           className="min-h-0 flex-1 overflow-y-auto pr-1"
+          onScroll={(event) => reportScrollTop(event.currentTarget.scrollTop)}
+          ref={scrollRef}
           scrollRole="primary"
           tabIndex={0}
         >

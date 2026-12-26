@@ -11,6 +11,7 @@ import { useEffect, useMemo } from "react";
 import { Link2 } from "lucide-react";
 import { Panel } from "@/components/foundation/Panel";
 import { EmptyState } from "@/components/foundation/EmptyState";
+import { AppSkeleton } from "@/components/foundation/skeleton";
 import { RenderSafeScrollSurface } from "@/components/common/rendering/RenderSafeScrollSurface";
 import { notify } from "../../../store/notifications/notificationStore";
 import { useAppSettings } from "../../../store/settings/useAppSettings";
@@ -30,12 +31,14 @@ import { useSlotVerification } from "./useSlotVerification";
 export interface AiBusinessBindingsViewProps {
   /** 深链跳转时需要高亮的槽位。 */
   focusSlot?: AiBusinessSlotId | null;
+  /** 高亮槽位定位完成后回调，避免切页后残留高亮与重复滚动。 */
+  onFocusSlotConsumed?: () => void;
   /**
    * 双向深链：槽位 → 一级「账号」工作区。
    *
    * `null` 表示不带实例定位，用于「前往「账号」探活」入口。
    */
-  onOpenAccount?: (instanceId: string | null) => void;
+  onOpenAccount?: (instanceId: string | null, driver?: string | null) => void;
 }
 
 const GROUPS = ["stateless", "stateful"] as const;
@@ -58,6 +61,7 @@ function externalNoticeForSlot(
 
 export function AiBusinessBindingsView({
   focusSlot = null,
+  onFocusSlotConsumed,
   onOpenAccount,
 }: AiBusinessBindingsViewProps) {
   const { settings, updateSetting } = useAppSettings();
@@ -70,10 +74,11 @@ export function AiBusinessBindingsView({
   );
 
   useEffect(() => {
-    if (!focusSlot) return;
+    if (!focusSlot || slotViews.length === 0) return;
     const target = document.querySelector(`[data-slot-id="${focusSlot}"]`);
     target?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [focusSlot, slotViews.length]);
+    onFocusSlotConsumed?.();
+  }, [focusSlot, onFocusSlotConsumed, slotViews.length]);
 
   function commit(
     slotId: AiBusinessSlotId,
@@ -111,14 +116,20 @@ export function AiBusinessBindingsView({
     );
   }
 
+  if (bindingsQuery.isLoading) {
+    return (
+      <AppSkeleton
+        label="正在读取五个业务槽位的绑定与能力门控…"
+        layout="cards"
+        scope="content"
+      />
+    );
+  }
+
   if (slotViews.length === 0) {
     return (
       <EmptyState
-        description={
-          bindingsQuery.isLoading
-            ? "正在读取五个业务槽位的绑定与能力门控…"
-            : "当前没有可展示的业务槽位。"
-        }
+        description="当前没有可展示的业务槽位。"
         icon={<Link2 className="size-5" />}
         title="能力路由"
       />

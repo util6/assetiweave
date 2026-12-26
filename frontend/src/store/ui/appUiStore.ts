@@ -50,29 +50,37 @@ export interface AppUiState {
     focusSlot?: AiBusinessSlotId,
   ): void;
   clearAiCapabilitiesRequestedTab(): void;
+  clearAiCapabilitiesBindingFocusSlot(): void;
   setLogViewerOpen(open: boolean): void;
   setTaskCenterOpen(open: boolean): void;
   setConversationSearchDialogOpen(open: boolean): void;
   openUpdateDialog(mode: "intro" | "update"): void;
   closeUpdateDialog(): void;
+  reset(): void;
+}
+
+function createInitialAppUiState() {
+  return {
+    settingsPanel: null as SettingsPanelId | null,
+    iconCenterTargetBrand: null as string | null,
+    scriptMarketRecordKind: null as ConversationRecordKind | null,
+    aiProvidersRequestedTab: null as AiProvidersTabId | null,
+    aiProvidersBrandFilter: null as string | null,
+    aiProvidersFocusInstanceId: null as string | null,
+    aiProvidersAcpFilter: null as AcpStatusFilter | null,
+    aiProvidersFocusEngine: null as string | null,
+    aiCapabilitiesRequestedTab: null as AiCapabilitiesTabId | null,
+    aiCapabilitiesBindingFocusSlot: null as AiBusinessSlotId | null,
+    logViewerOpen: false,
+    taskCenterOpen: false,
+    conversationSearchDialogOpen: false,
+    updateDialogMode: null as "intro" | "update" | null,
+  };
 }
 
 export const useAppUiStore: UseBoundStore<StoreApi<AppUiState>> =
   create<AppUiState>()((set) => ({
-    settingsPanel: null,
-    iconCenterTargetBrand: null,
-    scriptMarketRecordKind: null,
-    aiProvidersRequestedTab: null,
-    aiProvidersBrandFilter: null,
-    aiProvidersFocusInstanceId: null,
-    aiProvidersAcpFilter: null,
-    aiProvidersFocusEngine: null,
-    aiCapabilitiesRequestedTab: null,
-    aiCapabilitiesBindingFocusSlot: null,
-    logViewerOpen: false,
-    taskCenterOpen: false,
-    conversationSearchDialogOpen: false,
-    updateDialogMode: null,
+    ...createInitialAppUiState(),
     openSettings: (panel: SettingsPanelId = "general.appearance") =>
       set({ settingsPanel: panel }),
     openIconCenterForBrand: (brandKey: string) =>
@@ -109,6 +117,8 @@ export const useAppUiStore: UseBoundStore<StoreApi<AppUiState>> =
       }),
     clearAiCapabilitiesRequestedTab: () =>
       set({ aiCapabilitiesRequestedTab: null }),
+    clearAiCapabilitiesBindingFocusSlot: () =>
+      set({ aiCapabilitiesBindingFocusSlot: null }),
     setLogViewerOpen: (open: boolean) => set({ logViewerOpen: open }),
     setTaskCenterOpen: (open: boolean) => set({ taskCenterOpen: open }),
     setConversationSearchDialogOpen: (open: boolean) =>
@@ -116,4 +126,5 @@ export const useAppUiStore: UseBoundStore<StoreApi<AppUiState>> =
     openUpdateDialog: (mode: "intro" | "update") =>
       set({ updateDialogMode: mode }),
     closeUpdateDialog: () => set({ updateDialogMode: null }),
+    reset: () => set(createInitialAppUiState()),
   }));

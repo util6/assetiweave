@@ -15,6 +15,7 @@ import { createAppI18nSync } from "../../i18n/createAppI18n";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { AppMountColumnView } from "../../components/mounts/AppMountColumnView";
 import { updateProfile } from "../../services/catalog";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import type { AppKind, TargetProfile } from "../../types";
 import { SkillMountsPage } from "./SkillMountsPage";
 
@@ -104,11 +105,13 @@ function renderPage(
 describe("SkillMountsPage default app profiles", () => {
   afterEach(() => {
     cleanup();
+    resetWorkspaceUiStores();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
   });
 
   beforeEach(() => {
+    resetWorkspaceUiStores();
     vi.clearAllMocks();
     Element.prototype.scrollIntoView = vi.fn();
     vi.stubGlobal(
@@ -261,11 +264,13 @@ async function openEditDialog() {
 describe("SkillMountsPage target profile display paths", () => {
   afterEach(() => {
     cleanup();
+    resetWorkspaceUiStores();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
   });
 
   beforeEach(() => {
+    resetWorkspaceUiStores();
     vi.clearAllMocks();
     Element.prototype.scrollIntoView = vi.fn();
     vi.stubGlobal(

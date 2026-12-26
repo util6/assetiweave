@@ -1,18 +1,20 @@
 import { useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Cpu } from "lucide-react";
 
-import { providerInstancesQueryOptions } from "../../app/query/providerQueries";
+import { providerKeys } from "../../app/query/providerQueries";
 import { SingleChatWorkspace } from "../../components/agent-workspace/single/SingleChatWorkspace";
 import { TeamWorkspace } from "../../components/agent-workspace/team/TeamWorkspace";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { AiBusinessBindingsView } from "../../components/runtime/bindings/AiBusinessBindingsView";
+import { ManualHelpButton } from "../../manuals/ManualHelpButton";
 import {
   useAppUiStore,
   type AiCapabilitiesTabId,
   type AiProvidersTabId,
 } from "../../store/ui/appUiStore";
+import type { ProviderInstanceView } from "../../types/agentProviders";
 
 const TAB_IDS = ["bindings", "chat", "team"] as const;
 
@@ -23,24 +25,26 @@ function normalizeSubNavId(value: string): AiCapabilitiesTabId {
 }
 
 /**
- * 一级「AI 能力（N）」工作区（#532）：
+ * 一级「AI 能力（N）」工作区（工单 532）：
  * - `bindings`（默认首屏）：采用 `WorkspacePageShell` + 可折叠 `PageHeader`；
  * - `chat` / `team`：直接铺满 `--app-route-viewport-height` 全高视口，
- *   消除原工作台冗余 `48px` 二级 `PillTabs` 顶栏与旧本地账号弹窗；
  *   会话态托管于 `useAgentChatUiStore`，切子页绝不丢失消息与草稿。
  */
 export function AiCapabilitiesPage({
   activeSubNavId = "bindings",
+  onManualOpen,
   onNavigateSubNav,
   onOpenAiProviders,
 }: {
   activeSubNavId?: string;
+  onManualOpen?: () => void;
   onNavigateSubNav?: (subNavId: AiCapabilitiesTabId) => void;
   onOpenAiProviders?: (target: {
     tab: AiProvidersTabId;
     instanceId?: string | null;
   }) => void;
 } = {}) {
+  const queryClient = useQueryClient();
   const requestedTab = useAppUiStore(
     (state) => state.aiCapabilitiesRequestedTab,
   );
@@ -50,7 +54,9 @@ export function AiCapabilitiesPage({
   const clearRequestedTab = useAppUiStore(
     (state) => state.clearAiCapabilitiesRequestedTab,
   );
-  const instancesQuery = useQuery(providerInstancesQueryOptions());
+  const clearBindingFocusSlot = useAppUiStore(
+    (state) => state.clearAiCapabilitiesBindingFocusSlot,
+  );
 
   const activeView = normalizeSubNavId(activeSubNavId);
 
@@ -62,17 +68,23 @@ export function AiCapabilitiesPage({
     }
   }, [activeView, clearRequestedTab, onNavigateSubNav, requestedTab]);
 
-  const handleOpenAccount = (instanceId: string | null) => {
+  const handleOpenAccount = (
+    instanceId: string | null,
+    driver?: string | null,
+  ) => {
     if (!onOpenAiProviders) return;
     if (!instanceId) {
       onOpenAiProviders({ tab: "accounts", instanceId: null });
       return;
     }
-    const matched = (instancesQuery.data ?? []).find(
-      (item) => item.instanceId === instanceId,
+    const cachedInstances = queryClient.getQueryData<ProviderInstanceView[]>(
+      providerKeys.instances(),
     );
+    const resolvedDriver =
+      driver ??
+      cachedInstances?.find((item) => item.instanceId === instanceId)?.driver;
     const targetTab: AiProvidersTabId =
-      matched?.driver === "direct_http" ? "api" : "accounts";
+      resolvedDriver === "direct_http" ? "api" : "accounts";
     onOpenAiProviders({ tab: targetTab, instanceId });
   };
 
@@ -107,11 +119,15 @@ export function AiCapabilitiesPage({
           eyebrow="能力总线"
           icon={<Cpu size={16} />}
           title="AI 能力"
+          titleAction={
+            onManualOpen ? <ManualHelpButton onOpen={onManualOpen} /> : undefined
+          }
         />
       }
     >
       <AiBusinessBindingsView
         focusSlot={focusSlot}
+        onFocusSlotConsumed={clearBindingFocusSlot}
         onOpenAccount={handleOpenAccount}
       />
     </WorkspacePageShell>

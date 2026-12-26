@@ -1,5 +1,5 @@
 /**
- * 「AI 接入 → ACP」合并视图纯数据整形（#532）。
+ * 「AI 接入 → ACP」合并视图纯数据整形（工单 532）。
  *
  * 将控制面已装引擎台账（`buildEngineLedger`）与官方 ACP 市场目录（`AcpMarketCatalogView`）
  * 融合成单一 `AcpProviderRow` 模型：

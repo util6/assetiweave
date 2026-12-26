@@ -4,6 +4,11 @@ import {
   appShortcutIconAccentColors,
   appShortcutIcons as APP_ICONS,
 } from "../../config/appShortcutIcons";
+import { useBrandIconRegistry } from "../../hooks/useBrandIconRegistry";
+import {
+  getBrandIconRegistrySnapshot,
+  resolveBrandIcon,
+} from "../../store/brandIcons/brandIconStore";
 import type { AppKind, AppShortcut, AppShortcutIconSvg } from "../../types";
 import { SafeSvgIcon } from "./SafeSvgIcon";
 import { useMemo, type CSSProperties } from "react";
@@ -34,12 +39,68 @@ export function AppShortcutIcon({
   /** 消毒后的标准 SVG 字符串（图标中心下发）；优先于历史结构。 */
   svgSource?: string | null;
 }) {
+  const registry = useBrandIconRegistry();
   const parsedSource = useMemo(() => parseSafeSvg(svgSource), [svgSource]);
-  const icon =
-    parsedSource ??
-    (hasIconSvgGeometry(iconSvg)
-      ? iconSvg
-      : resolveAppIcon(displayIcon, appKind, profileId, profileName));
+  const tokenKey = displayIcon ? parseAppIconToken(displayIcon) : null;
+  const entry =
+    registry.resolve(tokenKey) ??
+    registry.resolve(appKind) ??
+    registry.resolve(profileId) ??
+    registry.resolve(profileName);
+  const displayIconMatchesBrand =
+    !displayIcon ||
+    Boolean(tokenKey) ||
+    Boolean(
+      entry &&
+        (displayIcon === entry.legacyIcon ||
+          normalizeAppKind(displayIcon) === entry.brandKey),
+    );
+  const registryHasIconTruth = Boolean(
+    entry && (entry.customized || registry.loaded) && displayIconMatchesBrand,
+  );
+  const entryParsedSvg = useMemo(
+    () => (entry?.svgContent ? parseSafeSvg(entry.svgContent) : null),
+    [entry?.svgContent],
+  );
+
+  if (parsedSource) {
+    return (
+      <SafeSvgIcon
+        className={className}
+        icon={parsedSource}
+        style={{ ...style, borderRadius: "22%", overflow: "hidden" }}
+      />
+    );
+  }
+
+  if (registryHasIconTruth && entry) {
+    if (entryParsedSvg) {
+      return (
+        <SafeSvgIcon
+          className={className}
+          icon={entryParsedSvg}
+          style={{ ...style, borderRadius: "22%", overflow: "hidden" }}
+        />
+      );
+    }
+    if (entry.customized) {
+      return (
+        <span
+          className={className}
+          style={{ ...style, borderRadius: "22%", overflow: "hidden" }}
+        >
+          {appIconFallbackText(
+            entry.legacyIcon || displayIcon || entry.displayName,
+          )}
+        </span>
+      );
+    }
+  }
+
+  const icon = hasIconSvgGeometry(iconSvg)
+    ? iconSvg
+    : (displayIconMatchesBrand ? entryParsedSvg : null) ??
+      resolveAppIcon(displayIcon, appKind, profileId, profileName);
   if (!icon) {
     return (
       <span
@@ -182,6 +243,19 @@ export function resolveAppShortcutAccentColor(
 ) {
   const appKey = resolveAppIconKey(target);
   const configuredShortcut = findAppShortcut(shortcuts, target);
+  const snapshot = getBrandIconRegistrySnapshot();
+  const entry =
+    typeof target === "string"
+      ? (resolveBrandIcon(appKey, snapshot) ??
+        resolveBrandIcon(target, snapshot))
+      : (resolveBrandIcon(appKey, snapshot) ??
+        resolveBrandIcon(target?.appKind, snapshot) ??
+        resolveBrandIcon(target?.profileId, snapshot) ??
+        resolveBrandIcon(target?.profileName, snapshot));
+
+  if (entry?.customized && entry.accentColor) {
+    return entry.accentColor;
+  }
 
   return (
     configuredShortcut?.accentColor ??

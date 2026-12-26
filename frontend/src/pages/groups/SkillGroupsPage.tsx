@@ -15,12 +15,14 @@ import {
   Settings,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   catalogKeys,
   groupsQueryOptions,
 } from "../../app/query/catalogQueries";
+import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
+import { useSkillsUiStore } from "../../store/ui/skillsUiStore";
 import { AssetRow } from "../../components/assets/AssetRow";
 import { AssetToolbar } from "../../components/assets/AssetToolbar";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
@@ -30,7 +32,10 @@ import {
   ToolbarSortDirectionButton,
 } from "../../components/common/DataToolbar";
 import { PageMetrics } from "../../components/common/PageMetrics";
-import { RenderSafeScrollSurface } from "../../components/common/rendering/RenderSafeScrollSurface";
+import {
+  PrimaryScrollRestorer,
+  RenderSafeScrollSurface,
+} from "../../components/common/rendering";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { GroupBulkMountControls } from "../../components/groups/GroupBulkMountControls";
 import {
@@ -157,15 +162,93 @@ export function SkillGroupsPage({
         : updater,
     );
   };
-  const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(
-    new Set(),
+  const expandedGroupIdList = useSkillsUiStore(
+    (state) => state.groups.expandedGroupIds,
   );
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
-  const [groupQuery, setGroupQuery] = useState("");
-  const [viewMode, setViewMode] = useState<GroupViewMode>("list");
-  const [statusFilters, setStatusFilters] = useState<GroupStatusFilter[]>([]);
-  const [sortBy, setSortBy] = useState<GroupSortBy>("sort-order");
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
+  const selectedGroupId = useSkillsUiStore(
+    (state) => state.groups.selectedGroupId,
+  );
+  const groupQuery = useSkillsUiStore((state) => state.groups.query);
+  const viewMode = useSkillsUiStore((state) => state.groups.viewMode);
+  const statusFilters = useSkillsUiStore((state) => state.groups.statusFilters);
+  const sortBy = useSkillsUiStore((state) => state.groups.sortBy);
+  const sortDirection = useSkillsUiStore((state) => state.groups.sortDirection);
+  const selectedGroupIdList = useSkillsUiStore(
+    (state) => state.groups.selectedGroupIds,
+  );
+  const groupMountMode = useSkillsUiStore(
+    (state) => state.groups.groupMountMode,
+  );
+  const updateGroups = useSkillsUiStore((state) => state.updateGroups);
+  const setGroupsScrollTop = useSkillsUiStore(
+    (state) => state.setGroupsScrollTop,
+  );
+  const [initialScrollTop] = useState(
+    () => useSkillsUiStore.getState().groups.scrollTop,
+  );
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const reportScrollTop = useRafScrollReporter(setGroupsScrollTop);
+
+  const expandedGroupIds = useMemo(
+    () => new Set(expandedGroupIdList),
+    [expandedGroupIdList],
+  );
+  const selectedGroupIds = useMemo(
+    () => new Set(selectedGroupIdList),
+    [selectedGroupIdList],
+  );
+  const setExpandedGroupIds = (
+    next: Set<string> | ((current: Set<string>) => Set<string>),
+  ) =>
+    updateGroups((slice) => {
+      const currentSet = new Set(slice.expandedGroupIds);
+      const resolved = typeof next === "function" ? next(currentSet) : next;
+      if (resolved === currentSet) return slice;
+      return { ...slice, expandedGroupIds: [...resolved] };
+    });
+  const setSelectedGroupId = (nextId: string | null | ((current: string | null) => string | null)) =>
+    updateGroups((slice) => {
+      const resolved =
+        typeof nextId === "function" ? nextId(slice.selectedGroupId) : nextId;
+      return resolved === slice.selectedGroupId
+        ? slice
+        : { ...slice, selectedGroupId: resolved };
+    });
+  const setGroupQuery = (nextQuery: string) =>
+    updateGroups((slice) => ({ ...slice, query: nextQuery }));
+  const setViewMode = (nextMode: GroupViewMode) =>
+    updateGroups((slice) => ({ ...slice, viewMode: nextMode }));
+  const setStatusFilters = (
+    next:
+      | GroupStatusFilter[]
+      | ((current: GroupStatusFilter[]) => GroupStatusFilter[]),
+  ) =>
+    updateGroups((slice) => ({
+      ...slice,
+      statusFilters:
+        typeof next === "function" ? next(slice.statusFilters) : next,
+    }));
+  const setSortBy = (nextSort: GroupSortBy) =>
+    updateGroups((slice) => ({ ...slice, sortBy: nextSort }));
+  const setSortDirection = (
+    next: ("asc" | "desc") | ((current: "asc" | "desc") => "asc" | "desc"),
+  ) =>
+    updateGroups((slice) => ({
+      ...slice,
+      sortDirection:
+        typeof next === "function" ? next(slice.sortDirection) : next,
+    }));
+  const setSelectedGroupIds = (
+    next: Set<string> | ((current: Set<string>) => Set<string>),
+  ) =>
+    updateGroups((slice) => {
+      const currentSet = new Set(slice.selectedGroupIds);
+      const resolved = typeof next === "function" ? next(currentSet) : next;
+      if (resolved === currentSet) return slice;
+      return { ...slice, selectedGroupIds: [...resolved] };
+    });
+  const setGroupMountMode = (mode: GroupMountMode) =>
+    updateGroups((slice) => ({ ...slice, groupMountMode: mode }));
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<AssetGroupDetail | null>(
     null,
@@ -178,11 +261,6 @@ export function SkillGroupsPage({
     useState<SkillGroupExclusiveMountPreview | null>(null);
   const [exclusiveShortcut, setExclusiveShortcut] =
     useState<AppShortcut | null>(null);
-  const [selectedGroupIds, setSelectedGroupIds] = useState<Set<string>>(
-    new Set(),
-  );
-  const [groupMountMode, setGroupMountMode] =
-    useState<GroupMountMode>("exclusive");
   const [exclusiveBusy, setExclusiveBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const loading = groupsQuery.isLoading;
@@ -233,10 +311,6 @@ export function SkillGroupsPage({
     () => selectedGroupDetails.map((detail) => detail.group.id),
     [selectedGroupDetails],
   );
-  useEffect(() => {
-    void refreshGroups();
-  }, []);
-
   useEffect(() => {
     if (!loading) {
       onReady?.();
@@ -318,20 +392,6 @@ export function SkillGroupsPage({
       null,
     [filteredGroups, selectedGroupId],
   );
-
-  async function refreshGroups() {
-    setBusy(true);
-    try {
-      await queryClient.invalidateQueries({
-        queryKey: catalogKeys.groups(),
-      });
-      await queryClient.fetchQuery(groupsQueryOptions());
-    } catch (loadError) {
-      notify.error(errorMessage(loadError));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function handleCreateGroup(input: AssetGroupInput, assetIds: string[]) {
     setBusy(true);
@@ -764,12 +824,21 @@ export function SkillGroupsPage({
           sourceById={sourceById}
         />
       ) : (
-        <RenderSafeScrollSurface
-          aria-label={t("group.page.title")}
-          className="min-h-0 flex-1"
-          scrollRole="primary"
-          tabIndex={0}
-        >
+        <>
+          <PrimaryScrollRestorer
+            ready={!loading && filteredGroups.length > 0}
+            resetKey={`groups-${viewMode}`}
+            scrollElementRef={scrollRef}
+            targetScrollTop={initialScrollTop}
+          />
+          <RenderSafeScrollSurface
+            aria-label={t("group.page.title")}
+            className="min-h-0 flex-1"
+            onScroll={(event) => reportScrollTop(event.currentTarget.scrollTop)}
+            ref={scrollRef}
+            scrollRole="primary"
+            tabIndex={0}
+          >
           {loading ? (
             <AppSkeleton
               label={t("common.loading")}
@@ -820,7 +889,8 @@ export function SkillGroupsPage({
               })}
             </div>
           )}
-        </RenderSafeScrollSurface>
+          </RenderSafeScrollSurface>
+        </>
       )}
 
       <SkillGroupCreateDialog

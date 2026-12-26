@@ -18,6 +18,7 @@ import {
   defaultStorageInfo,
   type AppSettings,
 } from "../../store/settings/settingsSchema";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 import { parseTags, PromptOverviewPage } from "./PromptOverviewPage";
 
 vi.mock("../../store/settings/useAppSettings", () => ({
@@ -82,6 +83,7 @@ vi.mock("../../services/promptClipboard", () => ({
 }));
 
 beforeEach(() => {
+  resetWorkspaceUiStores();
   useNotificationStore.getState().clear();
   appSettingsState.settings = defaultSettings;
   getAppSettingsMock.mockClear();
@@ -97,6 +99,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetWorkspaceUiStores();
   useNotificationStore.getState().clear();
   cleanup();
   vi.clearAllMocks();

@@ -20,6 +20,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -29,6 +30,8 @@ import {
   catalogKeys,
   groupsQueryOptions,
 } from "../../app/query/catalogQueries";
+import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
+import { useSkillsUiStore } from "../../store/ui/skillsUiStore";
 import { useSkillBackup } from "../../app/backgroundTasks/SkillBackupProvider";
 import { notify } from "../../store/notifications/notificationStore";
 import {
@@ -50,7 +53,10 @@ import {
 } from "../../components/common/DataToolbar";
 import { PageMetrics } from "../../components/common/PageMetrics";
 import { PathPickerInput } from "../../components/common/PathPickerInput";
-import { RenderSafeScrollSurface } from "../../components/common/rendering/RenderSafeScrollSurface";
+import {
+  PrimaryScrollRestorer,
+  RenderSafeScrollSurface,
+} from "../../components/common/rendering";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
 import { DialogFrame } from "../../components/foundation/DialogFrame";
 import { EmptyState as FoundationEmptyState } from "../../components/foundation/EmptyState";
@@ -170,19 +176,90 @@ export function SkillMountsPage({
   const queryClient = useQueryClient();
   const groupsQuery = useQuery(groupsQueryOptions());
   const groups = groupsQuery.data ?? [];
-  const [query, setQuery] = useState("");
-  const [viewMode, setViewMode] = useState<SkillMountViewMode>("list");
-  const [appKindFilters, setAppKindFilters] = useState<AppKind[]>([]);
-  const [statusFilters, setStatusFilters] = useState<ProfileStatusFilter[]>([]);
-  const [sortBy, setSortBy] = useState<ProfileSortBy>("name");
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
-  const [expandedProfileIds, setExpandedProfileIds] = useState<Set<string>>(
-    new Set(),
+  const query = useSkillsUiStore((state) => state.mounts.query);
+  const viewMode = useSkillsUiStore((state) => state.mounts.viewMode);
+  const appKindFilters = useSkillsUiStore(
+    (state) => state.mounts.appKindFilters,
   );
-  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(
-    null,
+  const statusFilters = useSkillsUiStore((state) => state.mounts.statusFilters);
+  const sortBy = useSkillsUiStore((state) => state.mounts.sortBy);
+  const sortDirection = useSkillsUiStore((state) => state.mounts.sortDirection);
+  const expandedProfileIdList = useSkillsUiStore(
+    (state) => state.mounts.expandedProfileIds,
   );
-  const [selectedScopeId, setSelectedScopeId] = useState<string | null>(null);
+  const selectedProfileId = useSkillsUiStore(
+    (state) => state.mounts.selectedProfileId,
+  );
+  const selectedScopeId = useSkillsUiStore(
+    (state) => state.mounts.selectedScopeId,
+  );
+  const updateMounts = useSkillsUiStore((state) => state.updateMounts);
+  const setMountsScrollTop = useSkillsUiStore(
+    (state) => state.setMountsScrollTop,
+  );
+  const [initialScrollTop] = useState(
+    () => useSkillsUiStore.getState().mounts.scrollTop,
+  );
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const reportScrollTop = useRafScrollReporter(setMountsScrollTop);
+
+  const expandedProfileIds = useMemo(
+    () => new Set(expandedProfileIdList),
+    [expandedProfileIdList],
+  );
+  const setQuery = (nextQuery: string) =>
+    updateMounts((slice) => ({ ...slice, query: nextQuery }));
+  const setViewMode = (nextMode: SkillMountViewMode) =>
+    updateMounts((slice) => ({ ...slice, viewMode: nextMode }));
+  const setAppKindFilters = (
+    next: AppKind[] | ((current: AppKind[]) => AppKind[]),
+  ) =>
+    updateMounts((slice) => ({
+      ...slice,
+      appKindFilters:
+        typeof next === "function" ? next(slice.appKindFilters) : next,
+    }));
+  const setStatusFilters = (
+    next:
+      | ProfileStatusFilter[]
+      | ((current: ProfileStatusFilter[]) => ProfileStatusFilter[]),
+  ) =>
+    updateMounts((slice) => ({
+      ...slice,
+      statusFilters:
+        typeof next === "function" ? next(slice.statusFilters) : next,
+    }));
+  const setSortBy = (nextSort: ProfileSortBy) =>
+    updateMounts((slice) => ({ ...slice, sortBy: nextSort }));
+  const setSortDirection = (
+    next: ("asc" | "desc") | ((current: "asc" | "desc") => "asc" | "desc"),
+  ) =>
+    updateMounts((slice) => ({
+      ...slice,
+      sortDirection:
+        typeof next === "function" ? next(slice.sortDirection) : next,
+    }));
+  const setExpandedProfileIds = (
+    next: Set<string> | ((current: Set<string>) => Set<string>),
+  ) =>
+    updateMounts((slice) => {
+      const currentSet = new Set(slice.expandedProfileIds);
+      const resolved = typeof next === "function" ? next(currentSet) : next;
+      if (resolved === currentSet) return slice;
+      return { ...slice, expandedProfileIds: [...resolved] };
+    });
+  const setSelectedProfileId = (
+    nextId: string | null | ((current: string | null) => string | null),
+  ) =>
+    updateMounts((slice) => {
+      const resolved =
+        typeof nextId === "function" ? nextId(slice.selectedProfileId) : nextId;
+      return resolved === slice.selectedProfileId
+        ? slice
+        : { ...slice, selectedProfileId: resolved };
+    });
+  const setSelectedScopeId = (nextId: string | null) =>
+    updateMounts((slice) => ({ ...slice, selectedScopeId: nextId }));
   const [dialogProfile, setDialogProfile] = useState<TargetProfile | null>(
     null,
   );
@@ -284,28 +361,10 @@ export function SkillMountsPage({
   );
 
   useEffect(() => {
-    void refreshGroups();
-  }, []);
-
-  useEffect(() => {
     if (!loading) {
       onReady?.();
     }
   }, [loading]);
-
-  async function refreshGroups() {
-    setBusy(true);
-    try {
-      await queryClient.invalidateQueries({
-        queryKey: catalogKeys.groups(),
-      });
-      await queryClient.fetchQuery(groupsQueryOptions());
-    } catch (error) {
-      notify.error(formatErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function handleSaveProfile(
     values: AppProfileDialogValues,
@@ -662,12 +721,21 @@ export function SkillMountsPage({
           sourceById={sourceById}
         />
       ) : (
-        <RenderSafeScrollSurface
-          aria-label={t("appMount.page.title")}
-          className="min-h-0 flex-1"
-          scrollRole="primary"
-          tabIndex={0}
-        >
+        <>
+          <PrimaryScrollRestorer
+            ready={!loading && filteredProfiles.length > 0}
+            resetKey={`mounts-${viewMode}`}
+            scrollElementRef={scrollRef}
+            targetScrollTop={initialScrollTop}
+          />
+          <RenderSafeScrollSurface
+            aria-label={t("appMount.page.title")}
+            className="min-h-0 flex-1"
+            onScroll={(event) => reportScrollTop(event.currentTarget.scrollTop)}
+            ref={scrollRef}
+            scrollRole="primary"
+            tabIndex={0}
+          >
           {loading ? (
             <AppSkeleton
               label={t("common.loading")}
@@ -718,7 +786,8 @@ export function SkillMountsPage({
               ))}
             </FoundationPanel>
           )}
-        </RenderSafeScrollSurface>
+          </RenderSafeScrollSurface>
+        </>
       )}
 
       <AppProfileDialog

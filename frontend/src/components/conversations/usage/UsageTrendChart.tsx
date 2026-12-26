@@ -59,7 +59,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
     return (
       <div
         className={cn(
-          "flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-theme-border/60 bg-[linear-gradient(145deg,rgb(var(--theme-card-bg)/0.5),rgb(var(--theme-card-header)/0.4))] p-6 text-center text-on-surface-variant backdrop-blur-md",
+          "flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-theme-card-border/60 bg-[linear-gradient(145deg,rgb(var(--theme-card-bg)/0.5),rgb(var(--theme-card-header)/0.4))] p-6 text-center text-on-surface-variant backdrop-blur-md",
           className,
         )}
       >
@@ -228,7 +228,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
             x2={width - paddingRight}
             y2={paddingTop + chartHeight}
             stroke="currentColor"
-            className="text-theme-border/40"
+            className="text-theme-card-border/40"
             strokeWidth={1}
           />
 
@@ -367,7 +367,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
               top: `${Math.max(activePoint.y - 120, 10)}px`,
             }}
           >
-            <div className="flex items-center justify-between gap-4 border-b border-theme-border/50 pb-1.5">
+            <div className="flex items-center justify-between gap-4 border-b border-theme-card-border/50 pb-1.5">
               <span className="font-bold text-on-surface">
                 {activePoint.date}
               </span>

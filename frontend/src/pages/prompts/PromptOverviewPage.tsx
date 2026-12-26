@@ -66,6 +66,10 @@ import { useI18n } from "../../i18n/I18nProvider";
 import { abbreviateHomePath } from "../../utils/path";
 import { useAppSettings } from "../../store/settings/useAppSettings";
 import { normalizeConversationTranslationTargetLanguage } from "../../store/settings/settingsSchema";
+import {
+  usePromptsUiStore,
+  type PromptSortMode,
+} from "../../store/ui/promptsUiStore";
 
 export interface PromptNote {
   attachments: PromptImageAttachment[];
@@ -95,7 +99,6 @@ export interface PromptImageAttachment {
 type PromptAction = "translate" | "optimize";
 type PromptCardFace = "front" | "back";
 type PromptCopyStep = "images" | "text";
-type PromptSortMode = "updated" | "copy-count" | "created" | "title";
 type PromptSwitchDirection = "next" | "previous";
 type PromptTagGroupId = string;
 type TranslationAvailabilityStatus =
@@ -184,13 +187,22 @@ export function PromptOverviewPage({
   const [creatingNew, setCreatingNew] = useState(() =>
     hasPromptNoteDraftContent(newDraft),
   );
-  const [query, setQuery] = useState("");
-  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
-  const [sortMode, setSortMode] = useState<PromptSortMode>("updated");
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
-  const [selectedTagGroups, setSelectedTagGroups] = useState<
-    PromptTagGroupId[]
-  >([]);
+  const query = usePromptsUiStore((state) => state.query);
+  const setQuery = usePromptsUiStore((state) => state.setQuery);
+  const selectedNoteId = usePromptsUiStore((state) => state.selectedNoteId);
+  const setSelectedNoteId = usePromptsUiStore(
+    (state) => state.setSelectedNoteId,
+  );
+  const sortMode = usePromptsUiStore((state) => state.sortMode);
+  const setSortMode = usePromptsUiStore((state) => state.setSortMode);
+  const sortDirection = usePromptsUiStore((state) => state.sortDirection);
+  const setSortDirection = usePromptsUiStore((state) => state.setSortDirection);
+  const selectedTagGroups = usePromptsUiStore(
+    (state) => state.selectedTagGroups,
+  );
+  const setSelectedTagGroups = usePromptsUiStore(
+    (state) => state.setSelectedTagGroups,
+  );
   const [copiedState, setCopiedState] = useState<{
     noteId: string;
     step: PromptCopyStep;
@@ -386,7 +398,9 @@ export function PromptOverviewPage({
 
   function handleDeleteNote(noteId: string) {
     setNotes((current) => current.filter((note) => note.id !== noteId));
-    setSelectedNoteId((current) => (current === noteId ? null : current));
+    if (selectedNoteId === noteId) {
+      setSelectedNoteId(null);
+    }
   }
 
   async function handleCopyNoteStep(

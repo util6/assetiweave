@@ -20,6 +20,7 @@ const catalogService = vi.hoisted(() => ({
 vi.mock("../../services/catalog", () => catalogService);
 
 import { useSourcesController } from "./useSourcesController";
+import { resetWorkspaceUiStores } from "../../store/ui/resetWorkspaceUiStores";
 
 describe("useSourcesController", () => {
   let queryClient: QueryClient;
@@ -39,6 +40,7 @@ describe("useSourcesController", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetWorkspaceUiStores();
   });
 
   it("keeps duplicate source copies visible after a scan refreshes the global catalog", async () => {

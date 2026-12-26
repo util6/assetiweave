@@ -246,7 +246,6 @@ export function IconCenterSettingsPanel() {
     setSourceError(null);
     try {
       await syncMutation.mutateAsync();
-      notify.success("已提交远程图标同步任务");
     } catch (error) {
       const msg = errorMessage(error);
       setSourceError(msg);

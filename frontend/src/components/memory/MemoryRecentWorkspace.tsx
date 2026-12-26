@@ -7,7 +7,7 @@ import {
   RefreshCw,
   Sparkles,
 } from "lucide-react";
-import { useCallback, useMemo, useRef, type UIEvent } from "react";
+import { useCallback, useMemo, useRef, useState, type UIEvent } from "react";
 import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
 import type { Translator } from "../../i18n/I18nProvider";
 import type {
@@ -86,7 +86,7 @@ export function MemoryRecentWorkspace({
     projectOptions,
     rawProjects,
     recentQuery,
-    recentScrollTop,
+    getRecentScrollTop,
     reslicing,
     rightHeaderMeta,
     searchQuery,
@@ -120,6 +120,7 @@ export function MemoryRecentWorkspace({
 
   const collapsible = useCollapsibleHeader();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const [initialRecentScrollTop] = useState(() => getRecentScrollTop());
   const streamVirtualized = streamRows.length >= VIRTUALIZATION_MIN_ITEMS;
 
   useRestoredScrollTop({
@@ -127,7 +128,7 @@ export function MemoryRecentWorkspace({
     ready: Boolean(stateView) && streamRows.length > 0,
     resetKey: "memory-recent",
     scrollElementRef: scrollContainerRef,
-    targetScrollTop: recentScrollTop,
+    targetScrollTop: initialRecentScrollTop,
     virtualized: streamVirtualized,
   });
 

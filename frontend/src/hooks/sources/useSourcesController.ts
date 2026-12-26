@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   catalogKeys,
@@ -13,6 +13,7 @@ import {
   splitContainerSource,
   updateSource,
 } from "../../services/catalog";
+import { useSkillsUiStore } from "../../store/ui/skillsUiStore";
 import type { Asset, Source, SourceInput } from "../../types";
 import type { SourceScanScope } from "../../services/catalog";
 import type { TaskView } from "../../types/taskCenter";
@@ -32,7 +33,13 @@ export function useSourcesController(
 
   const sources = sourcesQuery.data ?? [];
   const sourceAssets = sourceAssetsQuery.data ?? [];
-  const [query, setQuery] = useState("");
+  const query = useSkillsUiStore((state) => state.sources.query);
+  const updateSources = useSkillsUiStore((state) => state.updateSources);
+  const setQuery = useCallback(
+    (nextQuery: string) =>
+      updateSources((slice) => ({ ...slice, query: nextQuery })),
+    [updateSources],
+  );
   const [busy, setBusy] = useState(false);
   const loading = sourcesQuery.isLoading || sourceAssetsQuery.isLoading;
 

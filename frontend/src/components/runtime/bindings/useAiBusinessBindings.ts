@@ -10,6 +10,7 @@
 import {
   QueryClient,
   QueryClientContext,
+  queryOptions,
   useQuery,
   type UseQueryResult,
 } from "@tanstack/react-query";
@@ -22,6 +23,14 @@ import {
 
 export { aiBusinessBindingsKey };
 
+export function aiBusinessBindingsQueryOptions() {
+  return queryOptions<AiBusinessBindingsView>({
+    queryKey: aiBusinessBindingsKey,
+    networkMode: "always",
+    queryFn: listAiBusinessBindings,
+  });
+}
+
 const fallbackQueryClient = new QueryClient({
   defaultOptions: { queries: { enabled: false, retry: false } },
 });
@@ -31,10 +40,8 @@ export function useAiBusinessBindings(): UseQueryResult<AiBusinessBindingsView> 
   const queryClient = contextClient ?? fallbackQueryClient;
   return useQuery(
     {
-      queryKey: aiBusinessBindingsKey,
-      networkMode: "always",
+      ...aiBusinessBindingsQueryOptions(),
       enabled: Boolean(contextClient),
-      queryFn: listAiBusinessBindings,
     },
     queryClient,
   );

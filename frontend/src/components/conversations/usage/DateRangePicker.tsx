@@ -259,7 +259,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
                 handleClear();
               }
             }}
-            className="ml-1 rounded-full p-0.5 text-on-surface-variant/70 hover:bg-theme-control-active hover:text-on-surface cursor-pointer"
+            className="ml-1 rounded-full p-0.5 text-on-surface-variant/70 hover:bg-theme-control-hover hover:text-on-surface cursor-pointer"
             title="清空范围"
           >
             <X className="h-3 w-3" />

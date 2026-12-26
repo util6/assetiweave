@@ -119,6 +119,12 @@ export function useConversationsController({
   const selectedTurnId = useConversationUiStore(
     (state) => state.slices[recordKind].selectedQuestionId,
   );
+  const selectedModelTagIds = useConversationUiStore(
+    (state) => state.slices[recordKind].selectedModelTagIds,
+  );
+  const selectedSkillIds = useConversationUiStore(
+    (state) => state.slices[recordKind].selectedSkillIds,
+  );
   const sessionSortBy = useConversationUiStore(
     (state) => state.slices[recordKind].sessionSortBy,
   );
@@ -169,8 +175,6 @@ export function useConversationsController({
     [recordKind],
   );
 
-  const [selectedModelTagIds, setSelectedModelTagIds] = useState<string[]>([]);
-  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
   const [selectedTurnIds, setSelectedTurnIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -502,57 +506,89 @@ export function useConversationsController({
     );
   }, []);
 
-  const toggleModelTagFilter = useCallback((tagId: string) => {
-    setSelectedModelTagIds((current) =>
-      current.includes(tagId)
-        ? current.filter((candidate) => candidate !== tagId)
-        : [...current, tagId],
-    );
-  }, []);
+  const toggleModelTagFilter = useCallback(
+    (tagId: string) => {
+      patchSlice((current) => ({
+        ...current,
+        selectedModelTagIds: current.selectedModelTagIds.includes(tagId)
+          ? current.selectedModelTagIds.filter(
+              (candidate) => candidate !== tagId,
+            )
+          : [...current.selectedModelTagIds, tagId],
+      }));
+    },
+    [patchSlice],
+  );
 
   const clearModelTagFilters = useCallback(() => {
-    setSelectedModelTagIds([]);
-  }, []);
-
-  const toggleSkillFilter = useCallback((skillId: string) => {
-    setSelectedSkillIds((current) =>
-      current.includes(skillId)
-        ? current.filter((candidate) => candidate !== skillId)
-        : [...current, skillId],
+    patchSlice((current) =>
+      current.selectedModelTagIds.length === 0
+        ? current
+        : { ...current, selectedModelTagIds: [] },
     );
-  }, []);
+  }, [patchSlice]);
+
+  const toggleSkillFilter = useCallback(
+    (skillId: string) => {
+      patchSlice((current) => ({
+        ...current,
+        selectedSkillIds: current.selectedSkillIds.includes(skillId)
+          ? current.selectedSkillIds.filter(
+              (candidate) => candidate !== skillId,
+            )
+          : [...current.selectedSkillIds, skillId],
+      }));
+    },
+    [patchSlice],
+  );
 
   const clearSkillFilters = useCallback(() => {
-    setSelectedSkillIds([]);
-  }, []);
+    patchSlice((current) =>
+      current.selectedSkillIds.length === 0
+        ? current
+        : { ...current, selectedSkillIds: [] },
+    );
+  }, [patchSlice]);
 
-  const pruneSkillFilters = useCallback((validIds: readonly string[]) => {
-    const validIdSet = new Set(validIds);
-    setSelectedSkillIds((current) => {
-      const next = current.filter((skillId) => validIdSet.has(skillId));
-      return next.length === current.length ? current : next;
-    });
-  }, []);
+  const pruneSkillFilters = useCallback(
+    (validIds: readonly string[]) => {
+      const validIdSet = new Set(validIds);
+      patchSlice((current) => {
+        const next = current.selectedSkillIds.filter((skillId) =>
+          validIdSet.has(skillId),
+        );
+        return next.length === current.selectedSkillIds.length
+          ? current
+          : { ...current, selectedSkillIds: next };
+      });
+    },
+    [patchSlice],
+  );
 
   /** 设置页删改标签后，用现有合法 ID 对账，避免幽灵筛选锁死列表。 */
-  const pruneModelTagFilters = useCallback((validIds: readonly string[]) => {
-    const validIdSet = new Set(validIds);
-    setSelectedModelTagIds((current) => {
-      const next = current.filter((tagId) => validIdSet.has(tagId));
-      return next.length === current.length ? current : next;
-    });
-  }, []);
+  const pruneModelTagFilters = useCallback(
+    (validIds: readonly string[]) => {
+      const validIdSet = new Set(validIds);
+      patchSlice((current) => {
+        const next = current.selectedModelTagIds.filter((tagId) =>
+          validIdSet.has(tagId),
+        );
+        return next.length === current.selectedModelTagIds.length
+          ? current
+          : { ...current, selectedModelTagIds: next };
+      });
+    },
+    [patchSlice],
+  );
 
   /**
    * recordKind 是同一组件实例内的真实切换（而非首次挂载）时才清理一次性操作态。
-   * 持久选择由 Store 分槽各自持有，不再在挂载/切换时清空。
+   * 持久选择与筛选由 Store 分槽各自持有，不再在挂载/切换时清空。
    */
   const previousRecordKindRef = useRef(recordKind);
   useEffect(() => {
     if (previousRecordKindRef.current === recordKind) return;
     previousRecordKindRef.current = recordKind;
-    setSelectedModelTagIds([]);
-    setSelectedSkillIds([]);
     setSelectedTurnIds(new Set());
     setContentQuery("");
     setContentSearchAdapterId(null);

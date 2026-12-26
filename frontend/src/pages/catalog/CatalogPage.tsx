@@ -1,11 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   catalogKeys,
   skillInvocationStatsQueryOptions,
 } from "../../app/query/catalogQueries";
 import { useOptionalWorkspaceContext } from "../../router/WorkspaceContext";
-import { RenderSafeScrollSurface } from "../../components/common/rendering/RenderSafeScrollSurface";
+import {
+  PrimaryScrollRestorer,
+  RenderSafeScrollSurface,
+  VIRTUALIZATION_MIN_ITEMS,
+  renderingFlags,
+  type VirtualizedCollectionHandle,
+} from "../../components/common/rendering";
+import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
+import { useSkillsUiStore } from "../../store/ui/skillsUiStore";
 import {
   ArrowDownWideNarrow,
   Filter,
@@ -70,12 +78,54 @@ export function CatalogPage({
   const invocationStatsQuery = useQuery(skillInvocationStatsQueryOptions());
   const invocationStats = invocationStatsQuery.data;
   const invocationStatsBySkillId = invocationStats?.by_skill_id;
-  const [assetViewMode, setAssetViewMode] = useState<AssetViewMode>("list");
-  const [kindFilters, setKindFilters] = useState<AssetKind[]>([]);
-  const [sourceFilters, setSourceFilters] = useState<string[]>([]);
-  const [sortBy, setSortBy] = useState<AssetSortBy>("created");
-  const [sortDirection, setSortDirection] =
-    useState<AssetSortDirection>("desc");
+  const assetViewMode = useSkillsUiStore((state) => state.catalog.viewMode);
+  const kindFilters = useSkillsUiStore((state) => state.catalog.kindFilters);
+  const sourceFilters = useSkillsUiStore(
+    (state) => state.catalog.sourceFilters,
+  );
+  const sortBy = useSkillsUiStore((state) => state.catalog.sortBy);
+  const sortDirection = useSkillsUiStore(
+    (state) => state.catalog.sortDirection,
+  );
+  const updateCatalog = useSkillsUiStore((state) => state.updateCatalog);
+  const setCatalogScrollTop = useSkillsUiStore(
+    (state) => state.setCatalogScrollTop,
+  );
+  const setAssetViewMode = (viewMode: AssetViewMode) =>
+    updateCatalog((slice) => ({ ...slice, viewMode }));
+  const setKindFilters = (
+    next: AssetKind[] | ((current: AssetKind[]) => AssetKind[]),
+  ) =>
+    updateCatalog((slice) => ({
+      ...slice,
+      kindFilters: typeof next === "function" ? next(slice.kindFilters) : next,
+    }));
+  const setSourceFilters = (
+    next: string[] | ((current: string[]) => string[]),
+  ) =>
+    updateCatalog((slice) => ({
+      ...slice,
+      sourceFilters:
+        typeof next === "function" ? next(slice.sourceFilters) : next,
+    }));
+  const setSortBy = (nextSort: AssetSortBy) =>
+    updateCatalog((slice) => ({ ...slice, sortBy: nextSort }));
+  const setSortDirection = (
+    next:
+      | AssetSortDirection
+      | ((current: AssetSortDirection) => AssetSortDirection),
+  ) =>
+    updateCatalog((slice) => ({
+      ...slice,
+      sortDirection:
+        typeof next === "function" ? next(slice.sortDirection) : next,
+    }));
+  const [initialScrollTop] = useState(
+    () => useSkillsUiStore.getState().catalog.scrollTop,
+  );
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const virtualListRef = useRef<VirtualizedCollectionHandle | null>(null);
+  const reportScrollTop = useRafScrollReporter(setCatalogScrollTop);
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
   const [deletingAsset, setDeletingAsset] = useState<Asset | null>(null);
   const [assetGroups, setAssetGroups] = useState<AssetGroupDetail[]>([]);
@@ -138,6 +188,14 @@ export function CatalogPage({
     setSourceFilters([]);
     setAssetViewMode("list");
     const frame = window.requestAnimationFrame(() => {
+      if (
+        virtualListRef.current?.scrollToKey(targetId, {
+          align: "center",
+          behavior: "smooth",
+        })
+      ) {
+        return;
+      }
       const escaped =
         typeof CSS !== "undefined" && typeof CSS.escape === "function"
           ? CSS.escape(targetId)
@@ -442,8 +500,21 @@ export function CatalogPage({
         />
       }
     >
+      <PrimaryScrollRestorer
+        ready={!catalog.loading && visibleAssets.length > 0}
+        resetKey={`catalog-${assetViewMode}`}
+        scrollElementRef={scrollRef}
+        targetScrollTop={initialScrollTop}
+        virtualized={
+          assetViewMode === "list" &&
+          renderingFlags.conversationListVirtualization &&
+          visibleAssets.length >= VIRTUALIZATION_MIN_ITEMS
+        }
+      />
       <RenderSafeScrollSurface
         className="min-h-0 flex-1"
+        onScroll={(event) => reportScrollTop(event.currentTarget.scrollTop)}
+        ref={scrollRef}
         scrollRole="primary"
         tabIndex={0}
         aria-label={t("asset.list.aria")}
@@ -471,9 +542,11 @@ export function CatalogPage({
             onToggleAsset={catalog.toggleAsset}
             onToggleMount={catalog.toggleMountProfile}
             profiles={catalog.profiles}
+            scrollElementRef={scrollRef}
             showInvocationMetric
             sources={catalog.sources}
             viewMode={assetViewMode}
+            virtualListRef={virtualListRef}
           />
         )}
       </RenderSafeScrollSurface>
