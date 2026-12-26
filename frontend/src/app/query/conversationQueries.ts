@@ -15,7 +15,11 @@ import {
   type ConversationAdapterPackageCatalogEntry,
   type ConversationSessionListParams,
 } from "../../services/conversations";
-import type { SkillInvocationOverviewFilter } from "../../types/skillInvocations";
+import type {
+  ConversationSkillInvocationSessionHit,
+  ConversationSkillInvocationSessionsPage,
+  SkillInvocationOverviewFilter,
+} from "../../types/skillInvocations";
 import { listModelTags } from "../../services/usage";
 import type {
   ConversationAdapter,
@@ -295,28 +299,52 @@ export function conversationSkillInvocationOverviewQueryOptions(
   });
 }
 
-export function conversationSkillInvocationSessionsQueryOptions(
+export const SKILL_INVOCATION_SESSIONS_PAGE_SIZE = 50;
+
+export function flattenSkillInvocationSessionPages(
+  pages?: readonly ConversationSkillInvocationSessionsPage[],
+): ConversationSkillInvocationSessionHit[] {
+  if (!pages || pages.length === 0) return [];
+  const seen = new Set<string>();
+  const items: ConversationSkillInvocationSessionHit[] = [];
+  for (const page of pages) {
+    for (const session of page.items) {
+      if (seen.has(session.session_id)) continue;
+      seen.add(session.session_id);
+      items.push(session);
+    }
+  }
+  return items;
+}
+
+export function conversationSkillInvocationSessionsInfiniteQueryOptions(
   skillId: string | null,
   rawPathKey: string | null,
   query = "",
   includeAmbiguous = true,
+  pageSize = SKILL_INVOCATION_SESSIONS_PAGE_SIZE,
 ) {
-  return queryOptions({
+  return infiniteQueryOptions({
     queryKey: conversationKeys.skillInvocationSessions(
       skillId,
       rawPathKey,
       query,
       includeAmbiguous,
     ),
-    queryFn: () =>
+    initialPageParam: 0,
+    queryFn: ({
+      pageParam,
+    }): Promise<ConversationSkillInvocationSessionsPage> =>
       listConversationSkillInvocationSessions({
         skill_id: skillId,
         raw_path_key: rawPathKey,
         query: query.trim() || null,
         include_ambiguous: includeAmbiguous,
-        limit: 100,
-        offset: 0,
+        limit: pageSize,
+        offset: pageParam,
       }),
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more ? (lastPage.next_offset ?? undefined) : undefined,
     enabled: Boolean(skillId || rawPathKey),
     networkMode: "always",
     retry: false,

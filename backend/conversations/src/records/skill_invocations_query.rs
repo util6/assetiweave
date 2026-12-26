@@ -26,7 +26,8 @@ use crate::params::{
     ConversationSkillInvocationOverviewParams, ConversationSkillInvocationSessionsParams,
 };
 use crate::records::skill_attribution::{
-    format_tracked_skill_display_path, TrackedSkillCatalogIndex,
+    format_tracked_skill_display_path, lookup_resolved_path, resolve_unique_raw_paths_blocking,
+    TrackedSkillCatalogIndex,
 };
 use crate::service::ConversationsService;
 use crate::storage::resolve_unique_short_ids_for_table_sqlx;
@@ -100,6 +101,24 @@ pub struct ConversationSkillInvocationSessionHit {
     pub updated_at: String,
     pub turn_count: i64,
     pub matched_turns: Vec<ConversationSkillInvocationTurnHit>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConversationSkillInvocationSessionsPage {
+    pub items: Vec<ConversationSkillInvocationSessionHit>,
+    pub total_sessions: usize,
+    pub has_more: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_offset: Option<usize>,
+}
+
+fn empty_sessions_page(total_sessions: usize) -> ConversationSkillInvocationSessionsPage {
+    ConversationSkillInvocationSessionsPage {
+        items: Vec::new(),
+        total_sessions,
+        has_more: false,
+        next_offset: None,
+    }
 }
 
 fn touch_latest_timestamp(slot: &mut Option<String>, ts: &str) {
@@ -182,14 +201,24 @@ pub(crate) async fn prepare_session_list_skill_plan(
         .await
         .map_err(AppError::external)?;
     let index = TrackedSkillCatalogIndex::from_snapshot(&snapshot);
+    let resolved_paths = resolve_unique_raw_paths_blocking(
+        facts
+            .iter()
+            .filter_map(|fact| fact.raw_skill_path.as_deref()),
+    )
+    .await?;
     let mut matched_sessions: BTreeSet<SessionIdBytes> = BTreeSet::new();
 
     for fact in facts {
-        let attribution = index.resolve_skill_invocation(&SkillInvocationFact {
-            skill_slug: fact.skill_slug,
-            adapter_id: fact.adapter_id,
-            raw_skill_path: fact.raw_skill_path,
-        });
+        let path_info = lookup_resolved_path(&resolved_paths, fact.raw_skill_path.as_deref());
+        let attribution = index.resolve_skill_invocation_with_path(
+            &SkillInvocationFact {
+                skill_slug: fact.skill_slug,
+                adapter_id: fact.adapter_id,
+                raw_skill_path: fact.raw_skill_path,
+            },
+            path_info,
+        );
         let matches = match attribution.status {
             SkillInvocationResolutionStatus::Resolved => attribution
                 .resolved
@@ -321,6 +350,12 @@ async fn aggregate_skill_invocations_for_snapshot(
         .await
         .map_err(AppError::external)?;
     let index = TrackedSkillCatalogIndex::from_snapshot(snapshot);
+    let resolved_paths = resolve_unique_raw_paths_blocking(
+        facts
+            .iter()
+            .filter_map(|fact| fact.raw_skill_path.as_deref()),
+    )
+    .await?;
 
     let mut skill_acc: HashMap<String, SkillAccumulator> = HashMap::new();
     let mut remap_acc: BTreeMap<String, RemappingAccumulator> = BTreeMap::new();
@@ -328,11 +363,15 @@ async fn aggregate_skill_invocations_for_snapshot(
 
     for fact in facts {
         let turn_key = (fact.session_id_bytes, fact.turn_index);
-        let attribution = index.resolve_skill_invocation(&SkillInvocationFact {
-            skill_slug: fact.skill_slug.clone(),
-            adapter_id: fact.adapter_id,
-            raw_skill_path: fact.raw_skill_path.clone(),
-        });
+        let path_info = lookup_resolved_path(&resolved_paths, fact.raw_skill_path.as_deref());
+        let attribution = index.resolve_skill_invocation_with_path(
+            &SkillInvocationFact {
+                skill_slug: fact.skill_slug.clone(),
+                adapter_id: fact.adapter_id,
+                raw_skill_path: fact.raw_skill_path.clone(),
+            },
+            path_info,
+        );
         match attribution.status {
             SkillInvocationResolutionStatus::Resolved => {
                 if let Some(resolved) = attribution.resolved {
@@ -515,7 +554,7 @@ impl ConversationsService {
     pub async fn list_conversation_skill_invocation_sessions(
         &self,
         params: ConversationSkillInvocationSessionsParams,
-    ) -> AppResult<Vec<ConversationSkillInvocationSessionHit>> {
+    ) -> AppResult<ConversationSkillInvocationSessionsPage> {
         let wanted_skill_id = params
             .skill_id
             .as_deref()
@@ -528,7 +567,7 @@ impl ConversationsService {
             .filter(|v| !v.is_empty())
             .map(normalize_remapping_key);
         if wanted_skill_id.is_none() && wanted_raw_path_key.is_none() {
-            return Ok(Vec::new());
+            return Ok(empty_sessions_page(0));
         }
 
         let pool = self.kernel.read_pool();
@@ -541,22 +580,32 @@ impl ConversationsService {
                 .map(|s| vec![s.slug.trim().to_ascii_lowercase()])
         });
         if wanted_skill_id.is_some() && slug_filter.is_none() {
-            return Ok(Vec::new());
+            return Ok(empty_sessions_page(0));
         }
 
         let facts = list_visible_human_skill_invocation_facts_sqlx(pool, slug_filter.as_deref())
             .await
             .map_err(AppError::external)?;
         let index = TrackedSkillCatalogIndex::from_snapshot(&snapshot);
+        let resolved_paths = resolve_unique_raw_paths_blocking(
+            facts
+                .iter()
+                .filter_map(|fact| fact.raw_skill_path.as_deref()),
+        )
+        .await?;
         let needle = normalized_filter_query(params.query.as_deref());
         let mut sessions_map: HashMap<SessionIdBytes, SessionAgg> = HashMap::new();
 
         for fact in facts {
-            let attribution = index.resolve_skill_invocation(&SkillInvocationFact {
-                skill_slug: fact.skill_slug.clone(),
-                adapter_id: fact.adapter_id.clone(),
-                raw_skill_path: fact.raw_skill_path.clone(),
-            });
+            let path_info = lookup_resolved_path(&resolved_paths, fact.raw_skill_path.as_deref());
+            let attribution = index.resolve_skill_invocation_with_path(
+                &SkillInvocationFact {
+                    skill_slug: fact.skill_slug.clone(),
+                    adapter_id: fact.adapter_id.clone(),
+                    raw_skill_path: fact.raw_skill_path.clone(),
+                },
+                path_info,
+            );
             let matched_status = if let Some(skill_id) = wanted_skill_id {
                 match attribution.status {
                     SkillInvocationResolutionStatus::Resolved
@@ -650,12 +699,16 @@ impl ConversationsService {
                 .then_with(|| left.session_id.cmp(&right.session_id))
         });
 
+        let total_sessions = sessions.len();
         let limit = params.limit.unwrap_or(50).clamp(1, 200);
         let offset = params.offset.unwrap_or(0);
         let page: Vec<SessionAgg> = sessions.into_iter().skip(offset).take(limit).collect();
         if page.is_empty() {
-            return Ok(Vec::new());
+            return Ok(empty_sessions_page(total_sessions));
         }
+        let loaded_end = offset.saturating_add(page.len());
+        let has_more = loaded_end < total_sessions;
+        let next_offset = has_more.then_some(loaded_end);
 
         let session_ids: Vec<String> = page.iter().map(|s| s.session_id.clone()).collect();
         let short_map = resolve_unique_short_ids_for_table_sqlx(
@@ -677,7 +730,7 @@ impl ConversationsService {
             .await
             .map_err(AppError::external)?;
 
-        Ok(page
+        let items = page
             .into_iter()
             .map(|s| {
                 let short_id = short_map.get(&s.session_id).cloned().unwrap_or_else(|| {
@@ -713,7 +766,13 @@ impl ConversationsService {
                     matched_turns,
                 }
             })
-            .collect())
+            .collect();
+        Ok(ConversationSkillInvocationSessionsPage {
+            items,
+            total_sessions,
+            has_more,
+            next_offset,
+        })
     }
 }
 

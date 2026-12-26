@@ -759,9 +759,11 @@ export const conversationsZh = {
   "conversation.skillInvocations.jumpToTurn": "跳转到该轮次",
   "conversation.skillInvocations.remappingSection": "待重映射的本地路径",
   "conversation.skillInvocations.sessionSearchPlaceholder": "筛选命中会话标题或项目",
+  "conversation.skillInvocations.skillsColumnTitle": "受管 Skill",
+  "conversation.skillInvocations.sessionsColumnTitle": "命中会话",
+  "conversation.skillInvocations.loadingSessions": "正在加载命中会话...",
+  "conversation.skillInvocations.totalSessions": "{{loaded}} / {{total}} 个会话",
   "conversation.skillInvocations.backfillAction": "全量回扫历史会话",
-  "conversation.skillInvocations.backfillStartedToast":
-    "已启动历史会话 Skill 调用回扫任务，可在任务中心查看进度",
   "conversation.skillInvocations.backfillErrorToast":
     "启动历史回扫失败：{{message}}",
   "conversation.skillRemap.title": "重新映射路径",

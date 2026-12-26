@@ -1,33 +1,47 @@
-import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  ArrowUpRight,
-  FolderGit2,
-  MessageSquareText,
-  RefreshCw,
-  Sparkles,
-  Wrench,
-} from "lucide-react";
-
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { MessageSquareText, Sparkles, Wrench } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useOptionalTaskCenter } from "../../app/backgroundTasks/TaskCenterProvider";
+import { skillLocalPathRemappingsQueryOptions } from "../../app/query/catalogQueries";
 import {
   conversationSkillInvocationOverviewQueryOptions,
-  conversationSkillInvocationSessionsQueryOptions,
+  conversationSkillInvocationSessionsInfiniteQueryOptions,
+  flattenSkillInvocationSessionPages,
 } from "../../app/query/conversationQueries";
-import { skillLocalPathRemappingsQueryOptions } from "../../app/query/catalogQueries";
-import { SkillPathRemapDialog } from "../../components/skills/SkillPathRemapDialog";
-import { DebouncedToolbarSearch } from "../../components/common/DataToolbar";
 import { PageMetrics } from "../../components/common/PageMetrics";
-import { PillTabs } from "../../components/common/PillTabs";
-import { RenderSafeScrollSurface } from "../../components/common/rendering/RenderSafeScrollSurface";
+import {
+  RenderActivityProvider,
+  VirtualizedCollection,
+  VIRTUALIZATION_MIN_ITEMS,
+  renderingFlags,
+  type VirtualizedCollectionHandle,
+} from "../../components/common/rendering";
 import { WorkspacePageShell } from "../../components/common/WorkspacePageShell";
-import { EmptyPanel } from "../../components/conversations/ConversationColumns";
+import {
+  ColumnPanel,
+  EmptyPanel,
+} from "../../components/conversations/ConversationColumns";
+import {
+  ConversationListSkeleton,
+  ConversationLoadingState,
+} from "../../components/conversations/ConversationSkeleton";
+import {
+  SkillInvocationRowCard,
+  SkillInvocationRowSkeleton,
+  SkillRemappingRowCard,
+  SkillSessionHitCard,
+  SkillSessionHitSkeleton,
+  SkillSessionSubheader,
+} from "../../components/conversations/skillInvocations/SkillInvocationRowCards";
+import { SkillInvocationsToolbar } from "../../components/conversations/skillInvocations/SkillInvocationsToolbar";
 import { Badge } from "../../components/foundation/Badge";
 import { PageHeader } from "../../components/foundation/PageHeader";
-import { TruncatedText } from "../../components/foundation/TruncatedText";
+import {
+  ResizableColumns,
+  type ResizableColumnConfig,
+} from "../../components/layout/ResizableColumns";
+import { SkillPathRemapDialog } from "../../components/skills/SkillPathRemapDialog";
 import { Button } from "../../components/ui/button";
-import { resolveAppIdentity } from "../../config/appIdentity";
 import { useI18n } from "../../i18n/I18nProvider";
 import { ManualHelpButton } from "../../manuals/ManualHelpButton";
 import { startConversationSkillBackfill } from "../../services/conversations";
@@ -36,12 +50,17 @@ import {
   useConversationUiStore,
   type SelectedSkillInvocationTarget,
 } from "../../store/ui/conversationUiStore";
+import type { AppShortcut } from "../../types";
 import type {
   ConversationSkillInvocationSummary,
   ConversationSkillNeedsRemappingItem,
   SkillInvocationOverviewFilter,
 } from "../../types/skillInvocations";
-import { abbreviateHomePath } from "../../utils/path";
+
+const SKILL_INVOCATION_COLUMNS: ResizableColumnConfig[] = [
+  { defaultWeight: 0.34, minSize: "260px", maxSize: "460px" },
+  { defaultWeight: 0.66, minSize: "360px" },
+];
 
 function selectionKey(target: SelectedSkillInvocationTarget | null): string {
   if (!target) return "";
@@ -51,9 +70,11 @@ function selectionKey(target: SelectedSkillInvocationTarget | null): string {
 }
 
 export function SkillInvocationsPage({
+  appShortcuts,
   onJumpToTurn,
   onManualOpen,
 }: {
+  appShortcuts?: readonly AppShortcut[] | null;
   onJumpToTurn: (target: {
     sessionId: string;
     turnId: string;
@@ -66,6 +87,17 @@ export function SkillInvocationsPage({
   const [sessionQuery, setSessionQuery] = useState("");
   const [filter, setFilter] = useState<SkillInvocationOverviewFilter>("all");
   const [backfilling, setBackfilling] = useState(false);
+  const [remapModal, setRemapModal] = useState<{
+    rawPath: string | null;
+    rawPathKey: string | null;
+    skillSlug: string | null;
+  } | null>(null);
+
+  const skillListScrollRef = useRef<HTMLDivElement | null>(null);
+  const sessionListScrollRef = useRef<HTMLDivElement | null>(null);
+  const skillListVirtualRef = useRef<VirtualizedCollectionHandle | null>(null);
+  const loadMoreSessionsRef = useRef<HTMLDivElement | null>(null);
+
   const taskCenter = useOptionalTaskCenter();
   const isBackfillRunning =
     backfilling ||
@@ -77,11 +109,7 @@ export function SkillInvocationsPage({
           task.state === "cancelling"),
     ) ??
       false);
-  const [remapModal, setRemapModal] = useState<{
-    rawPath: string | null;
-    rawPathKey: string | null;
-    skillSlug: string | null;
-  } | null>(null);
+
   const remappingsQuery = useQuery(skillLocalPathRemappingsQueryOptions());
   const savedRemappingsCount = remappingsQuery.data?.length ?? 0;
   const selectedTarget = useConversationUiStore(
@@ -141,16 +169,10 @@ export function SkillInvocationsPage({
   useEffect(() => {
     const skillId = resolvedSelection?.skillId;
     if (!skillId) return;
-    const escaped =
-      typeof CSS !== "undefined" && typeof CSS.escape === "function"
-        ? CSS.escape(skillId)
-        : skillId.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-    const targetEl = document.querySelector(
-      `[data-skill-invocation-id="${escaped}"]`,
-    );
-    if (targetEl && typeof targetEl.scrollIntoView === "function") {
-      targetEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }
+    skillListVirtualRef.current?.scrollToKey(skillId, {
+      align: "center",
+      behavior: "smooth",
+    });
   }, [resolvedSelection?.skillId, skills]);
 
   const activeSkill = useMemo<ConversationSkillInvocationSummary | null>(
@@ -170,35 +192,61 @@ export function SkillInvocationsPage({
     [remappings, resolvedSelection?.rawPathKey],
   );
 
-  const sessionsQuery = useQuery(
-    conversationSkillInvocationSessionsQueryOptions(
+  const sessionsQuery = useInfiniteQuery(
+    conversationSkillInvocationSessionsInfiniteQueryOptions(
       resolvedSelection?.skillId ?? null,
       resolvedSelection?.rawPathKey ?? null,
       sessionQuery,
       true,
     ),
   );
-  const hits = sessionsQuery.data ?? [];
-
-  const filterItems = useMemo(
-    () => [
-      { id: "all", label: t("conversation.skillInvocations.filterAll") },
-      { id: "invoked", label: t("conversation.skillInvocations.filterInvoked") },
-      { id: "unused", label: t("conversation.skillInvocations.filterUnused") },
-      {
-        id: "needs_remapping",
-        label: t("conversation.skillInvocations.filterRemapping"),
-      },
-    ],
-    [t],
+  const hits = useMemo(
+    () => flattenSkillInvocationSessionPages(sessionsQuery.data?.pages),
+    [sessionsQuery.data?.pages],
   );
+  const totalSessions =
+    sessionsQuery.data?.pages[sessionsQuery.data.pages.length - 1]
+      ?.total_sessions ?? hits.length;
+  const hasMoreSessions = Boolean(sessionsQuery.hasNextPage);
+  const loadingMoreSessions = sessionsQuery.isFetchingNextPage;
+  const isFetchNextPageError = sessionsQuery.isFetchNextPageError;
+  const fetchNextSessionsPage = sessionsQuery.fetchNextPage;
+
+  useEffect(() => {
+    if (
+      !hasMoreSessions ||
+      loadingMoreSessions ||
+      isFetchNextPageError ||
+      typeof IntersectionObserver !== "function"
+    ) {
+      return;
+    }
+    const target = loadMoreSessionsRef.current;
+    const root = sessionListScrollRef.current;
+    if (!target || !root) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void fetchNextSessionsPage();
+        }
+      },
+      { root, rootMargin: "240px 0px" },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [
+    fetchNextSessionsPage,
+    hasMoreSessions,
+    isFetchNextPageError,
+    loadingMoreSessions,
+  ]);
 
   async function handleStartBackfill() {
     if (isBackfillRunning) return;
     setBackfilling(true);
     try {
+      // Background task feedback is delivered silently via Task Center.
       await startConversationSkillBackfill();
-      notify.success(t("conversation.skillInvocations.backfillStartedToast"));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       notify.error(
@@ -209,417 +257,305 @@ export function SkillInvocationsPage({
     }
   }
 
+  const sessionSubheader =
+    activeSkill || activeRemapping ? (
+      <SkillSessionSubheader
+        activeRemapping={activeRemapping}
+        activeSkill={activeSkill}
+        t={t}
+      />
+    ) : undefined;
+
+  const isOverviewPending = overviewQuery.isPending;
+  const isSessionsInitialPending =
+    Boolean(resolvedSelection) &&
+    (sessionsQuery.isPending ||
+      (!sessionsQuery.data && sessionsQuery.isFetching));
+  const skillsVirtualized =
+    renderingFlags.conversationListVirtualization &&
+    skills.length >= VIRTUALIZATION_MIN_ITEMS;
+  const hitsVirtualized =
+    renderingFlags.conversationListVirtualization &&
+    hits.length >= VIRTUALIZATION_MIN_ITEMS;
+
   return (
     <WorkspacePageShell
       collapsedTopInset="hairline"
       header={
         <PageHeader
           actions={
-            <div className="flex items-center gap-2">
-              <Button
-                disabled={isBackfillRunning}
-                onClick={() => void handleStartBackfill()}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                <RefreshCw
-                  className={`mr-1.5 size-3.5 ${isBackfillRunning ? "animate-spin" : ""}`}
-                />
-                {t("conversation.skillInvocations.backfillAction")}
-              </Button>
-              {savedRemappingsCount > 0 ? (
-                <Button
-                  onClick={() =>
-                    setRemapModal({
-                      rawPath: null,
-                      rawPathKey: null,
-                      skillSlug: null,
-                    })
-                  }
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  <Wrench className="mr-1.5 size-3.5" />
-                  {t("conversation.skillRemap.manageAction", {
-                    count: savedRemappingsCount,
-                  })}
-                </Button>
-              ) : null}
-              {onManualOpen ? <ManualHelpButton onOpen={onManualOpen} /> : null}
-            </div>
+            <PageMetrics
+              metrics={[
+                {
+                  label: t("conversation.skillInvocations.metricSkills"),
+                  value: overview?.total_invoked_skills ?? 0,
+                },
+                {
+                  label: t("conversation.skillInvocations.metricTurns"),
+                  value: overview?.total_turn_invocations ?? 0,
+                },
+                {
+                  label: t("conversation.skillInvocations.metricRemapping"),
+                  value: overview?.total_needs_remapping ?? 0,
+                },
+              ]}
+            />
           }
           description={t("conversation.skillInvocations.description")}
           eyebrow={t("conversation.skillInvocations.eyebrow")}
+          icon={<Sparkles className="size-4" />}
           title={t("conversation.skillInvocations.title")}
+          titleAction={
+            onManualOpen ? <ManualHelpButton onOpen={onManualOpen} /> : undefined
+          }
         />
       }
       toolbar={
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <PageMetrics
-            className="ml-0 justify-start"
-            metrics={[
-              {
-                label: t("conversation.skillInvocations.metricSkills"),
-                value: overview?.total_invoked_skills ?? 0,
-              },
-              {
-                label: t("conversation.skillInvocations.metricTurns"),
-                value: overview?.total_turn_invocations ?? 0,
-              },
-              {
-                label: t("conversation.skillInvocations.metricRemapping"),
-                value: overview?.total_needs_remapping ?? 0,
-              },
-            ]}
-          />
-          <PillTabs
-            activeId={filter}
-            ariaLabel={t("conversation.skillInvocations.title")}
-            items={filterItems}
-            onSelect={(nextId) =>
-              setFilter(nextId as SkillInvocationOverviewFilter)
-            }
-          />
-        </div>
+        <SkillInvocationsToolbar
+          filter={filter}
+          isBackfillRunning={isBackfillRunning}
+          onFilterChange={setFilter}
+          onOpenRemappings={() =>
+            setRemapModal({
+              rawPath: null,
+              rawPathKey: null,
+              skillSlug: null,
+            })
+          }
+          onQueryChange={setQuery}
+          onSessionQueryChange={setSessionQuery}
+          onStartBackfill={() => void handleStartBackfill()}
+          query={query}
+          savedRemappingsCount={savedRemappingsCount}
+          sessionQuery={sessionQuery}
+          t={t}
+        />
       }
     >
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,360px)_minmax(0,1fr)] gap-4 overflow-hidden max-[960px]:grid-cols-1">
-        <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-theme-card-border bg-theme-card/85 shadow-[var(--theme-shadow-card)] backdrop-blur-xl">
-          <div className="border-b border-theme-card-border/70 p-3">
-            <DebouncedToolbarSearch
-              className="w-full"
-              commitDelayMs={250}
-              onChange={setQuery}
-              placeholder={t("conversation.skillInvocations.searchPlaceholder")}
-              submitLabel={t("conversation.toolbar.searchSubmit")}
-              value={query}
-            />
-          </div>
-          <RenderSafeScrollSurface
-            className="min-h-0 flex-1 overflow-y-auto p-2.5"
-            scrollRole="local"
-          >
-            {filter !== "needs_remapping" ? (
-              skills.length === 0 ? (
-                <div className="p-2">
-                  <EmptyPanel>
-                    {t("conversation.skillInvocations.emptySkills")}
-                  </EmptyPanel>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-1.5">
-                  {skills.map((skill) => {
-                    const selected =
-                      resolvedSelection?.skillId === skill.skill_id;
-                    const ambiguousOnly =
-                      skill.turn_count === 0 && skill.ambiguous_turn_count > 0;
-                    const countLabel =
-                      skill.turn_count > 0
-                        ? t("conversation.skillInvocations.turnCount", {
-                            count: skill.turn_count,
-                          })
-                        : ambiguousOnly
-                          ? t("conversation.skillInvocations.ambiguousCount", {
-                              count: skill.ambiguous_turn_count,
+      <ResizableColumns
+        ariaLabel={t("layout.resizeColumns")}
+        className="conversation-surface h-full min-h-0 flex-1 rounded-2xl shadow-[0_18px_42px_rgb(var(--theme-panel-shadow)/0.18)]"
+        columns={SKILL_INVOCATION_COLUMNS}
+        handleClassName="max-[960px]:hidden"
+        minimumWidth={640}
+        responsiveClassName="max-[960px]:w-full max-[960px]:grid-cols-1"
+        scrollBarLabel={t("layout.scrollColumns")}
+        scrollLeftLabel={t("layout.scrollColumnsLeft")}
+        scrollRightLabel={t("layout.scrollColumnsRight")}
+        storageKey="assetiweave.skillInvocationsColumns.v1"
+      >
+        <ColumnPanel
+          badge={
+            filter === "needs_remapping" ? (
+              <Badge tone="conflict">{remappings.length}</Badge>
+            ) : (
+              <Badge tone="neutral">{skills.length}</Badge>
+            )
+          }
+          icon={<Sparkles size={16} />}
+          scrollRef={skillListScrollRef}
+          scrollRole="local"
+          title={t("conversation.skillInvocations.skillsColumnTitle")}
+        >
+          <div className="p-2.5">
+            {isOverviewPending ? (
+              <ConversationListSkeleton />
+            ) : (
+              <>
+                {filter !== "needs_remapping" ? (
+                  skills.length === 0 ? (
+                    <EmptyPanel>
+                      {t("conversation.skillInvocations.emptySkills")}
+                    </EmptyPanel>
+                  ) : (
+                    <RenderActivityProvider scrollElementRef={skillListScrollRef}>
+                      <div className="render-safe-scroll-content">
+                        <VirtualizedCollection
+                          className={
+                            skillsVirtualized
+                              ? undefined
+                              : "flex flex-col gap-1.5"
+                          }
+                          deferredRenderingEnabled={
+                            renderingFlags.deferredSkeletonRendering &&
+                            skillsVirtualized
+                          }
+                          enabled={renderingFlags.conversationListVirtualization}
+                          estimateSize={66}
+                          fallback={() => <SkillInvocationRowSkeleton />}
+                          gap={6}
+                          getItemKey={(skill) => skill.skill_id}
+                          items={skills}
+                          minItems={VIRTUALIZATION_MIN_ITEMS}
+                          ref={skillListVirtualRef}
+                          renderItem={(skill) => (
+                            <SkillInvocationRowCard
+                              onSelect={() =>
+                                setSelectedTarget({
+                                  skillId: skill.skill_id,
+                                  rawPathKey: null,
+                                })
+                              }
+                              selected={
+                                resolvedSelection?.skillId === skill.skill_id
+                              }
+                              skill={skill}
+                              t={t}
+                            />
+                          )}
+                          scrollElementRef={skillListScrollRef}
+                          size="compact"
+                        />
+                      </div>
+                    </RenderActivityProvider>
+                  )
+                ) : null}
+
+                {remappings.length > 0 ? (
+                  <div className={filter === "needs_remapping" ? "" : "mt-4"}>
+                    <div className="mb-1.5 flex items-center gap-1.5 px-2 text-caption font-semibold text-status-conflict">
+                      <Wrench className="size-3.5 shrink-0" />
+                      <span>
+                        {t("conversation.skillInvocations.remappingSection")}
+                      </span>
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      {remappings.map((item) => (
+                        <SkillRemappingRowCard
+                          item={item}
+                          key={item.raw_path_key}
+                          onSelect={() =>
+                            setSelectedTarget({
+                              skillId: null,
+                              rawPathKey: item.raw_path_key,
                             })
-                          : t("conversation.skillInvocations.unused");
-                    return (
-                      <Button
-                        className={`h-auto w-full flex-col items-stretch justify-start gap-1.5 rounded-2xl border px-3 py-2.5 text-left shadow-none ${
-                          selected
-                            ? "border-primary/40 bg-primary/10 text-on-surface"
-                            : "border-transparent bg-transparent text-on-surface hover:border-theme-card-border hover:bg-theme-control/55"
-                        }`}
-                        data-skill-invocation-id={skill.skill_id}
-                        key={skill.skill_id}
-                        onClick={() =>
-                          setSelectedTarget({
-                            skillId: skill.skill_id,
-                            rawPathKey: null,
-                          })
-                        }
-                        variant="ghost"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="flex min-w-0 items-center gap-1.5 font-mono text-body-sm font-semibold text-on-surface">
-                            <Sparkles className="size-3.5 shrink-0 text-primary" />
-                            <TruncatedText>{skill.skill_name}</TruncatedText>
-                          </span>
-                          <Badge
-                            tone={
-                              skill.turn_count > 0
-                                ? "primary"
-                                : ambiguousOnly
-                                  ? "conflict"
-                                  : "neutral"
-                            }
-                          >
-                            {countLabel}
-                          </Badge>
-                        </div>
-                        <div className="flex items-center justify-between gap-2 text-caption text-on-surface-variant">
-                          <span className="min-w-0">
-                            <TruncatedText>{skill.source_name}</TruncatedText>
-                          </span>
-                          {skill.turn_count > 0 &&
-                          skill.ambiguous_turn_count > 0 ? (
-                            <Badge tone="conflict">
-                              {t("conversation.skillInvocations.ambiguousCount", {
-                                count: skill.ambiguous_turn_count,
-                              })}
-                            </Badge>
-                          ) : null}
-                        </div>
-                      </Button>
-                    );
-                  })}
-                </div>
-              )
-            ) : null}
-
-            {remappings.length > 0 ? (
-              <div className={filter === "needs_remapping" ? "" : "mt-4"}>
-                <div className="mb-1.5 flex items-center gap-1.5 px-2 text-caption font-semibold text-status-conflict">
-                  <Wrench className="size-3.5 shrink-0" />
-                  <span>{t("conversation.skillInvocations.remappingSection")}</span>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  {remappings.map((item) => {
-                    const selected =
-                      resolvedSelection?.rawPathKey === item.raw_path_key;
-                    return (
-                      <Button
-                        className={`h-auto w-full flex-col items-stretch justify-start gap-1 rounded-2xl border px-3 py-2.5 text-left shadow-none ${
-                          selected
-                            ? "border-status-conflict/45 bg-status-conflict/10 text-on-surface"
-                            : "border-transparent bg-transparent text-on-surface hover:border-theme-card-border hover:bg-theme-control/55"
-                        }`}
-                        data-skill-remapping-key={item.raw_path_key}
-                        key={item.raw_path_key}
-                        onClick={() =>
-                          setSelectedTarget({
-                            skillId: null,
-                            rawPathKey: item.raw_path_key,
-                          })
-                        }
-                        variant="ghost"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="flex min-w-0 items-center gap-1.5 font-mono text-body-sm font-semibold text-on-surface">
-                            <AlertTriangle className="size-3.5 shrink-0 text-status-conflict" />
-                            <TruncatedText>{item.skill_slug}</TruncatedText>
-                          </span>
-                          <Badge tone="conflict">
-                            {t("conversation.skillInvocations.turnCount", {
-                              count: item.turn_count,
-                            })}
-                          </Badge>
-                        </div>
-                        <span className="font-mono text-caption text-on-surface-variant">
-                          <TruncatedText>
-                            {abbreviateHomePath(item.raw_skill_path)}
-                          </TruncatedText>
-                        </span>
-                      </Button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : filter === "needs_remapping" ? (
-              <div className="p-2">
-                <EmptyPanel>
-                  {t("conversation.skillInvocations.emptyRemapping")}
-                </EmptyPanel>
-              </div>
-            ) : null}
-          </RenderSafeScrollSurface>
-        </section>
-
-        <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-theme-card-border bg-theme-card/85 shadow-[var(--theme-shadow-card)] backdrop-blur-xl">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-theme-card-border/70 px-4 py-3">
-            <div className="min-w-0">
-              {activeSkill ? (
-                <div className="flex flex-col gap-0.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-body-sm font-semibold text-on-surface">
-                      {activeSkill.skill_name}
-                    </span>
-                    <Badge tone="neutral">{activeSkill.source_name}</Badge>
-                    <Badge tone={activeSkill.turn_count > 0 ? "primary" : "neutral"}>
-                      {t("conversation.skillInvocations.turnCount", {
-                        count: activeSkill.turn_count,
-                      })}
-                    </Badge>
-                    <Badge tone="neutral">
-                      {t("conversation.skillInvocations.sessionCount", {
-                        count: activeSkill.session_count,
-                      })}
-                    </Badge>
+                          }
+                          selected={
+                            resolvedSelection?.rawPathKey === item.raw_path_key
+                          }
+                          t={t}
+                        />
+                      ))}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 font-mono text-caption text-on-surface-variant">
-                    <FolderGit2 className="size-3 shrink-0" />
-                    <TruncatedText>
-                      {activeSkill.git_remote_url
-                        ? `${activeSkill.git_remote_url} · ${activeSkill.display_path}`
-                        : abbreviateHomePath(activeSkill.display_path)}
-                    </TruncatedText>
-                  </div>
-                </div>
-              ) : activeRemapping ? (
-                <div className="flex flex-col gap-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-body-sm font-semibold text-on-surface">
-                      {activeRemapping.skill_slug}
-                    </span>
-                    <Badge tone="conflict">
-                      {t("conversation.skillPill.needsRemappingBadge")}
-                    </Badge>
-                    <Button
-                      onClick={() =>
-                        setRemapModal({
-                          rawPath: activeRemapping.raw_skill_path,
-                          rawPathKey: activeRemapping.raw_path_key,
-                          skillSlug: activeRemapping.skill_slug,
-                        })
-                      }
-                      size="sm"
-                      type="button"
-                      variant="default"
-                    >
-                      <Wrench className="mr-1.5 size-3.5" />
-                      {t("conversation.skillPill.remapAction")}
-                    </Button>
-                  </div>
-                  <span className="font-mono text-caption text-on-surface-variant">
-                    <TruncatedText>
-                      {abbreviateHomePath(activeRemapping.raw_skill_path)}
-                    </TruncatedText>
-                  </span>
-                </div>
-              ) : (
-                <span className="text-body-sm text-on-surface-variant">
-                  {t("conversation.skillInvocations.selectPrompt")}
-                </span>
-              )}
-            </div>
-            <div className="w-64 max-w-full">
-              <DebouncedToolbarSearch
-                className="w-full"
-                commitDelayMs={250}
-                onChange={setSessionQuery}
-                placeholder={t(
-                  "conversation.skillInvocations.sessionSearchPlaceholder",
-                )}
-                submitLabel={t("conversation.toolbar.searchSubmit")}
-                value={sessionQuery}
-              />
-            </div>
+                ) : filter === "needs_remapping" ? (
+                  <EmptyPanel>
+                    {t("conversation.skillInvocations.emptyRemapping")}
+                  </EmptyPanel>
+                ) : null}
+              </>
+            )}
           </div>
+        </ColumnPanel>
 
-          <RenderSafeScrollSurface
-            className="min-h-0 flex-1 overflow-y-auto p-4"
-            scrollRole="primary"
-          >
+        <ColumnPanel
+          actions={
+            activeRemapping ? (
+              <Button
+                onClick={() =>
+                  setRemapModal({
+                    rawPath: activeRemapping.raw_skill_path,
+                    rawPathKey: activeRemapping.raw_path_key,
+                    skillSlug: activeRemapping.skill_slug,
+                  })
+                }
+                size="sm"
+                type="button"
+                variant="default"
+              >
+                <Wrench className="mr-1.5 size-3.5" />
+                {t("conversation.skillPill.remapAction")}
+              </Button>
+            ) : undefined
+          }
+          badge={
+            resolvedSelection && totalSessions > 0 ? (
+              <Badge tone="neutral">
+                {t("conversation.skillInvocations.totalSessions", {
+                  loaded: hits.length,
+                  total: totalSessions,
+                })}
+              </Badge>
+            ) : undefined
+          }
+          icon={<MessageSquareText size={16} />}
+          scrollRef={sessionListScrollRef}
+          scrollRole="primary"
+          subheader={sessionSubheader}
+          title={t("conversation.skillInvocations.sessionsColumnTitle")}
+        >
+          <div className="p-4">
             {!resolvedSelection ? (
               <EmptyPanel>
                 {t("conversation.skillInvocations.selectPrompt")}
               </EmptyPanel>
+            ) : isSessionsInitialPending ? (
+              <ConversationLoadingState
+                label={t("conversation.skillInvocations.loadingSessions")}
+              />
             ) : hits.length === 0 && !sessionsQuery.isFetching ? (
               <EmptyPanel>
                 {t("conversation.skillInvocations.emptyHits")}
               </EmptyPanel>
             ) : (
-              <div className="flex flex-col gap-3">
-                {hits.map((session) => {
-                  const identity = resolveAppIdentity(session.adapter_id);
-                  return (
-                    <article
-                      className="rounded-2xl border border-theme-card-border/80 bg-theme-control/40 p-3.5"
-                      key={session.session_id}
+              <RenderActivityProvider scrollElementRef={sessionListScrollRef}>
+                <div className="render-safe-scroll-content grid gap-3">
+                  <VirtualizedCollection
+                    className={hitsVirtualized ? undefined : "grid gap-3"}
+                    contentVisibilityContainmentEnabled={
+                      renderingFlags.sessionCardContentVisibilityContainment
+                    }
+                    deferredRenderingEnabled={
+                      renderingFlags.deferredSkeletonRendering &&
+                      hitsVirtualized
+                    }
+                    enabled={renderingFlags.conversationListVirtualization}
+                    estimateSize={172}
+                    fallback={() => <SkillSessionHitSkeleton />}
+                    gap={12}
+                    getItemKey={(session) => session.session_id}
+                    items={hits}
+                    minItems={VIRTUALIZATION_MIN_ITEMS}
+                    renderItem={(session) => (
+                      <SkillSessionHitCard
+                        appShortcuts={appShortcuts}
+                        onJumpToTurn={onJumpToTurn}
+                        origin={resolvedSelection}
+                        session={session}
+                        t={t}
+                      />
+                    )}
+                    scrollElementRef={sessionListScrollRef}
+                    size="regular"
+                  />
+                  {hasMoreSessions ? (
+                    <div
+                      className="flex justify-center py-2"
+                      ref={loadMoreSessionsRef}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <Badge tone="neutral">
-                            {identity?.displayName ?? session.adapter_id}
-                          </Badge>
-                          <span className="min-w-0 font-semibold text-on-surface">
-                            <TruncatedText>{session.title}</TruncatedText>
-                          </span>
-                        </div>
-                        <Badge tone="primary">
-                          {t("conversation.skillInvocations.turnCount", {
-                            count: session.turn_count,
-                          })}
-                        </Badge>
-                      </div>
-                      {session.project_path ? (
-                        <div className="mt-1 font-mono text-caption text-on-surface-variant">
-                          <TruncatedText>
-                            {abbreviateHomePath(session.project_path)}
-                          </TruncatedText>
-                        </div>
-                      ) : null}
-                      <div className="mt-2.5 flex flex-col gap-1.5">
-                        {session.matched_turns.map((turn) => (
-                          <Button
-                            className="h-auto w-full items-start justify-between gap-3 rounded-xl border border-theme-control-border/70 bg-theme-card/75 px-3 py-2 text-left shadow-none hover:border-primary/40 hover:bg-primary/5"
-                            data-skill-turn-id={turn.turn_id}
-                            key={turn.turn_id}
-                            onClick={() =>
-                              onJumpToTurn({
-                                sessionId: session.session_id,
-                                turnId: turn.turn_id,
-                                origin: resolvedSelection,
-                              })
-                            }
-                            variant="ghost"
-                          >
-                            <div className="flex min-w-0 flex-1 flex-col gap-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <Badge tone="neutral">
-                                  {t("conversation.skillInvocations.turnBadge", {
-                                    index: turn.turn_index,
-                                  })}
-                                </Badge>
-                                {turn.mention_count > 1 ? (
-                                  <Badge tone="neutral">
-                                    {t(
-                                      "conversation.skillInvocations.mentionCount",
-                                      { count: turn.mention_count },
-                                    )}
-                                  </Badge>
-                                ) : null}
-                                {turn.attribution_status ===
-                                "ambiguous_multi_source" ? (
-                                  <Badge tone="conflict">
-                                    {t("conversation.skillPill.ambiguousBadge")}
-                                  </Badge>
-                                ) : null}
-                              </div>
-                              <div className="flex items-start gap-1.5 text-body-sm text-on-surface-variant">
-                                <MessageSquareText className="mt-0.5 size-3.5 shrink-0" />
-                                <TruncatedText lines={2}>
-                                  {turn.prompt_preview}
-                                </TruncatedText>
-                              </div>
-                            </div>
-                            <span className="inline-flex shrink-0 items-center gap-1 self-center text-caption font-medium text-primary">
-                              {t("conversation.skillInvocations.jumpToTurn")}
-                              <ArrowUpRight className="size-3.5" />
-                            </span>
-                          </Button>
-                        ))}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
+                      <Button
+                        disabled={loadingMoreSessions}
+                        onClick={() => {
+                          if (!loadingMoreSessions) {
+                            void fetchNextSessionsPage();
+                          }
+                        }}
+                        size="sm"
+                        type="button"
+                        variant="outline"
+                      >
+                        {loadingMoreSessions
+                          ? t("conversation.session.loadingMore")
+                          : t("conversation.session.loadMore")}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              </RenderActivityProvider>
             )}
-          </RenderSafeScrollSurface>
-        </section>
-      </div>
+          </div>
+        </ColumnPanel>
+      </ResizableColumns>
       {remapModal ? (
         <SkillPathRemapDialog
           onClose={() => setRemapModal(null)}

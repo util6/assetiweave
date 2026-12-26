@@ -14,11 +14,15 @@ use sqlx::SqlitePool;
 
 use crate::model::id::parse_canonical_session_id_parts;
 use crate::model::{ConversationSessionDetail, ConversationTurnDetail};
-use crate::records::skill_attribution::TrackedSkillCatalogIndex;
-use crate::storage::skill_invocations::{
-    is_turn_eligible_for_skill_invocations, list_session_skill_invocations_sqlx,
-    load_session_adapter_and_visibility_sqlx,
+use crate::records::skill_attribution::{
+    lookup_resolved_path, resolve_unique_raw_paths_blocking, TrackedSkillCatalogIndex,
 };
+use crate::storage::skill_invocations::{
+    is_turn_eligible_for_skill_invocations, list_session_skill_invocations_for_turns_sqlx,
+    list_session_skill_invocations_sqlx, load_session_adapter_and_visibility_sqlx,
+};
+
+const TURN_SCOPED_INVOCATION_LIMIT: usize = 32;
 
 /// Hydrates resolved Skill mentions across every eligible turn of a visible main session.
 pub(crate) async fn hydrate_session_detail_skill_mentions(
@@ -78,23 +82,43 @@ async fn hydrate_turn_details_for_session(
     if !session_user_visible || turns.is_empty() {
         return Ok(());
     }
-    let raw_invocations = list_session_skill_invocations_sqlx(pool, session_id)
-        .await
-        .map_err(AppError::external)?;
+    let raw_invocations = if turns.len() <= TURN_SCOPED_INVOCATION_LIMIT {
+        let mut turn_indices: Vec<i64> =
+            turns.iter().map(|detail| detail.turn.turn_index).collect();
+        turn_indices.sort_unstable();
+        turn_indices.dedup();
+        list_session_skill_invocations_for_turns_sqlx(pool, session_id, &turn_indices)
+            .await
+            .map_err(AppError::external)?
+    } else {
+        list_session_skill_invocations_sqlx(pool, session_id)
+            .await
+            .map_err(AppError::external)?
+    };
     if raw_invocations.is_empty() {
         return Ok(());
     }
 
     let snapshot = tracked_skills.load_tracked_skill_catalog().await?;
     let catalog_index = TrackedSkillCatalogIndex::from_snapshot(&snapshot);
+    let resolved_paths = resolve_unique_raw_paths_blocking(
+        raw_invocations
+            .iter()
+            .filter_map(|inv| inv.raw_skill_path.as_deref()),
+    )
+    .await?;
     let mut by_turn: BTreeMap<i64, Vec<ResolvedSkillInvocation>> = BTreeMap::new();
 
     for inv in raw_invocations {
-        let attribution = catalog_index.resolve_skill_invocation(&SkillInvocationFact {
-            skill_slug: inv.skill_slug.clone(),
-            adapter_id: adapter_id.to_string(),
-            raw_skill_path: inv.raw_skill_path.clone(),
-        });
+        let path_info = lookup_resolved_path(&resolved_paths, inv.raw_skill_path.as_deref());
+        let attribution = catalog_index.resolve_skill_invocation_with_path(
+            &SkillInvocationFact {
+                skill_slug: inv.skill_slug.clone(),
+                adapter_id: adapter_id.to_string(),
+                raw_skill_path: inv.raw_skill_path.clone(),
+            },
+            path_info,
+        );
         if attribution.status == SkillInvocationResolutionStatus::Unmatched {
             continue;
         }

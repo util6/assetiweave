@@ -586,3 +586,360 @@ describe("统一通知体系、合法状态色 Token 与退役横幅静态门禁
     expect(violations).toEqual([]);
   });
 });
+
+function checkAppBrandBadgeSnippet(
+  code: string,
+  relativePath: string,
+): string[] {
+  if (
+    relativePath.endsWith("components/apps/AppBrandBadge.tsx") ||
+    relativePath.endsWith("components/settings/IconCenterSettingsPanel.tsx")
+  ) {
+    return [];
+  }
+  const hits: string[] = [];
+  if (
+    /<Badge\b[^>]*>[\s\S]*?(?:identity\??\.displayName|resolveAppIdentity\([^)]*\)\??\.displayName)[\s\S]*?<\/Badge>/.test(
+      code,
+    )
+  ) {
+    hits.push(
+      `${relativePath}: render app icons with <AppBrandBadge> from Icon Center instead of resolveAppIdentity + <Badge>`,
+    );
+  }
+  return hits;
+}
+
+function checkPageReuseSnippet(code: string, relativePath: string): string[] {
+  const hits: string[] = [];
+  const usesShell = /\bWorkspacePageShell\b/.test(code);
+  if (!usesShell) return hits;
+
+  const hasToolbarSearch = /<(?:DebouncedToolbarSearch|ToolbarSearch)\b/.test(
+    code,
+  );
+  const hasToolbarContainer =
+    /<(?:DataToolbar|AssetToolbar|[A-Z][A-Za-z0-9]*Toolbar)\b/.test(code);
+  if (hasToolbarSearch && !hasToolbarContainer) {
+    hits.push(
+      `${relativePath}: WorkspacePageShell pages using search inputs must use DataToolbar / *Toolbar instead of embedding search inside columns`,
+    );
+  }
+  if (/\bResizableColumns\b/.test(code)) {
+    const columnPattern = /<(ColumnPanel|section)\b/g;
+    let match: RegExpExecArray | null;
+    while ((match = columnPattern.exec(code)) !== null) {
+      const closeTag = `</${match[1]}>`;
+      const endIdx = code.indexOf(closeTag, match.index);
+      const block = endIdx >= 0 ? code.slice(match.index, endIdx) : code.slice(match.index);
+      if (/<(?:DebouncedToolbarSearch|ToolbarSearch)\b/.test(block)) {
+        hits.push(
+          `${relativePath}: place search inputs in the top DataToolbar instead of embedding them inside ColumnPanel/section`,
+        );
+        break;
+      }
+    }
+  }
+  if (/grid-cols-\[minmax\(\d+px,/.test(code)) {
+    hits.push(
+      `${relativePath}: use <ResizableColumns> instead of ad-hoc pixel grid-cols-[minmax(...px,...)] split layouts`,
+    );
+  }
+  return hits;
+}
+
+const QUERY_SKELETON_ALLOWLIST = new Set<string>([
+  // Thin tab-switcher shell; each child panel owns its own query and skeleton state.
+  "frontend/src/pages/ai-capabilities/AiCapabilitiesPage.tsx",
+]);
+
+function checkQuerySkeletonSnippet(
+  code: string,
+  relativePath: string,
+): string[] {
+  if (QUERY_SKELETON_ALLOWLIST.has(relativePath)) return [];
+  const usesQuery = /\buse(?:Infinite)?Query\s*\(/.test(code);
+  if (!usesQuery) return [];
+  const hasSkeleton = /<(?:[A-Za-z0-9]*Skeleton|ConversationLoadingState)\b/.test(
+    code,
+  );
+  if (!hasSkeleton) {
+    return [
+      `${relativePath}: query-backed page must render a *Skeleton / ConversationLoadingState placeholder while pending (ADR-0010)`,
+    ];
+  }
+  return [];
+}
+
+function findMatchingBrace(code: string, openBraceIndex: number): number {
+  let depth = 0;
+  let i = openBraceIndex;
+  while (i < code.length) {
+    const ch = code[i];
+    const next = code[i + 1];
+    if (ch === "/" && next === "/") {
+      i += 2;
+      while (i < code.length && code[i] !== "\n") i += 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < code.length && !(code[i] === "*" && code[i + 1] === "/")) i += 1;
+      i += 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const quote = ch;
+      i += 1;
+      while (i < code.length) {
+        if (code[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (code[i] === quote) {
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+    i += 1;
+  }
+  return code.length - 1;
+}
+
+const SILENT_SUBMIT_ALLOWLIST = new Set<string>([
+  // Pre-existing interactive OAuth login toast (outside #534 scope); follow-up cleanup tracked separately.
+  "frontend/src/components/accounts/AddAccountDialog.tsx",
+]);
+
+function checkSilentBackgroundSubmitSnippet(
+  code: string,
+  relativePath: string,
+): string[] {
+  if (SILENT_SUBMIT_ALLOWLIST.has(relativePath)) return [];
+  const hits: string[] = [];
+  if (/\b[A-Za-z0-9_]*(?:StartedToast|startedToast)\b/.test(code)) {
+    hits.push(
+      `${relativePath}: remove *StartedToast success notice; background tasks submit silently and report via Task Center`,
+    );
+  }
+  const asyncFnPattern =
+    /\basync\s+function\s+\w*\s*\([^)]*\)\s*(?::[^{=]+)?\{|(?:=|:|\(|,|\{)\s*async\s*\([^)]*\)\s*(?::[^{=]+)?=>\s*\{|\basync\s+[A-Za-z_$]\w*\s*\([^)]*\)\s*(?::[^{]+)?\{/g;
+  let match: RegExpExecArray | null;
+  while ((match = asyncFnPattern.exec(code)) !== null) {
+    const braceIdx = code.indexOf("{", match.index + (match[0].startsWith("{") ? 1 : 0));
+    if (braceIdx < 0) continue;
+    const endIdx = findMatchingBrace(code, braceIdx);
+    const body = code.slice(braceIdx, endIdx + 1);
+    if (/\bawait\s+start[A-Z]\w*\s*\(/.test(body) && /\bnotify\.success\s*\(/.test(body)) {
+      hits.push(
+        `${relativePath}: async handler awaiting start* background task must not call notify.success()`,
+      );
+    }
+  }
+  return hits;
+}
+
+function checkConversationRouteLoaders(routeTreeSource: string): string[] {
+  const hits: string[] = [];
+  const routePattern = /createRoute\s*\(\s*\{/g;
+  let match: RegExpExecArray | null;
+  while ((match = routePattern.exec(routeTreeSource)) !== null) {
+    const openBrace = routeTreeSource.indexOf("{", match.index);
+    const closeBrace = findMatchingBrace(routeTreeSource, openBrace);
+    const body = routeTreeSource.slice(openBrace, closeBrace + 1);
+    const pathMatch = body.match(/path:\s*["'](\/conversations\/[^"']+)["']/);
+    if (!pathMatch) continue;
+    if (!/\bloader\s*:/.test(body)) {
+      hits.push(
+        `routeTree.tsx: route "${pathMatch[1]}" must define a loader: prefetch function`,
+      );
+    }
+  }
+  return hits;
+}
+
+describe("#534 retro/correct 自动化门禁与真实错例反证", () => {
+  const collectProdTsFiles = (dir: string): string[] =>
+    collectProductionSourceFiles(dir).filter((file) => /\.(ts|tsx)$/.test(file));
+
+  it("enforces Icon Center AppBrandBadge instead of resolveAppIdentity + <Badge>", () => {
+    const badSnippet = `
+      const identity = resolveAppIdentity(session.adapter_id);
+      return <Badge tone="neutral">{identity?.displayName ?? session.adapter_id}</Badge>;
+    `;
+    const badNoOptionalChain = `
+      const identity = resolveAppIdentity(session.adapter_id);
+      return <Badge tone="neutral">{identity.displayName}</Badge>;
+    `;
+    expect(
+      checkAppBrandBadgeSnippet(
+        badSnippet,
+        "frontend/src/pages/conversations/SkillInvocationsPage.tsx",
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      checkAppBrandBadgeSnippet(
+        badNoOptionalChain,
+        "frontend/src/pages/conversations/SkillInvocationsPage.tsx",
+      ).length,
+    ).toBeGreaterThan(0);
+
+    const files = [
+      ...collectProdTsFiles(path.resolve(sourceRoot, "pages")),
+      ...collectProdTsFiles(path.resolve(sourceRoot, "components")),
+    ].filter((file) => file.endsWith(".tsx"));
+    const violations = files.flatMap((file) =>
+      checkAppBrandBadgeSnippet(
+        readFileSync(file, "utf8"),
+        path.relative(repoRoot, file).split(path.sep).join("/"),
+      ),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it("enforces DataToolbar, no embedded column search, and ResizableColumns on WorkspacePageShell pages", () => {
+    const badEmbeddedSearch = `
+      export function BadPage() {
+        return (
+          <WorkspacePageShell toolbar={<div>metrics</div>}>
+            <div className="grid grid-cols-[minmax(280px,360px)_minmax(0,1fr)]">
+              <section><DebouncedToolbarSearch value="" onChange={() => {}} commitDelayMs={200} placeholder="x" /></section>
+            </div>
+          </WorkspacePageShell>
+        );
+      }
+    `;
+    const proofHits = checkPageReuseSnippet(
+      badEmbeddedSearch,
+      "frontend/src/pages/conversations/BadPage.tsx",
+    );
+    expect(proofHits.length).toBeGreaterThanOrEqual(2);
+
+    const badColumnSearchLong = `
+      export function BadPage2() {
+        return (
+          <WorkspacePageShell toolbar={<DataToolbar ariaLabel="x" leading={null} actions={null} />}>
+            <ResizableColumns columns={[]}>
+              <ColumnPanel title="x" icon={null}>
+                ${"/* filler */\n".repeat(60)}
+                <DebouncedToolbarSearch value="" onChange={() => {}} commitDelayMs={200} placeholder="x" />
+              </ColumnPanel>
+            </ResizableColumns>
+          </WorkspacePageShell>
+        );
+      }
+    `;
+    expect(
+      checkPageReuseSnippet(
+        badColumnSearchLong,
+        "frontend/src/pages/conversations/BadPage2.tsx",
+      ).length,
+    ).toBe(1);
+
+    const pageFiles = collectProdTsFiles(path.resolve(sourceRoot, "pages")).filter(
+      (file) => file.endsWith(".tsx"),
+    );
+    const violations = pageFiles.flatMap((file) =>
+      checkPageReuseSnippet(
+        readFileSync(file, "utf8"),
+        path.relative(repoRoot, file).split(path.sep).join("/"),
+      ),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it("requires skeleton loading states on query-backed pages (ADR-0010)", () => {
+    const badNoSkeleton = `
+      // mentions SomeSkeleton in a comment only
+      export function BadQueryPage() {
+        const q = useQuery({ queryKey: ["x"], queryFn: async () => [] });
+        return <div>{q.data?.length}</div>;
+      }
+    `;
+    expect(
+      checkQuerySkeletonSnippet(
+        badNoSkeleton,
+        "frontend/src/pages/conversations/BadQueryPage.tsx",
+      ).length,
+    ).toBeGreaterThan(0);
+
+    const pageFiles = collectProdTsFiles(path.resolve(sourceRoot, "pages")).filter(
+      (file) => file.endsWith(".tsx"),
+    );
+    const violations = pageFiles.flatMap((file) =>
+      checkQuerySkeletonSnippet(
+        readFileSync(file, "utf8"),
+        path.relative(repoRoot, file).split(path.sep).join("/"),
+      ),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it("enforces silent background task submission without *StartedToast or notify.success after await start*", () => {
+    const badSubmit = `
+      async function handleStartBackfill() {
+        try {
+          await startConversationSkillBackfill();
+          notify.success(t("conversation.skillInvocations.backfillStartedToast"));
+        } catch (err) {
+          notify.error(String(err));
+        }
+      }
+    `;
+    expect(
+      checkSilentBackgroundSubmitSnippet(
+        badSubmit,
+        "frontend/src/pages/conversations/SkillInvocationsPage.tsx",
+      ).length,
+    ).toBe(2);
+
+    const badCallbackSubmit = `
+      const run = useCallback(async () => {
+        const label = "}";
+        await startSync(label);
+        notify.success("done");
+      }, []);
+    `;
+    expect(
+      checkSilentBackgroundSubmitSnippet(
+        badCallbackSubmit,
+        "frontend/src/pages/conversations/Bad.tsx",
+      ).length,
+    ).toBe(1);
+
+    const prodFiles = collectProdTsFiles(sourceRoot);
+    const violations = prodFiles.flatMap((file) =>
+      checkSilentBackgroundSubmitSnippet(
+        readFileSync(file, "utf8"),
+        path.relative(repoRoot, file).split(path.sep).join("/"),
+      ),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it("requires every /conversations/* route in routeTree.tsx to define a loader prefetch", () => {
+    const badRouteTree = `
+      export const conversationsSkillInvocationsRoute = createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/conversations/skill-invocations",
+        component: ConversationsSkillInvocationsView,
+        pendingComponent: ColumnsPending,
+      });
+    `;
+    expect(checkConversationRouteLoaders(badRouteTree).length).toBe(1);
+
+    const routeTree = readFileSync(
+      path.resolve(sourceRoot, "router/routeTree.tsx"),
+      "utf8",
+    );
+    expect(checkConversationRouteLoaders(routeTree)).toEqual([]);
+  });
+});

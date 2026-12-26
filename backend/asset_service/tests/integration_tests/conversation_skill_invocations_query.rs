@@ -470,7 +470,7 @@ async fn overview_reverse_lookup_dedup_ambiguity_and_skill_times_model_tag_and_f
     assert_eq!(overview.needs_remapping[0].turn_count, 1);
 
     // 2. Reverse lookup for `sk-to-spec-a` returns 2 sessions; s1 turn 0 has mention_count = 2.
-    let hits = service
+    let hits_page = service
         .conversations()
         .list_conversation_skill_invocation_sessions(ConversationSkillInvocationSessionsParams {
             skill_id: Some("sk-to-spec-a".to_string()),
@@ -482,8 +482,12 @@ async fn overview_reverse_lookup_dedup_ambiguity_and_skill_times_model_tag_and_f
         })
         .await
         .unwrap();
+    let hits = hits_page.items;
     let s1_id = canonical_session_id(&source_id, "s1");
     let s2_id = canonical_session_id(&source_id, "s2");
+    assert_eq!(hits_page.total_sessions, 2);
+    assert!(!hits_page.has_more);
+    assert_eq!(hits_page.next_offset, None);
     assert_eq!(hits.len(), 2);
     assert_eq!(hits[0].session_id, s1_id);
     assert_eq!(hits[0].matched_turns[0].mention_count, 2);
@@ -493,6 +497,43 @@ async fn overview_reverse_lookup_dedup_ambiguity_and_skill_times_model_tag_and_f
     );
     assert!(hits[0].matched_turns[0].prompt_preview.contains("$to-spec"));
     assert_eq!(hits[1].session_id, s2_id);
+
+    // Verify pagination metadata (`total_sessions`, `has_more`, `next_offset`).
+    let first_page = service
+        .conversations()
+        .list_conversation_skill_invocation_sessions(ConversationSkillInvocationSessionsParams {
+            skill_id: Some("sk-to-spec-a".to_string()),
+            raw_path_key: None,
+            include_ambiguous: true,
+            query: None,
+            limit: Some(1),
+            offset: Some(0),
+        })
+        .await
+        .unwrap();
+    assert_eq!(first_page.total_sessions, 2);
+    assert!(first_page.has_more);
+    assert_eq!(first_page.next_offset, Some(1));
+    assert_eq!(first_page.items.len(), 1);
+    assert_eq!(first_page.items[0].session_id, s1_id);
+
+    let second_page = service
+        .conversations()
+        .list_conversation_skill_invocation_sessions(ConversationSkillInvocationSessionsParams {
+            skill_id: Some("sk-to-spec-a".to_string()),
+            raw_path_key: None,
+            include_ambiguous: true,
+            query: None,
+            limit: Some(1),
+            offset: first_page.next_offset,
+        })
+        .await
+        .unwrap();
+    assert_eq!(second_page.total_sessions, 2);
+    assert!(!second_page.has_more);
+    assert_eq!(second_page.next_offset, None);
+    assert_eq!(second_page.items.len(), 1);
+    assert_eq!(second_page.items[0].session_id, s2_id);
 
     // 3. Configure flagship model tag and verify `skill_ids × model_tag_ids` AND pagination!
     let tags = service
@@ -593,7 +634,8 @@ async fn overview_reverse_lookup_dedup_ambiguity_and_skill_times_model_tag_and_f
             offset: Some(0),
         })
         .await
-        .unwrap();
+        .unwrap()
+        .items;
     assert_eq!(remap_hits.len(), 1);
     assert_eq!(remap_hits[0].session_id, s1_id);
 
@@ -608,6 +650,7 @@ async fn overview_reverse_lookup_dedup_ambiguity_and_skill_times_model_tag_and_f
             offset: Some(0),
         })
         .await
-        .unwrap();
+        .unwrap()
+        .items;
     assert!(teach_strict.is_empty());
 }

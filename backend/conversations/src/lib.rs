@@ -89,8 +89,9 @@ pub use pricing::usage_dto::{
 };
 pub use records::skill_invocations_query::{
     ConversationSkillInvocationOverview, ConversationSkillInvocationSessionHit,
-    ConversationSkillInvocationSummary, ConversationSkillInvocationTurnHit,
-    ConversationSkillNeedsRemappingItem, ConversationsSkillInvocationStats,
+    ConversationSkillInvocationSessionsPage, ConversationSkillInvocationSummary,
+    ConversationSkillInvocationTurnHit, ConversationSkillNeedsRemappingItem,
+    ConversationsSkillInvocationStats,
 };
 pub use records::{resolve_time_window_bounds, resolve_unified_time};
 pub use runtime::ConversationsRuntime;

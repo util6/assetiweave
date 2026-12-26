@@ -800,9 +800,11 @@ export const conversationsEn = {
   "conversation.skillInvocations.jumpToTurn": "Jump to turn",
   "conversation.skillInvocations.remappingSection": "Local paths needing remapping",
   "conversation.skillInvocations.sessionSearchPlaceholder": "Filter hit sessions or projects",
+  "conversation.skillInvocations.skillsColumnTitle": "Tracked Skills",
+  "conversation.skillInvocations.sessionsColumnTitle": "Matched Sessions",
+  "conversation.skillInvocations.loadingSessions": "Loading matched sessions...",
+  "conversation.skillInvocations.totalSessions": "{{loaded}} / {{total}} sessions",
   "conversation.skillInvocations.backfillAction": "Backfill history",
-  "conversation.skillInvocations.backfillStartedToast":
-    "Historical Skill invocation backfill started in Task Center",
   "conversation.skillInvocations.backfillErrorToast":
     "Failed to start historical backfill: {{message}}",
   "conversation.skillRemap.title": "Remap local Skill path",
