@@ -183,11 +183,11 @@ describe("SkillInvocationsPage", () => {
       expect(screen.getByText("Spec Session")).toBeTruthy();
     });
     expect(screen.getByText("2 mentions")).toBeTruthy();
-    // Icon Center AppBrandBadge renders inside the hit session card rather than a text-only Badge.
+    // Icon Center AppBrandBadge renders its aspect-square brand frame instead of a text-only Badge.
     const sessionCard = screen.getByText("Spec Session").closest("article");
     expect(sessionCard).toBeTruthy();
     expect(
-      sessionCard?.querySelector('[aria-hidden="true"] svg, [aria-hidden="true"]'),
+      sessionCard?.querySelector('span[aria-hidden="true"].aspect-square'),
     ).toBeTruthy();
     expect(sessionCard?.textContent).not.toContain("Codex");
 
@@ -293,6 +293,63 @@ describe("SkillInvocationsPage", () => {
       }),
     );
     expect(screen.getByText("2 / 2 sessions")).toBeTruthy();
+  });
+
+  it("auto-fetches next page via IntersectionObserver and stops looping after an error", async () => {
+    const originalObserver = globalThis.IntersectionObserver;
+    const observerRef: { trigger: (() => void) | null } = { trigger: null };
+    const observeSpy = vi.fn();
+    globalThis.IntersectionObserver = class {
+      private cb: IntersectionObserverCallback;
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb;
+        observerRef.trigger = () =>
+          this.cb(
+            [{ isIntersecting: true } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          );
+      }
+      observe(el: Element) {
+        observeSpy(el);
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+      readonly root = null;
+      readonly rootMargin = "";
+      readonly thresholds = [];
+    } as unknown as typeof IntersectionObserver;
+
+    try {
+      vi.mocked(listConversationSkillInvocationSessions)
+        .mockResolvedValueOnce({
+          items: defaultSessionsPage.items,
+          total_sessions: 2,
+          has_more: true,
+          next_offset: 1,
+        })
+        .mockRejectedValueOnce(new Error("boom"));
+
+      renderPage();
+      await waitFor(() => {
+        expect(screen.getByText("Spec Session")).toBeTruthy();
+      });
+      await waitFor(() => {
+        expect(observeSpy).toHaveBeenCalledTimes(1);
+      });
+
+      observerRef.trigger?.();
+      await waitFor(() => {
+        expect(listConversationSkillInvocationSessions).toHaveBeenCalledTimes(2);
+      });
+      // After fetchNextPage fails, observer must NOT immediately re-attach and retry in a loop.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(listConversationSkillInvocationSessions).toHaveBeenCalledTimes(2);
+    } finally {
+      globalThis.IntersectionObserver = originalObserver;
+    }
   });
 
   it("auto-selects and scrolls to a pre-set selectedSkillInvocationTarget", async () => {

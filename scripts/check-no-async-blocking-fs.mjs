@@ -16,7 +16,7 @@ const TARGET_DIRS = [
 ];
 
 const BLOCKING_FS_PATTERN =
-  /(?:\bstd::)?\bfs::canonicalize\s*\(|\b(?:resolve_real_path_lossy|resolve_skill_invocation)\s*\(/g;
+  /(?<!tokio::)(?:\bstd::)?\bfs::canonicalize\s*\(|\b(?:resolve_real_path_lossy|resolve_skill_invocation)\s*\(/g;
 
 function isIgnoredRustFile(relativePath) {
   return (

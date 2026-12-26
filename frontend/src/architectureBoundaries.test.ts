@@ -599,7 +599,7 @@ function checkAppBrandBadgeSnippet(
   }
   const hits: string[] = [];
   if (
-    /<Badge\b[^>]*>[\s\S]{0,160}(?:identity\?\.displayName|resolveAppIdentity\([^)]+\)\?\.displayName)[\s\S]{0,160}<\/Badge>/.test(
+    /<Badge\b[^>]*>[\s\S]*?(?:identity\??\.displayName|resolveAppIdentity\([^)]*\)\??\.displayName)[\s\S]*?<\/Badge>/.test(
       code,
     )
   ) {
@@ -615,25 +615,30 @@ function checkPageReuseSnippet(code: string, relativePath: string): string[] {
   const usesShell = /\bWorkspacePageShell\b/.test(code);
   if (!usesShell) return hits;
 
-  const hasToolbarSearch = /\b(DebouncedToolbarSearch|ToolbarSearch)\b/.test(
+  const hasToolbarSearch = /<(?:DebouncedToolbarSearch|ToolbarSearch)\b/.test(
     code,
   );
   const hasToolbarContainer =
-    /\b(DataToolbar|AssetToolbar|[A-Z][A-Za-z0-9]*Toolbar)\b/.test(code);
+    /<(?:DataToolbar|AssetToolbar|[A-Z][A-Za-z0-9]*Toolbar)\b/.test(code);
   if (hasToolbarSearch && !hasToolbarContainer) {
     hits.push(
       `${relativePath}: WorkspacePageShell pages using search inputs must use DataToolbar / *Toolbar instead of embedding search inside columns`,
     );
   }
-  if (
-    /\bResizableColumns\b/.test(code) &&
-    /<(?:ColumnPanel|section)\b[\s\S]{0,600}<(?:DebouncedToolbarSearch|ToolbarSearch)\b/.test(
-      code,
-    )
-  ) {
-    hits.push(
-      `${relativePath}: place search inputs in the top DataToolbar instead of embedding them inside ColumnPanel/section`,
-    );
+  if (/\bResizableColumns\b/.test(code)) {
+    const columnPattern = /<(ColumnPanel|section)\b/g;
+    let match: RegExpExecArray | null;
+    while ((match = columnPattern.exec(code)) !== null) {
+      const closeTag = `</${match[1]}>`;
+      const endIdx = code.indexOf(closeTag, match.index);
+      const block = endIdx >= 0 ? code.slice(match.index, endIdx) : code.slice(match.index);
+      if (/<(?:DebouncedToolbarSearch|ToolbarSearch)\b/.test(block)) {
+        hits.push(
+          `${relativePath}: place search inputs in the top DataToolbar instead of embedding them inside ColumnPanel/section`,
+        );
+        break;
+      }
+    }
   }
   if (/grid-cols-\[minmax\(\d+px,/.test(code)) {
     hits.push(
@@ -655,7 +660,7 @@ function checkQuerySkeletonSnippet(
   if (QUERY_SKELETON_ALLOWLIST.has(relativePath)) return [];
   const usesQuery = /\buse(?:Infinite)?Query\s*\(/.test(code);
   if (!usesQuery) return [];
-  const hasSkeleton = /\b(?:[A-Za-z0-9]*Skeleton|ConversationLoadingState)\b/.test(
+  const hasSkeleton = /<(?:[A-Za-z0-9]*Skeleton|ConversationLoadingState)\b/.test(
     code,
   );
   if (!hasSkeleton) {
@@ -668,20 +673,57 @@ function checkQuerySkeletonSnippet(
 
 function findMatchingBrace(code: string, openBraceIndex: number): number {
   let depth = 0;
-  for (let i = openBraceIndex; i < code.length; i += 1) {
-    if (code[i] === "{") depth += 1;
-    else if (code[i] === "}") {
+  let i = openBraceIndex;
+  while (i < code.length) {
+    const ch = code[i];
+    const next = code[i + 1];
+    if (ch === "/" && next === "/") {
+      i += 2;
+      while (i < code.length && code[i] !== "\n") i += 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < code.length && !(code[i] === "*" && code[i + 1] === "/")) i += 1;
+      i += 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const quote = ch;
+      i += 1;
+      while (i < code.length) {
+        if (code[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (code[i] === quote) {
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "{") depth += 1;
+    else if (ch === "}") {
       depth -= 1;
       if (depth === 0) return i;
     }
+    i += 1;
   }
   return code.length - 1;
 }
+
+const SILENT_SUBMIT_ALLOWLIST = new Set<string>([
+  // Pre-existing interactive OAuth login toast (outside #534 scope); follow-up cleanup tracked separately.
+  "frontend/src/components/accounts/AddAccountDialog.tsx",
+]);
 
 function checkSilentBackgroundSubmitSnippet(
   code: string,
   relativePath: string,
 ): string[] {
+  if (SILENT_SUBMIT_ALLOWLIST.has(relativePath)) return [];
   const hits: string[] = [];
   if (/\b[A-Za-z0-9_]*(?:StartedToast|startedToast)\b/.test(code)) {
     hits.push(
@@ -689,10 +731,10 @@ function checkSilentBackgroundSubmitSnippet(
     );
   }
   const asyncFnPattern =
-    /\basync\s+function\s+\w*\s*\([^)]*\)\s*(?::[^{=]+)?\{|=\s*async\s*\([^)]*\)\s*(?::[^{=]+)?=>\s*\{/g;
+    /\basync\s+function\s+\w*\s*\([^)]*\)\s*(?::[^{=]+)?\{|(?:=|:|\(|,|\{)\s*async\s*\([^)]*\)\s*(?::[^{=]+)?=>\s*\{|\basync\s+[A-Za-z_$]\w*\s*\([^)]*\)\s*(?::[^{]+)?\{/g;
   let match: RegExpExecArray | null;
   while ((match = asyncFnPattern.exec(code)) !== null) {
-    const braceIdx = code.indexOf("{", match.index);
+    const braceIdx = code.indexOf("{", match.index + (match[0].startsWith("{") ? 1 : 0));
     if (braceIdx < 0) continue;
     const endIdx = findMatchingBrace(code, braceIdx);
     const body = code.slice(braceIdx, endIdx + 1);
@@ -725,33 +767,27 @@ function checkConversationRouteLoaders(routeTreeSource: string): string[] {
 }
 
 describe("#534 retro/correct 自动化门禁与真实错例反证", () => {
-  const collectProdTsFiles = (dir: string): string[] => {
-    const results: string[] = [];
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = path.resolve(dir, entry.name);
-      if (entry.isDirectory()) {
-        results.push(...collectProdTsFiles(full));
-        continue;
-      }
-      if (
-        !/\.(ts|tsx)$/.test(entry.name) ||
-        /\.(test|spec)\.(ts|tsx)$/.test(entry.name)
-      ) {
-        continue;
-      }
-      results.push(full);
-    }
-    return results;
-  };
+  const collectProdTsFiles = (dir: string): string[] =>
+    collectProductionSourceFiles(dir).filter((file) => /\.(ts|tsx)$/.test(file));
 
   it("enforces Icon Center AppBrandBadge instead of resolveAppIdentity + <Badge>", () => {
     const badSnippet = `
       const identity = resolveAppIdentity(session.adapter_id);
       return <Badge tone="neutral">{identity?.displayName ?? session.adapter_id}</Badge>;
     `;
+    const badNoOptionalChain = `
+      const identity = resolveAppIdentity(session.adapter_id);
+      return <Badge tone="neutral">{identity.displayName}</Badge>;
+    `;
     expect(
       checkAppBrandBadgeSnippet(
         badSnippet,
+        "frontend/src/pages/conversations/SkillInvocationsPage.tsx",
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      checkAppBrandBadgeSnippet(
+        badNoOptionalChain,
         "frontend/src/pages/conversations/SkillInvocationsPage.tsx",
       ).length,
     ).toBeGreaterThan(0);
@@ -787,6 +823,27 @@ describe("#534 retro/correct 自动化门禁与真实错例反证", () => {
     );
     expect(proofHits.length).toBeGreaterThanOrEqual(2);
 
+    const badColumnSearchLong = `
+      export function BadPage2() {
+        return (
+          <WorkspacePageShell toolbar={<DataToolbar ariaLabel="x" leading={null} actions={null} />}>
+            <ResizableColumns columns={[]}>
+              <ColumnPanel title="x" icon={null}>
+                ${"/* filler */\n".repeat(60)}
+                <DebouncedToolbarSearch value="" onChange={() => {}} commitDelayMs={200} placeholder="x" />
+              </ColumnPanel>
+            </ResizableColumns>
+          </WorkspacePageShell>
+        );
+      }
+    `;
+    expect(
+      checkPageReuseSnippet(
+        badColumnSearchLong,
+        "frontend/src/pages/conversations/BadPage2.tsx",
+      ).length,
+    ).toBe(1);
+
     const pageFiles = collectProdTsFiles(path.resolve(sourceRoot, "pages")).filter(
       (file) => file.endsWith(".tsx"),
     );
@@ -801,6 +858,7 @@ describe("#534 retro/correct 自动化门禁与真实错例反证", () => {
 
   it("requires skeleton loading states on query-backed pages (ADR-0010)", () => {
     const badNoSkeleton = `
+      // mentions SomeSkeleton in a comment only
       export function BadQueryPage() {
         const q = useQuery({ queryKey: ["x"], queryFn: async () => [] });
         return <div>{q.data?.length}</div>;
@@ -842,6 +900,20 @@ describe("#534 retro/correct 自动化门禁与真实错例反证", () => {
         "frontend/src/pages/conversations/SkillInvocationsPage.tsx",
       ).length,
     ).toBe(2);
+
+    const badCallbackSubmit = `
+      const run = useCallback(async () => {
+        const label = "}";
+        await startSync(label);
+        notify.success("done");
+      }, []);
+    `;
+    expect(
+      checkSilentBackgroundSubmitSnippet(
+        badCallbackSubmit,
+        "frontend/src/pages/conversations/Bad.tsx",
+      ).length,
+    ).toBe(1);
 
     const prodFiles = collectProdTsFiles(sourceRoot);
     const violations = prodFiles.flatMap((file) =>

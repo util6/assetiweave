@@ -15,7 +15,7 @@ use sqlx::SqlitePool;
 use crate::model::id::parse_canonical_session_id_parts;
 use crate::model::{ConversationSessionDetail, ConversationTurnDetail};
 use crate::records::skill_attribution::{
-    resolve_unique_raw_paths_blocking, TrackedSkillCatalogIndex,
+    lookup_resolved_path, resolve_unique_raw_paths_blocking, TrackedSkillCatalogIndex,
 };
 use crate::storage::skill_invocations::{
     is_turn_eligible_for_skill_invocations, list_session_skill_invocations_for_turns_sqlx,
@@ -110,12 +110,7 @@ async fn hydrate_turn_details_for_session(
     let mut by_turn: BTreeMap<i64, Vec<ResolvedSkillInvocation>> = BTreeMap::new();
 
     for inv in raw_invocations {
-        let path_info = inv
-            .raw_skill_path
-            .as_deref()
-            .map(str::trim)
-            .filter(|raw| !raw.is_empty())
-            .and_then(|raw| resolved_paths.get(raw));
+        let path_info = lookup_resolved_path(&resolved_paths, inv.raw_skill_path.as_deref());
         let attribution = catalog_index.resolve_skill_invocation_with_path(
             &SkillInvocationFact {
                 skill_slug: inv.skill_slug.clone(),

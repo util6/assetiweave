@@ -55,6 +55,7 @@ impl TrackedSkillCatalogIndex {
 }
 
 pub async fn load_snapshot() {
+    let _async_ok = tokio::fs::canonicalize("/tmp/async-ok").await;
     let _resolved = tokio::task::spawn_blocking(move || {
         let _a = resolve_real_path_lossy("/tmp/a");
         std::fs::canonicalize("/tmp/b").ok()

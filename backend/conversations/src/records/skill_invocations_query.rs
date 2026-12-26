@@ -26,7 +26,8 @@ use crate::params::{
     ConversationSkillInvocationOverviewParams, ConversationSkillInvocationSessionsParams,
 };
 use crate::records::skill_attribution::{
-    format_tracked_skill_display_path, resolve_unique_raw_paths_blocking, TrackedSkillCatalogIndex,
+    format_tracked_skill_display_path, lookup_resolved_path, resolve_unique_raw_paths_blocking,
+    TrackedSkillCatalogIndex,
 };
 use crate::service::ConversationsService;
 use crate::storage::resolve_unique_short_ids_for_table_sqlx;
@@ -209,12 +210,7 @@ pub(crate) async fn prepare_session_list_skill_plan(
     let mut matched_sessions: BTreeSet<SessionIdBytes> = BTreeSet::new();
 
     for fact in facts {
-        let path_info = fact
-            .raw_skill_path
-            .as_deref()
-            .map(str::trim)
-            .filter(|raw| !raw.is_empty())
-            .and_then(|raw| resolved_paths.get(raw));
+        let path_info = lookup_resolved_path(&resolved_paths, fact.raw_skill_path.as_deref());
         let attribution = index.resolve_skill_invocation_with_path(
             &SkillInvocationFact {
                 skill_slug: fact.skill_slug,
@@ -367,12 +363,7 @@ async fn aggregate_skill_invocations_for_snapshot(
 
     for fact in facts {
         let turn_key = (fact.session_id_bytes, fact.turn_index);
-        let path_info = fact
-            .raw_skill_path
-            .as_deref()
-            .map(str::trim)
-            .filter(|raw| !raw.is_empty())
-            .and_then(|raw| resolved_paths.get(raw));
+        let path_info = lookup_resolved_path(&resolved_paths, fact.raw_skill_path.as_deref());
         let attribution = index.resolve_skill_invocation_with_path(
             &SkillInvocationFact {
                 skill_slug: fact.skill_slug.clone(),
@@ -606,12 +597,7 @@ impl ConversationsService {
         let mut sessions_map: HashMap<SessionIdBytes, SessionAgg> = HashMap::new();
 
         for fact in facts {
-            let path_info = fact
-                .raw_skill_path
-                .as_deref()
-                .map(str::trim)
-                .filter(|raw| !raw.is_empty())
-                .and_then(|raw| resolved_paths.get(raw));
+            let path_info = lookup_resolved_path(&resolved_paths, fact.raw_skill_path.as_deref());
             let attribution = index.resolve_skill_invocation_with_path(
                 &SkillInvocationFact {
                     skill_slug: fact.skill_slug.clone(),

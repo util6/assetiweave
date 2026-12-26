@@ -201,6 +201,18 @@ pub(crate) async fn resolve_unique_raw_paths_blocking<'a>(
     .map_err(AppError::external)
 }
 
+/// Looks up a pre-resolved local path snapshot using the exact same trimmed key
+/// normalization as [`resolve_unique_raw_paths_blocking`].
+pub(crate) fn lookup_resolved_path<'a>(
+    resolved_paths: &'a HashMap<String, ResolvedLocalPath>,
+    raw_path: Option<&str>,
+) -> Option<&'a ResolvedLocalPath> {
+    raw_path
+        .map(str::trim)
+        .filter(|raw| !raw.is_empty())
+        .and_then(|raw| resolved_paths.get(raw))
+}
+
 #[derive(Debug, Default)]
 pub struct TrackedSkillCatalogIndex {
     skills: Vec<TrackedSkillDescriptor>,

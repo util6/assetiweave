@@ -133,7 +133,7 @@
 | 测试宿主机 `$HOME` 写前熔断 | `asset_core::runtime::config::ensure_test_filesystem_mutation_isolated` | Runtime Guard |
 | 前端禁绕过 `services/` 调 Tauri、禁裸截断类、禁新增原生 `title=`、禁新增 `rounded-sm`/`rounded-md`、禁硬编码色值/Tailwind 调色盘、强制 `WorkspacePageShell` | `eslint.config.mjs`（含 `assetiweave/no-hard-corners`）+ `frontend/src/architectureBoundaries.test.ts` + `frontend/src/theme/themeGuard.test.ts` | Lint + Test |
 | 守卫自完备（新增 `scripts/check-*.mjs` 必接线、静态白名单路径必存在） | `scripts/ci-workflow-consistency.test.mjs` (`guards:test`) | Test/CI |
-| 后端异步路径规范化禁 inline `canonicalize` / `resolve_real_path_lossy` / `resolve_skill_invocation`（须先去重并放入 `spawn_blocking`） | `#[cfg(test)]`（`resolve_skill_invocation`）+ `scripts/check-no-async-blocking-fs.mjs` (`guards:test`) | Type/Compile + Lint/CI |
+| `backend/skills/src/ports.rs` 与 `backend/conversations/src/{records,storage}/` 异步路径规范化禁 inline `fs::canonicalize` / `resolve_real_path_lossy` / `resolve_skill_invocation`（须先去重并放入 `spawn_blocking`；不含 `tokio::fs::canonicalize`） | `#[cfg(test)]`（`resolve_skill_invocation`）+ `scripts/check-no-async-blocking-fs.mjs` (`guards:test`) | Type/Compile + Lint/CI |
 | 应用图标统一走图标中心 `<AppBrandBadge>`（禁 `resolveAppIdentity` + `<Badge>` 拼字） | `frontend/src/architectureBoundaries.test.ts` | Test/CI |
 | `WorkspacePageShell` 页面复用 `DataToolbar`（禁列内嵌搜索）与 `<ResizableColumns>`（禁手写 `grid-cols-[minmax(\d+px,`） | `frontend/src/architectureBoundaries.test.ts` | Test/CI |
 | 查询驱动页面必含 `*Skeleton` / `ConversationLoadingState`（ADR-0010） | `frontend/src/architectureBoundaries.test.ts` | Test/CI |

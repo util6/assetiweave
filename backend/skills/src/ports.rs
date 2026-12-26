@@ -70,13 +70,16 @@ impl SkillsService {
         let mut raw_rows = Vec::with_capacity(skill_rows.len());
         for row in skill_rows {
             let stored_path: String = row.try_get("stored_path").map_err(AppError::external)?;
-            if !stored_path.trim().is_empty() {
-                unique_paths.insert(stored_path.clone());
+            let trimmed = stored_path.trim();
+            if !trimmed.is_empty() {
+                unique_paths.insert(trimmed.to_string());
             }
             raw_rows.push((row, stored_path));
         }
 
-        let resolved_paths: HashMap<String, Option<String>> =
+        let resolved_paths: HashMap<String, Option<String>> = if unique_paths.is_empty() {
+            HashMap::new()
+        } else {
             tokio::task::spawn_blocking(move || {
                 let mut resolved = HashMap::with_capacity(unique_paths.len());
                 for path in unique_paths {
@@ -86,12 +89,13 @@ impl SkillsService {
                 resolved
             })
             .await
-            .map_err(AppError::external)?;
+            .map_err(AppError::external)?
+        };
 
         let mut skills = Vec::with_capacity(raw_rows.len());
         for (row, stored_path) in raw_rows {
             let skill_id: String = row.try_get("id").map_err(AppError::external)?;
-            let resolved_real_path = resolved_paths.get(&stored_path).cloned().flatten();
+            let resolved_real_path = resolved_paths.get(stored_path.trim()).cloned().flatten();
             let mounted_provider_ids = mounts_by_skill.remove(&skill_id).unwrap_or_default();
             skills.push(TrackedSkillDescriptor {
                 skill_id,

@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowUpRight,
+  FolderGit2,
   MessageSquareText,
   Sparkles,
 } from "lucide-react";
@@ -18,7 +19,6 @@ import { Badge } from "../../foundation/Badge";
 import { Skeleton, SkeletonList, SkeletonSurface, SkeletonText } from "../../foundation/skeleton";
 import { TruncatedText } from "../../foundation/TruncatedText";
 import { Button } from "../../ui/button";
-import { ConversationListSkeleton } from "../ConversationSkeleton";
 
 export function SkillInvocationRowCard({
   onSelect,
@@ -231,8 +231,65 @@ export function SkillInvocationRowSkeleton(): React.ReactElement {
   );
 }
 
-export function SkillInvocationListSkeleton(): React.ReactElement {
-  return <ConversationListSkeleton />;
+export function SkillSessionSubheader({
+  activeRemapping,
+  activeSkill,
+  t,
+}: {
+  activeRemapping: ConversationSkillNeedsRemappingItem | null;
+  activeSkill: ConversationSkillInvocationSummary | null;
+  t: Translator;
+}) {
+  if (activeSkill) {
+    return (
+      <div className="flex flex-col gap-0.5 border-b border-theme-card-border/70 px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-body-sm font-semibold text-on-surface">
+            {activeSkill.skill_name}
+          </span>
+          <Badge tone="neutral">{activeSkill.source_name}</Badge>
+          <Badge tone={activeSkill.turn_count > 0 ? "primary" : "neutral"}>
+            {t("conversation.skillInvocations.turnCount", {
+              count: activeSkill.turn_count,
+            })}
+          </Badge>
+          <Badge tone="neutral">
+            {t("conversation.skillInvocations.sessionCount", {
+              count: activeSkill.session_count,
+            })}
+          </Badge>
+        </div>
+        <div className="flex items-center gap-1.5 font-mono text-caption text-on-surface-variant">
+          <FolderGit2 className="size-3 shrink-0" />
+          <TruncatedText>
+            {activeSkill.git_remote_url
+              ? `${activeSkill.git_remote_url} · ${abbreviateHomePath(activeSkill.display_path)}`
+              : abbreviateHomePath(activeSkill.display_path)}
+          </TruncatedText>
+        </div>
+      </div>
+    );
+  }
+  if (activeRemapping) {
+    return (
+      <div className="flex flex-col gap-0.5 border-b border-theme-card-border/70 px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-body-sm font-semibold text-on-surface">
+            {activeRemapping.skill_slug}
+          </span>
+          <Badge tone="conflict">
+            {t("conversation.skillPill.needsRemappingBadge")}
+          </Badge>
+        </div>
+        <span className="font-mono text-caption text-on-surface-variant">
+          <TruncatedText>
+            {abbreviateHomePath(activeRemapping.raw_skill_path)}
+          </TruncatedText>
+        </span>
+      </div>
+    );
+  }
+  return undefined;
 }
 
 export function SkillSessionHitSkeleton(): React.ReactElement {

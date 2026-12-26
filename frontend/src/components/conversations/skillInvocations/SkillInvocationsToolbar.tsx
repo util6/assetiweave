@@ -91,10 +91,10 @@ export function SkillInvocationsToolbar({
       }
       ariaLabel={t("conversation.skillInvocations.title")}
       leading={
-        <ToolbarCluster ariaLabel={t("conversation.skillInvocations.title")}>
+        <ToolbarCluster ariaLabel={t("conversation.skillInvocations.skillsColumnTitle")}>
           <PillTabs
             activeId={filter}
-            ariaLabel={t("conversation.skillInvocations.title")}
+            ariaLabel={t("conversation.skillInvocations.filterAll")}
             items={filterItems}
             onSelect={(nextId) =>
               onFilterChange(nextId as SkillInvocationOverviewFilter)

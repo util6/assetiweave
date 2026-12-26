@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { FolderGit2, MessageSquareText, Sparkles, Wrench } from "lucide-react";
+import { MessageSquareText, Sparkles, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOptionalTaskCenter } from "../../app/backgroundTasks/TaskCenterProvider";
 import { skillLocalPathRemappingsQueryOptions } from "../../app/query/catalogQueries";
@@ -21,19 +21,21 @@ import {
   ColumnPanel,
   EmptyPanel,
 } from "../../components/conversations/ConversationColumns";
-import { ConversationLoadingState } from "../../components/conversations/ConversationSkeleton";
 import {
-  SkillInvocationListSkeleton,
+  ConversationListSkeleton,
+  ConversationLoadingState,
+} from "../../components/conversations/ConversationSkeleton";
+import {
   SkillInvocationRowCard,
   SkillInvocationRowSkeleton,
   SkillRemappingRowCard,
   SkillSessionHitCard,
   SkillSessionHitSkeleton,
+  SkillSessionSubheader,
 } from "../../components/conversations/skillInvocations/SkillInvocationRowCards";
 import { SkillInvocationsToolbar } from "../../components/conversations/skillInvocations/SkillInvocationsToolbar";
 import { Badge } from "../../components/foundation/Badge";
 import { PageHeader } from "../../components/foundation/PageHeader";
-import { TruncatedText } from "../../components/foundation/TruncatedText";
 import {
   ResizableColumns,
   type ResizableColumnConfig,
@@ -54,7 +56,6 @@ import type {
   ConversationSkillNeedsRemappingItem,
   SkillInvocationOverviewFilter,
 } from "../../types/skillInvocations";
-import { abbreviateHomePath } from "../../utils/path";
 
 const SKILL_INVOCATION_COLUMNS: ResizableColumnConfig[] = [
   { defaultWeight: 0.34, minSize: "260px", maxSize: "460px" },
@@ -208,12 +209,14 @@ export function SkillInvocationsPage({
       ?.total_sessions ?? hits.length;
   const hasMoreSessions = Boolean(sessionsQuery.hasNextPage);
   const loadingMoreSessions = sessionsQuery.isFetchingNextPage;
+  const isFetchNextPageError = sessionsQuery.isFetchNextPageError;
   const fetchNextSessionsPage = sessionsQuery.fetchNextPage;
 
   useEffect(() => {
     if (
       !hasMoreSessions ||
       loadingMoreSessions ||
+      isFetchNextPageError ||
       typeof IntersectionObserver !== "function"
     ) {
       return;
@@ -231,7 +234,12 @@ export function SkillInvocationsPage({
     );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [fetchNextSessionsPage, hasMoreSessions, loadingMoreSessions]);
+  }, [
+    fetchNextSessionsPage,
+    hasMoreSessions,
+    isFetchNextPageError,
+    loadingMoreSessions,
+  ]);
 
   async function handleStartBackfill() {
     if (isBackfillRunning) return;
@@ -249,50 +257,14 @@ export function SkillInvocationsPage({
     }
   }
 
-  const sessionSubheader = activeSkill ? (
-    <div className="flex flex-col gap-0.5 border-b border-theme-card-border/70 px-4 py-2.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-body-sm font-semibold text-on-surface">
-          {activeSkill.skill_name}
-        </span>
-        <Badge tone="neutral">{activeSkill.source_name}</Badge>
-        <Badge tone={activeSkill.turn_count > 0 ? "primary" : "neutral"}>
-          {t("conversation.skillInvocations.turnCount", {
-            count: activeSkill.turn_count,
-          })}
-        </Badge>
-        <Badge tone="neutral">
-          {t("conversation.skillInvocations.sessionCount", {
-            count: activeSkill.session_count,
-          })}
-        </Badge>
-      </div>
-      <div className="flex items-center gap-1.5 font-mono text-caption text-on-surface-variant">
-        <FolderGit2 className="size-3 shrink-0" />
-        <TruncatedText>
-          {activeSkill.git_remote_url
-            ? `${activeSkill.git_remote_url} · ${activeSkill.display_path}`
-            : abbreviateHomePath(activeSkill.display_path)}
-        </TruncatedText>
-      </div>
-    </div>
-  ) : activeRemapping ? (
-    <div className="flex flex-col gap-0.5 border-b border-theme-card-border/70 px-4 py-2.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-body-sm font-semibold text-on-surface">
-          {activeRemapping.skill_slug}
-        </span>
-        <Badge tone="conflict">
-          {t("conversation.skillPill.needsRemappingBadge")}
-        </Badge>
-      </div>
-      <span className="font-mono text-caption text-on-surface-variant">
-        <TruncatedText>
-          {abbreviateHomePath(activeRemapping.raw_skill_path)}
-        </TruncatedText>
-      </span>
-    </div>
-  ) : undefined;
+  const sessionSubheader =
+    activeSkill || activeRemapping ? (
+      <SkillSessionSubheader
+        activeRemapping={activeRemapping}
+        activeSkill={activeSkill}
+        t={t}
+      />
+    ) : undefined;
 
   const isOverviewPending = overviewQuery.isPending;
   const isSessionsInitialPending =
@@ -387,7 +359,7 @@ export function SkillInvocationsPage({
         >
           <div className="p-2.5">
             {isOverviewPending ? (
-              <SkillInvocationListSkeleton />
+              <ConversationListSkeleton />
             ) : (
               <>
                 {filter !== "needs_remapping" ? (
@@ -397,42 +369,44 @@ export function SkillInvocationsPage({
                     </EmptyPanel>
                   ) : (
                     <RenderActivityProvider scrollElementRef={skillListScrollRef}>
-                      <VirtualizedCollection
-                        className={
-                          skillsVirtualized
-                            ? undefined
-                            : "flex flex-col gap-1.5"
-                        }
-                        deferredRenderingEnabled={
-                          renderingFlags.deferredSkeletonRendering &&
-                          skillsVirtualized
-                        }
-                        enabled={renderingFlags.conversationListVirtualization}
-                        estimateSize={66}
-                        fallback={() => <SkillInvocationRowSkeleton />}
-                        gap={6}
-                        getItemKey={(skill) => skill.skill_id}
-                        items={skills}
-                        minItems={VIRTUALIZATION_MIN_ITEMS}
-                        ref={skillListVirtualRef}
-                        renderItem={(skill) => (
-                          <SkillInvocationRowCard
-                            onSelect={() =>
-                              setSelectedTarget({
-                                skillId: skill.skill_id,
-                                rawPathKey: null,
-                              })
-                            }
-                            selected={
-                              resolvedSelection?.skillId === skill.skill_id
-                            }
-                            skill={skill}
-                            t={t}
-                          />
-                        )}
-                        scrollElementRef={skillListScrollRef}
-                        size="compact"
-                      />
+                      <div className="render-safe-scroll-content">
+                        <VirtualizedCollection
+                          className={
+                            skillsVirtualized
+                              ? undefined
+                              : "flex flex-col gap-1.5"
+                          }
+                          deferredRenderingEnabled={
+                            renderingFlags.deferredSkeletonRendering &&
+                            skillsVirtualized
+                          }
+                          enabled={renderingFlags.conversationListVirtualization}
+                          estimateSize={66}
+                          fallback={() => <SkillInvocationRowSkeleton />}
+                          gap={6}
+                          getItemKey={(skill) => skill.skill_id}
+                          items={skills}
+                          minItems={VIRTUALIZATION_MIN_ITEMS}
+                          ref={skillListVirtualRef}
+                          renderItem={(skill) => (
+                            <SkillInvocationRowCard
+                              onSelect={() =>
+                                setSelectedTarget({
+                                  skillId: skill.skill_id,
+                                  rawPathKey: null,
+                                })
+                              }
+                              selected={
+                                resolvedSelection?.skillId === skill.skill_id
+                              }
+                              skill={skill}
+                              t={t}
+                            />
+                          )}
+                          scrollElementRef={skillListScrollRef}
+                          size="compact"
+                        />
+                      </div>
                     </RenderActivityProvider>
                   )
                 ) : null}
@@ -525,7 +499,7 @@ export function SkillInvocationsPage({
               </EmptyPanel>
             ) : (
               <RenderActivityProvider scrollElementRef={sessionListScrollRef}>
-                <div className="grid gap-3">
+                <div className="render-safe-scroll-content grid gap-3">
                   <VirtualizedCollection
                     className={hitsVirtualized ? undefined : "grid gap-3"}
                     contentVisibilityContainmentEnabled={
@@ -563,7 +537,7 @@ export function SkillInvocationsPage({
                         disabled={loadingMoreSessions}
                         onClick={() => {
                           if (!loadingMoreSessions) {
-                            void sessionsQuery.fetchNextPage();
+                            void fetchNextSessionsPage();
                           }
                         }}
                         size="sm"
