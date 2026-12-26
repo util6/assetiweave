@@ -11,7 +11,8 @@
 ///
 /// - v10：子代理 Turn 建模（Issue #148）之前的载荷策略。
 /// - v11：新增子代理 Turn 树、真实角色与派发提示词，存量会话必须重解析补齐结构。
-pub const CONVERSATION_PAYLOAD_POLICY_VERSION: u32 = 14;
+/// - v16：Prompt Skill 调用联系表（#534/#535/#536）与旧 Codex `codex.skill` 卡片清理/抢救，对齐 JS `PAYLOAD_POLICY_VERSION = 16`。
+pub const CONVERSATION_PAYLOAD_POLICY_VERSION: u32 = 16;
 pub mod content_digest;
 pub mod external;
 pub mod external_manifest;
@@ -55,8 +56,9 @@ pub use official::{
 pub use official_runtime::{
     common_runtime_dir, ensure_common_runtime_scripts, ensure_common_runtime_scripts_at,
     ensure_reproject_runner_scripts, ensure_shell_command_projector,
-    ensure_shell_command_projector_at, materialize_common_runtime_scripts_at, run_reproject_runner,
-    COMMON_RUNTIME_DIR_NAME, COMMON_RUNTIME_FILES,
+    ensure_shell_command_projector_at, materialize_common_runtime_scripts_at,
+    payload_policy_submodule_files, run_reproject_runner, COMMON_RUNTIME_DIR_NAME,
+    COMMON_RUNTIME_FILES, PAYLOAD_POLICY_DIR_NAME,
 };
 #[allow(unused_imports)]
 pub use package::{

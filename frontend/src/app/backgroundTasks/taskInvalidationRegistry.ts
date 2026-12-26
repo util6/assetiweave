@@ -9,7 +9,7 @@ import {
   isWebConversationQueryKey,
 } from "../query/conversationQueries";
 import { providerKeys } from "../query/providerQueries";
-import { stateDomainOfQueryKey, type StateDomain } from "../query/stateDomains";
+import { stateDomainOfQueryKey } from "../query/stateDomains";
 import {
   isWebAccountTask,
   WEB_ACCOUNT_TASK_MATCH_KEYS,
@@ -43,6 +43,7 @@ export const CONVERSATION_SESSION_SYNC_TASK_KEYS = [
   "conversation/session_sync",
   "conversationdatamaintenance",
   "conversation/data_maintenance",
+  "conversation/skill_backfill",
 ] as const;
 
 /** 记忆生成 / 重建流水线：只刷新记忆读缓存，不打断正在进行的回忆会话。 */

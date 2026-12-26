@@ -50,6 +50,7 @@ export function formatTaskCategoryLabel(
   if (cat === "conversation/sync") return "全量会话同步";
   if (cat === "conversation/search") return "搜索对话内容";
   if (cat === "conversation/pricing_sync") return "模型价格同步与重算";
+  if (cat === "conversation/skill_backfill") return "回扫历史 Skill 调用";
   if (category) return category;
   const normalizedKind = normalizeTaskKindKey(kind);
   if (normalizedKind && TASK_KIND_LABELS[normalizedKind]) {

@@ -214,7 +214,19 @@ fn turn_digest_subquery(schema: &str, turns_table: &str, alias: &str) -> String 
     )
 }
 
-fn session_action_case_sql(tables: ThreeTierTables) -> String {
+fn skill_invocations_digest_subquery(schema: &str, alias: &str) -> String {
+    format!(
+        "((SELECT COUNT(*) FROM {schema}.conversation_skill_invocations WHERE session_id = {alias}.session_id), \
+          COALESCE((SELECT group_concat(\
+            turn_index || ':' || occurrence_index || ':' || COALESCE(char_start, -1) || ':' || COALESCE(char_end, -1) \
+            || ':' || skill_slug || ':' || syntax_kind \
+            || ':' || COALESCE(raw_token, '') || ':' || COALESCE(raw_skill_path, ''), \
+            '|' ORDER BY turn_index ASC, occurrence_index ASC\
+          ) FROM {schema}.conversation_skill_invocations WHERE session_id = {alias}.session_id), ''))"
+    )
+}
+
+fn session_action_case_sql(tables: ThreeTierTables, peer_has_skill_invocations: bool) -> String {
     let meta_cmp = |p: &str, m: &str| -> (String, String) {
         if tables.is_web {
             (
@@ -257,6 +269,13 @@ fn session_action_case_sql(tables: ThreeTierTables) -> String {
     let (p_meta, m_meta) = meta_cmp("p", "m");
     let p_turns = turn_digest_subquery("peer", tables.turns, "p");
     let m_turns = turn_digest_subquery("main", tables.turns, "m");
+    let inv_tiebreak = if !tables.is_web && peer_has_skill_invocations {
+        let p_inv = skill_invocations_digest_subquery("peer", "p");
+        let m_inv = skill_invocations_digest_subquery("main", "m");
+        format!(" WHEN {p_inv} > {m_inv} THEN 'replace'")
+    } else {
+        String::new()
+    };
     format!(
         "CASE \
             WHEN m.session_id IS NULL THEN 'insert' \
@@ -267,6 +286,7 @@ fn session_action_case_sql(tables: ThreeTierTables) -> String {
             WHEN {p_meta} > {m_meta} THEN 'replace' \
             WHEN {p_meta} < {m_meta} THEN 'keep' \
             WHEN {p_turns} > {m_turns} THEN 'replace' \
+            WHEN {p_turns} < {m_turns} THEN 'keep'{inv_tiebreak} \
             ELSE 'keep' \
          END"
     )
@@ -358,7 +378,9 @@ async fn preview_family_tx(
     kind: ConversationRecordKind,
 ) -> StoreResult<ConversationMergeFamilyCounts> {
     let tables = ThreeTierTables::for_kind(kind);
-    let case_sql = session_action_case_sql(tables);
+    let peer_has_invocations =
+        !tables.is_web && peer_has_table(conn, "conversation_skill_invocations").await?;
+    let case_sql = session_action_case_sql(tables, peer_has_invocations);
     // Avoid an unindexed CTE joined against hundreds of thousands of `part_index` rows;
     // SQLite evaluates the diff once and we only count child tables for changed sessions.
     let plan_sql = format!(
@@ -417,13 +439,26 @@ async fn preview_family_tx(
     })
 }
 
+async fn peer_has_table(conn: &mut sqlx::SqliteConnection, table_name: &str) -> StoreResult<bool> {
+    let exists: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM peer.sqlite_master WHERE type = 'table' AND name = ?1 LIMIT 1",
+    )
+    .bind(table_name)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(StoreError::external)?;
+    Ok(exists.is_some())
+}
+
 async fn apply_family_tx(
     conn: &mut sqlx::SqliteConnection,
     kind: ConversationRecordKind,
 ) -> StoreResult<(ConversationMergeFamilyCounts, Vec<String>)> {
     let tables = ThreeTierTables::for_kind(kind);
+    let peer_has_invocations =
+        !tables.is_web && peer_has_table(conn, "conversation_skill_invocations").await?;
     let plan = plan_table_name(kind);
-    let case_sql = session_action_case_sql(tables);
+    let case_sql = session_action_case_sql(tables, peer_has_invocations);
 
     sqlx::query(AssertSqlSafe(format!("DROP TABLE IF EXISTS temp.{plan}")))
         .execute(&mut *conn)
@@ -461,6 +496,15 @@ async fn apply_family_tx(
     if inserted > 0 || replaced > 0 {
         upsert_sessions_pass_tx(conn, tables, plan).await?;
         if replaced > 0 {
+            if !tables.is_web {
+                sqlx::query(AssertSqlSafe(format!(
+                    "DELETE FROM main.conversation_skill_invocations \
+                     WHERE session_id IN (SELECT session_id FROM temp.{plan} WHERE action = 'replace')"
+                )))
+                .execute(&mut *conn)
+                .await
+                .map_err(StoreError::external)?;
+            }
             sqlx::query(AssertSqlSafe(format!(
                 "DELETE FROM main.{t} \
                  WHERE session_id IN (SELECT session_id FROM temp.{plan} WHERE action = 'replace')",
@@ -723,6 +767,24 @@ async fn copy_turn_subtree_tx(
     .execute(&mut *conn)
     .await
     .map_err(StoreError::external)?;
+
+    // Copy deterministic Skill invocation links alongside winning session turn subtrees.
+    // Machine-local `skill_local_path_remappings` is NEVER read or written during merge.
+    if !tables.is_web && peer_has_table(conn, "conversation_skill_invocations").await? {
+        sqlx::query(AssertSqlSafe(format!(
+            "INSERT OR REPLACE INTO main.conversation_skill_invocations \
+                (session_id, turn_index, occurrence_index, char_start, char_end, \
+                 skill_slug, syntax_kind, raw_token, raw_skill_path) \
+             SELECT s.session_id, s.turn_index, s.occurrence_index, s.char_start, s.char_end, \
+                    s.skill_slug, s.syntax_kind, s.raw_token, s.raw_skill_path \
+             FROM peer.conversation_skill_invocations s \
+             JOIN temp.{plan} pl ON pl.session_id = s.session_id \
+             WHERE pl.action IN ('insert', 'replace')"
+        )))
+        .execute(&mut *conn)
+        .await
+        .map_err(StoreError::external)?;
+    }
 
     Ok((
         usize::try_from(turns_res.rows_affected()).unwrap_or(0),

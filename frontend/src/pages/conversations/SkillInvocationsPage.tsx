@@ -5,10 +5,12 @@ import {
   ArrowUpRight,
   FolderGit2,
   MessageSquareText,
+  RefreshCw,
   Sparkles,
   Wrench,
 } from "lucide-react";
 
+import { useOptionalTaskCenter } from "../../app/backgroundTasks/TaskCenterProvider";
 import {
   conversationSkillInvocationOverviewQueryOptions,
   conversationSkillInvocationSessionsQueryOptions,
@@ -28,6 +30,8 @@ import { Button } from "../../components/ui/button";
 import { resolveAppIdentity } from "../../config/appIdentity";
 import { useI18n } from "../../i18n/I18nProvider";
 import { ManualHelpButton } from "../../manuals/ManualHelpButton";
+import { startConversationSkillBackfill } from "../../services/conversations";
+import { notify } from "../../store/notifications/notificationStore";
 import {
   useConversationUiStore,
   type SelectedSkillInvocationTarget,
@@ -61,6 +65,18 @@ export function SkillInvocationsPage({
   const [query, setQuery] = useState("");
   const [sessionQuery, setSessionQuery] = useState("");
   const [filter, setFilter] = useState<SkillInvocationOverviewFilter>("all");
+  const [backfilling, setBackfilling] = useState(false);
+  const taskCenter = useOptionalTaskCenter();
+  const isBackfillRunning =
+    backfilling ||
+    (taskCenter?.tasks.some(
+      (task) =>
+        task.category === "conversation/skill_backfill" &&
+        (task.state === "pending" ||
+          task.state === "running" ||
+          task.state === "cancelling"),
+    ) ??
+      false);
   const [remapModal, setRemapModal] = useState<{
     rawPath: string | null;
     rawPathKey: string | null;
@@ -177,6 +193,22 @@ export function SkillInvocationsPage({
     [t],
   );
 
+  async function handleStartBackfill() {
+    if (isBackfillRunning) return;
+    setBackfilling(true);
+    try {
+      await startConversationSkillBackfill();
+      notify.success(t("conversation.skillInvocations.backfillStartedToast"));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      notify.error(
+        t("conversation.skillInvocations.backfillErrorToast", { message }),
+      );
+    } finally {
+      setBackfilling(false);
+    }
+  }
+
   return (
     <WorkspacePageShell
       collapsedTopInset="hairline"
@@ -184,6 +216,18 @@ export function SkillInvocationsPage({
         <PageHeader
           actions={
             <div className="flex items-center gap-2">
+              <Button
+                disabled={isBackfillRunning}
+                onClick={() => void handleStartBackfill()}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                <RefreshCw
+                  className={`mr-1.5 size-3.5 ${isBackfillRunning ? "animate-spin" : ""}`}
+                />
+                {t("conversation.skillInvocations.backfillAction")}
+              </Button>
               {savedRemappingsCount > 0 ? (
                 <Button
                   onClick={() =>

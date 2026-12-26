@@ -1401,6 +1401,7 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
         "reorder_model_tags",
         "set_model_tags",
         "get_conversation_data_maintenance_task",
+        "start_conversation_skill_backfill",
         "get_skill_backup_task",
         "get_skill_invocation_stats",
         "list_skill_local_path_remappings",

@@ -2654,6 +2654,10 @@ const fallbackWebSessionDetail: ConversationSessionDetail = {
   }),
 };
 
+export async function startConversationSkillBackfill(): Promise<string> {
+  return invoke<string>("start_conversation_skill_backfill");
+}
+
 function fallbackContentNode({
   nodeId,
   turnId,

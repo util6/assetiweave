@@ -937,7 +937,7 @@ test("claude-code T3 host continuation policy changes version_token and source_f
     const baseline = readOnce();
     assert.equal(baseline.session.turns.length, 1);
     assert.equal(baseline.session.turns[0].user_text, "检查构建");
-    assert.match(baseline.descriptor.version_token, /\|pp15:[0-9a-f]{12}$/);
+    assert.match(baseline.descriptor.version_token, /\|pp16:[0-9a-f]{12}$/);
     assert.equal(baseline.session.source_fingerprint, baseline.descriptor.version_token);
 
     writeFileSync(overridePath, JSON.stringify({ schema_version: 1, enabled: false }));

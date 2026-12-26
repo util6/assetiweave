@@ -33,7 +33,10 @@ fn describe_explicit_target(params: &ConversationSyncParams) -> String {
 }
 
 /// 从单源同步结果里按记录前缀还原本次真正落库的会话主键。
-fn collect_synced_session_ids_with_prefix(results: &[Value], prefix: &str) -> Vec<String> {
+pub(crate) fn collect_synced_session_ids_with_prefix(
+    results: &[Value],
+    prefix: &str,
+) -> Vec<String> {
     let mut ids = std::collections::BTreeSet::new();
     for item in results {
         let Some(source_id) = item.get("source_id").and_then(Value::as_str) else {
@@ -59,6 +62,8 @@ fn collect_synced_session_ids_with_prefix(results: &[Value], prefix: &str) -> Ve
 pub struct ConversationSyncOptions {
     /// 跳过收尾的 8 秒按需联网查价（CLI `conversation list` 前置轻量同步用）。
     pub skip_price_lookup: bool,
+    /// 跳过收尾的存量会话离线重投影（由两阶段回扫流水线 Stage 2 显式接管）。
+    pub skip_legacy_reprojection: bool,
 }
 
 impl ConversationsService {
@@ -673,6 +678,7 @@ impl ConversationsService {
         if !params.dry_run
             && !empty_run
             && matches!(params.mode, ConversationSyncMode::Full)
+            && !options.skip_legacy_reprojection
             && !matches!(record_kind, Some(crate::model::ConversationRecordKind::Web))
             && !cancellation.is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
         {

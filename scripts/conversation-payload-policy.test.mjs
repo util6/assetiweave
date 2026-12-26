@@ -1779,3 +1779,129 @@ test("extractTurnSkillMentions ignores HTML/XML closing tags, nested inline back
   ]);
   assert.deepEqual(extractTurnSkillMentions(dualXmlTurn), firstDualPass);
 });
+
+test("reprojectStoredSession extracts skill_mentions for human turns and rescues legacy codex.skill cards without mutating prompt", () => {
+  const stored = {
+    id: "conversation-session-missing-1",
+    adapter_id: "codex",
+    workspace_path: "/repo",
+    turns: [
+      {
+        id: "t-0",
+        turn_index: 0,
+        prompt: "先看下这个问题",
+        response: "好的",
+        parts: [
+          {
+            role: "system",
+            kind: "metadata",
+            text: "/other-pc/skills/my-skill/SKILL.md",
+            content_card: { schema_version: 1, kind: "codex.skill", semantic_role: "skill", renderer: "path" },
+            metadata_json: JSON.stringify({
+              type: "skill",
+              format: "path",
+              skill_name: "my-skill",
+              skill_path: "/other-pc/skills/my-skill/SKILL.md",
+            }),
+          },
+          {
+            role: "assistant",
+            kind: "text",
+            text: "好的",
+          },
+        ],
+      },
+      {
+        id: "t-1",
+        turn_index: 1,
+        prompt: "用 $to-spec 写方案",
+        response: "done",
+        parts: [
+          {
+            role: "system",
+            kind: "metadata",
+            text: "/repo/skills/to-spec/SKILL.md",
+            content_card: { schema_version: 1, kind: "codex.skill", semantic_role: "skill", renderer: "path" },
+            metadata_json: JSON.stringify({
+              type: "skill",
+              format: "path",
+              skill_name: "to-spec",
+              skill_path: "/repo/skills/to-spec/SKILL.md",
+            }),
+          },
+        ],
+      },
+      {
+        id: "t-2",
+        turn_index: 2,
+        prompt_kind: "system",
+        prompt: "$should-skip-system",
+        response: "sys",
+        parts: [],
+      },
+      {
+        id: "t-3",
+        turn_index: 3,
+        turn_kind: "subagent",
+        prompt: "$should-skip-subagent",
+        response: "sub",
+        parts: [],
+      },
+    ],
+  };
+
+  const reprojected = reprojectStoredSession(stored);
+
+  // Turn 0: prompt & response untouched, legacy card removed & rescued as legacy_card.
+  assert.equal(reprojected.turns[0].prompt, "先看下这个问题");
+  assert.equal(reprojected.turns[0].response, "好的");
+  assert.equal(
+    reprojected.turns[0].parts.some((p) => p.content_card?.kind === "codex.skill"),
+    false,
+  );
+  assert.deepEqual(reprojected.turns[0].skill_mentions, [
+    {
+      slug: "my-skill",
+      syntax_kind: "legacy_card",
+      raw_token: "$my-skill",
+      char_start: null,
+      char_end: null,
+      explicit_path: "/other-pc/skills/my-skill/SKILL.md",
+    },
+  ]);
+
+  // Turn 1: inline $to-spec merges explicit_path without duplicating legacy_card, legacy card stripped.
+  assert.equal(reprojected.turns[1].prompt, "用 $to-spec 写方案");
+  assert.equal(reprojected.turns[1].parts.length, 0);
+  assert.deepEqual(reprojected.turns[1].skill_mentions, [
+    {
+      slug: "to-spec",
+      syntax_kind: "dollar",
+      raw_token: "$to-spec",
+      char_start: 2,
+      char_end: 10,
+      explicit_path: "/repo/skills/to-spec/SKILL.md",
+    },
+  ]);
+
+  // System and subagent turns are excluded.
+  assert.equal(reprojected.turns[2].skill_mentions, undefined);
+  assert.equal(reprojected.turns[3].skill_mentions, undefined);
+
+  // Second pass is strictly idempotent: rescued legacy_card and inline explicit_path survive
+  // even though legacy codex.skill parts were stripped on the first pass.
+  const secondPass = reprojectStoredSession(structuredClone(reprojected));
+  assert.deepEqual(secondPass.turns[0].skill_mentions, reprojected.turns[0].skill_mentions);
+  assert.deepEqual(secondPass.turns[1].skill_mentions, reprojected.turns[1].skill_mentions);
+  assert.equal(secondPass.turns[2].skill_mentions, undefined);
+  assert.equal(secondPass.turns[3].skill_mentions, undefined);
+
+  // Trim/case-insensitive system & subagent filtering matches in extractTurnSkillMentions directly.
+  const trimmedSystem = { prompt_kind: " SYSTEM ", prompt: "use $to-spec", skill_mentions: [{ slug: "to-spec", syntax_kind: "legacy_card", raw_token: "$to-spec", explicit_path: "/x/SKILL.md" }] };
+  assert.deepEqual(extractTurnSkillMentions(trimmedSystem), []);
+  assert.equal(trimmedSystem.skill_mentions, undefined);
+
+  const subagentTurn = { turn_kind: "Agent", prompt: "use $tdd", skill_mentions: [{ slug: "tdd", syntax_kind: "codex_xml", raw_token: null, explicit_path: "/x/SKILL.md" }] };
+  assert.deepEqual(extractTurnSkillMentions(subagentTurn), []);
+  assert.equal(subagentTurn.skill_mentions, undefined);
+});

@@ -227,6 +227,7 @@ async fn skip_price_lookup_option_omits_pricing_stage_and_ledger() {
             &mut |_, _, _, _| {},
             ConversationSyncOptions {
                 skip_price_lookup: true,
+                skip_legacy_reprojection: false,
             },
         )
         .await

@@ -240,6 +240,7 @@ pub(crate) fn command_handler(
         list_conversation_data_maintenance_tasks,
         cancel_conversation_data_maintenance,
         rollback_conversation_data,
+        start_conversation_skill_backfill,
         list_conversation_sessions,
         list_conversation_skill_invocation_overview,
         list_conversation_skill_invocation_sessions,

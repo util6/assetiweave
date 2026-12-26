@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.10.2",
+      "channel": "stable",
+      "released_at": "2026-12-26T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.10.2-universal.zip",
+      "artifact_size": 365371,
+      "artifact_sha256": "11f85c2c7f547f022abe8d1f03228c1b67a61179851d1f2f7b6d743524c911f8",
+      "changelog_markdown": "## 1.10.2\n\n- Support idempotent offline reprojection of skill_mentions, legacy codex.skill card rescue and cleanup, and payload-policy v16 alignment (#536).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+      }
+    },
+    {
       "version": "1.10.1",
       "channel": "stable",
       "released_at": "2026-12-26T00:00:00Z",

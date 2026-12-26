@@ -47,6 +47,12 @@ fn common_runtime_materialization_fills_missing_files_without_overwriting_existi
         "the reproject runner is released into common/"
     );
     assert!(
+        root.join(PAYLOAD_POLICY_DIR_NAME)
+            .join("skill-mentions.mjs")
+            .is_file(),
+        "payload-policy submodules are released into common/payload-policy/"
+    );
+    assert!(
         !root.join("web-plugin-sdk.cjs").exists(),
         "legacy web-plugin-sdk.cjs must never be released into common/"
     );

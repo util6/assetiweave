@@ -800,6 +800,11 @@ export const conversationsEn = {
   "conversation.skillInvocations.jumpToTurn": "Jump to turn",
   "conversation.skillInvocations.remappingSection": "Local paths needing remapping",
   "conversation.skillInvocations.sessionSearchPlaceholder": "Filter hit sessions or projects",
+  "conversation.skillInvocations.backfillAction": "Backfill history",
+  "conversation.skillInvocations.backfillStartedToast":
+    "Historical Skill invocation backfill started in Task Center",
+  "conversation.skillInvocations.backfillErrorToast":
+    "Failed to start historical backfill: {{message}}",
   "conversation.skillRemap.title": "Remap local Skill path",
   "conversation.skillRemap.description":
     "Map this missing cross-device local path to an enabled Skill on this machine. Saved mappings stay local and never affect cross-device merge.",

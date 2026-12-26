@@ -208,3 +208,13 @@ pub(crate) async fn rollback_conversation_data(
         .rollback_conversation_data(params)
         .await
 }
+
+#[tauri::command]
+pub(crate) fn start_conversation_skill_backfill(
+    state: State<'_, AppState>,
+) -> RuntimeAppResult<String> {
+    let handle = AppService::from_runtime(&state.runtime)
+        .conversations()
+        .start_conversation_skill_backfill_task()?;
+    Ok(handle.task_id)
+}
