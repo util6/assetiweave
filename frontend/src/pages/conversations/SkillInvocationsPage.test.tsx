@@ -17,6 +17,11 @@ import {
 import { useConversationUiStore } from "../../store/ui/conversationUiStore";
 import { SkillInvocationsPage } from "../../pages/conversations/SkillInvocationsPage";
 import { listSkillLocalPathRemappings } from "../../services/skills/skills";
+import { useOptionalTaskCenter } from "../../app/backgroundTasks/TaskCenterProvider";
+
+vi.mock("../../app/backgroundTasks/TaskCenterProvider", () => ({
+  useOptionalTaskCenter: vi.fn(() => null),
+}));
 
 vi.mock("../../services/skills/skills", async () => {
   const actual = await vi.importActual<
@@ -225,5 +230,38 @@ describe("SkillInvocationsPage", () => {
     await waitFor(() => {
       expect(startConversationSkillBackfill).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("disables backfill action while TaskCenter reports an active skill backfill task", async () => {
+    vi.mocked(useOptionalTaskCenter).mockReturnValue({
+      tasks: [
+        {
+          id: "task-backfill-1",
+          kind: "conversationdatamaintenance",
+          category: "conversation/skill_backfill",
+          state: "running",
+        },
+      ],
+    } as unknown as ReturnType<typeof useOptionalTaskCenter>);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    try {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <I18nProvider>
+            <SkillInvocationsPage onJumpToTurn={vi.fn()} />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+
+      const backfillButton = (await screen.findByRole("button", {
+        name: /Backfill history/i,
+      })) as HTMLButtonElement;
+      expect(backfillButton.disabled).toBe(true);
+    } finally {
+      vi.mocked(useOptionalTaskCenter).mockReturnValue(null);
+    }
   });
 });

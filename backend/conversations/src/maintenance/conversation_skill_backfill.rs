@@ -9,7 +9,6 @@
 
 use std::collections::BTreeSet;
 
-use asset_core::contracts::infra_error::InfraError;
 use asset_core::contracts::{AppError, AppResult};
 use asset_core::tasks::{
     self, PipelineDescriptor, TaskAdmission, TaskHandle, TaskKind, TaskOutput, TaskSpec, TaskState,
@@ -17,10 +16,13 @@ use asset_core::tasks::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::model::{stable_id, ConversationSyncMode};
+use super::conversation_merge::to_infra_error;
+use crate::model::ConversationSyncMode;
 use crate::params::ConversationSyncParams;
 use crate::service::ConversationsService;
-use crate::sync::conversation_sync_pipeline::ConversationSyncOptions;
+use crate::sync::conversation_sync_pipeline::{
+    collect_synced_session_ids_with_prefix, ConversationSyncOptions,
+};
 
 pub const CONVERSATION_SKILL_BACKFILL_CATEGORY: &str = "conversation/skill_backfill";
 
@@ -28,6 +30,7 @@ pub const CONVERSATION_SKILL_BACKFILL_CATEGORY: &str = "conversation/skill_backf
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConversationSkillBackfillSummary {
     pub synced_sessions: usize,
+    pub sync_errors: usize,
     pub reprojected_sessions: usize,
     pub updated_sessions: usize,
     pub skipped_sessions: usize,
@@ -37,8 +40,9 @@ pub struct ConversationSkillBackfillSummary {
 impl ConversationSkillBackfillSummary {
     pub fn summary_label(&self) -> String {
         format!(
-            "回扫完成：同步 {} 个现存会话，离线重投影 {} 个（更新 {} / 跳过 {} / 失败 {}）",
+            "回扫完成：同步 {} 个现存会话（错误 {}），离线重投影 {} 个（更新 {} / 跳过 {} / 失败 {}）",
             self.synced_sessions,
+            self.sync_errors,
             self.reprojected_sessions,
             self.updated_sessions,
             self.skipped_sessions,
@@ -47,33 +51,11 @@ impl ConversationSkillBackfillSummary {
     }
 }
 
-fn collect_synced_session_ids(sync_result: &Value) -> BTreeSet<String> {
-    let mut visited = BTreeSet::new();
-    let Some(items) = sync_result.get("results").and_then(Value::as_array) else {
-        return visited;
-    };
-    for item in items {
-        let Some(source_id) = item.get("source_id").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(ext_ids) = item.get("succeeded_external_ids").and_then(Value::as_array) else {
-            continue;
-        };
-        for ext in ext_ids.iter().filter_map(Value::as_str) {
-            visited.insert(stable_id("conversation-session", &[source_id, ext]));
-        }
-    }
-    visited
-}
-
-fn to_infra_error(err: AppError) -> InfraError {
-    match err {
-        AppError::Validation(msg) => InfraError::Validation(msg),
-        AppError::NotFound(msg) => InfraError::NotFound(msg),
-        AppError::Conflict(msg) => InfraError::Conflict(msg),
-        AppError::Cancelled(msg) => InfraError::Cancelled(msg),
-        other => InfraError::external(other.to_string()),
-    }
+fn collect_sync_error_count(sync_result: &Value) -> usize {
+    sync_result
+        .get("errors")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len)
 }
 
 impl ConversationsService {
@@ -105,14 +87,15 @@ impl ConversationsService {
             .spawn_pipeline_task(spec, move |cx| async move {
                 let cancellation = cx.cancellation();
 
-                let synced_ids = {
+                let (synced_ids, sync_errors) = {
                     let mut stage =
                         cx.enter_stage(tasks::stages::CONVERSATION_SKILL_BACKFILL_RESYNC);
                     if cancellation.is_cancelled() {
-                        return Err(InfraError::Cancelled(
+                        return Err(asset_core::contracts::infra_error::InfraError::Cancelled(
                             "conversation skill backfill cancelled before resync".to_string(),
                         ));
                     }
+                    let mut last_progress: Option<(u64, u64)> = None;
                     let sync_value = service
                         .sync_conversations_with_control_and_options(
                             ConversationSyncParams {
@@ -125,11 +108,10 @@ impl ConversationsService {
                             Some(&cancellation),
                             None,
                             &mut |completed, total, note, _| {
-                                stage.progress(
-                                    u64::try_from(completed).unwrap_or(0),
-                                    Some(u64::try_from(total).unwrap_or(0)),
-                                    note,
-                                );
+                                let c = u64::try_from(completed).unwrap_or(0);
+                                let t = u64::try_from(total).unwrap_or(0);
+                                last_progress = Some((c, t));
+                                stage.progress(c, Some(t), note);
                             },
                             ConversationSyncOptions {
                                 skip_price_lookup: true,
@@ -138,18 +120,43 @@ impl ConversationsService {
                         )
                         .await
                         .map_err(to_infra_error)?;
-                    let ids = collect_synced_session_ids(&sync_value);
+                    let ids: BTreeSet<String> = sync_value
+                        .get("results")
+                        .and_then(Value::as_array)
+                        .map(|items| {
+                            collect_synced_session_ids_with_prefix(items, "conversation-session")
+                        })
+                        .unwrap_or_default()
+                        .into_iter()
+                        .collect();
+                    let errors = collect_sync_error_count(&sync_value);
                     stage.record_metric("synced_sessions", u64::try_from(ids.len()).unwrap_or(0));
+                    stage.record_metric("sync_errors", u64::try_from(errors).unwrap_or(0));
+                    if errors > 0 {
+                        stage.record_failure(
+                            "skill_backfill_resync_partial",
+                            format!("现存会话同步存在 {errors} 项错误"),
+                            true,
+                        );
+                    }
+                    let (final_current, final_total) = match last_progress {
+                        Some((_, total)) if total > 0 => (total, total),
+                        _ => (1, 1),
+                    };
                     stage.progress(
-                        1,
-                        Some(1),
-                        Some(format!("现存会话同步完成：{} 个", ids.len())),
+                        final_current,
+                        Some(final_total),
+                        Some(format!(
+                            "现存会话同步完成：{} 个（错误 {}）",
+                            ids.len(),
+                            errors
+                        )),
                     );
-                    ids
+                    (ids, errors)
                 };
 
                 if cancellation.is_cancelled() {
-                    return Err(InfraError::Cancelled(
+                    return Err(asset_core::contracts::infra_error::InfraError::Cancelled(
                         "conversation skill backfill cancelled before reproject".to_string(),
                     ));
                 }
@@ -176,6 +183,13 @@ impl ConversationsService {
                     if report.updated_sessions > 0 {
                         service.kernel.notify_domain_events();
                     }
+                    if report.failed_sessions > 0 {
+                        stage.record_failure(
+                            "skill_backfill_reproject_partial",
+                            format!("离线重投影有 {} 个会话失败", report.failed_sessions),
+                            true,
+                        );
+                    }
                     stage.record_metric(
                         "reprojected_sessions",
                         u64::try_from(report.scanned_sessions).unwrap_or(0),
@@ -193,9 +207,14 @@ impl ConversationsService {
                         u64::try_from(report.failed_sessions).unwrap_or(0),
                     );
                     let scanned_u64 = u64::try_from(report.scanned_sessions).unwrap_or(0);
+                    let (final_current, final_total) = if scanned_u64 == 0 {
+                        (1, 1)
+                    } else {
+                        (scanned_u64, scanned_u64)
+                    };
                     stage.progress(
-                        scanned_u64,
-                        Some(scanned_u64.max(1)),
+                        final_current,
+                        Some(final_total),
                         Some(format!(
                             "离线重投影完成：更新 {} / 跳过 {} / 失败 {}",
                             report.updated_sessions,
@@ -208,6 +227,7 @@ impl ConversationsService {
 
                 let summary = ConversationSkillBackfillSummary {
                     synced_sessions: synced_ids.len(),
+                    sync_errors,
                     reprojected_sessions: reproject_report.scanned_sessions,
                     updated_sessions: reproject_report.updated_sessions,
                     skipped_sessions: reproject_report.skipped_unchanged_sessions,

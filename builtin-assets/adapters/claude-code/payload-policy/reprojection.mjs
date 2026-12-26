@@ -17,7 +17,10 @@ import {
   isAmbientPart,
   isFileChangePart,
 } from "./ambient-compactor.mjs";
-import { extractTurnSkillMentions } from "./skill-mentions.mjs";
+import {
+  extractTurnSkillMentions,
+  isTurnEligibleForSkillMentions,
+} from "./skill-mentions.mjs";
 
 function deriveLegacySkillSlug(rawPath) {
   const normalized = String(rawPath || "").replace(/\\/g, "/").replace(/\/+$/, "");
@@ -58,45 +61,6 @@ function extractLegacyCodexSkillHint(part, meta) {
     char_end: null,
     explicit_path: explicitPath,
   };
-}
-
-function isTurnEligibleForSkillMentions(turn) {
-  if (!turn || typeof turn !== "object") return false;
-  if (String(turn.prompt_kind || "").trim().toLowerCase() === "system") return false;
-  const turnKind = String(turn.turn_kind || "").trim().toLowerCase();
-  if (turnKind === "subagent" || turnKind === "agent") return false;
-  return true;
-}
-
-function mergeRescuedLegacySkillHints(turn, rescuedHints) {
-  const extracted = extractTurnSkillMentions(turn);
-  if (rescuedHints.length === 0) return;
-
-  const coveredWithPath = new Set(
-    extracted
-      .filter((entry) => entry.explicit_path)
-      .map((entry) => `${entry.slug}\0${String(entry.explicit_path).trim().toLowerCase()}`),
-  );
-  const coveredSlugs = new Set(extracted.map((entry) => entry.slug));
-  const merged = [...extracted];
-
-  for (const hint of rescuedHints) {
-    if (hint.explicit_path) {
-      const key = `${hint.slug}\0${hint.explicit_path.trim().toLowerCase()}`;
-      if (coveredWithPath.has(key)) continue;
-      coveredWithPath.add(key);
-      merged.push(hint);
-    } else if (!coveredSlugs.has(hint.slug)) {
-      coveredSlugs.add(hint.slug);
-      merged.push(hint);
-    }
-  }
-
-  if (merged.length > 0) {
-    turn.skill_mentions = merged;
-  } else {
-    delete turn.skill_mentions;
-  }
 }
 
 const LEGACY_AMBIENT_TOOL_NAMES = new Set([
@@ -376,10 +340,11 @@ export function reprojectStoredSession(session, options = {}) {
       parts: transformedParts,
     };
     if (isTurnEligibleForSkillMentions(nextTurn)) {
-      if (rescuedLegacySkills.length > 0) {
-        nextTurn.skill_mentions = rescuedLegacySkills.map((hint) => ({ ...hint }));
+      const existingHints = Array.isArray(turn?.skill_mentions) ? turn.skill_mentions : [];
+      if (existingHints.length > 0 || rescuedLegacySkills.length > 0) {
+        nextTurn.skill_mentions = [...existingHints, ...rescuedLegacySkills];
       }
-      mergeRescuedLegacySkillHints(nextTurn, rescuedLegacySkills);
+      extractTurnSkillMentions(nextTurn);
     } else {
       delete nextTurn.skill_mentions;
     }

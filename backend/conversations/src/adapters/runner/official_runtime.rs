@@ -60,20 +60,6 @@ const SHELL_PROJECTOR_SCRIPT: &str =
 const SHELL_PROJECTOR_ADAPTER_SCRIPT: &str =
     include_str!("../../../../../builtin-assets/adapters/common/projector-adapter.cjs");
 pub const PAYLOAD_POLICY_DIR_NAME: &str = "payload-policy";
-pub const PAYLOAD_POLICY_SUBMODULE_FILES: [&str; 12] = [
-    "ambient-compactor.mjs",
-    "diff-and-meta.mjs",
-    "git-ambient.mjs",
-    "reasoning-compactor.mjs",
-    "reprojection.mjs",
-    "session-normalizer.mjs",
-    "shell-ambient.mjs",
-    "shell-pipeline.mjs",
-    "skill-mentions.mjs",
-    "turn-continuation-engine.mjs",
-    "turn-continuation-policy.mjs",
-    "turn-continuation-rules.json",
-];
 const PAYLOAD_POLICY_SUBMODULES: [(&str, &str); 12] = [
     (
         "ambient-compactor.mjs",
@@ -151,6 +137,11 @@ const PAYLOAD_POLICY_SUBMODULES: [(&str, &str); 12] = [
 
 const SHELL_PROJECTOR_MANIFEST: &str =
     include_str!("../../../../../builtin-assets/adapters/common/projector-manifest.json");
+
+/// Authoritative file names inside `common/payload-policy/`, derived from [`PAYLOAD_POLICY_SUBMODULES`].
+pub fn payload_policy_submodule_files() -> impl Iterator<Item = &'static str> {
+    PAYLOAD_POLICY_SUBMODULES.iter().map(|(name, _)| *name)
+}
 
 static COMMON_RUNTIME_MATERIALIZE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -241,16 +232,18 @@ pub async fn run_reproject_runner(
     runner_path: &Path,
     node_program: &Path,
     payload_json: &[u8],
+    cancellation: Option<&tokio_util::sync::CancellationToken>,
 ) -> InfraResult<Vec<u8>> {
     use std::process::Stdio;
-    use tokio::io::AsyncWriteExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let mut command = tokio::process::Command::new(node_program);
     command
         .arg(runner_path)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
     let mut child = command.spawn().map_err(|err| {
         InfraError::external(format!(
             "failed to spawn reproject runner with {}: {err}",
@@ -264,16 +257,41 @@ pub async fn run_reproject_runner(
             .map_err(InfraError::from)?;
         stdin.shutdown().await.map_err(InfraError::from)?;
     }
-    let output = child.wait_with_output().await.map_err(InfraError::from)?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+    let status = if let Some(token) = cancellation {
+        tokio::select! {
+            _ = token.cancelled() => {
+                let _ = child.kill().await;
+                return Err(InfraError::Cancelled(
+                    "reproject runner cancelled".to_string(),
+                ));
+            }
+            res = child.wait() => res.map_err(InfraError::from)?,
+        }
+    } else {
+        child.wait().await.map_err(InfraError::from)?
+    };
+    let mut stdout = Vec::new();
+    if let Some(ref mut pipe) = stdout_pipe {
+        pipe.read_to_end(&mut stdout)
+            .await
+            .map_err(InfraError::from)?;
+    }
+    let mut stderr = Vec::new();
+    if let Some(ref mut pipe) = stderr_pipe {
+        pipe.read_to_end(&mut stderr)
+            .await
+            .map_err(InfraError::from)?;
+    }
+    if !status.success() {
+        let stderr_text = String::from_utf8_lossy(&stderr);
         return Err(InfraError::external(format!(
-            "reproject runner failed ({}): {}",
-            output.status,
-            stderr.trim()
+            "reproject runner failed ({status}): {}",
+            stderr_text.trim()
         )));
     }
-    Ok(output.stdout)
+    Ok(stdout)
 }
 
 fn validate_common_shell_projector(root: &Path) -> InfraResult<ConversationAdapter> {

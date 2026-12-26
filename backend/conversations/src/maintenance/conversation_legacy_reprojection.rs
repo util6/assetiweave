@@ -81,6 +81,7 @@ impl ConversationsService {
                 &runner_path,
                 &node_program,
                 &input_bytes,
+                cancellation,
             )
             .await
             .map_err(|err| AppError::External(err.to_string()))?;

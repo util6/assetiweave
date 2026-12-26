@@ -10,6 +10,7 @@ import {
   Wrench,
 } from "lucide-react";
 
+import { useOptionalTaskCenter } from "../../app/backgroundTasks/TaskCenterProvider";
 import {
   conversationSkillInvocationOverviewQueryOptions,
   conversationSkillInvocationSessionsQueryOptions,
@@ -65,6 +66,17 @@ export function SkillInvocationsPage({
   const [sessionQuery, setSessionQuery] = useState("");
   const [filter, setFilter] = useState<SkillInvocationOverviewFilter>("all");
   const [backfilling, setBackfilling] = useState(false);
+  const taskCenter = useOptionalTaskCenter();
+  const isBackfillRunning =
+    backfilling ||
+    (taskCenter?.tasks.some(
+      (task) =>
+        task.category === "conversation/skill_backfill" &&
+        (task.state === "pending" ||
+          task.state === "running" ||
+          task.state === "cancelling"),
+    ) ??
+      false);
   const [remapModal, setRemapModal] = useState<{
     rawPath: string | null;
     rawPathKey: string | null;
@@ -182,7 +194,7 @@ export function SkillInvocationsPage({
   );
 
   async function handleStartBackfill() {
-    if (backfilling) return;
+    if (isBackfillRunning) return;
     setBackfilling(true);
     try {
       await startConversationSkillBackfill();
@@ -205,14 +217,14 @@ export function SkillInvocationsPage({
           actions={
             <div className="flex items-center gap-2">
               <Button
-                disabled={backfilling}
+                disabled={isBackfillRunning}
                 onClick={() => void handleStartBackfill()}
                 size="sm"
                 type="button"
                 variant="outline"
               >
                 <RefreshCw
-                  className={`mr-1.5 size-3.5 ${backfilling ? "animate-spin" : ""}`}
+                  className={`mr-1.5 size-3.5 ${isBackfillRunning ? "animate-spin" : ""}`}
                 />
                 {t("conversation.skillInvocations.backfillAction")}
               </Button>

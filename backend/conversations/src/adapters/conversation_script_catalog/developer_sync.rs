@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::adapters::runner::{
-    COMMON_RUNTIME_DIR_NAME, COMMON_RUNTIME_FILES, PAYLOAD_POLICY_DIR_NAME,
-    PAYLOAD_POLICY_SUBMODULE_FILES,
+    payload_policy_submodule_files, COMMON_RUNTIME_DIR_NAME, COMMON_RUNTIME_FILES,
+    PAYLOAD_POLICY_DIR_NAME,
 };
 
 /// Managed-directory children that are host infrastructure, not editable
@@ -92,7 +92,7 @@ pub fn sync_developer_workspaces(
     result
 }
 
-fn sync_file_if_changed(source: &Path, destination: &Path, temp_name: &str) -> AppResult<()> {
+fn sync_file_if_changed(source: &Path, destination: &Path) -> AppResult<()> {
     if !source.is_file() {
         return Ok(());
     }
@@ -107,6 +107,10 @@ fn sync_file_if_changed(source: &Path, destination: &Path, temp_name: &str) -> A
             destination.display()
         ))
     })?;
+    let temp_name = destination
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("common-file");
     let temporary = parent.join(format!(".{temp_name}.tmp-{}", short_uuid()));
     fs::copy(source, &temporary).map_err(AppError::external)?;
     if destination.is_file() {
@@ -128,15 +132,15 @@ pub(super) fn sync_common_scripts(adapter_root: &Path, managed_root: &Path) -> A
     fs::create_dir_all(&target_common).map_err(AppError::external)?;
 
     for name in COMMON_RUNTIME_FILES {
-        sync_file_if_changed(&source_common.join(name), &target_common.join(name), name)?;
+        sync_file_if_changed(&source_common.join(name), &target_common.join(name))?;
     }
 
     let source_policy = source_common.join(PAYLOAD_POLICY_DIR_NAME);
     if source_policy.is_dir() {
         let target_policy = target_common.join(PAYLOAD_POLICY_DIR_NAME);
         fs::create_dir_all(&target_policy).map_err(AppError::external)?;
-        for name in PAYLOAD_POLICY_SUBMODULE_FILES {
-            sync_file_if_changed(&source_policy.join(name), &target_policy.join(name), name)?;
+        for name in payload_policy_submodule_files() {
+            sync_file_if_changed(&source_policy.join(name), &target_policy.join(name))?;
         }
     }
     Ok(())

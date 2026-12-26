@@ -33,7 +33,10 @@ fn describe_explicit_target(params: &ConversationSyncParams) -> String {
 }
 
 /// 从单源同步结果里按记录前缀还原本次真正落库的会话主键。
-fn collect_synced_session_ids_with_prefix(results: &[Value], prefix: &str) -> Vec<String> {
+pub(crate) fn collect_synced_session_ids_with_prefix(
+    results: &[Value],
+    prefix: &str,
+) -> Vec<String> {
     let mut ids = std::collections::BTreeSet::new();
     for item in results {
         let Some(source_id) = item.get("source_id").and_then(Value::as_str) else {

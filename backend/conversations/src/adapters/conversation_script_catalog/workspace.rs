@@ -92,10 +92,7 @@ impl ConversationsService {
             );
         }
 
-        let has_ready = prepared
-            .iter()
-            .any(|item| matches!(item, PreparedWorkspacePromotion::Ready(_)));
-        if developer && !params.dry_run && has_ready {
+        if developer && !params.dry_run {
             sync_common_scripts(&source_root, &managed_root)?;
         }
 

@@ -232,11 +232,53 @@ async fn skill_backfill_pipeline_rescues_missing_codex_cards_and_keeps_hashes_st
     )
     .await;
 
+    // 3. Hidden subagent session (user_visible = 0) with inline $secret-skill must NEVER be backfilled.
+    seed_stream_and_session(
+        &service,
+        "opencode-hidden",
+        "opencode",
+        "hidden-subagent-1",
+        true,
+        vec![NormalizedConversationTurn {
+            external_id: Some("t0".to_string()),
+            turn_index: 0,
+            prompt: "Use $secret-skill internally".to_string(),
+            title: None,
+            started_at: Some("2026-12-26T01:00:00Z".to_string()),
+            ended_at: Some("2026-12-26T01:01:00Z".to_string()),
+            model: None,
+            prompt_kind: None,
+            prompt_tag: None,
+            turn_kind: None,
+            agent_role: None,
+            parent_external_id: None,
+            usage: None,
+            parts: Vec::new(),
+            skill_mentions: Vec::new(),
+        }],
+    )
+    .await;
+    sqlx::query(
+        "UPDATE conversation_sessions SET user_visible = 0 WHERE external_id = 'hidden-subagent-1'",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+
     // Clear invocations to simulate pre-#535 historical rows.
     sqlx::query("DELETE FROM conversation_skill_invocations")
         .execute(pool)
         .await
         .unwrap();
+
+    let codex_hash_before: Vec<u8> = sqlx::query_scalar(
+        "SELECT t.content_hash FROM conversation_turns t \
+         JOIN conversation_sessions s ON s.session_id = t.session_id \
+         WHERE s.external_id = 'missing-codex-legacy' AND t.turn_index = 0",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
 
     let hash_before: Vec<u8> = sqlx::query_scalar(
         "SELECT t.content_hash FROM conversation_turns t \
@@ -335,6 +377,7 @@ async fn skill_backfill_pipeline_rescues_missing_codex_cards_and_keeps_hashes_st
         .await
         .unwrap();
     assert_eq!(codex_turns.len(), 1);
+    assert_eq!(codex_turns[0].turn.prompt, "Review this patch");
     assert!(
         codex_turns[0].parts.iter().all(|part| part
             .content_card
@@ -342,6 +385,50 @@ async fn skill_backfill_pipeline_rescues_missing_codex_cards_and_keeps_hashes_st
             .is_none_or(|card| card.kind != "codex.skill")),
         "legacy codex.skill part must be stripped after rescue"
     );
+    // Stripping the legacy codex.skill card modifies TurnDocV1, so content_hash legitimately updates.
+    let codex_hash_after: Vec<u8> = sqlx::query_scalar(
+        "SELECT t.content_hash FROM conversation_turns t \
+         JOIN conversation_sessions s ON s.session_id = t.session_id \
+         WHERE s.external_id = 'missing-codex-legacy' AND t.turn_index = 0",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_ne!(codex_hash_after, codex_hash_before);
+
+    // Hidden session (user_visible = 0) must stay excluded.
+    let hidden_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM conversation_skill_invocations csi \
+         JOIN conversation_sessions s ON s.session_id = csi.session_id \
+         WHERE s.external_id = 'hidden-subagent-1'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(hidden_count, 0);
+
+    // Second backfill run MUST be strictly idempotent: rescued legacy_card stays intact!
+    let handle2 = service
+        .conversations()
+        .start_conversation_skill_backfill_task()
+        .unwrap();
+    let summary2 = service
+        .conversations()
+        .wait_conversation_skill_backfill_task(&handle2)
+        .await
+        .unwrap();
+    assert_eq!(summary2.updated_sessions, 0);
+    assert_eq!(summary2.failed_sessions, 0);
+    let rescued_after_second: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT csi.skill_slug, csi.syntax_kind, csi.raw_skill_path \
+         FROM conversation_skill_invocations csi \
+         JOIN conversation_sessions s ON s.session_id = csi.session_id \
+         WHERE s.external_id = 'missing-codex-legacy'",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(rescued_after_second, rescued);
 }
 
 #[tokio::test]
@@ -616,4 +703,110 @@ async fn cross_pc_merge_is_commutative_when_only_skill_invocations_differ() {
     assert_eq!(inv_a, inv_b);
     assert_eq!(inv_a.len(), 1);
     assert_eq!(inv_a[0].0, "tdd");
+}
+
+#[tokio::test]
+async fn cross_pc_merge_is_commutative_for_nullable_char_start_legacy_cards() {
+    let temp = TempHome::new("aiw-536-commute-null");
+    let db_a = temp.root.join("pc-a.sqlite");
+    let db_b = temp.root.join("pc-b.sqlite");
+
+    let host_a = AppService::bootstrap_runtime(db_a.clone(), RuntimeRole::Cli)
+        .await
+        .unwrap();
+    let svc_a = AppService::from_runtime(&host_a);
+    let turn_alpha = NormalizedConversationTurn {
+        external_id: Some("t0".to_string()),
+        turn_index: 0,
+        prompt: "Review patch".to_string(),
+        title: None,
+        started_at: Some("2026-12-26T01:00:00Z".to_string()),
+        ended_at: Some("2026-12-26T01:01:00Z".to_string()),
+        model: None,
+        prompt_kind: None,
+        prompt_tag: None,
+        turn_kind: None,
+        agent_role: None,
+        parent_external_id: None,
+        usage: None,
+        parts: Vec::new(),
+        skill_mentions: vec![asset_service::conversations::NormalizedSkillMention {
+            slug: "alpha".to_string(),
+            syntax_kind: "legacy_card".to_string(),
+            raw_token: Some("$alpha".to_string()),
+            char_start: None,
+            char_end: None,
+            explicit_path: Some("/pc/skills/alpha/SKILL.md".to_string()),
+        }],
+    };
+    seed_stream_and_session(
+        &svc_a,
+        "src-null",
+        "codex",
+        "same-null-hash",
+        false,
+        vec![turn_alpha],
+    )
+    .await;
+    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        .execute(host_a.kernel().pool())
+        .await
+        .unwrap();
+
+    let db_a_snap = temp.root.join("pc-a-snap.sqlite");
+    fs::copy(&db_a, &db_a_snap).unwrap();
+    fs::copy(&db_a, &db_b).unwrap();
+
+    let host_b = AppService::bootstrap_runtime(db_b.clone(), RuntimeRole::Cli)
+        .await
+        .unwrap();
+    let svc_b = AppService::from_runtime(&host_b);
+    sqlx::query(
+        "UPDATE conversation_skill_invocations \
+         SET skill_slug = 'zeta', raw_token = '$zeta', raw_skill_path = '/pc/skills/zeta/SKILL.md'",
+    )
+    .execute(host_b.kernel().pool())
+    .await
+    .unwrap();
+    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        .execute(host_b.kernel().pool())
+        .await
+        .unwrap();
+    let db_b_snap = temp.root.join("pc-b-snap.sqlite");
+    fs::copy(&db_b, &db_b_snap).unwrap();
+
+    // Merge A -> B (B keeps 'zeta') and B -> A (A replaces 'alpha' with 'zeta').
+    svc_b
+        .conversations()
+        .merge_conversation_database(ConversationDatabaseMergeParams {
+            peer_db_path: db_a_snap.display().to_string(),
+            dry_run: false,
+            yes: true,
+        })
+        .await
+        .unwrap();
+    svc_a
+        .conversations()
+        .merge_conversation_database(ConversationDatabaseMergeParams {
+            peer_db_path: db_b_snap.display().to_string(),
+            dry_run: false,
+            yes: true,
+        })
+        .await
+        .unwrap();
+
+    let slug_a: Vec<String> = sqlx::query_scalar(
+        "SELECT skill_slug FROM conversation_skill_invocations ORDER BY turn_index, occurrence_index",
+    )
+    .fetch_all(host_a.kernel().pool())
+    .await
+    .unwrap();
+    let slug_b: Vec<String> = sqlx::query_scalar(
+        "SELECT skill_slug FROM conversation_skill_invocations ORDER BY turn_index, occurrence_index",
+    )
+    .fetch_all(host_b.kernel().pool())
+    .await
+    .unwrap();
+    assert_eq!(slug_a, vec!["zeta"]);
+    assert_eq!(slug_b, vec!["zeta"]);
 }

@@ -218,7 +218,7 @@ fn skill_invocations_digest_subquery(schema: &str, alias: &str) -> String {
     format!(
         "((SELECT COUNT(*) FROM {schema}.conversation_skill_invocations WHERE session_id = {alias}.session_id), \
           COALESCE((SELECT group_concat(\
-            turn_index || ':' || occurrence_index || ':' || char_start || ':' || char_end \
+            turn_index || ':' || occurrence_index || ':' || COALESCE(char_start, -1) || ':' || COALESCE(char_end, -1) \
             || ':' || skill_slug || ':' || syntax_kind \
             || ':' || COALESCE(raw_token, '') || ':' || COALESCE(raw_skill_path, ''), \
             '|' ORDER BY turn_index ASC, occurrence_index ASC\

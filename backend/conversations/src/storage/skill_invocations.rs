@@ -240,6 +240,48 @@ pub(crate) async fn replace_session_skill_invocations_except_tx(
     Ok(())
 }
 
+fn decode_invocation_row(
+    canonical_session_id: &str,
+    row: &sqlx::sqlite::SqliteRow,
+) -> StoreResult<ConversationSkillInvocation> {
+    Ok(ConversationSkillInvocation {
+        session_id: canonical_session_id.to_string(),
+        turn_index: row.try_get("turn_index").map_err(StoreError::external)?,
+        occurrence_index: row
+            .try_get("occurrence_index")
+            .map_err(StoreError::external)?,
+        char_start: row.try_get("char_start").map_err(StoreError::external)?,
+        char_end: row.try_get("char_end").map_err(StoreError::external)?,
+        skill_slug: row.try_get("skill_slug").map_err(StoreError::external)?,
+        syntax_kind: row.try_get("syntax_kind").map_err(StoreError::external)?,
+        raw_token: row.try_get("raw_token").map_err(StoreError::external)?,
+        raw_skill_path: row
+            .try_get("raw_skill_path")
+            .map_err(StoreError::external)?,
+    })
+}
+
+pub(crate) async fn list_session_skill_invocations_tx(
+    conn: &mut sqlx::SqliteConnection,
+    session_id: SessionIdBytes,
+    canonical_session_id: &str,
+) -> StoreResult<Vec<ConversationSkillInvocation>> {
+    let rows = sqlx::query(
+        "SELECT turn_index, occurrence_index, char_start, char_end, \
+                skill_slug, syntax_kind, raw_token, raw_skill_path \
+         FROM conversation_skill_invocations \
+         WHERE session_id = ?1 \
+         ORDER BY turn_index ASC, occurrence_index ASC",
+    )
+    .bind(session_id.as_slice())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(StoreError::external)?;
+    rows.iter()
+        .map(|row| decode_invocation_row(canonical_session_id, row))
+        .collect()
+}
+
 pub(crate) async fn list_session_skill_invocations_sqlx(
     pool: &SqlitePool,
     canonical_session_id: &str,
@@ -258,26 +300,9 @@ pub(crate) async fn list_session_skill_invocations_sqlx(
     .fetch_all(pool)
     .await
     .map_err(StoreError::external)?;
-
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
-        out.push(ConversationSkillInvocation {
-            session_id: canonical_session_id.to_string(),
-            turn_index: row.try_get("turn_index").map_err(StoreError::external)?,
-            occurrence_index: row
-                .try_get("occurrence_index")
-                .map_err(StoreError::external)?,
-            char_start: row.try_get("char_start").map_err(StoreError::external)?,
-            char_end: row.try_get("char_end").map_err(StoreError::external)?,
-            skill_slug: row.try_get("skill_slug").map_err(StoreError::external)?,
-            syntax_kind: row.try_get("syntax_kind").map_err(StoreError::external)?,
-            raw_token: row.try_get("raw_token").map_err(StoreError::external)?,
-            raw_skill_path: row
-                .try_get("raw_skill_path")
-                .map_err(StoreError::external)?,
-        });
-    }
-    Ok(out)
+    rows.iter()
+        .map(|row| decode_invocation_row(canonical_session_id, row))
+        .collect()
 }
 
 pub(crate) async fn load_session_adapter_and_visibility_sqlx(

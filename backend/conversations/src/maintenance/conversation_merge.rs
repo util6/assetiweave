@@ -104,7 +104,7 @@ fn validate_peer_param(raw: &str) -> AppResult<PathBuf> {
     Ok(PathBuf::from(trimmed))
 }
 
-fn to_infra_error(err: AppError) -> InfraError {
+pub(super) fn to_infra_error(err: AppError) -> InfraError {
     match err {
         AppError::Validation(msg) => InfraError::Validation(msg),
         AppError::NotFound(msg) => InfraError::NotFound(msg),

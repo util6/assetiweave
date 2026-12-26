@@ -144,6 +144,8 @@ pub async fn load_sessions_for_reprojection_sqlx(
         if exclude_session_ids.contains(&session.id) {
             continue;
         }
+        let (session_id_bytes, _) =
+            split_session_id_for_storage(&session.id, &session.source_id, &session.external_id);
         let mut tx = asset_core::db::begin_read_snapshot(pool).await?;
         let (_, existing_turns) = load_existing_session_snapshot_sqlx_tx(
             &mut tx,
@@ -151,9 +153,30 @@ pub async fn load_sessions_for_reprojection_sqlx(
             &session.id,
         )
         .await?;
+        let existing_invocations =
+            crate::storage::skill_invocations::list_session_skill_invocations_tx(
+                &mut tx,
+                session_id_bytes,
+                &session.id,
+            )
+            .await?;
         tx.commit().await.map_err(StoreError::external)?;
         if existing_turns.is_empty() {
             continue;
+        }
+        let mut mentions_by_turn: BTreeMap<i64, Vec<NormalizedSkillMention>> = BTreeMap::new();
+        for inv in existing_invocations {
+            mentions_by_turn
+                .entry(inv.turn_index)
+                .or_default()
+                .push(NormalizedSkillMention {
+                    slug: inv.skill_slug,
+                    syntax_kind: inv.syntax_kind,
+                    raw_token: Some(inv.raw_token),
+                    char_start: inv.char_start,
+                    char_end: inv.char_end,
+                    explicit_path: inv.raw_skill_path,
+                });
         }
         let payload_turns = existing_turns
             .iter()
@@ -175,7 +198,9 @@ pub async fn load_sessions_for_reprojection_sqlx(
                     prompt: existing.turn.prompt.clone(),
                     response: existing.turn.response.clone(),
                     parts,
-                    skill_mentions: Vec::new(),
+                    skill_mentions: mentions_by_turn
+                        .remove(&existing.turn.turn_index)
+                        .unwrap_or_default(),
                 }
             })
             .collect();
@@ -354,7 +379,7 @@ pub async fn apply_reprojected_sessions_sqlx(
         scanned_sessions: origins.len(),
         ..Default::default()
     };
-    let mut changed_by_source: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut docs_changed_by_source: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
     for origin in origins {
         let Some(next) = by_id.get(origin.session.id.as_str()) else {
@@ -366,9 +391,15 @@ pub async fn apply_reprojected_sessions_sqlx(
             &origin.session.source_id,
             &origin.session.external_id,
         );
+        // Reprojection NEVER writes `conversation_turn_qa` or translations.
+        // Read existing invocations inside the write transaction to avoid TOCTOU,
+        // and bump `StateDomain::Conversations` atomically in the same transaction (ADR-0025).
+        let tables = ThreeTierTables::for_kind(ConversationRecordKind::Session);
+        let mut tx = begin_immediate_with_retry(pool, 8).await?;
         let existing_invocations =
-            crate::storage::skill_invocations::list_session_skill_invocations_sqlx(
-                pool,
+            crate::storage::skill_invocations::list_session_skill_invocations_tx(
+                &mut tx,
+                session_id,
                 &origin.session.id,
             )
             .await?;
@@ -377,10 +408,12 @@ pub async fn apply_reprojected_sessions_sqlx(
             {
                 Ok(Some(changes)) => changes,
                 Ok(None) => {
+                    tx.commit().await.map_err(StoreError::external)?;
                     report.skipped_unchanged_sessions += 1;
                     continue;
                 }
                 Err(err) => {
+                    let _ = tx.rollback().await;
                     tracing::warn!(
                         session_id = %origin.session.id,
                         error = %err,
@@ -390,11 +423,6 @@ pub async fn apply_reprojected_sessions_sqlx(
                     continue;
                 }
             };
-
-        // Reprojection NEVER writes `conversation_turn_qa` or translations.
-        // When only skill invocations changed, docs and `content_hash` stay untouched too.
-        let tables = ThreeTierTables::for_kind(ConversationRecordKind::Session);
-        let mut tx = begin_immediate_with_retry(pool, 8).await?;
         if changes.docs_changed {
             for entry in &changes.prepared_turns {
                 let process_opt = entry
@@ -472,27 +500,29 @@ pub async fn apply_reprojected_sessions_sqlx(
             )
             .await?;
         }
-        tx.commit().await.map_err(StoreError::external)?;
-        report.updated_sessions += 1;
-        changed_by_source
-            .entry(origin.session.source_id.clone())
-            .or_default()
-            .push(origin.session.id.clone());
-    }
-
-    if !changed_by_source.is_empty() {
-        let now = Utc::now().to_rfc3339();
-        let mut final_tx = begin_immediate_with_retry(pool, 8).await?;
         asset_core::db::bump_state_revision_sqlx(
-            &mut final_tx,
+            &mut tx,
             asset_core::contracts::StateDomain::Conversations,
         )
         .await?;
+        tx.commit().await.map_err(StoreError::external)?;
+        report.updated_sessions += 1;
+        if changes.docs_changed {
+            docs_changed_by_source
+                .entry(origin.session.source_id.clone())
+                .or_default()
+                .push(origin.session.id.clone());
+        }
+    }
+
+    if !docs_changed_by_source.is_empty() {
+        let now = Utc::now().to_rfc3339();
+        let mut final_tx = begin_immediate_with_retry(pool, 8).await?;
         let revision = crate::search::state_repo::bump_conversation_search_source_revision_sqlx_tx(
             &mut final_tx,
         )
         .await?;
-        for (source_id, session_ids) in changed_by_source {
+        for (source_id, session_ids) in docs_changed_by_source {
             let sync_run_id = stable_id("conversation-reproject", &[&source_id, &now]);
             let event = DomainEvent::conversation_source_committed(
                 &sync_run_id,

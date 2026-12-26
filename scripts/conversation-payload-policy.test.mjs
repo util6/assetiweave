@@ -1887,4 +1887,21 @@ test("reprojectStoredSession extracts skill_mentions for human turns and rescues
   // System and subagent turns are excluded.
   assert.equal(reprojected.turns[2].skill_mentions, undefined);
   assert.equal(reprojected.turns[3].skill_mentions, undefined);
+
+  // Second pass is strictly idempotent: rescued legacy_card and inline explicit_path survive
+  // even though legacy codex.skill parts were stripped on the first pass.
+  const secondPass = reprojectStoredSession(structuredClone(reprojected));
+  assert.deepEqual(secondPass.turns[0].skill_mentions, reprojected.turns[0].skill_mentions);
+  assert.deepEqual(secondPass.turns[1].skill_mentions, reprojected.turns[1].skill_mentions);
+  assert.equal(secondPass.turns[2].skill_mentions, undefined);
+  assert.equal(secondPass.turns[3].skill_mentions, undefined);
+
+  // Trim/case-insensitive system & subagent filtering matches in extractTurnSkillMentions directly.
+  const trimmedSystem = { prompt_kind: " SYSTEM ", prompt: "use $to-spec", skill_mentions: [{ slug: "to-spec", syntax_kind: "legacy_card", raw_token: "$to-spec", explicit_path: "/x/SKILL.md" }] };
+  assert.deepEqual(extractTurnSkillMentions(trimmedSystem), []);
+  assert.equal(trimmedSystem.skill_mentions, undefined);
+
+  const subagentTurn = { turn_kind: "Agent", prompt: "use $tdd", skill_mentions: [{ slug: "tdd", syntax_kind: "codex_xml", raw_token: null, explicit_path: "/x/SKILL.md" }] };
+  assert.deepEqual(extractTurnSkillMentions(subagentTurn), []);
+  assert.equal(subagentTurn.skill_mentions, undefined);
 });

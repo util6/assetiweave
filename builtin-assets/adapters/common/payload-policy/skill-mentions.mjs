@@ -297,12 +297,31 @@ function consumeMatchingCodexLinkHint(hints, hit, slugOccurrence) {
 }
 
 /**
+ * Only visible main-session human turns contribute to skill invocation tracking.
+ * Shared across adapter extraction and offline reprojection.
+ */
+export function isTurnEligibleForSkillMentions(turn) {
+  if (!turn || typeof turn !== "object") return false;
+  if (String(turn.prompt_kind || "").trim().toLowerCase() === "system") return false;
+  const turnKind = String(turn.turn_kind || "").trim().toLowerCase();
+  if (turnKind === "subagent" || turnKind === "agent") return false;
+  return true;
+}
+
+function enqueueUnanchoredHint(map, order, seen, entry) {
+  if (seen.has(entry.key)) return;
+  seen.add(entry.key);
+  pushQueue(map, entry.slug, entry);
+  order.push(entry);
+}
+
+/**
  * Extracts deterministic Prompt skill mentions from a finalized turn and merges
- * optional adapter-provided `explicit_path` hints (Codex link/XML).
+ * optional adapter-provided `explicit_path` hints (Codex link/XML/legacy cards).
  */
 export function extractTurnSkillMentions(turn, { registry = DEFAULT_SKILL_EXTRACTOR_REGISTRY } = {}) {
   if (!turn || typeof turn !== "object") return [];
-  if (turn.prompt_kind === "system") {
+  if (!isTurnEligibleForSkillMentions(turn)) {
     delete turn.skill_mentions;
     return [];
   }
@@ -314,6 +333,9 @@ export function extractTurnSkillMentions(turn, { registry = DEFAULT_SKILL_EXTRAC
   const codexXmlHints = new Map();
   const codexXmlOrder = [];
   const seenXml = new Set();
+  const legacyCardHints = new Map();
+  const legacyCardOrder = [];
+  const seenLegacyCards = new Set();
 
   for (const hint of existing) {
     if (!hint || typeof hint !== "object" || typeof hint.slug !== "string") continue;
@@ -333,12 +355,19 @@ export function extractTurnSkillMentions(turn, { registry = DEFAULT_SKILL_EXTRAC
       pushQueue(codexLinkHints, slug, entry);
       codexLinkOrder.push(entry);
     } else if (kind === "codex_xml") {
-      const dedupeKey = xmlDedupeKey(slug, explicitPath);
-      if (seenXml.has(dedupeKey)) continue;
-      seenXml.add(dedupeKey);
-      const entry = { slug, explicit_path: explicitPath, key: dedupeKey };
-      pushQueue(codexXmlHints, slug, entry);
-      codexXmlOrder.push(entry);
+      enqueueUnanchoredHint(codexXmlHints, codexXmlOrder, seenXml, {
+        slug,
+        explicit_path: explicitPath,
+        key: xmlDedupeKey(slug, explicitPath),
+      });
+    } else if (kind === "legacy_card") {
+      const rawToken = typeof hint.raw_token === "string" && hint.raw_token.trim() ? hint.raw_token : `$${slug}`;
+      enqueueUnanchoredHint(legacyCardHints, legacyCardOrder, seenLegacyCards, {
+        slug,
+        raw_token: rawToken,
+        explicit_path: explicitPath,
+        key: xmlDedupeKey(slug, explicitPath),
+      });
     } else if (explicitPath) {
       pushQueue(explicitPathHints, slug, {
         explicit_path: explicitPath,
@@ -358,6 +387,7 @@ export function extractTurnSkillMentions(turn, { registry = DEFAULT_SKILL_EXTRAC
   const inlineExplicitMatchedSlugs = new Set();
   const attachedExplicitKeys = new Set();
   const consumedXmlKeys = new Set();
+  const consumedLegacyKeys = new Set();
   const slugOccurrences = new Map();
   const merged = [];
 
@@ -391,6 +421,13 @@ export function extractTurnSkillMentions(turn, { registry = DEFAULT_SKILL_EXTRAC
           const xmlEntry = xmlQueue.shift();
           consumedXmlKeys.add(xmlEntry.key);
           explicitPath = xmlEntry.explicit_path;
+        } else {
+          const legacyQueue = legacyCardHints.get(hit.slug);
+          if (legacyQueue && legacyQueue.length > 0 && !inlineExplicitMatchedSlugs.has(hit.slug)) {
+            const legacyEntry = legacyQueue.shift();
+            consumedLegacyKeys.add(legacyEntry.key);
+            explicitPath = legacyEntry.explicit_path;
+          }
         }
       }
     }
@@ -422,17 +459,22 @@ export function extractTurnSkillMentions(turn, { registry = DEFAULT_SKILL_EXTRAC
     });
   }
 
-  for (const xmlEntry of codexXmlOrder) {
-    if (consumedXmlKeys.has(xmlEntry.key) || attachedExplicitKeys.has(xmlEntry.key)) continue;
-    if (inlineMatchedSlugs.has(xmlEntry.slug) && !xmlEntry.explicit_path) continue;
-    merged.push({
-      slug: xmlEntry.slug,
-      syntax_kind: "codex_xml",
-      raw_token: null,
-      char_start: null,
-      char_end: null,
-      explicit_path: xmlEntry.explicit_path,
-    });
+  for (const [entries, consumed, syntaxKind] of [
+    [codexXmlOrder, consumedXmlKeys, "codex_xml"],
+    [legacyCardOrder, consumedLegacyKeys, "legacy_card"],
+  ]) {
+    for (const entry of entries) {
+      if (consumed.has(entry.key) || attachedExplicitKeys.has(entry.key)) continue;
+      if (inlineMatchedSlugs.has(entry.slug) && !entry.explicit_path) continue;
+      merged.push({
+        slug: entry.slug,
+        syntax_kind: syntaxKind,
+        raw_token: entry.raw_token ?? null,
+        char_start: null,
+        char_end: null,
+        explicit_path: entry.explicit_path,
+      });
+    }
   }
 
   if (merged.length > 0) {
