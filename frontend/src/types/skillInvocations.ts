@@ -124,3 +124,10 @@ export interface ConversationSkillInvocationSessionHit {
   turn_count: number;
   matched_turns: ConversationSkillInvocationTurnHit[];
 }
+
+export interface ConversationSkillInvocationSessionsPage {
+  items: ConversationSkillInvocationSessionHit[];
+  total_sessions: number;
+  has_more: boolean;
+  next_offset?: number | null;
+}

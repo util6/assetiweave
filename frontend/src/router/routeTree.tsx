@@ -7,9 +7,11 @@ import {
   Outlet,
 } from "@tanstack/react-router";
 import { webAccountsQueryOptions } from "../app/query/accountQueries";
+import { skillLocalPathRemappingsQueryOptions } from "../app/query/catalogQueries";
 import {
   conversationAdaptersQueryOptions,
   conversationSessionsInfiniteQueryOptions,
+  conversationSkillInvocationOverviewQueryOptions,
 } from "../app/query/conversationQueries";
 import { memoryRecentSnapshotQueryOptions } from "../app/query/memoryQueries";
 import { usageDashboardQueryOptions } from "../app/query/usageQueries";
@@ -272,12 +274,14 @@ function ConversationsUsageView() {
 
 function ConversationsSkillInvocationsView() {
   const {
+    catalog,
     navigateToWorkspaceRoute,
     onManualOpen,
     setConversationNavigationTarget,
   } = useWorkspaceContext();
   return (
     <SkillInvocationsPage
+      appShortcuts={catalog.appShortcuts}
       onJumpToTurn={({ origin, sessionId, turnId }) => {
         setConversationNavigationTarget(() =>
           createConversationNavigationTarget({
@@ -386,6 +390,15 @@ function prefetchConversationBrowser(
   }
 }
 
+function prefetchSkillInvocations(context: AppRouterContext): void {
+  const { queryClient } = context;
+  if (!queryClient) return;
+  void queryClient.prefetchQuery(
+    conversationSkillInvocationOverviewQueryOptions("", "all"),
+  );
+  void queryClient.prefetchQuery(skillLocalPathRemappingsQueryOptions());
+}
+
 function prefetchUsageDashboard(context: AppRouterContext): void {
   const { queryClient } = context;
   if (!queryClient) return;
@@ -481,6 +494,7 @@ export const conversationsSkillInvocationsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/conversations/skill-invocations",
   component: ConversationsSkillInvocationsView,
+  loader: ({ context }) => prefetchSkillInvocations(context),
   pendingComponent: ColumnsPending,
 });
 

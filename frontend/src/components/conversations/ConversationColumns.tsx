@@ -9,6 +9,7 @@ export function ColumnPanel({
   className = "",
   icon,
   scrollRef,
+  scrollRole = "local",
   subheader,
   title,
 }: {
@@ -18,6 +19,7 @@ export function ColumnPanel({
   className?: string;
   icon: ReactNode;
   scrollRef?: React.Ref<HTMLDivElement>;
+  scrollRole?: "primary" | "local";
   subheader?: ReactNode;
   title: string;
 }) {
@@ -44,6 +46,7 @@ export function ColumnPanel({
       <RenderSafeScrollSurface
         className="conversation-column-scroll min-h-0 flex-1"
         ref={scrollRef}
+        scrollRole={scrollRole}
         tabIndex={0}
         aria-label={title}
       >

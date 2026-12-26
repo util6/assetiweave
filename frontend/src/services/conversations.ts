@@ -25,7 +25,7 @@ import type {
 } from "../types";
 import type {
   ConversationSkillInvocationOverview,
-  ConversationSkillInvocationSessionHit,
+  ConversationSkillInvocationSessionsPage,
   SkillInvocationOverviewFilter,
 } from "../types/skillInvocations";
 import { conversationTurnTitle } from "../utils/conversationProjection";
@@ -1461,9 +1461,9 @@ export async function listConversationSkillInvocationOverview(
 
 export async function listConversationSkillInvocationSessions(
   params: ConversationSkillInvocationSessionsParams,
-): Promise<ConversationSkillInvocationSessionHit[]> {
+): Promise<ConversationSkillInvocationSessionsPage> {
   try {
-    return await invoke<ConversationSkillInvocationSessionHit[]>(
+    return await invoke<ConversationSkillInvocationSessionsPage>(
       "list_conversation_skill_invocation_sessions",
       { params },
     );
@@ -1471,7 +1471,12 @@ export async function listConversationSkillInvocationSessions(
     if (isTauriRuntime()) {
       throw error;
     }
-    return [];
+    return {
+      items: [],
+      total_sessions: 0,
+      has_more: false,
+      next_offset: null,
+    };
   }
 }
 
