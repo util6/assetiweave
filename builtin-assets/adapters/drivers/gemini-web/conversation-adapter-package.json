@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "package_id": "com.assetiweave.driver.gemini-web",
+  "adapter_id": "gemini-web",
+  "kind": "driver",
+  "name": "Gemini Web",
+  "version": "0.7.0",
+  "runtime_protocol": "embedded_js",
+  "adapter_manifest_file": "conversation-adapter.json",
+  "files": [
+    "conversation-adapter.json",
+    "driver.mjs"
+  ]
+}

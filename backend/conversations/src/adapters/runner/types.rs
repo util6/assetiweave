@@ -53,6 +53,9 @@ pub struct ConversationAdapterManifest {
     /// ADR-0030 插件角色分类（可选）：`driver` / `wrapper` / `cleaning_core`。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<ConversationAdapterPluginKind>,
+    /// ADR-0030 Wrapper 适配的目标原生驱动 ID 列表（仅 `kind == Wrapper` 时非空）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wraps: Vec<String>,
     /// ADR-0030 RawSession 主版本契约（如 `1`）。
     #[serde(
         default,

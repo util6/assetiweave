@@ -75,6 +75,7 @@ pub fn scaffold_external_adapter(
         target_domains: Vec::new(),
         site_url: None,
         kind: None,
+        wraps: Vec::new(),
         raw_session_schema: None,
     };
     fs::write(

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "package_id": "com.assetiweave.driver.chatgpt-web",
+  "adapter_id": "chatgpt-web",
+  "kind": "driver",
+  "name": "ChatGPT Web",
+  "version": "0.7.0",
+  "runtime_protocol": "embedded_js",
+  "adapter_manifest_file": "conversation-adapter.json",
+  "files": [
+    "conversation-adapter.json",
+    "driver.mjs"
+  ]
+}

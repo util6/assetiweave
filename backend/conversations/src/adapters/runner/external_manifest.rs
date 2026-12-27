@@ -10,8 +10,9 @@ use crate::adapters::runner::runtime_requirements::{
     adapter_runtime_requirements, validate_runtime_version_constraint,
 };
 use crate::adapters::runner::types::{
-    ConversationAdapterManifest, ConversationAdapterRuntimeKind, ConversationAdapterRuntimeStatus,
-    ExternalAdapterRunResult, ExternalAdapterValidationResult, EXTERNAL_ADAPTER_PROTOCOL_VERSION,
+    ConversationAdapterManifest, ConversationAdapterPluginKind, ConversationAdapterRuntimeKind,
+    ConversationAdapterRuntimeStatus, ExternalAdapterRunResult, ExternalAdapterValidationResult,
+    EXTERNAL_ADAPTER_PROTOCOL_VERSION,
 };
 use crate::model::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState, ConversationStream,
@@ -21,11 +22,41 @@ use serde_json::Value;
 use std::fs;
 use std::time::Duration;
 
+/// Forbidden standalone stream adapter IDs reserved for ADE wrappers (ADR-0024 / ADR-0030).
+pub const RESERVED_WRAPPER_ADAPTER_IDS: &[&str] = &["t3code"];
+
+pub fn is_valid_driver_id(id: &str) -> bool {
+    let trimmed = id.trim();
+    if trimmed.is_empty() || trimmed != id {
+        return false;
+    }
+    let mut chars = trimmed.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_ascii_lowercase() && !first.is_ascii_digit() {
+        return false;
+    }
+    chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.'))
+}
+
+pub fn ensure_not_wrapper_stream_adapter_id(adapter_id: &str) -> InfraResult<()> {
+    let normalized = adapter_id.trim().to_ascii_lowercase();
+    if RESERVED_WRAPPER_ADAPTER_IDS.contains(&normalized.as_str()) {
+        return Err(InfraError::Validation(format!(
+            "wrapper {adapter_id} must not be registered or executed as an independent conversation stream adapter"
+        )));
+    }
+    Ok(())
+}
+
 pub fn validate_external_adapter_for_method(
     adapter: &ConversationAdapter,
     source: &ConversationStream,
     method: &str,
 ) -> InfraResult<()> {
+    ensure_not_wrapper_stream_adapter_id(&adapter.id)?;
+    ensure_not_wrapper_stream_adapter_id(&source.adapter_id)?;
     if adapter.kind != ConversationAdapterKind::External {
         return Err(InfraError::external(format!(
             "conversation adapter {} is not a built-in or external adapter",
@@ -75,6 +106,12 @@ pub fn validate_external_adapter_manifest_for_method(
         return Err(InfraError::external(format!(
             "external conversation adapter manifest id {} does not match registered adapter {}",
             validation.manifest.id, adapter.id
+        )));
+    }
+    if validation.manifest.kind == Some(ConversationAdapterPluginKind::Wrapper) {
+        return Err(InfraError::Validation(format!(
+            "wrapper plugin {} cannot be executed as a standalone driver stream",
+            validation.manifest.id
         )));
     }
     if !validation
@@ -239,6 +276,7 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
         }
         None => validate_adapter_entry_path("adapter command", &manifest.command[0])?,
     }
+    validate_manifest_wraps(manifest)?;
     for capability in &manifest.capabilities {
         let supported = matches!(
             capability.as_str(),
@@ -254,6 +292,54 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
         if !supported {
             return Err(InfraError::external(format!(
                 "unsupported adapter capability: {capability}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_manifest_wraps(manifest: &ConversationAdapterManifest) -> InfraResult<()> {
+    let is_wrapper = manifest.kind == Some(ConversationAdapterPluginKind::Wrapper);
+    if !is_wrapper {
+        if !manifest.wraps.is_empty() {
+            return Err(InfraError::Validation(format!(
+                "adapter {} declares wraps but kind is not wrapper",
+                manifest.id
+            )));
+        }
+        return Ok(());
+    }
+    if manifest.wraps.is_empty() {
+        return Err(InfraError::Validation(format!(
+            "wrapper plugin {} must declare a non-empty wraps list",
+            manifest.id
+        )));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for target in &manifest.wraps {
+        let trimmed = target.trim();
+        if !is_valid_driver_id(target) {
+            return Err(InfraError::Validation(format!(
+                "wrapper plugin {} declares invalid driver id in wraps: {target:?}",
+                manifest.id
+            )));
+        }
+        if trimmed == manifest.id.trim() {
+            return Err(InfraError::Validation(format!(
+                "wrapper plugin {} must not wrap itself",
+                manifest.id
+            )));
+        }
+        if RESERVED_WRAPPER_ADAPTER_IDS.contains(&trimmed.to_ascii_lowercase().as_str()) {
+            return Err(InfraError::Validation(format!(
+                "wrapper plugin {} must not target reserved wrapper id in wraps: {trimmed}",
+                manifest.id
+            )));
+        }
+        if !seen.insert(trimmed.to_string()) {
+            return Err(InfraError::Validation(format!(
+                "wrapper plugin {} declares duplicate target in wraps: {trimmed}",
+                manifest.id
             )));
         }
     }

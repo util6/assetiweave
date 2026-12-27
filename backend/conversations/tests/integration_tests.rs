@@ -1068,3 +1068,9 @@ mod embedded_js_zcode;
 
 #[path = "integration_tests/cleaning_pipeline_and_zcode_golden.rs"]
 mod cleaning_pipeline_and_zcode_golden;
+
+#[path = "integration_tests/web_adapters_embedded.rs"]
+mod web_adapters_embedded;
+
+#[path = "integration_tests/t3code_wrapper_consistency.rs"]
+mod t3code_wrapper_consistency;

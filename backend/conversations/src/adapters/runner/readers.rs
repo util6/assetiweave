@@ -36,6 +36,11 @@ pub async fn read_source_sessions_with_adapter_with_settings(
             source.adapter_id
         ))
     })?;
+    super::embedded_js::wrapper_orchestrator::ensure_not_wrapper_stream_id(&adapter.id, None)?;
+    super::embedded_js::wrapper_orchestrator::ensure_not_wrapper_stream_id(
+        &source.adapter_id,
+        None,
+    )?;
     read_external_adapter_sessions(adapter, source, settings)
         .await
         .map(|result| result.sessions)
@@ -95,6 +100,11 @@ pub async fn read_source_sessions_with_progress_listener(
             source.adapter_id
         ))
     })?;
+    super::embedded_js::wrapper_orchestrator::ensure_not_wrapper_stream_id(&adapter.id, None)?;
+    super::embedded_js::wrapper_orchestrator::ensure_not_wrapper_stream_id(
+        &source.adapter_id,
+        None,
+    )?;
     let reader =
         super::external::ExternalAdapterSourceReader::new(adapter, source, settings, cancellation)
             .await?

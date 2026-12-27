@@ -39,6 +39,10 @@ mod tests;
 pub mod types;
 
 pub use content_digest::adapter_runtime_content_hash;
+pub use embedded_js::wrapper_orchestrator::{
+    discover_active_wrappers_for_driver, ensure_not_wrapper_stream_id, run_wrapped_embedded_js,
+    ActiveWrapperPackage, AttributedSession, WrappedDriverRequest, WrappedRunResult,
+};
 pub use embedded_js::{
     cleaning_core_content_digest, materialize_cleaning_runtime_scripts_at,
     run_embedded_clean_sessions_at, run_embedded_command_projection,
