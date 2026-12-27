@@ -1062,3 +1062,6 @@ async fn challenge4_1_full_lifecycle_status_transitions_and_deactivation_cleanup
 
 #[path = "integration_tests/conversation_schema_markers.rs"]
 mod conversation_schema_markers;
+
+#[path = "integration_tests/embedded_js_zcode.rs"]
+mod embedded_js_zcode;

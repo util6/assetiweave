@@ -116,7 +116,10 @@ pub fn build_adapter_runtime_invocation_with_settings(
     settings: &Value,
 ) -> AdapterCommandInvocation {
     let entry_path = resolve_command_path(manifest_dir, &runtime.entry);
-    if matches!(runtime.kind, ConversationAdapterRuntimeKind::Executable) {
+    if matches!(
+        runtime.kind,
+        ConversationAdapterRuntimeKind::Executable | ConversationAdapterRuntimeKind::EmbeddedJs
+    ) {
         let mut args = runtime.args.clone();
         args.extend_from_slice(call_args);
         return AdapterCommandInvocation {

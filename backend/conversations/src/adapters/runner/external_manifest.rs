@@ -1,4 +1,6 @@
+use super::embedded_js::{run_embedded_js_driver, EmbeddedJsRequest};
 use super::external_process::{prepare_adapter_invocation, run_prepared_adapter};
+use super::external_reader::ExternalAdapterProgressListener;
 use crate::adapters::adapter_path::{
     validate_conversation_adapter_entry_path, ConversationAdapterEntryPathError,
 };
@@ -8,8 +10,8 @@ use crate::adapters::runner::runtime_requirements::{
     adapter_runtime_requirements, validate_runtime_version_constraint,
 };
 use crate::adapters::runner::types::{
-    ConversationAdapterManifest, ConversationAdapterRuntimeStatus, ExternalAdapterRunResult,
-    ExternalAdapterValidationResult, EXTERNAL_ADAPTER_PROTOCOL_VERSION,
+    ConversationAdapterManifest, ConversationAdapterRuntimeKind, ConversationAdapterRuntimeStatus,
+    ExternalAdapterRunResult, ExternalAdapterValidationResult, EXTERNAL_ADAPTER_PROTOCOL_VERSION,
 };
 use crate::model::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState, ConversationStream,
@@ -269,6 +271,45 @@ pub fn validate_adapter_entry_path(field: &str, raw: &str) -> InfraResult<()> {
     })
 }
 
+pub(super) fn is_embedded_js_manifest(manifest: &ConversationAdapterManifest) -> bool {
+    manifest
+        .runtime
+        .as_ref()
+        .is_some_and(|runtime| runtime.kind == ConversationAdapterRuntimeKind::EmbeddedJs)
+}
+
+pub(super) async fn run_embedded_js_from_validation(
+    validation: &ExternalAdapterValidationResult,
+    method: &str,
+    request: Value,
+    timeout: Duration,
+    cancellation: Option<&tokio_util::sync::CancellationToken>,
+    progress_listener: Option<ExternalAdapterProgressListener>,
+) -> InfraResult<ExternalAdapterRunResult> {
+    let manifest_dir = std::path::Path::new(&validation.manifest_path)
+        .parent()
+        .ok_or_else(|| InfraError::external("adapter manifest path has no parent directory"))?
+        .to_path_buf();
+    let entry = validation
+        .manifest
+        .runtime
+        .as_ref()
+        .map(|runtime| runtime.entry.clone())
+        .ok_or_else(|| InfraError::external("embedded_js manifest missing runtime entry"))?;
+    let source = request.get("source").cloned().unwrap_or(Value::Null);
+    let params = request.get("params").cloned().unwrap_or(Value::Null);
+    let js_request = EmbeddedJsRequest::for_driver(
+        manifest_dir,
+        entry,
+        method.to_string(),
+        source,
+        params,
+        Some(validation.manifest.clone()),
+        timeout,
+    );
+    run_embedded_js_driver(js_request, cancellation, progress_listener).await
+}
+
 pub async fn run_external_adapter_with_settings(
     validation: &ExternalAdapterValidationResult,
     method: &str,
@@ -276,6 +317,10 @@ pub async fn run_external_adapter_with_settings(
     timeout: Duration,
     settings: &Value,
 ) -> InfraResult<ExternalAdapterRunResult> {
+    if is_embedded_js_manifest(&validation.manifest) {
+        return run_embedded_js_from_validation(validation, method, request, timeout, None, None)
+            .await;
+    }
     let invocation = prepare_adapter_invocation(validation, settings).await?;
     run_prepared_adapter(
         validation,

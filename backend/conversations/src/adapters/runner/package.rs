@@ -143,6 +143,7 @@ pub struct ConversationAdapterPackageRuntime {
 pub enum ConversationAdapterPackageRuntimeProtocol {
     StdioNdjsonV1,
     HttpJsonV1,
+    EmbeddedJs,
 }
 
 impl ConversationAdapterPackageRuntimeProtocol {
@@ -150,6 +151,7 @@ impl ConversationAdapterPackageRuntimeProtocol {
         match self {
             Self::StdioNdjsonV1 => "stdio-ndjson-v1",
             Self::HttpJsonV1 => "http-json-v1",
+            Self::EmbeddedJs => "embedded-js",
         }
     }
 }

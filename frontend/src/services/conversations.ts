@@ -90,7 +90,7 @@ export interface ConversationAdapterManifest {
 }
 
 export type ConversationAdapterRuntimeKind =
-  "node" | "python" | "bash" | "executable";
+  "node" | "python" | "bash" | "executable" | "embedded_js";
 
 export interface ConversationAdapterRuntime {
   type: ConversationAdapterRuntimeKind;
