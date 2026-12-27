@@ -39,6 +39,12 @@ mod tests;
 pub mod types;
 
 pub use content_digest::adapter_runtime_content_hash;
+pub use embedded_js::{
+    cleaning_core_content_digest, materialize_cleaning_runtime_scripts_at,
+    run_embedded_clean_sessions_at, run_embedded_command_projection,
+    run_embedded_command_projection_at, run_embedded_js_driver, run_embedded_reproject,
+    run_embedded_reproject_at, EmbeddedJsRequest,
+};
 pub use external::{
     adapter_from_registration_preview, export_external_adapter_markdown_with_settings,
     list_conversation_adapter_runtime_statuses_with_settings,
@@ -88,10 +94,9 @@ pub use readers::{
 #[allow(unused_imports)]
 pub use types::{
     ConversationAdapterManifest, ConversationAdapterPluginKind, ConversationAdapterRuntimeKind,
-    ConversationAdapterRuntimeStatus,
-    ConversationCommandProjection, ConversationCommandProjectionParams,
-    ConversationCommandProjectionPart, ConversationSessionDescriptor, ExternalAdapterProgress,
-    ExternalAdapterRegisterParams, ExternalAdapterRunResult, ExternalAdapterScaffoldParams,
-    ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams, ExternalAdapterValidateParams,
-    ExternalAdapterValidationResult,
+    ConversationAdapterRuntimeStatus, ConversationCommandProjection,
+    ConversationCommandProjectionParams, ConversationCommandProjectionPart,
+    ConversationSessionDescriptor, ExternalAdapterProgress, ExternalAdapterRegisterParams,
+    ExternalAdapterRunResult, ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult,
+    ExternalAdapterTryRunParams, ExternalAdapterValidateParams, ExternalAdapterValidationResult,
 };

@@ -1065,3 +1065,6 @@ mod conversation_schema_markers;
 
 #[path = "integration_tests/embedded_js_zcode.rs"]
 mod embedded_js_zcode;
+
+#[path = "integration_tests/cleaning_pipeline_and_zcode_golden.rs"]
+mod cleaning_pipeline_and_zcode_golden;

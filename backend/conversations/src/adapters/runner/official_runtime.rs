@@ -228,6 +228,7 @@ pub fn ensure_shell_command_projector_at(root: &Path) -> InfraResult<Conversatio
     validate_common_shell_projector(&root)
 }
 
+#[allow(dead_code)]
 pub async fn run_reproject_runner(
     runner_path: &Path,
     node_program: &Path,
