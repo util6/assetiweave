@@ -208,7 +208,7 @@ impl ConversationsService {
         &self,
         params: crate::adapters::runner::ConversationCommandProjectionParams,
     ) -> AppResult<Vec<crate::adapters::runner::ConversationCommandProjection>> {
-        let adapter = self
+        let _adapter = self
             .list_conversation_adapters()
             .await?
             .into_iter()
@@ -219,39 +219,11 @@ impl ConversationsService {
                     params.adapter_id
                 ))
             })?;
-        let supports_adapter_projection = adapter
-            .capabilities
-            .iter()
-            .any(|capability| capability == "project_command_parts");
-        let settings = self.kernel.app_settings_value();
-        if supports_adapter_projection {
-            match crate::adapters::runner::project_external_adapter_command_parts_with_settings(
-                &adapter,
-                &params.parts,
-                &settings,
-            )
+        let cleaning_dir = self.kernel.config().conversation_adapter_dir().join("cleaning");
+        let explicit_dir = cleaning_dir.is_dir().then_some(cleaning_dir);
+        crate::adapters::runner::run_embedded_command_projection_at(&params.parts, explicit_dir)
             .await
-            {
-                Ok(projections) => return Ok(projections),
-                Err(error) => tracing::warn!(
-                    action = "conversation.command_projection.fallback",
-                    adapter_id = %adapter.id,
-                    error = %error,
-                    "adapter command projector failed; using the core projector"
-                ),
-            }
-        }
-
-        let common_dir = self.kernel.config().common_runtime_dir();
-        let core_projector =
-            crate::adapters::runner::ensure_shell_command_projector_at(&common_dir)?;
-        crate::adapters::runner::project_external_adapter_command_parts_with_settings(
-            &core_projector,
-            &params.parts,
-            &settings,
-        )
-        .await
-        .map_err(conversation_external_error)
+            .map_err(conversation_external_error)
     }
 
     /// List the persisted conversation data streams.

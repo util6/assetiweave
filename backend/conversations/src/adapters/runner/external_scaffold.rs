@@ -323,13 +323,6 @@ fn scaffold_adapter_runtime(
     plugin_kind: ConversationAdapterPluginKind,
     params: &ExternalAdapterScaffoldParams,
 ) -> InfraResult<ConversationAdapterRuntime> {
-    if let Some(kind) = params.runtime_type.as_ref() {
-        if *kind != ConversationAdapterRuntimeKind::EmbeddedJs {
-            return Err(InfraError::Validation(format!(
-                "only embedded_js runtime is supported (got {kind:?}); Python/Bash/Node/Executable scaffolds are retired"
-            )));
-        }
-    }
     let default_entry = match plugin_kind {
         ConversationAdapterPluginKind::Wrapper => "wrapper.mjs",
         _ => "driver.mjs",

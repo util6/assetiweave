@@ -383,10 +383,11 @@ async function readTargetIds() {
 }
 
 async function readAdapterRecords() {
-  const entries = await readdir(adapterRoot, { withFileTypes: true });
+  const driversRoot = path.join(adapterRoot, "drivers");
+  const entries = await readdir(driversRoot, { withFileTypes: true });
   const records = [];
   for (const entry of entries.filter((item) => item.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
-    const manifestPath = path.join(adapterRoot, entry.name, "conversation-adapter.json");
+    const manifestPath = path.join(driversRoot, entry.name, "conversation-adapter.json");
     let content;
     try {
       content = await readFile(manifestPath, "utf8");
@@ -396,7 +397,7 @@ async function readAdapterRecords() {
     }
     const manifest = JSON.parse(content);
     records.push({
-      file: `adapters/${entry.name}/conversation-adapter.json`,
+      file: `adapters/drivers/${entry.name}/conversation-adapter.json`,
       id: manifest.id,
       appKind: manifest.app_kind ?? manifest.appKind ?? null,
     });

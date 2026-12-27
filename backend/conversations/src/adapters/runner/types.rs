@@ -4,7 +4,6 @@ use crate::model::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
-use serde_json::Value;
 
 pub(super) const EXTERNAL_ADAPTER_PROTOCOL_VERSION: u32 = 1;
 pub(super) const DEFAULT_PROBE_TIMEOUT_MS: u64 = 10_000;
@@ -12,8 +11,6 @@ pub(super) const DEFAULT_LIST_TIMEOUT_MS: u64 = 30_000;
 pub(super) const DEFAULT_READ_TIMEOUT_MS: u64 = 120_000;
 pub(super) const DEFAULT_PROJECT_TIMEOUT_MS: u64 = 30_000;
 pub(super) const DEFAULT_MAX_CONTROL_LINE_BYTES: usize = 8 * 1024 * 1024;
-pub(super) const DEFAULT_MAX_ITEM_LINE_BYTES: usize = 64 * 1024 * 1024;
-pub(super) const DEFAULT_MAX_TOTAL_BYTES: usize = 256 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ConversationAdapterManifest {
@@ -97,17 +94,7 @@ impl ConversationAdapterManifest {
         let (kind, entry, args, version_req) = match self.runtime.as_ref() {
             Some(runtime) => (
                 match runtime.kind {
-                    ConversationAdapterRuntimeKind::Node => {
-                        asset_core::extensions::RuntimeProgramKind::Node
-                    }
-                    ConversationAdapterRuntimeKind::Python => {
-                        asset_core::extensions::RuntimeProgramKind::Python
-                    }
-                    ConversationAdapterRuntimeKind::Bash => {
-                        asset_core::extensions::RuntimeProgramKind::Bash
-                    }
-                    ConversationAdapterRuntimeKind::Executable
-                    | ConversationAdapterRuntimeKind::EmbeddedJs => {
+                    ConversationAdapterRuntimeKind::EmbeddedJs => {
                         asset_core::extensions::RuntimeProgramKind::Executable
                     }
                 },
@@ -167,10 +154,6 @@ pub enum ConversationAdapterPluginKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ConversationAdapterRuntimeKind {
-    Node,
-    Python,
-    Bash,
-    Executable,
     EmbeddedJs,
 }
 
@@ -326,32 +309,6 @@ pub struct ExternalMarkdownExport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExternalAdapterProgress {
-    #[serde(default)]
-    pub stage: Option<String>,
-    #[serde(default)]
-    pub operation: Option<String>,
-    #[serde(default)]
-    pub path: Option<String>,
-    #[serde(default)]
-    pub current: Option<u64>,
-    #[serde(default)]
-    pub total: Option<u64>,
-    #[serde(default)]
-    pub worker: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ExternalAdapterLine {
-    #[serde(rename = "type")]
-    pub kind: String,
-    #[serde(default)]
-    pub item: Option<Value>,
-    #[serde(default)]
-    pub message: Option<String>,
-    #[serde(default)]
-    pub error: Option<Value>,
-    #[serde(default)]
-    pub progress: Option<Value>,
     #[serde(default)]
     pub stage: Option<String>,
     #[serde(default)]

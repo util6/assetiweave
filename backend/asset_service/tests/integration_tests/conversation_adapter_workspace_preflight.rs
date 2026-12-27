@@ -84,9 +84,7 @@ impl Drop for TempHome {
 }
 
 fn probe_script(revision: u32) -> String {
-    format!(
-        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{{\"type\":\"complete\",\"item\":{{\"revision\":{revision}}}}}'\n"
-    )
+    format!("export function probe() {{ return {{ revision: {revision} }}; }}\n")
 }
 
 fn package_manifest(package_id: &str, adapter_id: Option<&str>, version: &str) -> String {
@@ -103,7 +101,7 @@ fn package_manifest(package_id: &str, adapter_id: Option<&str>, version: &str) -
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "read_session"],
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
     )
@@ -117,7 +115,7 @@ fn adapter_manifest(adapter_id: &str, version: &str) -> String {
   "name": "Preflight Fixture",
   "version": "{version}",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }}"#
@@ -125,13 +123,8 @@ fn adapter_manifest(adapter_id: &str, version: &str) -> String {
 }
 
 fn write_executable(dir: &Path, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-
-    let path = dir.join("adapter.sh");
+    let path = dir.join("driver.mjs");
     fs::write(&path, body).expect("write adapter script");
-    let mut permissions = fs::metadata(&path).expect("adapter metadata").permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&path, permissions).expect("make adapter executable");
 }
 
 /// 写一个结构完整的包目录。
@@ -352,7 +345,7 @@ async fn incomplete_packages_are_rejected_before_any_write_even_in_dry_run() {
         (
             "missing entry script",
             Box::new(|dir: &Path| {
-                fs::remove_file(dir.join("adapter.sh")).expect("remove entry script");
+                fs::remove_file(dir.join("driver.mjs")).expect("remove entry script");
             }),
             "entry script",
         ),
@@ -513,10 +506,13 @@ async fn developer_mode_overlays_repo_common_in_dry_run_and_keeps_managed_untouc
         .join("repo")
         .join("builtin-assets")
         .join("adapters");
-    let repo_common = repo_adapters.join("common");
-    fs::create_dir_all(&repo_common).expect("create repo common");
-    fs::write(repo_common.join("payload-policy.mjs"), "// v1 common\n")
-        .expect("write repo common v1");
+    let repo_cleaning = repo_adapters.join("cleaning");
+    fs::create_dir_all(&repo_cleaning).expect("create repo cleaning dir");
+    fs::write(
+        repo_cleaning.join("pipeline.mjs"),
+        "export function cleanSessions(s) { return s; }\n",
+    )
+    .expect("write repo cleaning pipeline");
 
     let alpha = repo_adapters.join("alpha-dev");
     write_package(
@@ -526,9 +522,6 @@ async fn developer_mode_overlays_repo_common_in_dry_run_and_keeps_managed_untouc
         "1.0.0",
         &probe_script(1),
     );
-    fs::write(alpha.join("payload-policy.mjs"), "// bundled stale\n")
-        .expect("write adapter payload-policy");
-
     let beta = repo_adapters.join("beta-dev");
     write_package(
         &beta,
@@ -545,23 +538,22 @@ async fn developer_mode_overlays_repo_common_in_dry_run_and_keeps_managed_untouc
         .await
         .expect("initial developer install");
 
-    // 1. 修改仓库 common/ 但未升版本：--developer --dry-run 必须叠加仓库 common/ 并报需升版本，
-    //    且绝不能提前改写受管 common/ 或受管适配器工作区。
-    fs::write(repo_common.join("payload-policy.mjs"), "// v2 common\n")
-        .expect("edit repo common v2");
+    // 1. 修改 alpha-dev 脚本但未升版本：--developer --dry-run 必须报需升版本，
+    //    且绝不能提前改写受管 cleaning/ 或受管适配器工作区。
+    write_executable(&alpha, &probe_script(2));
     let managed_before = tree_snapshot(&home.adapter_root());
     let db_before = db_fingerprint(&home.home());
     let err = service
         .conversations()
         .upgrade_conversation_adapter_workspace(upgrade_params(None, true, true, false))
         .await
-        .expect_err("repo common edit without version bump must be caught in dry-run");
+        .expect_err("driver edit without version bump must be caught in dry-run");
     assert_eq!(err.code(), VERSION_NOT_INCREMENTED);
     assert_eq!(tree_snapshot(&home.adapter_root()), managed_before);
     assert_eq!(db_fingerprint(&home.home()), db_before);
 
-    // 2. 升 alpha-dev 版本以接纳 v2 common，但同时令 beta-dev 在同一批中无升版本改动（或 probe 失败）：
-    //    整个批次失败后，alpha-dev 的受管目录与受管 common/ 必须仍保持 v1 未被污染。
+    // 2. 升 alpha-dev 版本，但同时令 beta-dev 在同一批中 probe 失败：
+    //    整个批次失败后，alpha-dev 的受管目录与受管 cleaning/ 必须仍保持 v1 未被污染。
     write_package(
         &alpha,
         "com.example.alpha-dev",
@@ -569,15 +561,12 @@ async fn developer_mode_overlays_repo_common_in_dry_run_and_keeps_managed_untouc
         "1.1.0",
         &probe_script(2),
     );
-    fs::write(alpha.join("payload-policy.mjs"), "// bundled stale\n")
-        .expect("keep adapter payload-policy");
-    fs::write(beta.join("adapter.sh"), "#!/bin/sh\nexit 1\n").expect("break beta probe");
     write_package(
         &beta,
         "com.example.beta-dev",
         "beta-dev",
         "1.1.0",
-        "#!/bin/sh\nexit 1\n",
+        "export function probe() { throw new Error('broken beta probe'); }\n",
     );
 
     let batch_err = service
@@ -589,7 +578,7 @@ async fn developer_mode_overlays_repo_common_in_dry_run_and_keeps_managed_untouc
     assert_eq!(
         tree_snapshot(&home.adapter_root()),
         managed_before,
-        "failing developer batch must leave managed common/ and sibling workspaces untouched"
+        "failing developer batch must leave managed cleaning/ and sibling workspaces untouched"
     );
     assert_eq!(
         db_fingerprint(&home.home()),
@@ -612,7 +601,12 @@ async fn explicit_source_dir_replaces_the_ancestor_probe() {
     // 一个与当前工作目录完全无关的 checkout。
     let checkout = home.root.join("checkout");
     let adapters_root = checkout.join("builtin-assets").join("adapters");
-    fs::create_dir_all(adapters_root.join("common")).expect("create checkout common");
+    fs::create_dir_all(adapters_root.join("cleaning")).expect("create checkout cleaning");
+    fs::write(
+        adapters_root.join("cleaning").join("pipeline.mjs"),
+        "export function cleanSessions(s) { return s; }\n",
+    )
+    .expect("write checkout cleaning pipeline");
     write_package(
         &adapters_root.join("alpha"),
         "com.example.alpha",

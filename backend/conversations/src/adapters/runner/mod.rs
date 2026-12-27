@@ -18,19 +18,15 @@ pub mod embedded_js;
 pub mod external;
 pub mod external_manifest;
 pub mod external_parser;
-pub mod external_process;
 pub mod external_reader;
 pub mod external_sanitize;
 pub mod external_scaffold;
 pub mod io_utils;
 pub mod official;
-pub mod official_runtime;
 pub mod package;
 pub mod package_manifest;
 pub mod path_normalization;
 pub mod readers;
-pub mod runtime_probe;
-pub mod runtime_requirements;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_fixtures;
 #[cfg(test)]
@@ -48,10 +44,11 @@ pub use embedded_js::wrapper_orchestrator::{
     ActiveWrapperPackage, AttributedSession, WrappedDriverRequest, WrappedRunResult,
 };
 pub use embedded_js::{
-    cleaning_core_content_digest, materialize_cleaning_runtime_scripts_at,
-    run_embedded_clean_sessions_at, run_embedded_command_projection,
-    run_embedded_command_projection_at, run_embedded_js_driver, run_embedded_reproject,
-    run_embedded_reproject_at, EmbeddedJsRequest,
+    cleaning_core_content_digest, cleaning_runtime_dir, ensure_cleaning_runtime_scripts,
+    materialize_cleaning_runtime_scripts_at, run_embedded_clean_sessions_at,
+    run_embedded_command_projection, run_embedded_command_projection_at, run_embedded_js_driver,
+    run_embedded_reproject, run_embedded_reproject_at, EmbeddedJsRequest,
+    CLEANING_RUNTIME_DIR_NAME,
 };
 pub use external::{
     adapter_from_registration_preview, export_external_adapter_markdown_with_settings,
@@ -66,14 +63,6 @@ pub use external::{register_external_adapter, try_run_external_adapter};
 #[allow(unused_imports)]
 pub use official::{
     discover_managed_conversation_adapters, discover_managed_conversation_adapters_at,
-};
-#[allow(unused_imports)]
-pub use official_runtime::{
-    common_runtime_dir, ensure_common_runtime_scripts, ensure_common_runtime_scripts_at,
-    ensure_reproject_runner_scripts, ensure_shell_command_projector,
-    ensure_shell_command_projector_at, materialize_common_runtime_scripts_at,
-    payload_policy_submodule_files, run_reproject_runner, COMMON_RUNTIME_DIR_NAME,
-    COMMON_RUNTIME_FILES, PAYLOAD_POLICY_DIR_NAME,
 };
 #[allow(unused_imports)]
 pub use package::{

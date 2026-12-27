@@ -2,18 +2,26 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.wrapper.t3code",
   "adapter_id": "t3code",
-  "kind": "wrapper",
   "name": "T3 Code ADE Wrapper",
   "version": "0.1.0",
-  "runtime_protocol": "embedded_js",
-  "adapter_manifest_file": "conversation-adapter.json",
-  "files": [
-    "conversation-adapter.json",
-    "wrapper.mjs",
-    "alignment.mjs",
-    "schema-db.mjs",
-    "instances.mjs",
-    "claim.mjs",
-    "thread-query.mjs"
+  "min_core_version": "0.7.0",
+  "record_kind": "session",
+  "adapter_manifest": "conversation-adapter.json",
+  "capabilities": [
+    "probe",
+    "list_sessions",
+    "read_session"
+  ],
+  "runtime": {
+    "protocol": "embedded-js"
+  },
+  "changelog": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-27",
+      "notes": [
+        "Unified T3 Code ADE wrapper for ADR-0030 embedded JS runtime."
+      ]
+    }
   ]
 }

@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "2.0.0",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.7.0, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-2.0.0-universal.zip",
+      "artifact_size": 83983,
+      "artifact_sha256": "a125e9b8bd4812e0b2bdd9aaade3d6c5b35a028557cb0275605e7e8980c85f8d",
+      "changelog_markdown": "## 2.0.0\n\n- Migrated to zero-copy pure-source embedded JS driver for ADR-0030.\n- Delegated cleaning, ambient compaction, skill mentions, text budgets, and T3 Code orchestration to shared cleaning/ and wrappers/t3code/.",
+      "breaking_change": true,
+      "runtime_protocol": "embedded-js",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/claude-code"
+      }
+    },
+    {
       "version": "1.10.5",
       "channel": "stable",
       "released_at": "2026-12-27T00:00:00Z",

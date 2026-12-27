@@ -108,28 +108,31 @@ fn diff_reports_added_modified_and_removed_files_with_byte_deltas() {
 }
 
 #[test]
-fn common_runtime_files_are_tagged_as_common() {
+fn package_files_are_never_tagged_as_legacy_common_overlay() {
     let fixture = Fixture::new();
     fixture.write("payload-policy.mjs", "v1\n");
-    fixture.write("adapter.sh", "#!/bin/sh\n");
+    fixture.write("driver.mjs", "export function probe() {}\n");
     let before = fixture.manifest();
     fixture.write("payload-policy.mjs", "v2\n");
-    fixture.write("adapter.sh", "#!/bin/sh\necho hi\n");
+    fixture.write("driver.mjs", "export function probe() { return {}; }\n");
     let after = fixture.manifest();
 
     let diff = diff_package_manifests(&before, &after);
 
-    let common = diff
+    let policy = diff
         .modified
         .iter()
         .find(|change| change.path == "payload-policy.mjs")
-        .expect("common helper change");
-    assert!(common.via_common, "common helper must be tagged via_common");
+        .expect("policy file change");
+    assert!(
+        !policy.via_common,
+        "legacy common/ overlay is retired under ADR-0030"
+    );
     let own = diff
         .modified
         .iter()
-        .find(|change| change.path == "adapter.sh")
-        .expect("adapter change");
+        .find(|change| change.path == "driver.mjs")
+        .expect("driver change");
     assert!(!own.via_common);
 }
 

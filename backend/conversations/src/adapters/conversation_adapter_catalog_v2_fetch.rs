@@ -317,7 +317,10 @@ pub fn validate_catalog_v2_history(
                 history.package_id, release.version
             )));
         }
-        if release.runtime_protocol != "stdio-ndjson-v1" {
+        if !matches!(
+            release.runtime_protocol.as_str(),
+            "embedded-js" | "stdio-ndjson-v1"
+        ) {
             return Err(AppError::Validation(format!(
                 "unsupported Catalog v2 runtime protocol: {}",
                 release.runtime_protocol

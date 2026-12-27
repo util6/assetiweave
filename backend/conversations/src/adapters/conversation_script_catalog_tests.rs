@@ -158,7 +158,7 @@ fn package(id: &str, adapter_id: &str, version: &str) -> ConversationAdapterPack
         install_dir: format!("/tmp/{id}/current"),
         manifest_path: format!("/tmp/{id}/current/conversation-adapter-package.json"),
         adapter_manifest_path: format!("/tmp/{id}/current/conversation-adapter.json"),
-        runtime_protocol: "stdio-ndjson-v1".to_string(),
+        runtime_protocol: "embedded-js".to_string(),
         runtime_ready: true,
         origin: ConversationAdapterPackageOrigin::ManagedRelease,
         source_url: None,
@@ -675,7 +675,6 @@ fn workspace_snapshot_dirs(package_root: &Path) -> Vec<String> {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
-    use std::os::unix::fs::PermissionsExt;
 
     let root =
         std::env::temp_dir().join(format!("assetiweave-workspace-upgrade-{}", Uuid::new_v4()));
@@ -693,7 +692,7 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "read_session"],
-  "runtime": { "protocol": "stdio-ndjson-v1" },
+  "runtime": { "protocol": "embedded-js" },
   "changelog": []
 }"#,
     )
@@ -706,20 +705,15 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
   "name": "External Test",
   "version": "1.0.0",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": { "type": "embedded_js", "entry": "driver.mjs" },
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }"#,
     )
     .expect("write adapter manifest");
-    let executable = package_dir.join("adapter.sh");
+    let executable = package_dir.join("driver.mjs");
     let write_executable = |body: &str| {
-        fs::write(&executable, body).expect("write adapter executable");
-        let mut permissions = fs::metadata(&executable)
-            .expect("adapter metadata")
-            .permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&executable, permissions).expect("make adapter executable");
+        fs::write(&executable, body).expect("write adapter driver");
     };
     // #322：内容变化必须同步递增两份清单的 `version`，因此每个新修订都要先升版本。
     let set_version = |version: &str| {
@@ -739,9 +733,7 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
             .expect("write manifest");
         }
     };
-    write_executable(
-            "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":1}}'\n",
-        );
+    write_executable("export function probe() { return { revision: 1 }; }\n");
 
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
@@ -760,12 +752,10 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
             .expect("first install dir"),
     );
     assert_ne!(first_install, package_dir);
-    assert!(first_install.join("adapter.sh").is_file());
+    assert!(first_install.join("driver.mjs").is_file());
 
     set_version("1.0.1");
-    write_executable(
-            "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":2}}'\n",
-        );
+    write_executable("export function probe() { return { revision: 2 }; }\n");
     let second = promote_conversation_adapter_workspace_package(
         service.conversations(),
         &package_dir,
@@ -863,7 +853,7 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
         "conversation_adapter_version_not_incremented"
     );
     let message = not_incremented.to_string();
-    assert!(message.contains("adapter.sh"), "{message}");
+    assert!(message.contains("driver.mjs"), "{message}");
     assert!(message.contains("increment `version`"), "{message}");
     assert_eq!(
         workspace_snapshot_dirs(
@@ -907,8 +897,6 @@ async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn local_registration_and_unregistration_never_modify_external_package_files() {
-    use std::os::unix::fs::PermissionsExt;
-
     let root = std::env::temp_dir().join(format!("assetiweave-local-package-{}", Uuid::new_v4()));
     let package_dir = root.join("external-package");
     fs::create_dir_all(&package_dir).expect("create local package");
@@ -923,7 +911,7 @@ async fn local_registration_and_unregistration_never_modify_external_package_fil
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "read_session"],
-  "runtime": { "protocol": "stdio-ndjson-v1" },
+  "runtime": { "protocol": "embedded-js" },
   "changelog": []
 }"#,
     )
@@ -936,23 +924,15 @@ async fn local_registration_and_unregistration_never_modify_external_package_fil
   "name": "External Test",
   "version": "1.0.0",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": { "type": "embedded_js", "entry": "driver.mjs" },
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }"#,
     )
     .expect("write adapter manifest");
-    let executable = package_dir.join("adapter.sh");
-    fs::write(
-            &executable,
-            "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"ok\":true}}'\n",
-        )
-        .expect("write adapter executable");
-    let mut permissions = fs::metadata(&executable)
-        .expect("adapter metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).expect("make adapter executable");
+    let executable = package_dir.join("driver.mjs");
+    fs::write(&executable, "export function probe() { return { ok: true }; }\n")
+        .expect("write adapter driver");
     let discovered =
         discover_local_conversation_adapter_packages(&root).expect("discover local package");
     assert_eq!(discovered.len(), 1);
@@ -1075,7 +1055,7 @@ async fn refresh_conversation_adapter_package_runtime_skips_write_when_state_unc
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["read_session"],
-  "runtime": { "protocol": "stdio-ndjson-v1" },
+  "runtime": { "protocol": "embedded-js" },
   "changelog": []
 }"#,
     )
@@ -1089,26 +1069,16 @@ async fn refresh_conversation_adapter_package_runtime_skips_write_when_state_unc
   "name": "Dirty Adapter",
   "version": "1.0.0",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": { "type": "embedded_js", "entry": "driver.mjs" },
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }"#,
     )
     .expect("write adapter manifest");
 
-    let executable = package_dir.join("adapter.sh");
-    fs::write(
-        &executable,
-        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"ok\":true}}'\n",
-    )
-    .expect("write executable");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = fs::metadata(&executable).expect("metadata").permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&executable, permissions).expect("set permissions");
-    }
+    let executable = package_dir.join("driver.mjs");
+    fs::write(&executable, "export function probe() { return { ok: true }; }\n")
+        .expect("write driver");
 
     let validation =
         crate::adapters::runner::validate_conversation_adapter_package_dir(&package_dir)
@@ -1165,7 +1135,6 @@ async fn refresh_conversation_adapter_package_runtime_skips_write_when_state_unc
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn workspace_promotion_freezes_the_effective_common_scripts_into_the_snapshot() {
-    use std::os::unix::fs::PermissionsExt;
 
     let root =
         std::env::temp_dir().join(format!("assetiweave-workspace-common-{}", Uuid::new_v4()));
@@ -1183,7 +1152,7 @@ async fn workspace_promotion_freezes_the_effective_common_scripts_into_the_snaps
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "read_session"],
-  "runtime": { "protocol": "stdio-ndjson-v1" },
+  "runtime": { "protocol": "embedded-js" },
   "changelog": []
 }"#,
     )
@@ -1196,23 +1165,15 @@ async fn workspace_promotion_freezes_the_effective_common_scripts_into_the_snaps
   "name": "Common Policy",
   "version": "1.0.0",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": { "type": "embedded_js", "entry": "driver.mjs" },
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }"#,
     )
     .expect("write adapter manifest");
-    let executable = package_dir.join("adapter.sh");
-    fs::write(
-        &executable,
-        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":1}}'\n",
-    )
-    .expect("write adapter executable");
-    let mut permissions = fs::metadata(&executable)
-        .expect("adapter metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).expect("make adapter executable");
+    let executable = package_dir.join("driver.mjs");
+    fs::write(&executable, "export function probe() { return { revision: 1 }; }\n")
+        .expect("write driver");
     fs::write(package_dir.join("payload-policy.mjs"), "bundled policy\n")
         .expect("write bundled policy");
     fs::write(
@@ -1226,12 +1187,13 @@ async fn workspace_promotion_freezes_the_effective_common_scripts_into_the_snaps
         .expect("open service");
     let common_dir = managed_root.join("common");
     fs::create_dir_all(&common_dir).expect("create managed common dir");
-    let effective_policy = "export const effective = \"common\";\n";
-    let effective_projector = "// effective common projector\n";
-    fs::write(common_dir.join("payload-policy.mjs"), effective_policy)
-        .expect("write effective policy");
-    fs::write(common_dir.join("shell-projector.cjs"), effective_projector)
-        .expect("write effective projector");
+    fs::write(common_dir.join("payload-policy.mjs"), "legacy common\n")
+        .expect("write legacy policy");
+    fs::write(
+        common_dir.join("shell-projector.cjs"),
+        "// legacy common projector\n",
+    )
+    .expect("write legacy projector");
 
     let promoted = promote_conversation_adapter_workspace_package(
         service.conversations(),
@@ -1249,23 +1211,18 @@ async fn workspace_promotion_freezes_the_effective_common_scripts_into_the_snaps
 
     assert_eq!(
         fs::read_to_string(install_dir.join("payload-policy.mjs")).expect("read snapshot policy"),
-        effective_policy,
-        "the snapshot must freeze the common payload policy in force at promotion time"
+        "bundled policy\n",
+        "ADR-0030 promotion must never overlay legacy common/ scripts into plugin snapshots"
     );
     assert_eq!(
         fs::read_to_string(install_dir.join("shell-projector.cjs"))
             .expect("read snapshot projector"),
-        effective_projector,
-        "the snapshot must freeze the common shell projector in force at promotion time"
+        "bundled projector\n",
+        "ADR-0030 promotion must never overlay legacy common/ scripts into plugin snapshots"
     );
     assert!(
-        common_dir.join("reproject-runner.mjs").is_file(),
-        "promotion must materialize missing common helpers without overwriting the edited ones"
-    );
-    assert_eq!(
-        fs::read_to_string(common_dir.join("payload-policy.mjs")).expect("read effective policy"),
-        effective_policy,
-        "promotion must never rewrite the effective common scripts"
+        !common_dir.join("reproject-runner.mjs").exists(),
+        "promotion must no longer materialize legacy common/ reproject-runner.mjs"
     );
 
     drop(service);

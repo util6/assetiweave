@@ -1,8 +1,6 @@
 use super::*;
 use crate::adapters::runner::external_scaffold::scaffold_external_adapter;
-use crate::adapters::runner::types::{
-    ConversationAdapterRuntimeKind, ExternalAdapterScaffoldParams,
-};
+use crate::adapters::runner::types::ExternalAdapterScaffoldParams;
 use std::fs;
 use tempfile::TempDir;
 
@@ -374,19 +372,17 @@ fn self_test_blocks_non_embedded_js_and_sandbox_imports() {
 #[test]
 fn scaffold_rejects_non_js_runtimes_and_invalid_wrapper_args() {
     let dir = TempDir::new().expect("temp dir");
-    let err = scaffold_external_adapter(ExternalAdapterScaffoldParams {
-        directory: dir.path().to_string_lossy().to_string(),
-        id: "py-agent".to_string(),
-        name: "Py Agent".to_string(),
-        kind: None,
-        wraps: Vec::new(),
-        runtime_type: Some(ConversationAdapterRuntimeKind::Python),
-        runtime_entry: None,
-        runtime_version: None,
-        dry_run: false,
-    })
-    .unwrap_err();
-    assert!(err.to_string().contains("embedded_js"));
+    let err_runtime: Result<ExternalAdapterScaffoldParams, _> =
+        serde_json::from_value(serde_json::json!({
+            "directory": dir.path().to_string_lossy(),
+            "id": "py-agent",
+            "name": "Py Agent",
+            "runtime_type": "python"
+        }));
+    assert!(
+        err_runtime.is_err(),
+        "retired python runtime_type must fail deserialization"
+    );
 
     let err_no_wraps = scaffold_external_adapter(ExternalAdapterScaffoldParams {
         directory: dir.path().to_string_lossy().to_string(),

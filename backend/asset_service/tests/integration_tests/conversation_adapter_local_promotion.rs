@@ -87,8 +87,6 @@ fn write_package_dir(
     version: &str,
     script_body: &str,
 ) {
-    use std::os::unix::fs::PermissionsExt;
-
     fs::create_dir_all(dir).expect("create package dir");
     fs::write(
         dir.join("conversation-adapter-package.json"),
@@ -102,7 +100,7 @@ fn write_package_dir(
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "read_session"],
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
         ),
@@ -117,26 +115,19 @@ fn write_package_dir(
   "name": "Local Promotion Fixture",
   "version": "{version}",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }}"#
         ),
     )
     .expect("write adapter manifest");
-    let executable = dir.join("adapter.sh");
+    let executable = dir.join("driver.mjs");
     fs::write(&executable, script_body).expect("write adapter script");
-    let mut permissions = fs::metadata(&executable)
-        .expect("adapter metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).expect("make adapter executable");
 }
 
 fn probe_script(revision: u32) -> String {
-    format!(
-        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{{\"type\":\"complete\",\"item\":{{\"revision\":{revision}}}}}'\n"
-    )
+    format!("export function probe() {{ return {{ revision: {revision} }}; }}\n")
 }
 
 async fn open_service(db_path: PathBuf) -> AppService {

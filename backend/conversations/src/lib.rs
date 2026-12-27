@@ -135,18 +135,16 @@ pub use translation::{
 
 // Curated adapter runner exports
 pub use adapters::runner::{
-    adapter_runtime_content_hash, cleaning_core_content_digest,
+    adapter_runtime_content_hash, cleaning_core_content_digest, cleaning_runtime_dir,
     discover_active_wrappers_for_driver, discover_managed_conversation_adapters_at,
-    ensure_not_wrapper_stream_id, ensure_reproject_runner_scripts, ensure_shell_command_projector,
+    ensure_cleaning_runtime_scripts, ensure_not_wrapper_stream_id,
     materialize_cleaning_runtime_scripts_at, project_external_adapter_command_parts_with_settings,
     read_source_sessions_with_adapter_with_settings, run_embedded_clean_sessions_at,
     run_embedded_command_projection, run_embedded_command_projection_at, run_embedded_js_driver,
     run_embedded_js_self_test, run_embedded_reproject, run_embedded_reproject_at,
     run_wrapped_embedded_js, scaffold_external_adapter, validate_conversation_adapter_package_dir,
-    ActiveWrapperPackage,
-    AdapterSelfTestDiagnostic, AdapterSelfTestParams, AdapterSelfTestReport, AttributedSession,
-    ALLOWED_ICON_HINTS,
-    ConversationAdapterManifest, ConversationAdapterPackageInstallSource,
+    ActiveWrapperPackage, AdapterSelfTestDiagnostic, AdapterSelfTestParams, AdapterSelfTestReport,
+    AttributedSession, ConversationAdapterManifest, ConversationAdapterPackageInstallSource,
     ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
     ConversationAdapterPluginKind, ConversationAdapterRuntimeKind,
     ConversationAdapterRuntimeStatus, ConversationCommandProjection,
@@ -154,7 +152,7 @@ pub use adapters::runner::{
     ExternalAdapterProgressListener, ExternalAdapterRegisterParams, ExternalAdapterRunResult,
     ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams,
     ExternalAdapterValidateParams, ExternalAdapterValidationResult, WrappedDriverRequest,
-    WrappedRunResult,
+    WrappedRunResult, ALLOWED_ICON_HINTS, CLEANING_RUNTIME_DIR_NAME,
 };
 
 // Curated model & domain type exports

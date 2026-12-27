@@ -51,7 +51,7 @@ const PACKAGE_MANIFEST: &str = r#"{
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "read_session"],
-  "runtime": { "protocol": "stdio-ndjson-v1" },
+  "runtime": { "protocol": "embedded-js" },
   "changelog": []
 }"#;
 
@@ -63,7 +63,7 @@ fn adapter_manifest(extra: &str) -> String {
   "name": "Demo Adapter",
   "version": "1.0.0",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]{extra}
 }}"#
@@ -74,7 +74,7 @@ fn ready_fixture() -> Fixture {
     let fixture = Fixture::new();
     fixture.write("conversation-adapter-package.json", PACKAGE_MANIFEST);
     fixture.write("conversation-adapter.json", &adapter_manifest(""));
-    fixture.write("adapter.sh", "#!/bin/sh\n");
+    fixture.write("driver.mjs", "export function probe() { return {}; }\n");
     fixture
 }
 
@@ -95,7 +95,7 @@ fn active_package(package_id: &str) -> ConversationAdapterPackage {
         "install_dir": "/tmp/demo",
         "manifest_path": "/tmp/demo/conversation-adapter-package.json",
         "adapter_manifest_path": "/tmp/demo/conversation-adapter.json",
-        "runtime_protocol": "stdio-ndjson-v1",
+        "runtime_protocol": "embedded-js",
         "runtime_ready": true,
         "origin": "local_directory",
         "source_url": null,
@@ -156,7 +156,7 @@ fn a_single_adapter_manifest_is_rejected_with_guidance_for_a_complete_package() 
 #[test]
 fn a_missing_entry_script_is_rejected() {
     let fixture = ready_fixture();
-    fs::remove_file(fixture.workspace().join("adapter.sh")).expect("remove entry script");
+    fs::remove_file(fixture.workspace().join("driver.mjs")).expect("remove entry script");
 
     let error = validate_adapter_workspace(&fixture.workspace(), &request(&fixture))
         .expect_err("a package without its entry script must not pass");
@@ -268,7 +268,7 @@ fn a_managed_runtime_snapshot_is_never_accepted_as_a_workspace() {
     for name in [
         "conversation-adapter-package.json",
         "conversation-adapter.json",
-        "adapter.sh",
+        "driver.mjs",
     ] {
         fs::copy(fixture.workspace().join(name), snapshot.join(name)).expect("copy snapshot file");
     }

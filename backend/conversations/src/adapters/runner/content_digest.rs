@@ -1,33 +1,19 @@
-//! #204 / ADR-0030：适配器「综合内容 Hash」。
+//! ADR-0030：适配器综合内容 Hash（纯内嵌 JS 架构）。
 //!
-//! 同步水位判定的身份令牌不能只看适配器包自身（清单 + 主脚本 + 包内脚本副本）：
-//! - **EmbeddedJs 适配器（ADR-0030）**：组合「驱动包整体递归 SHA-256 + `cleaning/` 整包递归 SHA-256」。
-//!   修改 `cleaning/` 下任意子文件（含 `passes/07-text-budget.mjs`）或驱动内任意文件都会改变综合 Hash，
-//!   驱动存量会话增量重洗。
-//! - **旧 Node / shell 适配器**：保留既有分支不变，继续追踪 `common/payload-policy.mjs` 与
-//!   `common/shell-projector.cjs`。
+//! 同步水位判定的身份令牌组合「驱动包整体递归 SHA-256 + `cleaning/` 整包递归 SHA-256 + 生效 Wrapper 目录」。
+//! 修改 `cleaning/` 下任意子文件（含 `passes/07-text-budget.mjs`）、驱动内任意文件或生效 Wrapper
+//! 都会改变综合 Hash，驱动存量会话增量重洗。
 
 use super::embedded_js::{
     bundled_cleaning_core_content_digest, cleaning_core_content_digest, cleaning_runtime_dir,
     compute_tree_sha256_digest,
 };
-use super::io_utils::{hash_bytes, hash_file};
-use super::official_runtime::{
-    common_runtime_dir, PAYLOAD_POLICY_FILE_NAME, SHELL_PROJECTOR_FILE_NAME,
-};
-use super::types::{
-    ConversationAdapterManifest, ConversationAdapterPluginKind, ConversationAdapterRuntimeKind,
-};
+use super::io_utils::hash_bytes;
+use super::types::{ConversationAdapterManifest, ConversationAdapterPluginKind};
 use crate::model::ConversationAdapter;
 use asset_core::contracts::infra_error::InfraResult;
 use std::fs;
 use std::path::{Path, PathBuf};
-
-/// Only shared runtime libraries imported by legacy Node adapters participate in the composite
-/// hash; host-owned runners (`reproject-runner.mjs`, `projector-adapter.cjs`,
-/// `projector-manifest.json`) are excluded so editing them never dirties adapters.
-const ADAPTER_SHARED_RUNTIME_FILES: [&str; 2] =
-    [PAYLOAD_POLICY_FILE_NAME, SHELL_PROJECTOR_FILE_NAME];
 
 /// Read an adapter's manifest when available.
 fn read_adapter_manifest(adapter: &ConversationAdapter) -> Option<ConversationAdapterManifest> {
@@ -35,16 +21,6 @@ fn read_adapter_manifest(adapter: &ConversationAdapter) -> Option<ConversationAd
     let expanded = asset_core::host::path_utils::expand_path(manifest_path).ok()?;
     let text = fs::read_to_string(expanded).ok()?;
     serde_json::from_str::<ConversationAdapterManifest>(&text).ok()
-}
-
-/// Determine whether an adapter runs on the embedded QuickJS engine by reading its manifest.
-fn is_embedded_js_adapter(adapter: &ConversationAdapter) -> bool {
-    read_adapter_manifest(adapter).is_some_and(|manifest| {
-        manifest
-            .runtime
-            .as_ref()
-            .is_some_and(|rt| rt.kind == ConversationAdapterRuntimeKind::EmbeddedJs)
-    })
 }
 
 /// Discover active wrapper directories next to a driver (`<root>/drivers/<id>` -> `<root>/wrappers/*`).
@@ -96,15 +72,11 @@ fn discover_sibling_wrapper_dirs(
 
 /// 计算适配器在本次同步中实际生效的综合内容 Hash。
 ///
-/// 适配器没有可用的基座 `content_hash` 时返回 `None`，保持历史行为
-/// （水位不参与 Hash 判定，只依赖会话指纹）。
+/// 适配器没有可用的基座 `content_hash` 时返回 `None`。
 pub fn adapter_runtime_content_hash(adapter: &ConversationAdapter) -> InfraResult<Option<String>> {
+    let _ = read_adapter_manifest(adapter);
     let adapter_dir = adapter_script_dir(adapter);
-    let wrapper_dirs = if is_embedded_js_adapter(adapter) {
-        discover_sibling_wrapper_dirs(&adapter.id, adapter_dir.as_deref())
-    } else {
-        Vec::new()
-    };
+    let wrapper_dirs = discover_sibling_wrapper_dirs(&adapter.id, adapter_dir.as_deref());
     let wrapper_refs: Vec<(&str, &Path)> = wrapper_dirs
         .iter()
         .map(|(id, path)| (id.as_str(), path.as_path()))
@@ -127,20 +99,12 @@ pub fn adapter_runtime_content_hash_with_wrappers(
         return Ok(None);
     };
     let adapter_dir = adapter_script_dir(adapter);
-    if is_embedded_js_adapter(adapter) {
-        let cleaning_dir = cleaning_runtime_dir().ok();
-        return Ok(Some(compose_embedded_runtime_hash(
-            base,
-            adapter_dir.as_deref(),
-            cleaning_dir.as_deref(),
-            wrapper_dirs,
-        )?));
-    }
-    let common_dir = common_runtime_dir().ok();
-    Ok(Some(compose_runtime_hash(
+    let cleaning_dir = cleaning_runtime_dir().ok();
+    Ok(Some(compose_embedded_runtime_hash(
         base,
         adapter_dir.as_deref(),
-        common_dir.as_deref(),
+        cleaning_dir.as_deref(),
+        wrapper_dirs,
     )?))
 }
 
@@ -186,37 +150,6 @@ pub(crate) fn compose_embedded_runtime_hash(
         }
     }
     Ok(hash_bytes(composite.as_bytes()))
-}
-
-fn compose_runtime_hash(
-    base: &str,
-    adapter_dir: Option<&Path>,
-    common_dir: Option<&Path>,
-) -> InfraResult<String> {
-    let mut composite = format!("adapter:{base}");
-    for file_name in ADAPTER_SHARED_RUNTIME_FILES {
-        let digest = effective_script_digest(adapter_dir, common_dir, file_name)?;
-        composite.push('\n');
-        composite.push_str(file_name);
-        composite.push(':');
-        composite.push_str(&digest);
-    }
-    Ok(hash_bytes(composite.as_bytes()))
-}
-
-/// Single public-script fingerprint: `common/` real-time content is authoritative.
-fn effective_script_digest(
-    adapter_dir: Option<&Path>,
-    common_dir: Option<&Path>,
-    file_name: &str,
-) -> InfraResult<String> {
-    for root in [common_dir, adapter_dir].into_iter().flatten() {
-        let path = root.join(file_name);
-        if path.is_file() {
-            return hash_file(&path);
-        }
-    }
-    Ok("-".to_string())
 }
 
 #[cfg(test)]

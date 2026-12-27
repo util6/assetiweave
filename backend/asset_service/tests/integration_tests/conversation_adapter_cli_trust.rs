@@ -68,9 +68,7 @@ impl Drop for TempWorkspace {
 }
 
 fn probe_script(revision: u32) -> String {
-    format!(
-        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{{\"type\":\"complete\",\"item\":{{\"revision\":{revision}}}}}'\n"
-    )
+    format!("export function probe() {{ return {{ revision: {revision} }}; }}\n")
 }
 
 fn write_package_dir(
@@ -80,8 +78,6 @@ fn write_package_dir(
     version: &str,
     script_body: &str,
 ) {
-    use std::os::unix::fs::PermissionsExt;
-
     fs::create_dir_all(dir).expect("create package dir");
     fs::write(
         dir.join("conversation-adapter-package.json"),
@@ -96,7 +92,7 @@ fn write_package_dir(
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "read_session"],
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
         ),
@@ -111,20 +107,15 @@ fn write_package_dir(
   "name": "Trust Fixture {adapter_id}",
   "version": "{version}",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }}"#
         ),
     )
     .expect("write adapter manifest");
-    let executable = dir.join("adapter.sh");
+    let executable = dir.join("driver.mjs");
     fs::write(&executable, script_body).expect("write adapter script");
-    let mut permissions = fs::metadata(&executable)
-        .expect("adapter metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).expect("make adapter executable");
 }
 
 fn write_repo_adapter(workspace: &TempWorkspace, adapter_id: &str, version: &str) -> PathBuf {
@@ -139,22 +130,17 @@ fn write_repo_adapter(workspace: &TempWorkspace, adapter_id: &str, version: &str
 }
 
 fn write_common_scripts(workspace: &TempWorkspace, revision: &str) {
-    let common = workspace
+    let cleaning = workspace
         .repo()
         .join("builtin-assets")
         .join("adapters")
-        .join("common");
-    fs::create_dir_all(&common).expect("create common dir");
-    for name in [
-        "payload-policy.mjs",
-        "reproject-runner.mjs",
-        "shell-projector.cjs",
-        "projector-adapter.cjs",
-        "projector-manifest.json",
-    ] {
-        fs::write(common.join(name), format!("// {revision} {name}\n"))
-            .expect("write common helper");
-    }
+        .join("cleaning");
+    fs::create_dir_all(&cleaning).expect("create cleaning dir");
+    fs::write(
+        cleaning.join("pipeline.mjs"),
+        format!("// {revision} pipeline.mjs\nexport function cleanSessions(s) {{ return s; }}\n"),
+    )
+    .expect("write cleaning pipeline");
 }
 
 fn tree_snapshot(root: &Path) -> BTreeMap<String, Vec<u8>> {
@@ -265,13 +251,13 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
         );
     }
 
-    assert!(adapter_root.join("acme-dev").join("adapter.sh").is_file());
-    assert!(adapter_root.join("beta-dev").join("adapter.sh").is_file());
+    assert!(adapter_root.join("acme-dev").join("driver.mjs").is_file());
+    assert!(adapter_root.join("beta-dev").join("driver.mjs").is_file());
     assert_eq!(
-        fs::read_to_string(adapter_root.join("common").join("payload-policy.mjs"))
-            .expect("read synced common helper"),
-        "// repo-v1 payload-policy.mjs\n",
-        "developer sync must refresh the authoritative common helpers"
+        fs::read_to_string(adapter_root.join("cleaning").join("pipeline.mjs"))
+            .expect("read synced cleaning pipeline"),
+        "// repo-v1 pipeline.mjs\nexport function cleanSessions(s) { return s; }\n",
+        "developer sync must refresh the authoritative cleaning core"
     );
     assert_eq!(
         tree_snapshot(&keep_me),
@@ -554,7 +540,7 @@ async fn developer_sync_and_user_upgrade_share_one_trusted_promotion_path() {
         .await
         .expect("developer register with --yes");
     assert_eq!(registered["developer_synced"], true);
-    assert!(adapter_root.join("gamma-dev").join("adapter.sh").is_file());
+    assert!(adapter_root.join("gamma-dev").join("driver.mjs").is_file());
     let adapters = service
         .conversations()
         .list_conversation_adapters()

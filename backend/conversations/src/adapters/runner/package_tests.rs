@@ -23,7 +23,7 @@ fn write_valid_package(root: &Path) {
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["read_session"],
-  "runtime": { "protocol": "stdio-ndjson-v1" },
+  "runtime": { "protocol": "embedded-js" },
   "changelog": []
 }"#,
     )
@@ -36,13 +36,17 @@ fn write_valid_package(root: &Path) {
   "name": "Codex",
   "version": "1.0.0",
   "protocol_version": 1,
-  "runtime": { "type": "node", "entry": "adapter.mjs", "version": ">=20" },
+  "runtime": { "type": "embedded_js", "entry": "driver.mjs" },
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }"#,
     )
     .expect("write adapter manifest");
-    fs::write(root.join("adapter.mjs"), "process.exit(0);\n").expect("write adapter");
+    fs::write(
+        root.join("driver.mjs"),
+        "export function probe() { return {}; }\n",
+    )
+    .expect("write adapter");
 }
 
 #[test]
@@ -118,7 +122,7 @@ fn kernel_package_inspection_preserves_fixture_package_identity() {
     use asset_core::extensions::DomainPackageSystem;
 
     let root =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../builtin-assets/adapters/codex");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../builtin-assets/adapters/drivers/codex");
     let manifest_json: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(root.join(PACKAGE_MANIFEST_FILE)).expect("read package manifest"),
     )
@@ -148,14 +152,42 @@ fn kernel_package_inspection_preserves_fixture_package_identity() {
     assert_eq!(inspected.compatibility.protocol_version, 1);
     assert_eq!(
         inspected.invocation.kind,
-        asset_core::extensions::RuntimeProgramKind::Node
+        asset_core::extensions::RuntimeProgramKind::Executable
     );
-    assert_eq!(inspected.invocation.entry, "adapter.mjs");
-    assert_eq!(inspected.invocation.version_req.as_deref(), Some(">=20"));
+    assert_eq!(inspected.invocation.entry, "driver.mjs");
+    assert_eq!(inspected.invocation.version_req.as_deref(), None);
     assert_eq!(
         inspected.availability_probe.kind,
         asset_core::extensions::ProbeKind::Availability
     );
     assert_eq!(inspected.availability_probe.args, vec!["--version"]);
     assert!(inspected.model_discovery_probe.is_none());
+}
+
+#[test]
+fn package_validation_rejects_retired_stdio_ndjson_v1_with_upgrade_guidance() {
+    let root = temp_package_root();
+    fs::write(
+        root.join(PACKAGE_MANIFEST_FILE),
+        r#"{
+  "schema_version": 1,
+  "package_id": "legacy-session",
+  "name": "Legacy Session Parser",
+  "version": "1.0.0",
+  "min_core_version": "0.1.0",
+  "record_kind": "session",
+  "adapter_manifest": "conversation-adapter.json",
+  "capabilities": ["read_session"],
+  "runtime": { "protocol": "stdio-ndjson-v1" },
+  "changelog": []
+}"#,
+    )
+    .expect("write legacy package manifest");
+    let err = validate_conversation_adapter_package_dir(&root)
+        .expect_err("retired stdio-ndjson-v1 must be rejected");
+    let msg = err.to_string();
+    assert!(msg.contains("stdio-ndjson-v1"), "error should name protocol: {msg}");
+    assert!(msg.contains("upgrade"), "error should guide upgrade: {msg}");
+    assert!(msg.contains("embedded-js"), "error should name replacement: {msg}");
+    let _ = fs::remove_dir_all(root);
 }

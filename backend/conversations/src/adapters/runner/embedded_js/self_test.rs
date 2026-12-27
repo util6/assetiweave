@@ -389,6 +389,26 @@ pub fn run_embedded_js_self_test(params: AdapterSelfTestParams) -> AdapterSelfTe
             );
         }
     };
+    if let Ok(raw_value) = serde_json::from_str::<JsonValue>(&manifest_text) {
+        if let Some(runtime_type) = raw_value
+            .get("runtime")
+            .and_then(|rt| rt.get("type"))
+            .and_then(JsonValue::as_str)
+        {
+            if runtime_type != "embedded_js" {
+                return report.fail(
+                    "manifest",
+                    "UNSUPPORTED_RUNTIME",
+                    format!(
+                        "unsupported runtime.type '{runtime_type}'; only 'embedded_js' is supported (ADR-0030)"
+                    ),
+                    Some("conversation-adapter.json".to_string()),
+                    Some("set runtime.type to \"embedded_js\"".to_string()),
+                    None,
+                );
+            }
+        }
+    }
     let manifest: ConversationAdapterManifest = match serde_json::from_str(&manifest_text) {
         Ok(parsed) => parsed,
         Err(err) => {
