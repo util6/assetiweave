@@ -765,6 +765,7 @@ fn legacy_javascript_command_is_promoted_to_node_runtime() {
         target_domains: Vec::new(),
         site_url: None,
         kind: None,
+        wraps: Vec::new(),
         raw_session_schema: None,
     };
 
@@ -1844,6 +1845,7 @@ printf '%s\n' '{"type":"complete","item":{}}'
         target_domains: Vec::new(),
         site_url: None,
         kind: None,
+        wraps: Vec::new(),
         raw_session_schema: None,
     };
     fs::write(
@@ -4119,6 +4121,7 @@ fn write_manifest(dir: &Path, command: Vec<String>) -> PathBuf {
         target_domains: Vec::new(),
         site_url: None,
         kind: None,
+        wraps: Vec::new(),
         raw_session_schema: None,
     };
     let path = dir.join("conversation-adapter.json");
@@ -4181,6 +4184,7 @@ fn write_manifest_with_app_kind(
         target_domains: Vec::new(),
         site_url: None,
         kind: None,
+        wraps: Vec::new(),
         raw_session_schema: None,
     };
     let path = dir.join("conversation-adapter.json");

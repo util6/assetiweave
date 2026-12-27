@@ -105,6 +105,144 @@ fn decode_zstd_bounded<R: Read>(reader: R, max_bytes: usize) -> Result<Vec<u8>, 
     Ok(out)
 }
 
+fn read_byte<R: BufRead>(reader: &mut R) -> Result<Option<u8>, String> {
+    let chunk = reader
+        .fill_buf()
+        .map_err(|err| format!("failed reading JSON input: {err}"))?;
+    if chunk.is_empty() {
+        return Ok(None);
+    }
+    let b = chunk[0];
+    reader.consume(1);
+    Ok(Some(b))
+}
+
+fn read_json_string_literal<R: BufRead>(reader: &mut R) -> Result<String, String> {
+    let mut raw = Vec::with_capacity(32);
+    raw.push(b'"');
+    let mut escaped = false;
+    loop {
+        let Some(b) = read_byte(reader)? else {
+            return Err("unterminated JSON string".to_string());
+        };
+        raw.push(b);
+        if escaped {
+            escaped = false;
+        } else if b == b'\\' {
+            escaped = true;
+        } else if b == b'"' {
+            break;
+        }
+    }
+    String::from_utf8(raw).map_err(|err| format!("invalid UTF-8 in JSON string: {err}"))
+}
+
+fn skip_balanced_json<R: BufRead>(reader: &mut R, opener: u8) -> Result<(), String> {
+    let mut stack = vec![opener];
+    let mut in_string = false;
+    let mut escaped = false;
+    while !stack.is_empty() {
+        let Some(b) = read_byte(reader)? else {
+            return Err("unterminated JSON value".to_string());
+        };
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'{' | b'[' => stack.push(b),
+            b'}' | b']' => {
+                stack.pop();
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Advance reader to the opening `[` of a root-level object property `target_key`.
+/// Nested properties with the same name are strictly skipped.
+fn seek_root_object_array<R: BufRead>(reader: &mut R, target_key: &str) -> Result<bool, String> {
+    let mut b = loop {
+        match read_byte(reader)? {
+            Some(c) if c.is_ascii_whitespace() => continue,
+            other => break other,
+        }
+    };
+    if b != Some(b'{') {
+        return Err(format!(
+            "expected top-level JSON object when seeking array key {target_key:?}"
+        ));
+    }
+    loop {
+        b = loop {
+            match read_byte(reader)? {
+                Some(c) if c.is_ascii_whitespace() || c == b',' => continue,
+                other => break other,
+            }
+        };
+        match b {
+            None | Some(b'}') => return Ok(false),
+            Some(b'"') => {}
+            Some(_) => return Err("expected JSON object property key".to_string()),
+        }
+        let key_lit = read_json_string_literal(reader)?;
+        let key: String = serde_json::from_str(&key_lit)
+            .map_err(|err| format!("invalid JSON object key {key_lit}: {err}"))?;
+
+        let colon = loop {
+            match read_byte(reader)? {
+                Some(c) if c.is_ascii_whitespace() => continue,
+                other => break other,
+            }
+        };
+        if colon != Some(b':') {
+            return Err("expected ':' after JSON object key".to_string());
+        }
+
+        let val_start = loop {
+            match read_byte(reader)? {
+                Some(c) if c.is_ascii_whitespace() => continue,
+                other => break other,
+            }
+        };
+        let Some(first) = val_start else {
+            return Err("unexpected EOF reading JSON object value".to_string());
+        };
+        if key == target_key {
+            if first != b'[' {
+                return Err(format!(
+                    "expected array value for root JSON key {target_key:?}"
+                ));
+            }
+            return Ok(true);
+        }
+        match first {
+            b'{' | b'[' => skip_balanced_json(reader, first)?,
+            b'"' => {
+                let _ = read_json_string_literal(reader)?;
+            }
+            _ => {
+                while let Some(c) = read_byte(reader)? {
+                    if c == b',' || c == b'}' || c.is_ascii_whitespace() {
+                        if c == b'}' {
+                            return Ok(false);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn read_next_json_array_item<R: BufRead>(
     reader: &mut R,
     started: &mut bool,
@@ -258,7 +396,10 @@ fn read_next_json_array_item<R: BufRead>(
     }
 }
 
-pub(super) fn build_host_fs<'js>(ctx: &Ctx<'js>, state: &SandboxHostState) -> JsResult<Object<'js>> {
+pub(super) fn build_host_fs<'js>(
+    ctx: &Ctx<'js>,
+    state: &SandboxHostState,
+) -> JsResult<Object<'js>> {
     let fs_obj = Object::new(ctx.clone())?;
 
     let roots = state.allowed_roots.clone();
@@ -274,21 +415,23 @@ pub(super) fn build_host_fs<'js>(ctx: &Ctx<'js>, state: &SandboxHostState) -> Js
     let roots = state.allowed_roots.clone();
     fs_obj.set(
         "stat",
-        Func::from(move |ctx: Ctx<'js>, raw: String| -> JsResult<JsValue<'js>> {
-            let resolved =
-                validate_allowed_path(&raw, &roots, false).map_err(|err| js_err(&ctx, err))?;
-            if !resolved.exists() {
-                return Ok(JsValue::new_null(ctx.clone()));
-            }
-            let meta = fs::metadata(&resolved).map_err(|err| js_err(&ctx, err.to_string()))?;
-            let obj = Object::new(ctx.clone())?;
-            obj.set("exists", true)?;
-            obj.set("isFile", meta.is_file())?;
-            obj.set("isDir", meta.is_dir())?;
-            obj.set("size", meta.len() as f64)?;
-            obj.set("mtimeMs", mtime_ms(&meta))?;
-            Ok(obj.into_value())
-        }),
+        Func::from(
+            move |ctx: Ctx<'js>, raw: String| -> JsResult<JsValue<'js>> {
+                let resolved =
+                    validate_allowed_path(&raw, &roots, false).map_err(|err| js_err(&ctx, err))?;
+                if !resolved.exists() {
+                    return Ok(JsValue::new_null(ctx.clone()));
+                }
+                let meta = fs::metadata(&resolved).map_err(|err| js_err(&ctx, err.to_string()))?;
+                let obj = Object::new(ctx.clone())?;
+                obj.set("exists", true)?;
+                obj.set("isFile", meta.is_file())?;
+                obj.set("isDir", meta.is_dir())?;
+                obj.set("size", meta.len() as f64)?;
+                obj.set("mtimeMs", mtime_ms(&meta))?;
+                Ok(obj.into_value())
+            },
+        ),
     )?;
 
     let roots = state.allowed_roots.clone();
@@ -448,13 +591,23 @@ pub(super) fn build_host_fs<'js>(ctx: &Ctx<'js>, state: &SandboxHostState) -> Js
     fs_obj.set(
         "streamJsonArrayItems",
         Func::from(
-            move |ctx: Ctx<'js>, raw: String, callback: Function<'js>| -> JsResult<f64> {
+            move |ctx: Ctx<'js>,
+                  raw: String,
+                  callback: Function<'js>,
+                  array_key: Opt<String>|
+                  -> JsResult<f64> {
                 let resolved =
                     validate_allowed_path(&raw, &roots, true).map_err(|err| js_err(&ctx, err))?;
                 let file = File::open(&resolved).map_err(|err| js_err(&ctx, err.to_string()))?;
                 let mut reader = BufReader::with_capacity(64 * 1024, file);
                 let mut started = false;
                 let mut done = false;
+                if let Some(key) = array_key.0.as_deref() {
+                    if !seek_root_object_array(&mut reader, key).map_err(|err| js_err(&ctx, err))? {
+                        return Ok(0.0);
+                    }
+                    started = true;
+                }
                 let mut count = 0usize;
                 while let Some(item_json) =
                     read_next_json_array_item(&mut reader, &mut started, &mut done)
@@ -464,8 +617,11 @@ pub(super) fn build_host_fs<'js>(ctx: &Ctx<'js>, state: &SandboxHostState) -> Js
                         return Err(js_err(&ctx, reason));
                     }
                     let parsed = ctx.json_parse(item_json.as_str())?;
-                    callback.call::<_, ()>((parsed, count as f64))?;
+                    let ret: JsValue<'js> = callback.call((parsed, count as f64))?;
                     count += 1;
+                    if ret.as_bool() == Some(false) {
+                        break;
+                    }
                     if count.is_multiple_of(GC_INTERVAL_ITEMS) {
                         ctx.run_gc();
                     }
