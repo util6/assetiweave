@@ -1,4 +1,4 @@
-//! Async transport for the conversation adapter Catalog v2.
+//! Async transport for the conversation adapter catalog.
 //!
 //! Every catalog document — the index and each package history — is read
 //! through [`plugin_manager::RegistryClient`]. That substrate owns HTTP,

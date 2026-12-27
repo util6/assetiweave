@@ -51,7 +51,9 @@ fn self_test_passes_on_freshly_scaffolded_driver_and_wrapper() {
     assert_eq!(driver_report.session_count, 1);
     assert_eq!(driver_report.turn_count, 1);
     assert_eq!(driver_report.part_count, 1);
-    assert!(driver_report.stages_passed.contains(&"manifest".to_string()));
+    assert!(driver_report
+        .stages_passed
+        .contains(&"manifest".to_string()));
     assert!(driver_report.stages_passed.contains(&"probe".to_string()));
     assert!(driver_report
         .stages_passed
@@ -62,7 +64,9 @@ fn self_test_passes_on_freshly_scaffolded_driver_and_wrapper() {
     assert!(driver_report
         .stages_passed
         .contains(&"before_clean".to_string()));
-    assert!(driver_report.stages_passed.contains(&"cleaning".to_string()));
+    assert!(driver_report
+        .stages_passed
+        .contains(&"cleaning".to_string()));
     assert!(driver_report
         .stages_passed
         .contains(&"after_clean".to_string()));
@@ -184,7 +188,11 @@ fn self_test_rejects_invalid_icon_hint_in_manifest() {
     assert_eq!(report.stage, "manifest");
     assert_eq!(report.code, "INVALID_ICON_HINT");
     assert!(report.message.contains("totally-unknown-icon"));
-    assert!(report.suggestion.as_deref().unwrap_or("").contains("accordion"));
+    assert!(report
+        .suggestion
+        .as_deref()
+        .unwrap_or("")
+        .contains("accordion"));
 }
 
 #[test]

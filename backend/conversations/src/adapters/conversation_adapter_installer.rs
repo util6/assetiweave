@@ -246,7 +246,7 @@ async fn persist_failed_conversation_adapter_package(
             .join(spec.manifest_file_name().map_err(AppError::external)?)
             .to_string_lossy()
             .to_string(),
-        runtime_protocol: "stdio-ndjson-v1".to_string(),
+        runtime_protocol: "embedded-js".to_string(),
         runtime_ready: false,
         origin: ConversationAdapterPackageOrigin::ManagedRelease,
         source_url: Some(spec.source.url.clone()),

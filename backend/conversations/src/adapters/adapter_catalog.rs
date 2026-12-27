@@ -212,7 +212,7 @@ impl ConversationsService {
         let index: AdapterCatalogIndex =
             serde_json::from_str(&index_document.text).map_err(|error| {
                 AppError::Validation(format!(
-                    "conversation adapter Catalog v2 index is invalid: {error}"
+                    "conversation adapter catalog index is invalid: {error}"
                 ))
             })?;
         validate_adapter_catalog_index(&index)?;
@@ -232,7 +232,7 @@ impl ConversationsService {
             let history: AdapterCatalogHistory = serde_json::from_str(&history_document.text)
                 .map_err(|error| {
                     AppError::Validation(format!(
-                        "conversation adapter Catalog v2 history is invalid ({}): {error}",
+                        "conversation adapter catalog history is invalid ({}): {error}",
                         package.package_id
                     ))
                 })?;

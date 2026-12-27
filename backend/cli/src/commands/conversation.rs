@@ -28,7 +28,8 @@ pub async fn handle_conversation(
             _ => {}
         }
     }
-    let service = service.expect("service must be bootstrapped for non-static conversation command");
+    let service =
+        service.expect("service must be bootstrapped for non-static conversation command");
     match args.command {
         ConversationCommands::Search(s) => {
             let query = match s.query {
@@ -421,11 +422,7 @@ fn handle_adapter_scaffold(
     if format == OutputFormat::Json {
         render::render_ok_json(&result);
     } else {
-        let mode = if result.dry_run {
-            "dry-run"
-        } else {
-            "created"
-        };
+        let mode = if result.dry_run { "dry-run" } else { "created" };
         println!("Adapter scaffold ({mode}, {}): {}", args.kind, args.id);
         println!("  Manifest: {}", result.manifest_path);
         println!("  Package:  {}", result.export_request_fixture_path);

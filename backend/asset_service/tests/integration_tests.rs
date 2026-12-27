@@ -36,7 +36,6 @@ mod conversation_last_sync;
 #[path = "integration_tests/conversation_plugins_truth.rs"]
 mod conversation_plugins_truth;
 
-
 #[path = "integration_tests/conversation_sync_outcome.rs"]
 mod conversation_sync_outcome;
 

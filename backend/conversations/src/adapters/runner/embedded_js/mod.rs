@@ -25,9 +25,7 @@ use crate::maintenance::reproject::ReprojectStoredSessionPayload;
 use crate::model::NormalizedConversationSession;
 use asset_core::contracts::{InfraError, InfraResult};
 use rquickjs::{Array, Context, Ctx, Function, Module, Object, Runtime, Value as JsValue};
-use sandbox_loader::{
-    discover_matching_sibling_wrapper_roots, SandboxModuleLoader, SandboxModuleResolver,
-};
+use sandbox_loader::{discover_matching_wrapper_roots, SandboxModuleLoader, SandboxModuleResolver};
 use serde_json::{json, Value as JsonValue};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -76,7 +74,7 @@ impl EmbeddedJsRequest {
         timeout: Duration,
     ) -> Self {
         let mut allowed_roots = vec![manifest_dir.clone()];
-        let wrapper_roots = discover_matching_sibling_wrapper_roots(
+        let wrapper_roots = discover_matching_wrapper_roots(
             &manifest_dir,
             manifest.as_ref().map(|m| m.id.as_str()),
         );

@@ -3194,7 +3194,7 @@ fn cli_conversation_adapter_upgrade_import_and_unregister() {
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "read_session"],
-  "runtime": { "protocol": "stdio-ndjson-v1" },
+  "runtime": { "protocol": "embedded-js" },
   "changelog": []
 }"#,
     )
@@ -3207,25 +3207,18 @@ fn cli_conversation_adapter_upgrade_import_and_unregister() {
   "name": "Custom Dev Adapter",
   "version": "0.1.0",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": { "type": "embedded_js", "entry": "driver.mjs" },
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }"#,
     )
     .unwrap();
-    let script_path = pkg_dir.join("adapter.sh");
+    let script_path = pkg_dir.join("driver.mjs");
     std::fs::write(
         &script_path,
-        "#!/bin/sh\necho '{\"type\":\"complete\",\"item\":{\"ok\":true}}'\n",
+        "export function probe() { return { ok: true }; }\n",
     )
     .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut perms = std::fs::metadata(&script_path).unwrap().permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(&script_path, perms).unwrap();
-    }
 
     // 1. Importing a brand-new adapter without --yes or --dry-run must fail cleanly.
     aiwc_command()
@@ -3304,12 +3297,11 @@ fn write_cli_repo_adapter(
     version: &str,
     revision: u32,
 ) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-
     let package_id = format!("com.example.{adapter_id}");
     let dir = repo
         .join("builtin-assets")
         .join("adapters")
+        .join("drivers")
         .join(adapter_id);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -3325,7 +3317,7 @@ fn write_cli_repo_adapter(
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "read_session"],
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
         ),
@@ -3340,24 +3332,19 @@ fn write_cli_repo_adapter(
   "name": "CLI Fixture {adapter_id}",
   "version": "{version}",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }}"#
         ),
     )
     .unwrap();
-    let script = dir.join("adapter.sh");
+    let script = dir.join("driver.mjs");
     std::fs::write(
         &script,
-        format!(
-            "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{{\"type\":\"complete\",\"item\":{{\"revision\":{revision}}}}}'\n"
-        ),
+        format!("export function probe() {{ return {{ revision: {revision} }}; }}\n"),
     )
     .unwrap();
-    let mut permissions = std::fs::metadata(&script).unwrap().permissions();
-    permissions.set_mode(0o755);
-    std::fs::set_permissions(&script, permissions).unwrap();
     dir
 }
 
@@ -3370,17 +3357,16 @@ fn cli_conversation_adapter_developer_sync_promotion() {
     std::fs::create_dir_all(&repo).unwrap();
 
     write_cli_repo_adapter(&repo, "acme-dev", "0.1.0", 1);
-    let repo_common = repo.join("builtin-assets").join("adapters").join("common");
-    std::fs::create_dir_all(&repo_common).unwrap();
-    for name in [
-        "payload-policy.mjs",
-        "reproject-runner.mjs",
-        "shell-projector.cjs",
-        "projector-adapter.cjs",
-        "projector-manifest.json",
-    ] {
-        std::fs::write(repo_common.join(name), format!("// cli fixture {name}\n")).unwrap();
-    }
+    let repo_cleaning = repo
+        .join("builtin-assets")
+        .join("adapters")
+        .join("cleaning");
+    std::fs::create_dir_all(&repo_cleaning).unwrap();
+    std::fs::write(
+        repo_cleaning.join("pipeline.mjs"),
+        "// cli fixture pipeline.mjs\n",
+    )
+    .unwrap();
 
     let managed = home.join("conversation-adapters");
 
@@ -3405,10 +3391,10 @@ fn cli_conversation_adapter_developer_sync_promotion() {
     let first_hash = item["activated_hash"].as_str().unwrap().to_string();
     let first_snapshot = item["snapshot_path"].as_str().unwrap().to_string();
     assert!(std::path::Path::new(&first_snapshot).is_dir());
-    assert!(managed.join("acme-dev").join("adapter.sh").is_file());
+    assert!(managed.join("acme-dev").join("driver.mjs").is_file());
     assert_eq!(
-        std::fs::read_to_string(managed.join("common").join("payload-policy.mjs")).unwrap(),
-        "// cli fixture payload-policy.mjs\n"
+        std::fs::read_to_string(managed.join("cleaning").join("pipeline.mjs")).unwrap(),
+        "// cli fixture pipeline.mjs\n"
     );
 
     // 2. adapter list sees the promoted version.
@@ -3427,19 +3413,12 @@ fn cli_conversation_adapter_developer_sync_promotion() {
 
     // 3. Tampering with the managed workspace without bumping the version must be
     //    rejected outright (#322)：内容变了但两份清单版本没动。
-    let managed_script = managed.join("acme-dev").join("adapter.sh");
+    let managed_script = managed.join("acme-dev").join("driver.mjs");
     std::fs::write(
         &managed_script,
-        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":2}}'\n",
+        "export function probe() { return { revision: 2 }; }\n",
     )
     .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = std::fs::metadata(&managed_script).unwrap().permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&managed_script, permissions).unwrap();
-    }
     let assert = isolated_aiwc(&home, &repo)
         .args([
             "conversation",
@@ -3461,8 +3440,8 @@ fn cli_conversation_adapter_developer_sync_promotion() {
         .as_array()
         .expect("阻断错误必须携带结构化文件差异");
     assert!(
-        modified.iter().any(|entry| entry["path"] == "adapter.sh"),
-        "差异清单必须列出被改动的 adapter.sh：{rejected}"
+        modified.iter().any(|entry| entry["path"] == "driver.mjs"),
+        "差异清单必须列出被改动的 driver.mjs：{rejected}"
     );
     assert!(
         std::path::Path::new(&first_snapshot).exists(),
@@ -3474,20 +3453,13 @@ fn cli_conversation_adapter_developer_sync_promotion() {
     let repo_adapter = repo
         .join("builtin-assets")
         .join("adapters")
+        .join("drivers")
         .join("acme-dev");
     std::fs::write(
-        repo_adapter.join("adapter.sh"),
-        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":2}}'\n",
+        repo_adapter.join("driver.mjs"),
+        "export function probe() { return { revision: 2 }; }\n",
     )
     .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let script = repo_adapter.join("adapter.sh");
-        let mut permissions = std::fs::metadata(&script).unwrap().permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&script, permissions).unwrap();
-    }
     for manifest in [
         repo_adapter.join("conversation-adapter-package.json"),
         repo_adapter.join("conversation-adapter.json"),
@@ -3591,7 +3563,7 @@ fn cli_conversation_adapter_developer_sync_promotion() {
         .success();
     let registered: Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
     assert_eq!(registered["data"]["developer_synced"], true);
-    assert!(managed.join("beta-dev").join("adapter.sh").is_file());
+    assert!(managed.join("beta-dev").join("driver.mjs").is_file());
     let assert = isolated_aiwc(&home, &repo)
         .args(["conversation", "adapter", "list", "--format", "json"])
         .assert()

@@ -70,7 +70,6 @@ impl Drop for TempHome {
 
 /// 写一个最小可注册的包目录：探测脚本用 shell，避免依赖 node 运行时。
 fn write_adapter_package(dir: &Path, adapter_id: &str) {
-
     fs::create_dir_all(dir).expect("create package dir");
     fs::write(
         dir.join("conversation-adapter-package.json"),
@@ -107,8 +106,11 @@ fn write_adapter_package(dir: &Path, adapter_id: &str) {
     )
     .expect("write adapter manifest");
     let executable = dir.join("driver.mjs");
-    fs::write(&executable, "export function probe() { return { revision: 1 }; }\n")
-        .expect("write adapter script");
+    fs::write(
+        &executable,
+        "export function probe() { return { revision: 1 }; }\n",
+    )
+    .expect("write adapter script");
 }
 
 async fn open_service(db_path: PathBuf) -> AppService {

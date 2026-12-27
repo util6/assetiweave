@@ -54,7 +54,10 @@ fn test_adapter_scaffold_and_self_test_run_offline_without_touching_sqlite() {
         .success();
     let scaffold_json = parse_json_stdout(&assert.get_output().stdout);
     assert_eq!(scaffold_json["ok"], true);
-    assert!(!home.join("app.db").exists(), "scaffold must not create app.db");
+    assert!(
+        !home.join("app.db").exists(),
+        "scaffold must not create app.db"
+    );
     assert!(
         !home.join("control_plane.sqlite").exists(),
         "scaffold must not create control_plane.sqlite"
@@ -509,9 +512,10 @@ export function readSession(host, source, params) {
     assert_eq!(rows.len(), 1, "expected 1 demo-agent session: {list_json}");
 
     // --- Scene 2: add controlled markdown card `demo-agent.checklist` + beforeClean convergence ---
-    let mut manifest: Value =
-        serde_json::from_str(&fs::read_to_string(plugin_dir.join("conversation-adapter.json")).unwrap())
-            .unwrap();
+    let mut manifest: Value = serde_json::from_str(
+        &fs::read_to_string(plugin_dir.join("conversation-adapter.json")).unwrap(),
+    )
+    .unwrap();
     manifest["version"] = json!("0.2.0");
     manifest["card_kinds"] = json!([{
         "id": "demo-agent.checklist",
@@ -667,9 +671,14 @@ export function readSession(host, source, params) {
         .success();
     let report = parse_json_stdout(&test_out.get_output().stdout);
     assert_eq!(report["ok"], true);
-    let kinds = report["card_kinds_seen"].as_array().expect("card_kinds_seen");
+    let kinds = report["card_kinds_seen"]
+        .as_array()
+        .expect("card_kinds_seen");
     assert!(kinds.iter().any(|v| v == "demo-agent.checklist"));
-    assert_eq!(report["part_count"], 3, "3 raw checklists folded to 2 + 1 answer = 3 parts");
+    assert_eq!(
+        report["part_count"], 3,
+        "3 raw checklists folded to 2 + 1 answer = 3 parts"
+    );
 
     // Upgrade Scene 2
     let mut upgrade_cmd = Command::cargo_bin("aiwc").expect("aiwc bin");

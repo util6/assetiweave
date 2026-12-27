@@ -438,8 +438,8 @@ async fn conversation_script_catalog_tampered_active_snapshot_stays_hash_mismatc
     assert_ne!(active_snapshot, active_dir);
 
     fs::write(
-        active_snapshot.join("adapter.sh"),
-        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":99}}'\n",
+        active_snapshot.join("driver.mjs"),
+        "export function probe() { return { revision: 99 }; }\n",
     )
     .expect("tamper with the active snapshot");
 

@@ -491,8 +491,8 @@ async fn tampering_with_a_promoted_snapshot_fails_the_trust_gate() {
         .expect("registered package");
     let install_dir = expand_path(&package.install_dir).expect("expand install dir");
     fs::write(
-        install_dir.join("adapter.sh"),
-        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":2}}'\n",
+        install_dir.join("driver.mjs"),
+        "export function probe() { return { revision: 2 }; }\n",
     )
     .expect("tamper snapshot script");
 

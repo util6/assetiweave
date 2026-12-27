@@ -219,7 +219,11 @@ impl ConversationsService {
                     params.adapter_id
                 ))
             })?;
-        let cleaning_dir = self.kernel.config().conversation_adapter_dir().join("cleaning");
+        let cleaning_dir = self
+            .kernel
+            .config()
+            .conversation_adapter_dir()
+            .join("cleaning");
         let explicit_dir = cleaning_dir.is_dir().then_some(cleaning_dir);
         crate::adapters::runner::run_embedded_command_projection_at(&params.parts, explicit_dir)
             .await

@@ -28,16 +28,10 @@ async fn bootstrap_and_reconcile_never_rewrite_managed_adapter_files() {
     let adapter_dir = managed_root.join("codex");
     ::conversations::test_support::copy_builtin_adapter("codex", &adapter_dir)
         .expect("stage adapter package");
-    let script_path = adapter_dir.join("adapter.mjs");
-    let policy_path = adapter_dir.join("payload-policy.mjs");
+    let script_path = adapter_dir.join("driver.mjs");
     let manifest_path = adapter_dir.join("conversation-adapter.json");
     fs::write(&script_path, "// edited by the user\n").expect("edit adapter script");
-    fs::write(&policy_path, "// edited payload policy\n").expect("edit payload policy");
-    let before = [
-        file_snapshot(&script_path),
-        file_snapshot(&policy_path),
-        file_snapshot(&manifest_path),
-    ];
+    let before = [file_snapshot(&script_path), file_snapshot(&manifest_path)];
 
     let db_path = root.join("app.db");
     for pass in 0..2 {
@@ -70,11 +64,7 @@ async fn bootstrap_and_reconcile_never_rewrite_managed_adapter_files() {
         .expect("reconcile adapters");
     pool.close().await;
 
-    let after = [
-        file_snapshot(&script_path),
-        file_snapshot(&policy_path),
-        file_snapshot(&manifest_path),
-    ];
+    let after = [file_snapshot(&script_path), file_snapshot(&manifest_path)];
     assert_eq!(
         after, before,
         "bootstrap and reconcile must not rewrite user-edited adapter files"
@@ -157,7 +147,7 @@ async fn dropping_a_package_into_the_managed_directory_never_grants_trust() {
     drop(runtime);
 
     fs::write(
-        adapter_dir.join("adapter.mjs"),
+        adapter_dir.join("driver.mjs"),
         "// tampered after bootstrap\n",
     )
     .expect("tamper adapter script");
@@ -224,7 +214,7 @@ async fn seed_receives_prepared_data_and_writes_nothing_to_fs() {
     .expect("seed app settings");
 
     let manifest_path = read_only_dir.join("conversation-adapter.json");
-    let executable_path = read_only_dir.join("adapter.mjs");
+    let executable_path = read_only_dir.join("driver.mjs");
     let prepared = ConversationAdapter {
         id: "prepared-fixture".to_string(),
         name: "Prepared Fixture".to_string(),
@@ -303,7 +293,7 @@ async fn seed_rejects_invalid_paths_before_persisting_adapters() {
         version: "1.0.0".to_string(),
         enabled: true,
         manifest_path: Some("   ".to_string()),
-        executable_path: Some("/tmp/adapter.mjs".to_string()),
+        executable_path: Some("/tmp/driver.mjs".to_string()),
         content_hash: None,
         trusted_hash: None,
         trust_state: ConversationAdapterTrustState::Trusted,

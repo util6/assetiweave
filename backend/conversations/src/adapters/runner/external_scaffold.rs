@@ -221,23 +221,7 @@ pub fn scaffold_external_adapter(
                         "subagent_tree",
                         "accordion"
                     ],
-                    "allowed_icon_hints": [
-                        "brain",
-                        "book-open",
-                        "code",
-                        "command",
-                        "result",
-                        "terminal",
-                        "tool",
-                        "subagent",
-                        "subagent-tree",
-                        "subagent_tree",
-                        "accordion",
-                        "diff",
-                        "eye",
-                        "file-change",
-                        "skill"
-                    ]
+                    "allowed_icon_hints": super::embedded_js::self_test::ALLOWED_ICON_HINTS
                 }))
                 .map_err(InfraError::external)?,
             )?;
@@ -574,7 +558,7 @@ export function collectClaimedNativeIds(host, _targetDriverId, source) {
   );
 }
 
-export function listSessions(_host, _source, _context) {
+export function listSessions(_host, _source, _delegate, _context) {
   return {
     descriptors: [],
     snapshot_complete: true,
@@ -582,7 +566,7 @@ export function listSessions(_host, _source, _context) {
   };
 }
 
-export function readSession(_host, _source, _params, _context) {
+export function readSession(_host, _source, _params, _delegate, _context) {
   return {
     sessions: [],
     skipped_sessions: [],

@@ -2177,7 +2177,7 @@ function fallbackConversationScriptCatalogEntries(): ConversationScriptCatalogEn
       provider: "zcode",
       adapter_id: "zcode",
       description:
-        "Reads ZCode SQLite conversation records using the existing external adapter script.",
+        "Reads ZCode SQLite conversation records using the embedded JS driver.",
       repository_url: "https://github.com/util6/assetiweave",
       tags: ["session", "zcode", "sqlite", "embedded-js"],
       expected_package_hash:

@@ -85,10 +85,7 @@ pub(super) fn json_to_js<'js>(ctx: &Ctx<'js>, value: &JsonValue) -> JsResult<JsV
             if let Some(u) = num.as_u64() {
                 return Ok(JsValue::new_float(ctx.clone(), u as f64));
             }
-            Ok(JsValue::new_float(
-                ctx.clone(),
-                num.as_f64().unwrap_or(0.0),
-            ))
+            Ok(JsValue::new_float(ctx.clone(), num.as_f64().unwrap_or(0.0)))
         }
         JsonValue::String(s) => Ok(rquickjs::String::from_str(ctx.clone(), s)?.into_value()),
         JsonValue::Array(items) => {
@@ -143,9 +140,10 @@ pub(super) fn js_to_json<'js>(ctx: &Ctx<'js>, value: JsValue<'js>) -> JsResult<J
             ));
         }
         if obj.is_array() {
-            let arr = obj.as_array().cloned().ok_or_else(|| {
-                js_err(ctx, "expected JS array while converting to JSON")
-            })?;
+            let arr = obj
+                .as_array()
+                .cloned()
+                .ok_or_else(|| js_err(ctx, "expected JS array while converting to JSON"))?;
             let mut out = Vec::with_capacity(arr.len());
             for item in arr.iter::<JsValue<'js>>() {
                 out.push(js_to_json(ctx, item?)?);

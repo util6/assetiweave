@@ -119,7 +119,7 @@ fn sync_file_if_changed(source: &Path, destination: &Path) -> AppResult<()> {
     Ok(())
 }
 
-fn sync_tree_if_changed(source_dir: &Path, target_dir: &Path) -> AppResult<()> {
+pub(super) fn sync_tree_if_changed(source_dir: &Path, target_dir: &Path) -> AppResult<()> {
     fs::create_dir_all(target_dir).map_err(AppError::external)?;
     for entry in fs::read_dir(source_dir).map_err(AppError::external)? {
         let entry = entry.map_err(AppError::external)?;
@@ -140,7 +140,10 @@ fn sync_tree_if_changed(source_dir: &Path, target_dir: &Path) -> AppResult<()> {
     Ok(())
 }
 
-pub(super) fn sync_shared_runtime_layers(adapter_root: &Path, managed_root: &Path) -> AppResult<()> {
+pub(super) fn sync_shared_runtime_layers(
+    adapter_root: &Path,
+    managed_root: &Path,
+) -> AppResult<()> {
     let source_cleaning = adapter_root.join(CLEANING_RUNTIME_DIR_NAME);
     if !source_cleaning.is_dir() {
         return Err(AppError::Validation(format!(
@@ -148,7 +151,10 @@ pub(super) fn sync_shared_runtime_layers(adapter_root: &Path, managed_root: &Pat
             source_cleaning.display()
         )));
     }
-    sync_tree_if_changed(&source_cleaning, &managed_root.join(CLEANING_RUNTIME_DIR_NAME))?;
+    sync_tree_if_changed(
+        &source_cleaning,
+        &managed_root.join(CLEANING_RUNTIME_DIR_NAME),
+    )?;
 
     let source_wrappers = adapter_root.join("wrappers");
     if source_wrappers.is_dir() {

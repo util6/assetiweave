@@ -23,7 +23,8 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 fn antigravity_driver_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../builtin-assets/adapters/drivers/antigravity")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../builtin-assets/adapters/drivers/antigravity")
 }
 
 fn aionui_wrapper_dir() -> PathBuf {
@@ -41,8 +42,8 @@ fn load_driver_manifest() -> ConversationAdapterManifest {
 }
 
 fn load_wrapper(dir: PathBuf) -> ActiveWrapperPackage {
-    let text = fs::read_to_string(dir.join("conversation-adapter.json"))
-        .expect("read wrapper manifest");
+    let text =
+        fs::read_to_string(dir.join("conversation-adapter.json")).expect("read wrapper manifest");
     let manifest: ConversationAdapterManifest =
         serde_json::from_str(&text).expect("parse wrapper manifest");
     ActiveWrapperPackage {
@@ -534,7 +535,9 @@ async fn antigravity_view_file_skill_and_non_skill_and_command_normalization() {
     assert_eq!(cmd_parts[0].source_execution_id.as_deref(), Some("exec-1"));
     assert_eq!(cmd_parts[1].source_execution_id.as_deref(), Some("exec-1"));
     assert_eq!(cmd_parts[0].command.as_deref(), Some(shell_cmd));
-    assert!(meta_of(&cmd_parts[0]).get("shell_execution_projection").is_none());
+    assert!(meta_of(&cmd_parts[0])
+        .get("shell_execution_projection")
+        .is_none());
 }
 
 #[tokio::test]
@@ -567,15 +570,34 @@ async fn antigravity_file_diff_reconstruction_and_edit_dedup_and_repeated_write(
         .filter(|p| p.kind == ConversationPartKind::FileChange)
         .collect();
     assert_eq!(diffs.len(), 3);
-    assert!(diffs[0].text.as_deref().unwrap().contains("new file mode 100644"));
-    assert!(diffs[1].text.as_deref().unwrap().contains("-print(1)\n+print(2)"));
-    assert!(!diffs[1].text.as_deref().unwrap().contains("new file mode 100644"));
-    assert!(diffs[2].text.as_deref().unwrap().contains("@@ -42,1 +42,1 @@"));
+    assert!(diffs[0]
+        .text
+        .as_deref()
+        .unwrap()
+        .contains("new file mode 100644"));
+    assert!(diffs[1]
+        .text
+        .as_deref()
+        .unwrap()
+        .contains("-print(1)\n+print(2)"));
+    assert!(!diffs[1]
+        .text
+        .as_deref()
+        .unwrap()
+        .contains("new file mode 100644"));
+    assert!(diffs[2]
+        .text
+        .as_deref()
+        .unwrap()
+        .contains("@@ -42,1 +42,1 @@"));
     // Redundant edit invocation cards deduplicated when concrete file_change diff exists
     assert!(
         !parts.iter().any(|p| {
             p.kind == ConversationPartKind::Tool
-                && p.text.as_deref().unwrap_or("").starts_with("Tool: edit_file")
+                && p.text
+                    .as_deref()
+                    .unwrap_or("")
+                    .starts_with("Tool: edit_file")
         }),
         "redundant edit_file invocation part must be deduplicated"
     );
@@ -677,7 +699,10 @@ async fn antigravity_sqlite_native_blob_proto_decode_and_bigint_timestamp_precis
     let s = &res.sessions[0];
     assert_eq!(s.external_id, sid);
     assert_eq!(s.title.as_deref(), Some("Hello from ACP!"));
-    assert_eq!(s.project_path.as_deref(), Some("/Users/test/projects/acp-demo"));
+    assert_eq!(
+        s.project_path.as_deref(),
+        Some("/Users/test/projects/acp-demo")
+    );
     assert_eq!(s.turns.len(), 1);
     assert_eq!(s.turns[0].prompt, "Hello from ACP!");
     // Exact millisecond timestamp rounding via BigInt:
@@ -705,7 +730,10 @@ async fn antigravity_sqlite_native_blob_proto_decode_and_bigint_timestamp_precis
         .any(|p| p.kind == ConversationPartKind::FileChange));
     assert!(parts.iter().any(|p| {
         p.status.as_deref() == Some("error")
-            && p.text.as_deref().unwrap_or("").contains("permission denied")
+            && p.text
+                .as_deref()
+                .unwrap_or("")
+                .contains("permission denied")
     }));
 }
 
@@ -924,8 +952,16 @@ async fn antigravity_plan_convergence_ask_question_subagents_and_usage() {
         .filter(|p| p.content_card.as_ref().map(|c| c.kind.as_str()) == Some("antigravity.plan"))
         .collect();
     assert_eq!(plans.len(), 2);
-    assert!(plans[0].command_label.as_deref().unwrap_or("").contains("起始"));
-    assert!(plans[1].command_label.as_deref().unwrap_or("").contains("完成"));
+    assert!(plans[0]
+        .command_label
+        .as_deref()
+        .unwrap_or("")
+        .contains("起始"));
+    assert!(plans[1]
+        .command_label
+        .as_deref()
+        .unwrap_or("")
+        .contains("完成"));
 
     // ask_question paired answer
     let q_part = parent.turns[0]
@@ -933,7 +969,11 @@ async fn antigravity_plan_convergence_ask_question_subagents_and_usage() {
         .iter()
         .find(|p| p.source_execution_id.as_deref() == Some("q1"))
         .expect("ask_question part");
-    assert!(q_part.text.as_deref().unwrap().contains("- [x] ✅ **Yes** *(已选)*"));
+    assert!(q_part
+        .text
+        .as_deref()
+        .unwrap()
+        .contains("- [x] ✅ **Yes** *(已选)*"));
 
     // Subagent anchor + child lineage
     let anchor = parent.turns[0]
@@ -973,38 +1013,79 @@ async fn aionui_wrapper_enriches_in_place_filters_temp_strips_team_and_degrades_
     let real_project_s = real_project.to_string_lossy().to_string();
     let temp_ws_s = temp_workspace.to_string_lossy().to_string();
 
-    conn.execute("INSERT INTO projects VALUES ('proj-real', 'real-project', 'standard')", []).unwrap();
-    conn.execute("INSERT INTO projects VALUES ('proj-temp', 'antigravity-temp-tempconv', 'temp')", []).unwrap();
-    conn.execute("INSERT INTO folders VALUES ('fold-real', ?1)", [format!("file://{real_project_s}")]).unwrap();
-    conn.execute("INSERT INTO folders VALUES ('fold-temp', ?1)", [format!("file://{temp_ws_s}")]).unwrap();
-    conn.execute("INSERT INTO project_explorer VALUES ('proj-real', 'fold-real', 'workspace')", []).unwrap();
-    conn.execute("INSERT INTO project_explorer VALUES ('proj-temp', 'fold-temp', 'workspace')", []).unwrap();
-    conn.execute("INSERT INTO teams VALUES ('team-1', ?1)", [&real_project_s]).unwrap();
+    conn.execute(
+        "INSERT INTO projects VALUES ('proj-real', 'real-project', 'standard')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO projects VALUES ('proj-temp', 'antigravity-temp-tempconv', 'temp')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO folders VALUES ('fold-real', ?1)",
+        [format!("file://{real_project_s}")],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO folders VALUES ('fold-temp', ?1)",
+        [format!("file://{temp_ws_s}")],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO project_explorer VALUES ('proj-real', 'fold-real', 'workspace')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO project_explorer VALUES ('proj-temp', 'fold-temp', 'workspace')",
+        [],
+    )
+    .unwrap();
+    conn.execute("INSERT INTO teams VALUES ('team-1', ?1)", [&real_project_s])
+        .unwrap();
 
     conn.execute(
         "INSERT INTO conversations (id, name, type, extra, created_at, updated_at, project_id, folder_id, name_source) VALUES ('conv-norm', 'Custom AionUi Title', 'antigravity', ?1, 1000, 2000, 'proj-real', 'fold-real', 'user')",
         [json!({ "backend": "antigravity", "workspace": real_project_s }).to_string()],
     ).unwrap();
-    conn.execute("INSERT INTO acp_session VALUES ('conv-norm', 'builtin', 'a9f3c21e', ?1, 'idle', 2000)", [normal_uuid]).unwrap();
+    conn.execute(
+        "INSERT INTO acp_session VALUES ('conv-norm', 'builtin', 'a9f3c21e', ?1, 'idle', 2000)",
+        [normal_uuid],
+    )
+    .unwrap();
 
     conn.execute(
         "INSERT INTO conversations (id, name, type, extra, created_at, updated_at, project_id, folder_id, name_source) VALUES ('conv-temp', 'Quick Question', 'antigravity', ?1, 1000, 3000, 'proj-temp', 'fold-temp', NULL)",
         [json!({ "backend": "antigravity", "workspace": temp_ws_s }).to_string()],
     ).unwrap();
-    conn.execute("INSERT INTO acp_session VALUES ('conv-temp', 'builtin', 'a9f3c21e', ?1, 'idle', 3000)", [temp_uuid]).unwrap();
+    conn.execute(
+        "INSERT INTO acp_session VALUES ('conv-temp', 'builtin', 'a9f3c21e', ?1, 'idle', 3000)",
+        [temp_uuid],
+    )
+    .unwrap();
 
     conn.execute(
         "INSERT INTO conversations (id, name, type, extra, created_at, updated_at, project_id, folder_id, name_source) VALUES ('conv-team', 'Antigravity', 'antigravity', ?1, 1000, 4000, 'proj-real', 'fold-real', NULL)",
         [json!({ "backend": "antigravity", "teamId": "team-1", "role": "teammate", "workspace": real_project_s }).to_string()],
     ).unwrap();
-    conn.execute("INSERT INTO acp_session VALUES ('conv-team', 'builtin', 'a9f3c21e', ?1, 'idle', 4000)", [team_uuid]).unwrap();
+    conn.execute(
+        "INSERT INTO acp_session VALUES ('conv-team', 'builtin', 'a9f3c21e', ?1, 'idle', 4000)",
+        [team_uuid],
+    )
+    .unwrap();
 
     // Non-antigravity extra.backend row MUST be ignored even if conv.type = 'antigravity'
     conn.execute(
         "INSERT INTO conversations (id, name, type, extra, created_at, updated_at, project_id, folder_id, name_source) VALUES ('conv-masked', 'Codex Masked Title', 'antigravity', ?1, 1000, 5000, 'proj-real', 'fold-real', 'user')",
         [json!({ "backend": "codex", "workspace": real_project_s }).to_string()],
     ).unwrap();
-    conn.execute("INSERT INTO acp_session VALUES ('conv-masked', 'builtin', 'codex-1', ?1, 'idle', 5000)", [masked_uuid]).unwrap();
+    conn.execute(
+        "INSERT INTO acp_session VALUES ('conv-masked', 'builtin', 'codex-1', ?1, 'idle', 5000)",
+        [masked_uuid],
+    )
+    .unwrap();
     drop(conn);
 
     write_cli_transcript(
@@ -1089,9 +1170,15 @@ async fn aionui_wrapper_enriches_in_place_filters_temp_strips_team_and_degrades_
     assert_eq!(read_res.attributed_sessions.len(), 1);
     let norm_s = &read_res.attributed_sessions[0];
     assert_eq!(norm_s.adapter_id, "antigravity");
-    assert_eq!(norm_s.session.execution_origin.as_deref(), Some("antigravity-aionui"));
+    assert_eq!(
+        norm_s.session.execution_origin.as_deref(),
+        Some("antigravity-aionui")
+    );
     assert_eq!(norm_s.session.title.as_deref(), Some("Custom AionUi Title"));
-    assert_eq!(norm_s.session.project_path.as_deref(), Some(real_project_s.as_str()));
+    assert_eq!(
+        norm_s.session.project_path.as_deref(),
+        Some(real_project_s.as_str())
+    );
 
     let temp_s = run_wrapped(
         wrappers.clone(),
@@ -1113,7 +1200,10 @@ async fn aionui_wrapper_enriches_in_place_filters_temp_strips_team_and_degrades_
     )
     .await;
     assert_eq!(
-        team_s.attributed_sessions[0].session.execution_origin.as_deref(),
+        team_s.attributed_sessions[0]
+            .session
+            .execution_origin
+            .as_deref(),
         Some("antigravity-aionui-team")
     );
     assert_eq!(
@@ -1130,7 +1220,10 @@ async fn aionui_wrapper_enriches_in_place_filters_temp_strips_team_and_degrades_
     )
     .await;
     assert_eq!(
-        masked_s.attributed_sessions[0].session.execution_origin.as_deref(),
+        masked_s.attributed_sessions[0]
+            .session
+            .execution_origin
+            .as_deref(),
         Some("antigravity-cli")
     );
 
@@ -1174,7 +1267,10 @@ async fn aionui_wrapper_enriches_in_place_filters_temp_strips_team_and_degrades_
     // Custom directory source must NOT probe AionUI DB
     let custom_dir = dir.path().join("custom-cli");
     write_transcript(
-        &custom_dir.join("brain").join(normal_uuid).join(".system_generated/logs"),
+        &custom_dir
+            .join("brain")
+            .join(normal_uuid)
+            .join(".system_generated/logs"),
         &[
             json!({ "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": "2026-11-25T01:00:00Z", "content": "<USER_REQUEST>Raw</USER_REQUEST>" }),
             json!({ "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2026-11-25T01:00:05Z", "content": "Ok" }),
@@ -1189,7 +1285,10 @@ async fn aionui_wrapper_enriches_in_place_filters_temp_strips_team_and_degrades_
     )
     .await;
     assert_ne!(
-        custom_read.attributed_sessions[0].session.execution_origin.as_deref(),
+        custom_read.attributed_sessions[0]
+            .session
+            .execution_origin
+            .as_deref(),
         Some("antigravity-aionui")
     );
 
@@ -1310,27 +1409,39 @@ async fn antigravity_with_both_aionui_and_t3code_wrappers_orders_dedups_and_attr
         .join(sha256_hex("custom-inst-a"))
         .join("antigravity-acp");
     write_transcript(
-        &direct_acp.join("brain").join(seg1).join(".system_generated/logs"),
+        &direct_acp
+            .join("brain")
+            .join(seg1)
+            .join(".system_generated/logs"),
         &[
             json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": "2026-11-25T01:00:00Z", "content": "<USER_REQUEST>\n<t3_code_instructions>Mode</t3_code_instructions>\n<user_request>Wrapped turn 1</user_request>\n</USER_REQUEST>" }),
             json!({ "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2026-11-25T01:01:00Z", "input_tokens": 1000, "output_tokens": 200, "content": "Turn 1 answer", "tool_calls": [{ "name": "invoke_subagent", "args": { "Role": "Researcher", "Prompt": "Check schema" } }] }),
         ],
     );
-    let sub_reg = direct_acp.join("brain").join(seg1).join(".system_generated/subagents");
+    let sub_reg = direct_acp
+        .join("brain")
+        .join(seg1)
+        .join(".system_generated/subagents");
     fs::create_dir_all(&sub_reg).unwrap();
     fs::write(
         sub_reg.join(format!("{sub_uuid}.json")),
         json!({ "conversationId": sub_uuid, "subagentDescriptor": { "role": "Researcher", "typeName": "research" }, "state": "COMPLETED", "spawnStepIndex": 1 }).to_string(),
     ).unwrap();
     write_transcript(
-        &direct_acp.join("brain").join(sub_uuid).join(".system_generated/logs"),
+        &direct_acp
+            .join("brain")
+            .join(sub_uuid)
+            .join(".system_generated/logs"),
         &[
             json!({ "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": "2026-11-25T01:00:30Z", "content": "<USER_REQUEST>Check schema</USER_REQUEST>" }),
             json!({ "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2026-11-25T01:00:45Z", "content": "Schema ok." }),
         ],
     );
     write_transcript(
-        &direct_acp.join("brain").join(fork_native).join(".system_generated/logs"),
+        &direct_acp
+            .join("brain")
+            .join(fork_native)
+            .join(".system_generated/logs"),
         &[
             json!({ "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": "2026-11-25T01:00:00Z", "content": "<USER_REQUEST>Forked question</USER_REQUEST>" }),
             json!({ "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2026-11-25T01:00:05Z", "content": "Forked answer" }),
@@ -1340,7 +1451,10 @@ async fn antigravity_with_both_aionui_and_t3code_wrappers_orders_dedups_and_attr
     // Level-2 fallback scan account dir
     let fallback_acp = state_dir.join("providers/antigravity/legacy-account-slot/antigravity-acp");
     write_transcript(
-        &fallback_acp.join("brain").join(seg2).join(".system_generated/logs"),
+        &fallback_acp
+            .join("brain")
+            .join(seg2)
+            .join(".system_generated/logs"),
         &[
             json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": "2026-11-25T03:00:00Z", "content": "<USER_REQUEST>\n<t3_code_instructions>Ignore</t3_code_instructions>\n\nFallback clean turn 2\n</USER_REQUEST>" }),
             json!({ "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2026-11-25T03:01:00Z", "input_tokens": 500, "output_tokens": 150, "content": "Turn 2 answer" }),
@@ -1435,7 +1549,8 @@ async fn antigravity_with_both_aionui_and_t3code_wrappers_orders_dedups_and_attr
         meta_of(anchor)["child_external_id"],
         format!("t3code:{tid}:subagent:{sub_uuid}")
     );
-    let child_purpose: Value = serde_json::from_str(child.execution_purpose.as_deref().unwrap()).unwrap();
+    let child_purpose: Value =
+        serde_json::from_str(child.execution_purpose.as_deref().unwrap()).unwrap();
     assert_eq!(child_purpose["parent_external_id"], format!("t3code:{tid}"));
 
     // User-forked thread remains standalone with execution_purpose = null

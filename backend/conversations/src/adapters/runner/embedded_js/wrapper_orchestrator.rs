@@ -694,10 +694,8 @@ fn run_wrapped_embedded_js_blocking(
                 .map_err(|err| map_runtime_error(&state, &ctx, err))?;
 
         for (wrapper_idx, (wrapper, w_ns)) in wrapper_namespaces.iter().enumerate() {
-            let own_claimed_vec: Vec<String> = claims_by_wrapper[wrapper_idx]
-                .iter()
-                .cloned()
-                .collect();
+            let own_claimed_vec: Vec<String> =
+                claims_by_wrapper[wrapper_idx].iter().cloned().collect();
             let mut other_claimed = BTreeSet::new();
             for (other_idx, other_set) in claims_by_wrapper.iter().enumerate() {
                 if other_idx != wrapper_idx {

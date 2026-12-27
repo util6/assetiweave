@@ -151,15 +151,24 @@ test("detects compile-time embedding of catalog JSON, SDK, and zcode adapter", (
   });
 });
 
-test("allows host-owned projection glue under builtin-assets/adapters/common/", () => {
+test("allows host-owned cleaning core under builtin-assets/adapters/cleaning/ and rejects common/", () => {
   withFixtureRepo((root) => {
     writeTempFile(
       root,
-      "backend/asset_core/src/infrastructure/conversations/official_runtime.rs",
+      "backend/conversations/src/adapters/runner/embedded_js/cleaning_runtime.rs",
+      'const PIPELINE: &str = include_str!("../../../../../builtin-assets/adapters/cleaning/pipeline.mjs");\n',
+    );
+    const allowed = checkPluginArchitectureGuards(root);
+    assert.equal(allowed.violations.length, 0);
+
+    writeTempFile(
+      root,
+      "backend/conversations/src/adapters/runner/legacy.rs",
       'const SHELL: &str = include_str!("../../../../../builtin-assets/adapters/common/shell-projector.cjs");\n',
     );
-    const { violations } = checkPluginArchitectureGuards(root);
-    assert.equal(violations.length, 0);
+    const rejected = checkPluginArchitectureGuards(root);
+    assert.equal(rejected.violations.length, 1);
+    assert.equal(rejected.violations[0].rule, RULE_NO_EMBEDDED_PLUGIN_ASSETS);
   });
 });
 
