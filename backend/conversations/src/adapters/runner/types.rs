@@ -200,6 +200,10 @@ pub struct ExternalAdapterScaffoldParams {
     pub directory: String,
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub kind: Option<ConversationAdapterPluginKind>,
+    #[serde(default)]
+    pub wraps: Vec<String>,
     #[serde(default, alias = "runtimeType")]
     pub runtime_type: Option<ConversationAdapterRuntimeKind>,
     #[serde(default, alias = "runtimeEntry")]

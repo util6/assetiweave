@@ -4,6 +4,7 @@ mod host_proto;
 mod host_sqlite;
 mod host_util;
 mod sandbox_loader;
+pub mod self_test;
 mod value_bridge;
 pub mod wrapper_orchestrator;
 

@@ -8,10 +8,11 @@ use crate::adapters::runner::io_utils::{
     AdapterCommandInvocation,
 };
 use crate::adapters::runner::types::{
-    ConversationAdapterManifest, ConversationAdapterRuntime, ConversationAdapterRuntimeKind,
-    ConversationCommandProjectionPart, ExternalAdapterRegisterParams,
-    ExternalAdapterScaffoldParams, ExternalAdapterTryRunParams, ExternalAdapterValidateParams,
-    DEFAULT_MAX_CONTROL_LINE_BYTES, DEFAULT_MAX_ITEM_LINE_BYTES, EXTERNAL_ADAPTER_PROTOCOL_VERSION,
+    ConversationAdapterManifest, ConversationAdapterPluginKind, ConversationAdapterRuntime,
+    ConversationAdapterRuntimeKind, ConversationCommandProjectionPart,
+    ExternalAdapterRegisterParams, ExternalAdapterScaffoldParams, ExternalAdapterTryRunParams,
+    ExternalAdapterValidateParams, DEFAULT_MAX_CONTROL_LINE_BYTES, DEFAULT_MAX_ITEM_LINE_BYTES,
+    EXTERNAL_ADAPTER_PROTOCOL_VERSION,
 };
 use crate::model::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState,
@@ -30,7 +31,7 @@ use super::{
     project_external_adapter_command_parts_with_settings,
     read_source_sessions_incrementally_with_adapter, read_source_sessions_with_adapter,
     register_external_adapter, scaffold_external_adapter, try_run_external_adapter,
-    validate_external_adapter,
+    validate_conversation_adapter_package_dir, validate_external_adapter,
 };
 use crate::adapters::runner::runtime_probe::{
     ensure_adapter_runtime_available, list_adapter_runtime_statuses, probe_adapter_runtime_status,
@@ -1456,14 +1457,16 @@ fn external_adapter_validation_rejects_legacy_command_outside_adapter_directory(
     assert!(error.contains("escape"));
 }
 
-#[tokio::test]
-async fn external_adapter_scaffold_generates_export_markdown_fixtures() {
-    let fixture = TempFixture::new("assetiweave-adapter-scaffold-fixture");
+#[test]
+fn external_adapter_scaffold_generates_pure_js_driver_artifacts() {
+    let fixture = TempFixture::new("assetiweave-adapter-scaffold-driver-fixture");
 
     let result = scaffold_external_adapter(ExternalAdapterScaffoldParams {
         directory: fixture.path().to_string_lossy().to_string(),
         id: "fixture-external".to_string(),
         name: "Fixture External".to_string(),
+        kind: None,
+        wraps: Vec::new(),
         runtime_type: None,
         runtime_entry: None,
         runtime_version: None,
@@ -1473,93 +1476,62 @@ async fn external_adapter_scaffold_generates_export_markdown_fixtures() {
 
     let manifest: ConversationAdapterManifest =
         serde_json::from_str(&fs::read_to_string(&result.manifest_path).unwrap()).unwrap();
+    assert_eq!(manifest.kind, Some(ConversationAdapterPluginKind::Driver));
+    assert_eq!(manifest.raw_session_schema, Some(1));
     let runtime = manifest.runtime.as_ref().expect("scaffold runtime");
-    assert_eq!(runtime.kind, ConversationAdapterRuntimeKind::Node);
-    assert_eq!(runtime.entry, "adapter.mjs");
-    assert_eq!(runtime.version.as_deref(), Some(">=20"));
-    assert_eq!(runtime.args, Vec::<String>::new());
-    let entry_path = fixture.path().join("adapter.mjs");
+    assert_eq!(runtime.kind, ConversationAdapterRuntimeKind::EmbeddedJs);
+    assert_eq!(runtime.entry, "driver.mjs");
+    assert!(runtime.version.is_none());
+
+    let entry_path = fixture.path().join("driver.mjs");
     assert!(entry_path.is_file());
-    let entry_text = fs::read_to_string(entry_path).unwrap();
-    assert!(entry_text.contains("process.stdin"));
-    assert!(!validate_external_adapter_manifest(&result.manifest_path)
-        .unwrap()
-        .warnings
-        .iter()
-        .any(|warning| warning.contains("does not exist")));
+    let entry_text = fs::read_to_string(&entry_path).unwrap();
+    assert!(!entry_text.contains("node:"));
+    assert!(!entry_text.contains("new URL("));
+    assert!(!entry_text.contains("process.stdin"));
+    assert!(entry_text.contains("export function probe("));
+    assert!(entry_text.contains("export function listSessions("));
+    assert!(entry_text.contains("export function readSession("));
+    assert!(fixture.path().join("protocol-profile.json").is_file());
+    assert!(fixture
+        .path()
+        .join("conversation-adapter-package.json")
+        .is_file());
     validate_external_adapter_manifest(&result.manifest_path).unwrap();
-    assert!(manifest
-        .capabilities
-        .contains(&"export_markdown".to_string()));
-
-    let request: Value =
-        serde_json::from_str(&fs::read_to_string(&result.export_request_fixture_path).unwrap())
-            .unwrap();
-    assert_eq!(request["method"], "export_markdown");
-    assert_eq!(
-        request["params"]["default_relative_path"],
-        "example/Example-session.md"
-    );
-    assert!(request["params"]["session_detail"].is_object());
-
-    let response = fs::read(&result.export_response_fixture_path).unwrap();
-    let parsed = parse_external_adapter_output("export_markdown", response, Vec::new()).unwrap();
-    let export = parsed.markdown_export.expect("markdown export fixture");
-    assert_eq!(export.relative_path, "example/Example-session.md");
-    assert!(export.content.contains("## 1. Example question"));
-
-    let starter_run = try_run_external_adapter(ExternalAdapterTryRunParams {
-        manifest_path: result.manifest_path.clone(),
-        method: "export_markdown".to_string(),
-        location: Some("/path/to/source".to_string()),
-        session_id: None,
-        yes: true,
-    })
-    .await
-    .unwrap();
-    let starter_export = starter_run.markdown_export.expect("starter export");
-    assert_eq!(
-        starter_export.relative_path,
-        "fixture-external/fixture-project/example-session.md"
-    );
+    validate_conversation_adapter_package_dir(fixture.path()).unwrap();
 }
 
 #[test]
-fn external_adapter_scaffold_allows_explicit_runtime() {
-    let fixture = TempFixture::new("assetiweave-adapter-scaffold-runtime-fixture");
+fn external_adapter_scaffold_rejects_legacy_python_runtime() {
+    let fixture = TempFixture::new("assetiweave-adapter-scaffold-legacy-fixture");
 
-    let result = scaffold_external_adapter(ExternalAdapterScaffoldParams {
+    let err = scaffold_external_adapter(ExternalAdapterScaffoldParams {
         directory: fixture.path().to_string_lossy().to_string(),
         id: "fixture-python".to_string(),
         name: "Fixture Python".to_string(),
+        kind: None,
+        wraps: Vec::new(),
         runtime_type: Some(ConversationAdapterRuntimeKind::Python),
         runtime_entry: Some("parser.py".to_string()),
         runtime_version: Some(">=3.11".to_string()),
         dry_run: false,
     })
-    .unwrap();
-
-    let manifest: ConversationAdapterManifest =
-        serde_json::from_str(&fs::read_to_string(&result.manifest_path).unwrap()).unwrap();
-    let runtime = manifest.runtime.as_ref().expect("scaffold runtime");
-    assert_eq!(runtime.kind, ConversationAdapterRuntimeKind::Python);
-    assert_eq!(runtime.entry, "parser.py");
-    assert_eq!(runtime.version.as_deref(), Some(">=3.11"));
-    let entry_text = fs::read_to_string(fixture.path().join("parser.py")).unwrap();
-    assert!(entry_text.contains("sys.stdin"));
-    validate_external_adapter_manifest(&result.manifest_path).unwrap();
+    .unwrap_err();
+    assert!(err.to_string().contains("embedded_js"));
 }
 
 #[test]
 fn external_adapter_scaffold_preserves_existing_entrypoint() {
     let fixture = TempFixture::new("assetiweave-adapter-scaffold-existing-entry-fixture");
-    let entry_path = fixture.path().join("adapter.mjs");
-    fs::write(&entry_path, "console.log('custom adapter');\n").unwrap();
+    let entry_path = fixture.path().join("driver.mjs");
+    fs::write(&entry_path, "export function probe() { return {}; }\n").unwrap();
 
     scaffold_external_adapter(ExternalAdapterScaffoldParams {
         directory: fixture.path().to_string_lossy().to_string(),
         id: "fixture-existing-entry".to_string(),
         name: "Fixture Existing Entry".to_string(),
+        kind: None,
+        wraps: Vec::new(),
         runtime_type: None,
         runtime_entry: None,
         runtime_version: None,
@@ -1569,18 +1541,20 @@ fn external_adapter_scaffold_preserves_existing_entrypoint() {
 
     assert_eq!(
         fs::read_to_string(entry_path).unwrap(),
-        "console.log('custom adapter');\n"
+        "export function probe() { return {}; }\n"
     );
 }
 
-#[tokio::test]
-async fn external_adapter_scaffold_node_artifacts_are_self_contained_and_readable() {
-    let fixture = TempFixture::new("assetiweave-adapter-scaffold-node-contract-fixture");
+#[test]
+fn external_adapter_scaffold_generates_wrapper_plugin() {
+    let fixture = TempFixture::new("assetiweave-adapter-scaffold-wrapper-fixture");
 
     let result = scaffold_external_adapter(ExternalAdapterScaffoldParams {
         directory: fixture.path().to_string_lossy().to_string(),
-        id: "fixture-external".to_string(),
-        name: "Fixture External".to_string(),
+        id: "demo-wrapper".to_string(),
+        name: "Demo Wrapper".to_string(),
+        kind: Some(ConversationAdapterPluginKind::Wrapper),
+        wraps: vec!["codex".to_string()],
         runtime_type: None,
         runtime_entry: None,
         runtime_version: None,
@@ -1588,108 +1562,16 @@ async fn external_adapter_scaffold_node_artifacts_are_self_contained_and_readabl
     })
     .unwrap();
 
-    let profile_path = fixture.path().join("protocol-profile.json");
-    assert!(
-        profile_path.is_file(),
-        "scaffold should emit protocol-profile.json"
-    );
-    let profile: Value = serde_json::from_str(&fs::read_to_string(&profile_path).unwrap()).unwrap();
-    assert_eq!(profile["schema_version"], 1);
-    assert!(profile["host"]
-        .as_str()
-        .is_some_and(|host| !host.trim().is_empty()));
-
-    let entry_text = fs::read_to_string(fixture.path().join("adapter.mjs")).unwrap();
-    assert!(!entry_text.contains("common/"));
-    assert!(entry_text.contains(
-        r#"JSON.parse(fs.readFileSync(new URL("./protocol-profile.json", import.meta.url), "utf8"))"#
-    ));
-    let executable_lines = entry_text
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("//"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        !executable_lines.contains("createRequire"),
-        "adapter.mjs must not call createRequire: {executable_lines}"
-    );
-    assert!(!entry_text.contains("from \"node:module\""));
-
-    let fixture_response = fs::read(&result.response_fixture_path).unwrap();
-    let fixture_text = String::from_utf8(fixture_response.clone()).unwrap();
-    assert!(fixture_text.contains("\"prompt\""));
-    assert!(fixture_text.contains("\"content_card\""));
-    assert!(!fixture_text.contains("\"user_text\""));
-    let parsed_fixture =
-        parse_external_adapter_output("read_session", fixture_response, Vec::new()).unwrap();
-    let fixture_session = &parsed_fixture.sessions[0];
-    assert_eq!(fixture_session.turns[0].prompt, "Example question");
-    let fixture_card = fixture_session.turns[0].parts[0]
-        .content_card
-        .as_ref()
-        .expect("structured content_card in fixture");
-    assert_eq!(fixture_card.schema_version, 1);
-    assert_eq!(fixture_card.kind, "fixture-external.answer");
-    assert_eq!(fixture_card.semantic_role.as_deref(), Some("answer"));
-
-    let list_run = try_run_external_adapter(ExternalAdapterTryRunParams {
-        manifest_path: result.manifest_path.clone(),
-        method: "list_sessions".to_string(),
-        location: Some(fixture.path().to_string_lossy().to_string()),
-        session_id: None,
-        yes: true,
-    })
-    .await
-    .unwrap();
-    assert!(list_run.snapshot_complete);
-    assert_eq!(list_run.session_descriptors.len(), 1);
-    assert_eq!(
-        list_run.session_descriptors[0].external_id,
-        "fixture-external-example-session"
-    );
-    assert!(!list_run.session_descriptors[0]
-        .version_token
-        .trim()
-        .is_empty());
-
-    let read_run = try_run_external_adapter(ExternalAdapterTryRunParams {
-        manifest_path: result.manifest_path.clone(),
-        method: "read_session".to_string(),
-        location: Some("/path/to/source".to_string()),
-        session_id: Some("example-session".to_string()),
-        yes: true,
-    })
-    .await
-    .unwrap();
-    let session = read_run
-        .sessions
-        .first()
-        .expect("starter read_session output");
-    assert_eq!(session.external_id, "example-session");
-    assert!(session
-        .source_fingerprint
-        .as_deref()
-        .is_some_and(|fingerprint| !fingerprint.trim().is_empty()));
-    assert_eq!(session.turns.len(), 2);
-    assert_eq!(session.turns[0].prompt, "Example question");
-    let answer_part = &session.turns[0].parts[0];
-    assert_eq!(answer_part.text.as_deref(), Some("Example answer"));
-    let answer_card = answer_part
-        .content_card
-        .as_ref()
-        .expect("starter answer part should carry structured content_card");
-    assert_eq!(answer_card.schema_version, 1);
-    assert_eq!(answer_card.kind, "fixture-external.answer");
-    assert_eq!(answer_card.semantic_role.as_deref(), Some("answer"));
-    assert_eq!(answer_card.renderer.as_deref(), Some("markdown"));
-    let answer_metadata: Value =
-        serde_json::from_str(answer_part.metadata_json.as_deref().unwrap()).unwrap();
-    assert_eq!(answer_metadata["is_final_answer"], true);
-    assert_eq!(session.turns[1].prompt_kind.as_deref(), Some("system"));
-    assert_eq!(
-        session.turns[1].prompt_tag.as_deref(),
-        Some("task-notification")
-    );
+    let manifest: ConversationAdapterManifest =
+        serde_json::from_str(&fs::read_to_string(&result.manifest_path).unwrap()).unwrap();
+    assert_eq!(manifest.kind, Some(ConversationAdapterPluginKind::Wrapper));
+    assert_eq!(manifest.wraps, vec!["codex".to_string()]);
+    assert_eq!(manifest.runtime.unwrap().entry, "wrapper.mjs");
+    let entry_text = fs::read_to_string(fixture.path().join("wrapper.mjs")).unwrap();
+    assert!(entry_text.contains("export function collectClaimedNativeIds("));
+    assert!(!entry_text.contains("node:"));
+    validate_external_adapter_manifest(&result.manifest_path).unwrap();
+    validate_conversation_adapter_package_dir(fixture.path()).unwrap();
 }
 
 #[test]
@@ -1702,6 +1584,8 @@ fn external_adapter_scaffold_preserves_existing_protocol_profile() {
         directory: fixture.path().to_string_lossy().to_string(),
         id: "fixture-existing-profile".to_string(),
         name: "Fixture Existing Profile".to_string(),
+        kind: None,
+        wraps: Vec::new(),
         runtime_type: None,
         runtime_entry: None,
         runtime_version: None,
@@ -1715,16 +1599,18 @@ fn external_adapter_scaffold_preserves_existing_protocol_profile() {
     );
 }
 
-#[tokio::test]
-async fn external_adapter_scaffold_nested_node_entry_places_profile_beside_script() {
+#[test]
+fn external_adapter_scaffold_nested_entry_places_profile_beside_script() {
     let fixture = TempFixture::new("assetiweave-adapter-scaffold-nested-entry-fixture");
 
     let result = scaffold_external_adapter(ExternalAdapterScaffoldParams {
         directory: fixture.path().to_string_lossy().to_string(),
         id: "nested-external".to_string(),
         name: "Nested External".to_string(),
-        runtime_type: Some(ConversationAdapterRuntimeKind::Node),
-        runtime_entry: Some("src/adapter.mjs".to_string()),
+        kind: None,
+        wraps: Vec::new(),
+        runtime_type: Some(ConversationAdapterRuntimeKind::EmbeddedJs),
+        runtime_entry: Some("src/driver.mjs".to_string()),
         runtime_version: None,
         dry_run: false,
     })
@@ -1739,28 +1625,7 @@ async fn external_adapter_scaffold_nested_node_entry_places_profile_beside_scrip
     let profile: Value =
         serde_json::from_str(&fs::read_to_string(&nested_profile).unwrap()).unwrap();
     assert_eq!(profile["host"], "nested-external");
-
-    let read_run = try_run_external_adapter(ExternalAdapterTryRunParams {
-        manifest_path: result.manifest_path,
-        method: "read_session".to_string(),
-        location: Some("/path/to/source".to_string()),
-        session_id: Some("example-session".to_string()),
-        yes: true,
-    })
-    .await
-    .unwrap();
-    let session = read_run
-        .sessions
-        .first()
-        .expect("nested starter read_session output");
-    assert_eq!(
-        session.turns[0].parts[0]
-            .content_card
-            .as_ref()
-            .unwrap()
-            .kind,
-        "nested-external.answer"
-    );
+    validate_external_adapter_manifest(&result.manifest_path).unwrap();
 }
 
 #[cfg(unix)]

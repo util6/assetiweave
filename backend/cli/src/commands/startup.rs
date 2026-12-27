@@ -194,6 +194,9 @@ fn classify_conversation(cmd: &ConversationCommands) -> StartupIntent {
             ConversationAdapterCommands::List | ConversationAdapterCommands::Inspect(_) => {
                 StartupIntent::READ_ONLY
             }
+            ConversationAdapterCommands::Scaffold(_) | ConversationAdapterCommands::Test(_) => {
+                StartupIntent::STATIC
+            }
             ConversationAdapterCommands::Upgrade(_)
             | ConversationAdapterCommands::Unregister(_)
             | ConversationAdapterCommands::Enable(_)
