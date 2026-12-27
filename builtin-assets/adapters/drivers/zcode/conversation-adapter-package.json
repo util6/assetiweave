@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "package_id": "com.assetiweave.zcode-session",
+  "adapter_id": "zcode",
+  "name": "ZCode Session Parser",
+  "version": "0.12.0",
+  "min_core_version": "0.7.0",
+  "record_kind": "session",
+  "adapter_manifest": "conversation-adapter.json",
+  "capabilities": [
+    "probe",
+    "list_sessions",
+    "read_session"
+  ],
+  "runtime": {
+    "protocol": "embedded-js"
+  },
+  "changelog": [
+    {
+      "version": "0.12.0",
+      "date": "2026-12-27",
+      "notes": [
+        "Initial pure-source embedded JS driver slice for ADR-0030 (zero node:* imports, zero vendored copies)."
+      ]
+    }
+  ]
+}

@@ -50,6 +50,16 @@ pub struct ConversationAdapterManifest {
     pub target_domains: Vec<String>,
     #[serde(default, alias = "siteUrl", skip_serializing_if = "Option::is_none")]
     pub site_url: Option<String>,
+    /// ADR-0030 插件角色分类（可选）：`driver` / `wrapper` / `cleaning_core`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ConversationAdapterPluginKind>,
+    /// ADR-0030 RawSession 主版本契约（如 `1`）。
+    #[serde(
+        default,
+        alias = "rawSessionSchema",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub raw_session_schema: Option<u32>,
 }
 
 impl ConversationAdapterManifest {
@@ -93,7 +103,8 @@ impl ConversationAdapterManifest {
                     ConversationAdapterRuntimeKind::Bash => {
                         asset_core::extensions::RuntimeProgramKind::Bash
                     }
-                    ConversationAdapterRuntimeKind::Executable => {
+                    ConversationAdapterRuntimeKind::Executable
+                    | ConversationAdapterRuntimeKind::EmbeddedJs => {
                         asset_core::extensions::RuntimeProgramKind::Executable
                     }
                 },
@@ -142,6 +153,14 @@ pub struct ConversationAdapterRuntime {
     pub version: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationAdapterPluginKind {
+    Driver,
+    Wrapper,
+    CleaningCore,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ConversationAdapterRuntimeKind {
@@ -149,6 +168,7 @@ pub enum ConversationAdapterRuntimeKind {
     Python,
     Bash,
     Executable,
+    EmbeddedJs,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]

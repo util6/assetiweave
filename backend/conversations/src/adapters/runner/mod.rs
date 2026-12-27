@@ -14,6 +14,7 @@
 /// - v16：Prompt Skill 调用联系表（#534/#535/#536）与旧 Codex `codex.skill` 卡片清理/抢救，对齐 JS `PAYLOAD_POLICY_VERSION = 16`。
 pub const CONVERSATION_PAYLOAD_POLICY_VERSION: u32 = 16;
 pub mod content_digest;
+pub mod embedded_js;
 pub mod external;
 pub mod external_manifest;
 pub mod external_parser;
@@ -86,7 +87,8 @@ pub use readers::{
 };
 #[allow(unused_imports)]
 pub use types::{
-    ConversationAdapterManifest, ConversationAdapterRuntimeKind, ConversationAdapterRuntimeStatus,
+    ConversationAdapterManifest, ConversationAdapterPluginKind, ConversationAdapterRuntimeKind,
+    ConversationAdapterRuntimeStatus,
     ConversationCommandProjection, ConversationCommandProjectionParams,
     ConversationCommandProjectionPart, ConversationSessionDescriptor, ExternalAdapterProgress,
     ExternalAdapterRegisterParams, ExternalAdapterRunResult, ExternalAdapterScaffoldParams,

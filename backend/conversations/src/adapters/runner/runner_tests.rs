@@ -764,6 +764,8 @@ fn legacy_javascript_command_is_promoted_to_node_runtime() {
         card_kinds: Vec::new(),
         target_domains: Vec::new(),
         site_url: None,
+        kind: None,
+        raw_session_schema: None,
     };
 
     let runtime = adapter_execution_runtime(&manifest).expect("legacy js runtime");
@@ -1841,6 +1843,8 @@ printf '%s\n' '{"type":"complete","item":{}}'
         card_kinds: Vec::new(),
         target_domains: Vec::new(),
         site_url: None,
+        kind: None,
+        raw_session_schema: None,
     };
     fs::write(
         &manifest,
@@ -4114,6 +4118,8 @@ fn write_manifest(dir: &Path, command: Vec<String>) -> PathBuf {
         card_kinds: Vec::new(),
         target_domains: Vec::new(),
         site_url: None,
+        kind: None,
+        raw_session_schema: None,
     };
     let path = dir.join("conversation-adapter.json");
     fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
@@ -4174,6 +4180,8 @@ fn write_manifest_with_app_kind(
         app_kind: app_kind.map(str::to_string),
         target_domains: Vec::new(),
         site_url: None,
+        kind: None,
+        raw_session_schema: None,
     };
     let path = dir.join("conversation-adapter.json");
     fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();

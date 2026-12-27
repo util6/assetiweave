@@ -13,7 +13,8 @@ use std::time::Duration;
 
 use super::external::{resolve_source_location_for_adapter, run_external_adapter_read_session};
 use super::external_manifest::{
-    source_config_value, validate_external_adapter_for_method, validate_external_adapter_manifest,
+    is_embedded_js_manifest, run_embedded_js_from_validation, source_config_value,
+    validate_external_adapter_for_method, validate_external_adapter_manifest,
     validate_external_adapter_manifest_for_method,
 };
 use super::external_process::{prepare_adapter_invocation, run_prepared_adapter};
@@ -26,7 +27,7 @@ pub type ExternalAdapterProgressListener =
 pub struct ExternalAdapterSourceReader<'a> {
     adapter: &'a ConversationAdapter,
     source: &'a ConversationStream,
-    invocation: AdapterCommandInvocation,
+    invocation: Option<AdapterCommandInvocation>,
     content_hash: String,
     cached_validation: ExternalAdapterValidationResult,
     manifest_mtime: Option<std::time::SystemTime>,
@@ -67,7 +68,11 @@ impl<'a> ExternalAdapterSourceReader<'a> {
             "location": resolve_source_location_for_adapter(source)?,
             "config": source_config_value(source)?,
         });
-        let invocation = prepare_adapter_invocation(&validation, settings).await?;
+        let invocation = if is_embedded_js_manifest(&validation.manifest) {
+            None
+        } else {
+            Some(prepare_adapter_invocation(&validation, settings).await?)
+        };
         let (manifest_mtime, manifest_len) = std::fs::metadata(&validation.manifest_path)
             .ok()
             .map(|m| (m.modified().ok(), m.len()))
@@ -174,17 +179,32 @@ impl<'a> ExternalAdapterSourceReader<'a> {
         } else {
             self.cached_validation.clone()
         };
+        let request = json!({
+            "protocol_version": EXTERNAL_ADAPTER_PROTOCOL_VERSION,
+            "request_id": format!("sync-{}-{}", self.source.id, Utc::now().timestamp_millis()),
+            "method": method,
+            "source": self.source_value,
+            "params": params,
+        });
+        if is_embedded_js_manifest(&validation.manifest) {
+            return run_embedded_js_from_validation(
+                &validation,
+                method,
+                request,
+                Duration::from_millis(timeout_ms),
+                self.cancellation,
+                self.progress_listener.clone(),
+            )
+            .await;
+        }
+        let invocation = self.invocation.as_ref().ok_or_else(|| {
+            InfraError::external("missing external adapter command invocation")
+        })?;
         run_prepared_adapter(
             &validation,
-            &self.invocation,
+            invocation,
             method,
-            json!({
-                "protocol_version": EXTERNAL_ADAPTER_PROTOCOL_VERSION,
-                "request_id": format!("sync-{}-{}", self.source.id, Utc::now().timestamp_millis()),
-                "method": method,
-                "source": self.source_value,
-                "params": params,
-            }),
+            request,
             Duration::from_millis(timeout_ms),
             self.cancellation,
             self.progress_listener.clone(),

@@ -219,7 +219,8 @@ pub fn runtime_program_from_settings(
         ConversationAdapterRuntimeKind::Node => "node",
         ConversationAdapterRuntimeKind::Python => "python",
         ConversationAdapterRuntimeKind::Bash => "bash",
-        ConversationAdapterRuntimeKind::Executable => return None,
+        ConversationAdapterRuntimeKind::Executable
+        | ConversationAdapterRuntimeKind::EmbeddedJs => return None,
     };
     let program = overrides.get(key)?.as_str()?.trim();
     if program.is_empty() || program.len() > 4096 || !is_absolute_runtime_program(program) {
@@ -236,7 +237,8 @@ pub fn default_runtime_program(kind: &ConversationAdapterRuntimeKind) -> PathBuf
         #[cfg(not(windows))]
         ConversationAdapterRuntimeKind::Python => PathBuf::from("python3"),
         ConversationAdapterRuntimeKind::Bash => PathBuf::from("bash"),
-        ConversationAdapterRuntimeKind::Executable => PathBuf::new(),
+        ConversationAdapterRuntimeKind::Executable
+        | ConversationAdapterRuntimeKind::EmbeddedJs => PathBuf::new(),
     }
 }
 
@@ -301,6 +303,10 @@ pub fn runtime_remediation_hint(kind: &ConversationAdapterRuntimeKind, program: 
         ConversationAdapterRuntimeKind::Executable => {
             format!("Check the executable runtime path for {runtime_name}.")
         }
+        ConversationAdapterRuntimeKind::EmbeddedJs => {
+            "Embedded JS runtime is built into AssetIWeave; no external program is required."
+                .to_string()
+        }
     }
 }
 
@@ -320,7 +326,8 @@ pub fn runtime_version_args(kind: &ConversationAdapterRuntimeKind) -> Vec<&'stat
         #[cfg(not(windows))]
         ConversationAdapterRuntimeKind::Python => vec!["--version"],
         ConversationAdapterRuntimeKind::Bash => vec!["--version"],
-        ConversationAdapterRuntimeKind::Executable => Vec::new(),
+        ConversationAdapterRuntimeKind::Executable
+        | ConversationAdapterRuntimeKind::EmbeddedJs => Vec::new(),
     }
 }
 
@@ -330,5 +337,6 @@ pub fn runtime_display_name(kind: &ConversationAdapterRuntimeKind) -> &'static s
         ConversationAdapterRuntimeKind::Python => "python",
         ConversationAdapterRuntimeKind::Bash => "bash",
         ConversationAdapterRuntimeKind::Executable => "executable",
+        ConversationAdapterRuntimeKind::EmbeddedJs => "embedded_js",
     }
 }

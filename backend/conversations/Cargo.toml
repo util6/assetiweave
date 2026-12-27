@@ -26,6 +26,7 @@ chrono = { workspace = true, features = ["serde"] }
 dirs = { workspace = true }
 futures = { workspace = true }
 reqwest = { workspace = true, features = ["json", "rustls", "gzip"] }
+rquickjs = { version = "0.15", features = ["loader"] }
 rusqlite = { workspace = true, features = ["bundled"] }
 schemars = { workspace = true }
 semver = { workspace = true, features = ["serde"] }
