@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "host": "claude-code",
+  "wireRules": [
+    {
+      "match": {
+        "origin.kind": "local_command"
+      },
+      "plane": "harness",
+      "whenIdle": "Drop",
+      "whenUnanswered": "Drop",
+      "whenAnswered": "Drop"
+    },
+    {
+      "match": {
+        "turnOrigin": "local_command"
+      },
+      "plane": "harness",
+      "whenIdle": "Drop",
+      "whenUnanswered": "Drop",
+      "whenAnswered": "Drop"
+    },
+    {
+      "match": {
+        "promptSource": "local_command"
+      },
+      "plane": "harness",
+      "whenIdle": "Drop",
+      "whenUnanswered": "Drop",
+      "whenAnswered": "Drop"
+    },
+    {
+      "match": {
+        "isSynthetic": true
+      },
+      "plane": "agent_tool",
+      "whenIdle": "AttachToSession",
+      "whenUnanswered": "AbsorbIntoActiveTurn",
+      "whenAnswered": "AbsorbIntoActiveTurn"
+    },
+    {
+      "match": {
+        "isMeta": true
+      },
+      "plane": "harness",
+      "whenIdle": "AttachToSession",
+      "whenUnanswered": "AbsorbIntoActiveTurn",
+      "whenAnswered": "AttachToSession"
+    },
+    {
+      "match": {
+        "isCompactSummary": true
+      },
+      "plane": "harness",
+      "whenIdle": "AttachToSession",
+      "whenUnanswered": "AbsorbIntoActiveTurn",
+      "whenAnswered": "AttachToSession"
+    }
+  ],
+  "envelopeTags": [
+    "system-reminder",
+    "ide_opened_file",
+    "ide_selection",
+    "t3_code_instructions",
+    "t3_code_orchestration_instructions",
+    "runtime_info",
+    "ADDITIONAL_METADATA",
+    "USER_SETTINGS_CHANGE",
+    "environment_context",
+    "user_instructions"
+  ],
+  "systemTags": [
+    "system-reminder",
+    "system_message",
+    "task-notification",
+    "subagent_notification",
+    "context_summary",
+    "command-message",
+    "command-name",
+    "local-command-stdout",
+    "local-command-caveat",
+    "ide_opened_file",
+    "ide_selection",
+    "environment_context",
+    "user_instructions"
+  ],
+  "requestTags": [
+    "user_request"
+  ],
+  "bracketMarkers": [
+    "Request interrupted by user"
+  ],
+  "tagDispositions": {
+    "local-command-caveat": {
+      "plane": "harness",
+      "whenIdle": "Drop",
+      "whenUnanswered": "Drop",
+      "whenAnswered": "Drop"
+    },
+    "local-command-stdout": {
+      "plane": "harness",
+      "whenIdle": "Drop",
+      "whenUnanswered": "Drop",
+      "whenAnswered": "Drop"
+    },
+    "command-name": {
+      "plane": "harness",
+      "whenIdle": "Drop",
+      "whenUnanswered": "Drop",
+      "whenAnswered": "Drop"
+    },
+    "request interrupted by user": {
+      "plane": "harness",
+      "whenIdle": "AttachToSession",
+      "whenUnanswered": "AbsorbIntoActiveTurn",
+      "whenAnswered": "AbsorbIntoActiveTurn"
+    }
+  },
+  "localCommandPrefixes": [
+    "/provider",
+    "/exit"
+  ]
+}
