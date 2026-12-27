@@ -371,8 +371,8 @@ pub(super) fn validate_cleaned_sessions(
     let mut part_count = 0usize;
 
     for (s_idx, raw_session) in sessions_arr.iter().enumerate() {
-        let session: NormalizedConversationSession =
-            serde_json::from_value(raw_session.clone()).map_err(|err| {
+        let session: NormalizedConversationSession = serde_json::from_value(raw_session.clone())
+            .map_err(|err| {
                 let err_str = err.to_string();
                 let code = if err_str.contains("missing field") {
                     "MISSING_FIELD"

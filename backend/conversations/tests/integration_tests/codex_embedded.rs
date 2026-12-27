@@ -124,7 +124,13 @@ fn card_role_of(part: &conversations::NormalizedConversationPart) -> String {
     part.content_card
         .as_ref()
         .and_then(|c| c.semantic_role.as_ref())
-        .map(|r| serde_json::to_value(r).unwrap().as_str().unwrap_or_default().to_string())
+        .map(|r| {
+            serde_json::to_value(r)
+                .unwrap()
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        })
         .unwrap_or_default()
 }
 
@@ -159,14 +165,17 @@ fn make_request(
     req
 }
 
-async fn run_codex(
-    location: &Path,
-    method: &str,
-    params: Value,
-) -> ExternalAdapterRunResult {
+async fn run_codex(location: &Path, method: &str, params: Value) -> ExternalAdapterRunResult {
     let cleaning_tmp = TempDir::new().unwrap();
     materialize_cleaning_runtime_scripts_at(cleaning_tmp.path()).unwrap();
-    let req = make_request(location, cleaning_tmp.path(), method, params, vec![], json!({"include_default_roots": false}));
+    let req = make_request(
+        location,
+        cleaning_tmp.path(),
+        method,
+        params,
+        vec![],
+        json!({"include_default_roots": false}),
+    );
     run_embedded_js_driver(req, None, None)
         .await
         .expect("embedded codex run")
@@ -179,7 +188,14 @@ async fn run_codex_with_progress(
 ) -> (ExternalAdapterRunResult, Vec<String>) {
     let cleaning_tmp = TempDir::new().unwrap();
     materialize_cleaning_runtime_scripts_at(cleaning_tmp.path()).unwrap();
-    let req = make_request(location, cleaning_tmp.path(), method, params, vec![], json!({"include_default_roots": false}));
+    let req = make_request(
+        location,
+        cleaning_tmp.path(),
+        method,
+        params,
+        vec![],
+        json!({"include_default_roots": false}),
+    );
     let events = Arc::new(Mutex::new(Vec::new()));
     let events_clone = Arc::clone(&events);
     let listener: conversations::ExternalAdapterProgressListener = Arc::new(move |p| {
@@ -328,7 +344,14 @@ fn insert_t3_provider_turn(
     .unwrap();
 }
 
-fn insert_t3_message(conn: &Connection, message_id: &str, thread_id: &str, run_id: &str, text: &str, created_at: &str) {
+fn insert_t3_message(
+    conn: &Connection,
+    message_id: &str,
+    thread_id: &str,
+    run_id: &str,
+    text: &str,
+    created_at: &str,
+) {
     let payload = json!({
         "id": message_id,
         "role": "user",
@@ -399,15 +422,25 @@ fn codex_embedded_manifest_declares_pure_source_driver_without_legacy_skill_card
         manifest.runtime.as_ref().map(|r| r.kind.clone()),
         Some(conversations::ConversationAdapterRuntimeKind::EmbeddedJs)
     );
-    assert!(manifest.input_kinds.contains(&ConversationSourceKind::Sqlite));
-    assert!(manifest.input_kinds.contains(&ConversationSourceKind::Directory));
+    assert!(manifest
+        .input_kinds
+        .contains(&ConversationSourceKind::Sqlite));
+    assert!(manifest
+        .input_kinds
+        .contains(&ConversationSourceKind::Directory));
     assert!(manifest.capabilities.iter().any(|c| c == "probe"));
     assert!(manifest.capabilities.iter().any(|c| c == "list_sessions"));
     assert!(manifest.capabilities.iter().any(|c| c == "read_session"));
 
     let card_ids: Vec<&str> = manifest.card_kinds.iter().map(|c| c.id.as_str()).collect();
-    assert!(!card_ids.contains(&"codex.skill"), "legacy codex.skill card must be retired");
-    assert!(!card_ids.contains(&"codex.skill-content"), "legacy codex.skill-content card must be retired");
+    assert!(
+        !card_ids.contains(&"codex.skill"),
+        "legacy codex.skill card must be retired"
+    );
+    assert!(
+        !card_ids.contains(&"codex.skill-content"),
+        "legacy codex.skill-content card must be retired"
+    );
     for required in [
         "codex.tool",
         "codex.command",
@@ -429,9 +462,21 @@ fn codex_embedded_manifest_declares_pure_source_driver_without_legacy_skill_card
                 stack.push(path);
             } else if path.extension().and_then(|s| s.to_str()) == Some("mjs") {
                 let text = fs::read_to_string(&path).unwrap();
-                assert!(!text.contains("\"node:") && !text.contains("'node:"), "forbidden node:* import in {}", path.display());
-                assert!(!text.contains("../cleaning"), "forbidden cleaning import in {}", path.display());
-                assert!(!text.contains("../wrappers"), "forbidden wrappers import in {}", path.display());
+                assert!(
+                    !text.contains("\"node:") && !text.contains("'node:"),
+                    "forbidden node:* import in {}",
+                    path.display()
+                );
+                assert!(
+                    !text.contains("../cleaning"),
+                    "forbidden cleaning import in {}",
+                    path.display()
+                );
+                assert!(
+                    !text.contains("../wrappers"),
+                    "forbidden wrappers import in {}",
+                    path.display()
+                );
             }
         }
     }
@@ -488,23 +533,43 @@ async fn codex_embedded_skill_xml_and_link_reconstruction_preserve_utf16_offsets
     let t0 = &session.turns[0];
     assert!(!t0.prompt.contains("<skill>"));
     assert!(t0.prompt.contains("$my-skill"));
-    let m0 = t0.skill_mentions.iter().find(|m| m.slug == "my-skill").expect("my-skill mention");
+    let m0 = t0
+        .skill_mentions
+        .iter()
+        .find(|m| m.slug == "my-skill")
+        .expect("my-skill mention");
     assert_eq!(m0.syntax_kind, "codex_link");
-    assert_eq!(m0.explicit_path.as_deref(), Some("/skills/my-skill/SKILL.md"));
-    let (s, e) = (m0.char_start.unwrap() as usize, m0.char_end.unwrap() as usize);
+    assert_eq!(
+        m0.explicit_path.as_deref(),
+        Some("/skills/my-skill/SKILL.md")
+    );
+    let (s, e) = (
+        m0.char_start.unwrap() as usize,
+        m0.char_end.unwrap() as usize,
+    );
     assert_eq!(utf16_slice(&t0.prompt, s, e), "$my-skill");
 
     // Turn 1: occurrence 0 is plain dollar, occurrence 1 is codex_link, code blocks ignored
     let t1 = &session.turns[1];
     assert!(t1.prompt.contains("[$ignored](/skills/ignored/SKILL.md)"));
     assert!(t1.prompt.contains("[$inline](/skills/inline/SKILL.md)"));
-    let foo_mentions: Vec<_> = t1.skill_mentions.iter().filter(|m| m.slug == "foo").collect();
+    let foo_mentions: Vec<_> = t1
+        .skill_mentions
+        .iter()
+        .filter(|m| m.slug == "foo")
+        .collect();
     assert_eq!(foo_mentions.len(), 2);
     assert_eq!(foo_mentions[0].syntax_kind, "dollar");
     assert_eq!(foo_mentions[0].explicit_path, None);
     assert_eq!(foo_mentions[1].syntax_kind, "codex_link");
-    assert_eq!(foo_mentions[1].explicit_path.as_deref(), Some("/skills/foo/SKILL.md"));
-    assert!(!t1.skill_mentions.iter().any(|m| m.slug == "ignored" || m.slug == "inline"));
+    assert_eq!(
+        foo_mentions[1].explicit_path.as_deref(),
+        Some("/skills/foo/SKILL.md")
+    );
+    assert!(!t1
+        .skill_mentions
+        .iter()
+        .any(|m| m.slug == "ignored" || m.slug == "inline"));
 }
 
 #[tokio::test]
@@ -536,7 +601,11 @@ async fn codex_embedded_skill_md_read_and_fenced_code_answer() {
                 },
             })
             .to_string(),
-            msg("2026-08-01T00:00:03Z", "assistant", "示例：\n```rust\nfn main() {}\n```"),
+            msg(
+                "2026-08-01T00:00:03Z",
+                "assistant",
+                "示例：\n```rust\nfn main() {}\n```",
+            ),
         ],
     );
     create_codex_db(
@@ -549,8 +618,13 @@ async fn codex_embedded_skill_md_read_and_fenced_code_answer() {
     );
     let res = run_codex(tmp.path(), "read_session", json!({})).await;
     let parts = &res.sessions[0].turns[0].parts;
-    assert!(!parts.iter().any(|p| card_kind_of(p) == "codex.skill" || card_kind_of(p) == "codex.skill-content"));
-    let answer = parts.iter().find(|p| card_kind_of(p) == "codex.answer").expect("answer");
+    assert!(!parts
+        .iter()
+        .any(|p| card_kind_of(p) == "codex.skill" || card_kind_of(p) == "codex.skill-content"));
+    let answer = parts
+        .iter()
+        .find(|p| card_kind_of(p) == "codex.answer")
+        .expect("answer");
     assert_eq!(card_renderer_of(answer), "markdown");
     assert!(answer.text.as_deref().unwrap_or("").contains("```rust"));
 }
@@ -589,31 +663,51 @@ async fn codex_embedded_plan_convergence_before_clean_and_interrupted_continuati
         &rollout,
         &[
             msg("2026-08-16T00:00:00Z", "user", "执行并逐步更新计划"),
-            plan_call("2026-08-16T00:00:01Z", "p1", "阶段一", json!([
-                {"step": "解析数据", "status": "in_progress"},
-                {"step": "修改引擎", "status": "pending"},
-                {"step": "验证测试", "status": "pending"}
-            ])),
+            plan_call(
+                "2026-08-16T00:00:01Z",
+                "p1",
+                "阶段一",
+                json!([
+                    {"step": "解析数据", "status": "in_progress"},
+                    {"step": "修改引擎", "status": "pending"},
+                    {"step": "验证测试", "status": "pending"}
+                ]),
+            ),
             plan_ack("2026-08-16T00:00:02Z", "p1"),
-            plan_call("2026-08-16T00:00:03Z", "p2", "阶段二", json!([
-                {"step": "解析数据", "status": "completed"},
-                {"step": "修改引擎", "status": "in_progress"},
-                {"step": "验证测试", "status": "pending"}
-            ])),
+            plan_call(
+                "2026-08-16T00:00:03Z",
+                "p2",
+                "阶段二",
+                json!([
+                    {"step": "解析数据", "status": "completed"},
+                    {"step": "修改引擎", "status": "in_progress"},
+                    {"step": "验证测试", "status": "pending"}
+                ]),
+            ),
             plan_ack("2026-08-16T00:00:04Z", "p2"),
             // Interrupted turn continuation ("继续")
             msg("2026-08-16T00:01:00Z", "user", "继续"),
-            plan_call("2026-08-16T00:01:01Z", "p3", "阶段三", json!([
-                {"step": "解析数据", "status": "completed"},
-                {"step": "修改引擎", "status": "completed"},
-                {"step": "验证测试", "status": "in_progress"}
-            ])),
+            plan_call(
+                "2026-08-16T00:01:01Z",
+                "p3",
+                "阶段三",
+                json!([
+                    {"step": "解析数据", "status": "completed"},
+                    {"step": "修改引擎", "status": "completed"},
+                    {"step": "验证测试", "status": "in_progress"}
+                ]),
+            ),
             plan_ack("2026-08-16T00:01:02Z", "p3"),
-            plan_call("2026-08-16T00:01:03Z", "p4", "全部完成", json!([
-                {"step": "解析数据", "status": "completed"},
-                {"step": "修改引擎", "status": "completed"},
-                {"step": "验证测试", "status": "completed"}
-            ])),
+            plan_call(
+                "2026-08-16T00:01:03Z",
+                "p4",
+                "全部完成",
+                json!([
+                    {"step": "解析数据", "status": "completed"},
+                    {"step": "修改引擎", "status": "completed"},
+                    {"step": "验证测试", "status": "completed"}
+                ]),
+            ),
             plan_ack("2026-08-16T00:01:04Z", "p4"),
             msg("2026-08-16T00:01:05Z", "assistant", "全部计划步骤已完成。"),
         ],
@@ -636,9 +730,19 @@ async fn codex_embedded_plan_convergence_before_clean_and_interrupted_continuati
         .iter()
         .filter(|p| card_kind_of(p) == "codex.plan")
         .collect();
-    assert_eq!(plan_parts.len(), 2, "4 repeated update_plan calls must converge to initial + final");
-    assert_eq!(plan_parts[0].command_label.as_deref(), Some("任务 0/3 · 起始"));
-    assert_eq!(plan_parts[1].command_label.as_deref(), Some("任务 3/3 · 完成"));
+    assert_eq!(
+        plan_parts.len(),
+        2,
+        "4 repeated update_plan calls must converge to initial + final"
+    );
+    assert_eq!(
+        plan_parts[0].command_label.as_deref(),
+        Some("任务 0/3 · 起始")
+    );
+    assert_eq!(
+        plan_parts[1].command_label.as_deref(),
+        Some("任务 3/3 · 完成")
+    );
     assert_eq!(card_role_of(plan_parts[0]), "plan");
     assert_eq!(card_renderer_of(plan_parts[0]), "markdown");
     // Internal _plan_* metadata must be stripped
@@ -647,7 +751,10 @@ async fn codex_embedded_plan_convergence_before_clean_and_interrupted_continuati
     assert!(m0.get("_plan_done_count").is_none());
     assert!(m0.get("_plan_total_count").is_none());
     // Ack results must be pruned by cleaning Pass 04
-    assert!(!session.turns[0].parts.iter().any(|p| p.text.as_deref() == Some("Plan updated")));
+    assert!(!session.turns[0]
+        .parts
+        .iter()
+        .any(|p| p.text.as_deref() == Some("Plan updated")));
 }
 
 #[tokio::test]
@@ -668,7 +775,8 @@ async fn codex_embedded_plan_identical_start_end_prunes_empty_middle_turn() {
                     "call_id": "p1",
                     "arguments": json!({ "plan": same_plan }).to_string(),
                 }
-            }).to_string(),
+            })
+            .to_string(),
             msg("2026-08-16T00:00:02Z", "assistant", "第一轮答复"),
             // Distinct non-continuation turn with ONLY a duplicate plan card
             msg("2026-08-16T00:01:00Z", "user", "检查另一个独立问题"),
@@ -681,7 +789,8 @@ async fn codex_embedded_plan_identical_start_end_prunes_empty_middle_turn() {
                     "call_id": "p2",
                     "arguments": json!({ "plan": same_plan }).to_string(),
                 }
-            }).to_string(),
+            })
+            .to_string(),
             msg("2026-08-16T00:02:00Z", "user", "最后一轮"),
             msg("2026-08-16T00:02:01Z", "assistant", "完成"),
         ],
@@ -814,13 +923,25 @@ async fn codex_embedded_patch_apply_end_and_nested_apply_patch_diffs() {
         .iter()
         .filter(|p| p.kind == ConversationPartKind::FileChange && card_renderer_of(p) == "diff")
         .collect();
-    assert_eq!(file_changes.len(), 3, "a.txt, b.txt, and c.txt should each be a diff card");
-    let joined: String = file_changes.iter().filter_map(|p| p.text.as_deref()).collect::<Vec<_>>().join("\n");
+    assert_eq!(
+        file_changes.len(),
+        3,
+        "a.txt, b.txt, and c.txt should each be a diff card"
+    );
+    let joined: String = file_changes
+        .iter()
+        .filter_map(|p| p.text.as_deref())
+        .collect::<Vec<_>>()
+        .join("\n");
     assert!(joined.contains("diff --git a/a.txt b/a.txt"));
     assert!(joined.contains("diff --git a/b.txt b/b.txt"));
     assert!(joined.contains("diff --git a/c.txt b/c.txt"));
     assert!(!joined.contains("bad.txt"));
-    assert!(parts.iter().any(|p| p.text.as_deref().unwrap_or("").contains("apply_patch verification failed")));
+    assert!(parts.iter().any(|p| p
+        .text
+        .as_deref()
+        .unwrap_or("")
+        .contains("apply_patch verification failed")));
 }
 
 // ============================================================================
@@ -861,7 +982,10 @@ async fn codex_embedded_execution_pairing_controls_and_ambient_batching() {
     );
 
     let (res, ops) = run_codex_with_progress(tmp.path(), "read_session", json!({})).await;
-    assert!(!ops.is_empty(), "must emit progress events during read_session");
+    assert!(
+        !ops.is_empty(),
+        "must emit progress events during read_session"
+    );
     let parts = &res.sessions[0].turns[0].parts;
     let cmd_ids: Vec<_> = parts
         .iter()
@@ -870,10 +994,17 @@ async fn codex_embedded_execution_pairing_controls_and_ambient_batching() {
         .collect();
     assert!(cmd_ids.contains(&"c1") && cmd_ids.contains(&"c2"));
     // Empty/successful command outputs omitted; wait control dropped
-    assert!(!parts.iter().any(|p| p.source_execution_id.as_deref() == Some("w1")));
-    assert!(!parts.iter().any(|p| card_kind_of(p) == "codex.result" && p.text.as_deref() == Some("{}")));
+    assert!(!parts
+        .iter()
+        .any(|p| p.source_execution_id.as_deref() == Some("w1")));
+    assert!(!parts
+        .iter()
+        .any(|p| card_kind_of(p) == "codex.result" && p.text.as_deref() == Some("{}")));
     // Consecutive web__run searches batched into one ambient card
-    let ambient: Vec<_> = parts.iter().filter(|p| card_kind_of(p) == "codex.ambient").collect();
+    let ambient: Vec<_> = parts
+        .iter()
+        .filter(|p| card_kind_of(p) == "codex.ambient")
+        .collect();
     assert_eq!(ambient.len(), 1);
     let ambient_text = ambient[0].text.as_deref().unwrap_or("");
     assert!(ambient_text.contains("rust quickjs") && ambient_text.contains("zstd"));
@@ -913,7 +1044,10 @@ async fn codex_embedded_zstd_rollout_and_multipage_history_base_merge() {
     );
 
     let (listed, list_ops) = run_codex_with_progress(tmp.path(), "list_sessions", json!({})).await;
-    assert!(!list_ops.is_empty(), "must emit progress events during list_sessions");
+    assert!(
+        !list_ops.is_empty(),
+        "must emit progress events during list_sessions"
+    );
     assert_eq!(listed.session_descriptors.len(), 1);
     assert_eq!(listed.session_descriptors[0].external_id, sid);
 
@@ -921,7 +1055,11 @@ async fn codex_embedded_zstd_rollout_and_multipage_history_base_merge() {
     assert_eq!(read.sessions.len(), 1);
     let turn = &read.sessions[0].turns[0];
     assert_eq!(turn.prompt, "中文提问 🚀 第一页");
-    let answers: Vec<_> = turn.parts.iter().filter(|p| card_kind_of(p) == "codex.answer").collect();
+    let answers: Vec<_> = turn
+        .parts
+        .iter()
+        .filter(|p| card_kind_of(p) == "codex.answer")
+        .collect();
     assert_eq!(answers.len(), 1);
     assert_eq!(answers[0].text.as_deref(), Some("第二页权威答复 ✨"));
 }
@@ -938,7 +1076,11 @@ async fn codex_embedded_subagent_forest_depth_limit_and_cycle_detection() {
         write_rollout(
             &p,
             &[
-                msg("2026-09-01T00:00:00Z", "user", &format!("<environment_context>env</environment_context>\n{user_text}")),
+                msg(
+                    "2026-09-01T00:00:00Z",
+                    "user",
+                    &format!("<environment_context>env</environment_context>\n{user_text}"),
+                ),
                 msg("2026-09-01T00:00:01Z", "assistant", assistant_text),
             ],
         );
@@ -1000,11 +1142,22 @@ async fn codex_embedded_subagent_forest_depth_limit_and_cycle_detection() {
         res.warnings
     );
 
-    let root = res.sessions.iter().find(|s| s.external_id == "root").expect("root");
+    let root = res
+        .sessions
+        .iter()
+        .find(|s| s.external_id == "root")
+        .expect("root");
     assert_eq!(root.user_visible, Some(true));
-    assert!(root.turns[0].parts.iter().any(|p| p.kind == ConversationPartKind::Subagent));
+    assert!(root.turns[0]
+        .parts
+        .iter()
+        .any(|p| p.kind == ConversationPartKind::Subagent));
 
-    let d1 = res.sessions.iter().find(|s| s.external_id == "d1").expect("d1");
+    let d1 = res
+        .sessions
+        .iter()
+        .find(|s| s.external_id == "d1")
+        .expect("d1");
     assert_eq!(d1.user_visible, Some(false));
     assert_eq!(d1.turns[0].prompt, "一级任务");
     let d1_purpose: Value = serde_json::from_str(d1.execution_purpose.as_deref().unwrap()).unwrap();
@@ -1013,12 +1166,24 @@ async fn codex_embedded_subagent_forest_depth_limit_and_cycle_detection() {
     assert_eq!(d1_purpose["agent_role"], "auditor");
 
     // Shell subagent preserved when rollout was deleted
-    let shell_sub = res.sessions.iter().find(|s| s.external_id == "shell-sub").expect("shell-sub");
+    let shell_sub = res
+        .sessions
+        .iter()
+        .find(|s| s.external_id == "shell-sub")
+        .expect("shell-sub");
     assert_eq!(shell_sub.user_visible, Some(false));
-    assert!(shell_sub.turns[0].parts[0].text.as_deref().unwrap_or("").contains("已清理"));
+    assert!(shell_sub.turns[0].parts[0]
+        .text
+        .as_deref()
+        .unwrap_or("")
+        .contains("已清理"));
 
     // Orphan whitespace-only subagent falls back to placeholder prompt
-    let cyca = res.sessions.iter().find(|s| s.external_id == "cyc-a").expect("cyc-a");
+    let cyca = res
+        .sessions
+        .iter()
+        .find(|s| s.external_id == "cyc-a")
+        .expect("cyc-a");
     assert_eq!(cyca.turns[0].prompt, "Subagent execution");
 }
 
@@ -1049,7 +1214,10 @@ async fn codex_embedded_internal_paths_large_title_usage_and_protocol_frames() {
             msg("2026-12-26T00:00:01Z", "assistant", "第二天答复"),
         ],
     );
-    write_rollout(&r_probe, &[msg("2026-12-25T00:00:00Z", "user", "probe run")]);
+    write_rollout(
+        &r_probe,
+        &[msg("2026-12-25T00:00:00Z", "user", "probe run")],
+    );
 
     create_codex_db(
         tmp.path(),
@@ -1071,10 +1239,20 @@ async fn codex_embedded_internal_paths_large_title_usage_and_protocol_frames() {
     let res = run_codex(tmp.path(), "read_session", json!({})).await;
     assert_eq!(res.sessions.len(), 1);
     let session = &res.sessions[0];
-    assert!(session.title.as_deref().unwrap_or("").chars().count() <= 36, "large title must be bounded");
-    assert_eq!(session.turns.len(), 2, "response_item echo must be deduplicated");
+    assert!(
+        session.title.as_deref().unwrap_or("").chars().count() <= 36,
+        "large title must be bounded"
+    );
+    assert_eq!(
+        session.turns.len(),
+        2,
+        "response_item echo must be deduplicated"
+    );
     // Leading developer frame attached to Turn 0
-    assert!(session.turns[0].parts.iter().any(|p| card_kind_of(p) == "codex.ambient"));
+    assert!(session.turns[0]
+        .parts
+        .iter()
+        .any(|p| card_kind_of(p) == "codex.ambient"));
     // Accumulated usage on Turn 0, None on Turn 1
     let u0 = session.turns[0].usage.as_ref().expect("turn 0 usage");
     assert_eq!(u0.input_tokens, 150);
@@ -1084,7 +1262,10 @@ async fn codex_embedded_internal_paths_large_title_usage_and_protocol_frames() {
     assert!(session.turns[1].usage.is_none());
     // Environment envelope stripped into prompt_envelope on Turn 1
     assert!(!session.turns[1].prompt.contains("<environment_context>"));
-    assert!(session.turns[1].parts.iter().any(|p| card_kind_of(p) == "prompt_envelope"));
+    assert!(session.turns[1]
+        .parts
+        .iter()
+        .any(|p| card_kind_of(p) == "prompt_envelope"));
 }
 
 // ============================================================================
@@ -1123,7 +1304,11 @@ async fn codex_t3code_wrapper_claims_stitches_dedupes_shadow_and_recomputes_skil
         &r_import,
         &[
             msg("2026-11-25T00:10:00Z", "user", "imported native prompt"),
-            msg("2026-11-25T00:10:05Z", "assistant", "imported native answer"),
+            msg(
+                "2026-11-25T00:10:05Z",
+                "assistant",
+                "imported native answer",
+            ),
         ],
     );
     write_rollout(
@@ -1197,30 +1382,107 @@ async fn codex_t3code_wrapper_claims_stitches_dedupes_shadow_and_recomputes_skil
     let t3_db = t3_dir.path().join("statev2.sqlite");
     let conn = create_t3_db(&t3_db);
     // 1. Active stitched thread with clean prompt containing $deploy-ops (offset shifts after unwrap/align!)
-    insert_t3_thread(&conn, "t3-main", "Stitched Codex", "inst-a", None, json!({}));
+    insert_t3_thread(
+        &conn,
+        "t3-main",
+        "Stitched Codex",
+        "inst-a",
+        None,
+        json!({}),
+    );
     insert_t3_provider_thread(&conn, "pt-a", "t3-main", "inst-a", "native-seg1");
     insert_t3_provider_thread(&conn, "pt-b", "t3-main", "inst-b", "native-seg2");
-    insert_t3_provider_turn(&conn, "turn-1", "t3-main", "pt-a", "inst-a", 1, "native-seg1:turn:1", "run:thread:t3-main:ordinal:1", "2026-11-25T01:00:00Z", "2026-11-25T01:00:05Z");
-    insert_t3_provider_turn(&conn, "turn-2", "t3-main", "pt-b", "inst-b", 2, "native-seg2:turn:1", "run:thread:t3-main:ordinal:2", "2026-11-25T01:01:00Z", "2026-11-25T01:01:05Z");
-    insert_t3_message(&conn, "m1", "t3-main", "run:thread:t3-main:ordinal:1", "干净标题请用 $deploy-ops 部署", "2026-11-25T01:00:00Z");
-    insert_t3_message(&conn, "m2", "t3-main", "run:thread:t3-main:ordinal:2", "第二段干净提问", "2026-11-25T01:01:00Z");
+    insert_t3_provider_turn(
+        &conn,
+        "turn-1",
+        "t3-main",
+        "pt-a",
+        "inst-a",
+        1,
+        "native-seg1:turn:1",
+        "run:thread:t3-main:ordinal:1",
+        "2026-11-25T01:00:00Z",
+        "2026-11-25T01:00:05Z",
+    );
+    insert_t3_provider_turn(
+        &conn,
+        "turn-2",
+        "t3-main",
+        "pt-b",
+        "inst-b",
+        2,
+        "native-seg2:turn:1",
+        "run:thread:t3-main:ordinal:2",
+        "2026-11-25T01:01:00Z",
+        "2026-11-25T01:01:05Z",
+    );
+    insert_t3_message(
+        &conn,
+        "m1",
+        "t3-main",
+        "run:thread:t3-main:ordinal:1",
+        "干净标题请用 $deploy-ops 部署",
+        "2026-11-25T01:00:00Z",
+    );
+    insert_t3_message(
+        &conn,
+        "m2",
+        "t3-main",
+        "run:thread:t3-main:ordinal:2",
+        "第二段干净提问",
+        "2026-11-25T01:01:00Z",
+    );
 
     // 2. Imported thread (`import:<provider>:<nativeId>`) preserves native history
-    insert_t3_thread(&conn, "import:codex:native-import", "Imported Thread", "inst-a", None, json!({
-        "importBase": { "nativeThreadRef": { "nativeId": "native-import" } }
-    }));
-    insert_t3_provider_thread(&conn, "pt-imp", "import:codex:native-import", "inst-a", "native-import");
-    insert_t3_provider_turn(&conn, "turn-imp", "import:codex:native-import", "pt-imp", "inst-a", 1, "native-import:turn:1", "run:thread:import:ordinal:1", "2026-11-25T00:10:00Z", "2026-11-25T00:10:05Z");
+    insert_t3_thread(
+        &conn,
+        "import:codex:native-import",
+        "Imported Thread",
+        "inst-a",
+        None,
+        json!({
+            "importBase": { "nativeThreadRef": { "nativeId": "native-import" } }
+        }),
+    );
+    insert_t3_provider_thread(
+        &conn,
+        "pt-imp",
+        "import:codex:native-import",
+        "inst-a",
+        "native-import",
+    );
+    insert_t3_provider_turn(
+        &conn,
+        "turn-imp",
+        "import:codex:native-import",
+        "pt-imp",
+        "inst-a",
+        1,
+        "native-import:turn:1",
+        "run:thread:import:ordinal:1",
+        "2026-11-25T00:10:00Z",
+        "2026-11-25T00:10:05Z",
+    );
 
     let mut native_roots = vec![home_a.path().to_path_buf(), home_b.path().to_path_buf()];
     #[cfg(unix)]
     native_roots.push(shadow_link.clone());
 
-    let wrapped = run_codex_wrapped(t3_dir.path(), native_roots.clone(), "read_session", json!({}), None).await;
+    let wrapped = run_codex_wrapped(
+        t3_dir.path(),
+        native_roots.clone(),
+        "read_session",
+        json!({}),
+        None,
+    )
+    .await;
     assert_eq!(wrapped.target_driver_id, "codex");
     assert!(wrapped.claimed_native_ids.contains("native-seg1"));
     assert!(wrapped.claimed_native_ids.contains("native-seg2"));
-    assert!(!wrapped.claimed_native_ids.contains("native-import"), "imported base must remain native");
+    assert!(
+        !wrapped.claimed_native_ids.contains("native-import"),
+        "imported base must remain native"
+    );
     assert!(!wrapped.claimed_native_ids.contains("native-unowned"));
 
     // All sessions strictly attributed to "codex", never "t3code"
@@ -1243,7 +1505,10 @@ async fn codex_t3code_wrapper_claims_stitches_dedupes_shadow_and_recomputes_skil
         .iter()
         .find(|m| m.slug == "deploy-ops")
         .expect("deploy-ops mention after prompt align");
-    let (s, e) = (mention.char_start.unwrap() as usize, mention.char_end.unwrap() as usize);
+    let (s, e) = (
+        mention.char_start.unwrap() as usize,
+        mention.char_end.unwrap() as usize,
+    );
     assert_eq!(utf16_slice(&t3_main.turns[0].prompt, s, e), "$deploy-ops");
 
     // Child subagent remapped under t3code:t3-main:subagent:native-child1 and NOT duplicated natively
@@ -1254,10 +1519,15 @@ async fn codex_t3code_wrapper_claims_stitches_dedupes_shadow_and_recomputes_skil
         .find(|s| s.external_id == "t3code:t3-main:subagent:native-child1")
         .expect("remapped t3 child");
     assert_eq!(t3_child.user_visible, Some(false));
-    let child_purpose: Value = serde_json::from_str(t3_child.execution_purpose.as_deref().unwrap()).unwrap();
+    let child_purpose: Value =
+        serde_json::from_str(t3_child.execution_purpose.as_deref().unwrap()).unwrap();
     assert_eq!(child_purpose["parent_external_id"], "t3code:t3-main");
     assert!(
-        !wrapped.run_result.sessions.iter().any(|s| s.external_id == "native-child1"),
+        !wrapped
+            .run_result
+            .sessions
+            .iter()
+            .any(|s| s.external_id == "native-child1"),
         "claimed root's subagent must not leak natively"
     );
 
@@ -1276,5 +1546,8 @@ async fn codex_t3code_wrapper_claims_stitches_dedupes_shadow_and_recomputes_skil
         .iter()
         .find(|s| s.external_id == "t3code:t3-main")
         .expect("t3code:t3-main override");
-    assert_ne!(t3_main.source_fingerprint, t3_main_override.source_fingerprint);
+    assert_ne!(
+        t3_main.source_fingerprint,
+        t3_main_override.source_fingerprint
+    );
 }

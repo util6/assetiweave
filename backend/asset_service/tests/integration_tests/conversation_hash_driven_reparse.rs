@@ -9,12 +9,12 @@
 //! 3. A session that disappears from the source retains all turns and QA through
 //!    reparse and full sync.
 
+use ::conversations::materialize_cleaning_runtime_scripts_at;
 use asset_service::conversations::{
     adapter_runtime_content_hash, ConversationAdapterLocalRegisterParams,
     ConversationAdapterPackageOrigin, ConversationSourceKind, ConversationStream,
     ConversationSyncMode, ConversationSyncParams,
 };
-use ::conversations::materialize_cleaning_runtime_scripts_at;
 use asset_service::{AppService, RuntimeRole};
 use std::ffi::OsString;
 use std::fs;
@@ -334,7 +334,10 @@ async fn cleaning_core_hash_drift_reparses_incrementally_and_refreshes_watermark
 
     // Editing a file inside cleaning/ without bumping projection_version updates
     // the audit watermark while preserving session watermarks (see observations.rs).
-    let budget_file = temp.cleaning_dir().join("passes").join("07-text-budget.mjs");
+    let budget_file = temp
+        .cleaning_dir()
+        .join("passes")
+        .join("07-text-budget.mjs");
     let orig = fs::read_to_string(&budget_file).expect("read cleaning pass");
     fs::write(&budget_file, format!("{orig}\n// bump digest\n")).expect("edit cleaning pass");
 
@@ -370,7 +373,10 @@ async fn missing_source_session_keeps_all_turns_and_qa_through_reparse_and_full_
     let state_path = temp.root().join("state.json");
     write_state(
         &state_path,
-        &[("s-keep", "v1", "Q-keep", "A-keep"), ("s-gone", "v1", "Q-gone", "A-gone")],
+        &[
+            ("s-keep", "v1", "Q-keep", "A-keep"),
+            ("s-gone", "v1", "Q-gone", "A-gone"),
+        ],
     );
 
     let source_id = "hash-reparse-missing-source";
@@ -387,7 +393,10 @@ async fn missing_source_session_keeps_all_turns_and_qa_through_reparse_and_full_
 
     // Drop s-gone from source and force reparse via cleaning/ edit + full sync.
     write_state(&state_path, &[("s-keep", "v1", "Q-keep", "A-keep")]);
-    let budget_file = temp.cleaning_dir().join("passes").join("07-text-budget.mjs");
+    let budget_file = temp
+        .cleaning_dir()
+        .join("passes")
+        .join("07-text-budget.mjs");
     let orig = fs::read_to_string(&budget_file).expect("read cleaning pass");
     fs::write(&budget_file, format!("{orig}\n// bump digest 2\n")).expect("edit cleaning pass");
 

@@ -252,7 +252,7 @@ async fn version_regressions_are_blocked_with_a_structured_file_diff() {
     }
 
     // 同版本改了内容：必须报错，并列出新增 / 修改 / 删除文件与字节变化。
-    fs::write(source.join("adapter.sh"), probe_script(2)).expect("edit entry script");
+    fs::write(source.join("driver.mjs"), probe_script(2)).expect("edit entry script");
     fs::write(source.join("notes.md"), "brand new file\n").expect("add file");
     fs::remove_file(source.join("unused.txt")).ok();
     let snapshots_before = snapshot_dirs(&home.package_root(package_id));
@@ -264,7 +264,7 @@ async fn version_regressions_are_blocked_with_a_structured_file_diff() {
         .expect_err("a changed package that keeps its version must be rejected");
     assert_eq!(error.code(), VERSION_NOT_INCREMENTED);
     let message = error.to_string();
-    assert!(message.contains("adapter.sh"), "{message}");
+    assert!(message.contains("driver.mjs"), "{message}");
     assert!(message.contains("notes.md"), "{message}");
     assert!(message.contains("increment `version`"), "{message}");
     assert_eq!(

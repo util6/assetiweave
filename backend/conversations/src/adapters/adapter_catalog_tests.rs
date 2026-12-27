@@ -102,7 +102,7 @@ fn catalog_chain_embeds_no_plugin_assets_and_uses_no_blocking_http() {
 #[tokio::test(flavor = "multi_thread")]
 async fn local_adapter_catalog_refresh_caches_history_and_changelog() {
     let root = std::env::temp_dir().join(format!("assetiweave-catalog-v2-{}", Uuid::new_v4()));
-    fs::create_dir_all(&root).expect("create Catalog v2 test root");
+    fs::create_dir_all(&root).expect("create adapter catalog test root");
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open service");
@@ -120,7 +120,7 @@ async fn local_adapter_catalog_refresh_caches_history_and_changelog() {
             force: true,
         })
         .await
-        .expect("refresh local Catalog v2");
+        .expect("refresh local adapter catalog");
 
     let index: Value = serde_json::from_str(&fs::read_to_string(&index_path).unwrap()).unwrap();
     let expected_release_count = index["packages"]
@@ -373,7 +373,7 @@ fn published_adapter_catalog_index() -> (AdapterCatalogIndex, std::path::PathBuf
     let index: AdapterCatalogIndex = serde_json::from_str(
         &fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}")),
     )
-    .expect("parse published Catalog v2 index");
+    .expect("parse published adapter catalog index");
     (index, path)
 }
 
@@ -382,7 +382,7 @@ fn published_history(package_id: &str) -> AdapterCatalogHistory {
     serde_json::from_str(
         &fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}")),
     )
-    .expect("parse published Catalog v2 history")
+    .expect("parse published adapter catalog history")
 }
 
 /// Every directory under `builtin-assets/adapters/drivers` that ships a package manifest
@@ -451,7 +451,7 @@ fn published_catalogs_cover_every_adapter_directory() {
         }
         if !builtin_assets_path(&format!("history/{package_id}.json")).is_file() {
             problems.push(format!(
-                "{package_id}: missing history/{package_id}.json from the published Catalog v2"
+                "{package_id}: missing history/{package_id}.json from the published adapter catalog"
             ));
         } else {
             let history = published_history(&package_id);
@@ -483,7 +483,7 @@ fn published_catalogs_cover_every_adapter_directory() {
             .is_dir()
         {
             problems.push(format!(
-                "{}: Catalog v2 package has no builtin-assets/adapters/drivers/{} directory",
+                "{}: adapter catalog package has no builtin-assets/adapters/drivers/{} directory",
                 package.package_id, history.adapter_id
             ));
         }
@@ -614,20 +614,20 @@ fn published_catalog_entries_match_adapter_manifests() {
         };
         if package.stable_version.as_deref() != Some(version.as_str()) {
             problems.push(format!(
-                "{package_id}: Catalog v2 stable_version {:?} != package manifest {version}",
+                "{package_id}: adapter catalog stable_version {:?} != package manifest {version}",
                 package.stable_version
             ));
         }
         let history = published_history(&package_id);
         if history.record_kind != package_record_kind {
             problems.push(format!(
-                "{package_id}: Catalog v2 history record_kind {:?} != package manifest {package_record_kind:?}",
+                "{package_id}: adapter catalog history record_kind {:?} != package manifest {package_record_kind:?}",
                 history.record_kind
             ));
         }
         if history.name != manifest["name"].as_str().unwrap() {
             problems.push(format!(
-                "{package_id}: Catalog v2 history name {:?} != package manifest {:?}",
+                "{package_id}: adapter catalog history name {:?} != package manifest {:?}",
                 history.name, manifest["name"]
             ));
         }
@@ -637,7 +637,7 @@ fn published_catalog_entries_match_adapter_manifests() {
             .find(|release| release.version == version)
         else {
             problems.push(format!(
-                "{package_id}: Catalog v2 history has no {version} release"
+                "{package_id}: adapter catalog history has no {version} release"
             ));
             continue;
         };

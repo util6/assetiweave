@@ -13,7 +13,7 @@ use semver::{Version, VersionReq};
 use std::collections::HashSet;
 use std::path::Path;
 
-/// Published Catalog v2 index.
+/// Published adapter catalog index.
 ///
 /// The plugin registry is its own repository; the core binary ships **no**
 /// catalog document. Everything the market shows comes from this URL, from the
@@ -237,7 +237,9 @@ pub fn resolve_catalog_document_url(index_url: &str, history_url: &str) -> AppRe
             .and_then(|url| url.join(history_url))
             .map(|url| url.to_string())
             .map_err(|error| {
-                AppError::Validation(format!("resolve Catalog v2 history URL failed: {error}"))
+                AppError::Validation(format!(
+                    "resolve adapter catalog history URL failed: {error}"
+                ))
             });
     }
     let index_path = asset_core::host::path_utils::expand_path(index_url)?;
@@ -260,13 +262,13 @@ pub fn validate_adapter_catalog_index(index: &AdapterCatalogIndex) -> AppResult<
         validate_catalog_package_id(&package.package_id)?;
         if !ids.insert(package.package_id.clone()) {
             return Err(AppError::Validation(format!(
-                "duplicate Catalog v2 package: {}",
+                "duplicate adapter catalog package: {}",
                 package.package_id
             )));
         }
         if package.history_url.trim().is_empty() {
             return Err(AppError::Validation(format!(
-                "Catalog v2 history URL is required: {}",
+                "adapter catalog history URL is required: {}",
                 package.package_id
             )));
         }
@@ -279,7 +281,7 @@ pub fn validate_adapter_catalog_index(index: &AdapterCatalogIndex) -> AppResult<
         {
             Version::parse(version).map_err(|error| {
                 AppError::Validation(format!(
-                    "Catalog v2 latest version must be SemVer ({version}): {error}"
+                    "adapter catalog latest version must be SemVer ({version}): {error}"
                 ))
             })?;
         }
@@ -293,7 +295,7 @@ pub fn validate_adapter_catalog_history(
 ) -> AppResult<()> {
     if history.schema_version != 2 || history.package_id != package.package_id {
         return Err(AppError::Validation(format!(
-            "Catalog v2 history identity mismatch: {}",
+            "adapter catalog history identity mismatch: {}",
             package.package_id
         )));
     }
@@ -301,28 +303,29 @@ pub fn validate_adapter_catalog_history(
     for release in &history.releases {
         Version::parse(&release.version).map_err(|error| {
             AppError::Validation(format!(
-                "Catalog v2 release version must be SemVer ({}): {error}",
+                "adapter catalog release version must be SemVer ({}): {error}",
                 release.version
             ))
         })?;
         VersionReq::parse(&release.core_compatibility).map_err(|error| {
             AppError::Validation(format!(
-                "Catalog v2 Core compatibility is invalid ({}): {error}",
+                "adapter catalog Core compatibility is invalid ({}): {error}",
                 release.version
             ))
         })?;
         if !versions.insert(release.version.clone()) {
             return Err(AppError::Validation(format!(
-                "duplicate Catalog v2 release: {}@{}",
+                "duplicate adapter catalog release: {}@{}",
                 history.package_id, release.version
             )));
         }
+        // Retain "stdio-ndjson-v1" here only to parse immutable historical catalog entries.
         if !matches!(
             release.runtime_protocol.as_str(),
             "embedded-js" | "stdio-ndjson-v1"
         ) {
             return Err(AppError::Validation(format!(
-                "unsupported Catalog v2 runtime protocol: {}",
+                "unsupported adapter catalog runtime protocol: {}",
                 release.runtime_protocol
             )));
         }
@@ -334,7 +337,7 @@ pub fn validate_adapter_catalog_history(
                 .all(|value| value.is_ascii_hexdigit())
         {
             return Err(AppError::Validation(format!(
-                "Catalog v2 artifact metadata is invalid: {}@{}",
+                "adapter catalog artifact metadata is invalid: {}@{}",
                 history.package_id, release.version
             )));
         }
@@ -356,7 +359,7 @@ pub fn validate_adapter_catalog_history(
                 .any(|release| release.channel == channel && release.version == expected)
             {
                 return Err(AppError::Validation(format!(
-                    "Catalog v2 latest channel version is missing: {}@{}",
+                    "adapter catalog latest channel version is missing: {}@{}",
                     history.package_id, expected
                 )));
             }
@@ -376,7 +379,7 @@ pub fn validate_catalog_package_id(value: &str) -> AppResult<()> {
         })
     {
         Err(AppError::Validation(format!(
-            "Catalog v2 package_id is unsafe: {value}"
+            "adapter catalog package_id is unsafe: {value}"
         )))
     } else {
         Ok(())

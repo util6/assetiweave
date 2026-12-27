@@ -408,7 +408,12 @@ async fn claude_code_embedded_read_edit_bash_usage_and_internal_filter() {
         "claude-code.ambient"
     );
     assert_eq!(
-        read_parts[0].content_card.as_ref().unwrap().renderer.as_deref(),
+        read_parts[0]
+            .content_card
+            .as_ref()
+            .unwrap()
+            .renderer
+            .as_deref(),
         Some("compact_action")
     );
     assert_eq!(
@@ -433,7 +438,12 @@ async fn claude_code_embedded_read_edit_bash_usage_and_internal_filter() {
         "claude-code.file-change"
     );
     assert_eq!(
-        edit_parts[1].content_card.as_ref().unwrap().renderer.as_deref(),
+        edit_parts[1]
+            .content_card
+            .as_ref()
+            .unwrap()
+            .renderer
+            .as_deref(),
         Some("diff")
     );
     let diff = edit_parts[1].text.as_deref().unwrap();
@@ -801,9 +811,33 @@ async fn claude_code_t3code_wrapper_claims_subagents_stitches_accounts_and_prese
     let db_path = state_root.join("statev2.sqlite");
     {
         let conn = create_t3_db(&db_path);
-        insert_t3_thread(&conn, "tid-claude", "Stitched Claude", "claude", "claude-a", None, json!({}));
-        insert_t3_binding(&conn, "claude", "claude-a", "tid-claude", "nat-seg1", 1, "2026-11-25T01:00:00Z");
-        insert_t3_binding(&conn, "claude", "claude-b", "tid-claude", "nat-seg2", 2, "2026-11-25T01:02:00Z");
+        insert_t3_thread(
+            &conn,
+            "tid-claude",
+            "Stitched Claude",
+            "claude",
+            "claude-a",
+            None,
+            json!({}),
+        );
+        insert_t3_binding(
+            &conn,
+            "claude",
+            "claude-a",
+            "tid-claude",
+            "nat-seg1",
+            1,
+            "2026-11-25T01:00:00Z",
+        );
+        insert_t3_binding(
+            &conn,
+            "claude",
+            "claude-b",
+            "tid-claude",
+            "nat-seg2",
+            2,
+            "2026-11-25T01:02:00Z",
+        );
         insert_t3_user_msg(&conn, "tid-claude", 1, "Clean T3 prompt");
 
         insert_t3_thread(
@@ -815,7 +849,15 @@ async fn claude_code_t3code_wrapper_claims_subagents_stitches_accounts_and_prese
             Some("2026-11-25T03:00:00Z"),
             json!({}),
         );
-        insert_t3_binding(&conn, "claude", "claude-a", "tid-del", "nat-deleted", 1, "2026-11-25T01:00:00Z");
+        insert_t3_binding(
+            &conn,
+            "claude",
+            "claude-a",
+            "tid-del",
+            "nat-deleted",
+            1,
+            "2026-11-25T01:00:00Z",
+        );
 
         insert_t3_thread(
             &conn,
@@ -826,7 +868,15 @@ async fn claude_code_t3code_wrapper_claims_subagents_stitches_accounts_and_prese
             None,
             json!({ "historyOrigin": "v1_import" }),
         );
-        insert_t3_binding(&conn, "claude", "claude-a", "import:claude:nat-import", "nat-import", 1, "2026-11-25T01:00:00Z");
+        insert_t3_binding(
+            &conn,
+            "claude",
+            "claude-a",
+            "import:claude:nat-import",
+            "nat-import",
+            1,
+            "2026-11-25T01:00:00Z",
+        );
 
         insert_t3_thread(
             &conn,
@@ -837,7 +887,15 @@ async fn claude_code_t3code_wrapper_claims_subagents_stitches_accounts_and_prese
             None,
             json!({ "lineage": { "relationshipToParent": "fork", "parentThreadId": "tid-claude" } }),
         );
-        insert_t3_binding(&conn, "claude", "claude-a", "tid-fork", "nat-fork", 1, "2026-11-25T01:00:00Z");
+        insert_t3_binding(
+            &conn,
+            "claude",
+            "claude-a",
+            "tid-fork",
+            "nat-fork",
+            1,
+            "2026-11-25T01:00:00Z",
+        );
 
         insert_t3_thread(
             &conn,
@@ -848,7 +906,15 @@ async fn claude_code_t3code_wrapper_claims_subagents_stitches_accounts_and_prese
             None,
             json!({ "lineage": { "relationshipToParent": "subagent", "parentThreadId": "tid-claude", "delegatedFrom": "agent:lead" } }),
         );
-        insert_t3_binding(&conn, "claude", "claude-a", "tid-delegate", "nat-delegate", 1, "2026-11-25T01:00:00Z");
+        insert_t3_binding(
+            &conn,
+            "claude",
+            "claude-a",
+            "tid-delegate",
+            "nat-delegate",
+            1,
+            "2026-11-25T01:00:00Z",
+        );
     }
 
     let wrapper = load_t3code_wrapper();
@@ -1037,16 +1103,21 @@ async fn codebuddy_embedded_teammate_skiprun_routing_cb_summary_and_diffs() {
     assert!(parent.turns[0]
         .parts
         .iter()
-        .any(|p| p.kind == ConversationPartKind::FileChange && p.text.as_deref().unwrap().contains("a.txt")));
+        .any(|p| p.kind == ConversationPartKind::FileChange
+            && p.text.as_deref().unwrap().contains("a.txt")));
     assert!(!parent.turns[0]
         .parts
         .iter()
-        .any(|p| p.kind == ConversationPartKind::FileChange && p.text.as_deref().unwrap().contains("b.txt")));
-    assert!(parent.turns[0]
-        .parts
-        .iter()
-        .any(|p| p.text.as_deref().is_some_and(|t| t.contains("permission denied"))));
-    assert_eq!(parent.turns[0].usage.as_ref().unwrap().provider.as_deref(), Some("tencent"));
+        .any(|p| p.kind == ConversationPartKind::FileChange
+            && p.text.as_deref().unwrap().contains("b.txt")));
+    assert!(parent.turns[0].parts.iter().any(|p| p
+        .text
+        .as_deref()
+        .is_some_and(|t| t.contains("permission denied"))));
+    assert_eq!(
+        parent.turns[0].usage.as_ref().unwrap().provider.as_deref(),
+        Some("tencent")
+    );
     assert_eq!(parent.turns[1].prompt_kind.as_deref(), Some("system"));
     assert_eq!(
         parent.turns[1].prompt_tag.as_deref(),
@@ -1079,7 +1150,10 @@ async fn codebuddy_embedded_teammate_skiprun_routing_cb_summary_and_diffs() {
         .iter()
         .find(|p| meta_of(p)["tag"] == "cb_summary")
         .expect("cb_summary part");
-    assert_eq!(sum_part.content_card.as_ref().unwrap().renderer.as_deref(), Some("accordion"));
+    assert_eq!(
+        sum_part.content_card.as_ref().unwrap().renderer.as_deref(),
+        Some("accordion")
+    );
     assert_eq!(sum_part.text.as_deref().unwrap().len(), 64 * 1024);
     assert_eq!(meta_of(sum_part)["truncated"], true);
 
@@ -1103,7 +1177,10 @@ async fn codebuddy_embedded_teammate_skiprun_routing_cb_summary_and_diffs() {
     for a in anchors {
         assert_eq!(meta_of(a)["status"], "completed");
     }
-    assert_eq!(multi.turns[1].prompt_tag.as_deref(), Some("subagent-report"));
+    assert_eq!(
+        multi.turns[1].prompt_tag.as_deref(),
+        Some("subagent-report")
+    );
 }
 
 #[tokio::test]
@@ -1160,8 +1237,14 @@ async fn codebuddy_embedded_workbuddy_db_dedup_and_t3code_wrapper() {
         json!({ "session_id": "dup-1" }),
     )
     .await;
-    assert_eq!(read_wb.sessions[0].title.as_deref(), Some("WB Custom Title"));
-    assert_eq!(read_wb.sessions[0].execution_origin.as_deref(), Some("workbuddy"));
+    assert_eq!(
+        read_wb.sessions[0].title.as_deref(),
+        Some("WB Custom Title")
+    );
+    assert_eq!(
+        read_wb.sessions[0].execution_origin.as_deref(),
+        Some("workbuddy")
+    );
 
     // 2. CodeBuddy / WorkBuddy via unified wrappers/t3code/ with Cockpit isolated profile
     let state_root = temp.path().join("t3/userdata");
@@ -1186,8 +1269,24 @@ async fn codebuddy_embedded_workbuddy_db_dedup_and_t3code_wrapper() {
     let db_path = state_root.join("statev2.sqlite");
     {
         let conn = create_t3_db(&db_path);
-        insert_t3_thread(&conn, "tid-wb", "WorkBuddy Thread", "acpRegistry", "workbuddy", None, json!({}));
-        insert_t3_binding(&conn, "acpRegistry", "workbuddy", "tid-wb", nat_uuid, 1, "2026-11-25T01:00:00Z");
+        insert_t3_thread(
+            &conn,
+            "tid-wb",
+            "WorkBuddy Thread",
+            "acpRegistry",
+            "workbuddy",
+            None,
+            json!({}),
+        );
+        insert_t3_binding(
+            &conn,
+            "acpRegistry",
+            "workbuddy",
+            "tid-wb",
+            nat_uuid,
+            1,
+            "2026-11-25T01:00:00Z",
+        );
         insert_t3_user_msg(&conn, "tid-wb", 1, "Clean WB prompt");
 
         // Payload-only deleted thread must be excluded
@@ -1200,7 +1299,15 @@ async fn codebuddy_embedded_workbuddy_db_dedup_and_t3code_wrapper() {
             None,
             json!({ "deletedAt": "2026-11-25T03:00:00Z" }),
         );
-        insert_t3_binding(&conn, "acpRegistry", "workbuddy", "tid-wb-del", "99999999-2222-3333-4444-555555555555", 1, "2026-11-25T01:00:00Z");
+        insert_t3_binding(
+            &conn,
+            "acpRegistry",
+            "workbuddy",
+            "tid-wb-del",
+            "99999999-2222-3333-4444-555555555555",
+            1,
+            "2026-11-25T01:00:00Z",
+        );
     }
 
     let wrapper = load_t3code_wrapper();
@@ -1235,7 +1342,10 @@ async fn codebuddy_embedded_workbuddy_db_dedup_and_t3code_wrapper() {
         .find(|s| s.session.external_id == "t3code:tid-wb")
         .expect("workbuddy t3 session");
     assert_eq!(wb_main.adapter_id, "codebuddy");
-    assert_eq!(wb_main.session.execution_origin.as_deref(), Some("workbuddy-t3code"));
+    assert_eq!(
+        wb_main.session.execution_origin.as_deref(),
+        Some("workbuddy-t3code")
+    );
     assert_eq!(wb_main.session.turns[0].prompt, "Clean WB prompt");
     assert!(!read_t3
         .attributed_sessions

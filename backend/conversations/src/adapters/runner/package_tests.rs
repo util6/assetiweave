@@ -121,8 +121,8 @@ fn publisher_scoped_package_ids_are_safe_path_segments() {
 fn kernel_package_inspection_preserves_fixture_package_identity() {
     use asset_core::extensions::DomainPackageSystem;
 
-    let root =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../builtin-assets/adapters/drivers/codex");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../builtin-assets/adapters/drivers/codex");
     let manifest_json: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(root.join(PACKAGE_MANIFEST_FILE)).expect("read package manifest"),
     )
@@ -186,8 +186,14 @@ fn package_validation_rejects_retired_stdio_ndjson_v1_with_upgrade_guidance() {
     let err = validate_conversation_adapter_package_dir(&root)
         .expect_err("retired stdio-ndjson-v1 must be rejected");
     let msg = err.to_string();
-    assert!(msg.contains("stdio-ndjson-v1"), "error should name protocol: {msg}");
+    assert!(
+        msg.contains("stdio-ndjson-v1"),
+        "error should name protocol: {msg}"
+    );
     assert!(msg.contains("upgrade"), "error should guide upgrade: {msg}");
-    assert!(msg.contains("embedded-js"), "error should name replacement: {msg}");
+    assert!(
+        msg.contains("embedded-js"),
+        "error should name replacement: {msg}"
+    );
     let _ = fs::remove_dir_all(root);
 }

@@ -17,30 +17,18 @@ use rquickjs::{
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-pub(in crate::adapters::runner::embedded_js) fn discover_matching_sibling_wrapper_roots(
-    manifest_dir: &Path,
-    driver_id: Option<&str>,
-) -> Vec<PathBuf> {
-    let Some(driver_id) = driver_id else {
-        return Vec::new();
-    };
-    let Some(parent) = manifest_dir.parent() else {
-        return Vec::new();
-    };
-    if parent.file_name().and_then(|n| n.to_str()) != Some("drivers") {
-        return Vec::new();
-    }
-    let Some(root) = parent.parent() else {
-        return Vec::new();
-    };
-    let wrappers_dir = root.join("wrappers");
+fn collect_matching_wrappers_in_dir(
+    wrappers_dir: &Path,
+    driver_id: &str,
+    seen_ids: &mut std::collections::BTreeSet<String>,
+    matched: &mut Vec<(String, PathBuf)>,
+) {
     if !wrappers_dir.is_dir() {
-        return Vec::new();
+        return;
     }
-    let Ok(entries) = fs::read_dir(&wrappers_dir) else {
-        return Vec::new();
+    let Ok(entries) = fs::read_dir(wrappers_dir) else {
+        return;
     };
-    let mut matched = Vec::new();
     for entry in entries.flatten() {
         let dir = entry.path();
         if !dir.is_dir() {
@@ -54,12 +42,47 @@ pub(in crate::adapters::runner::embedded_js) fn discover_matching_sibling_wrappe
         };
         if manifest.kind == Some(ConversationAdapterPluginKind::Wrapper)
             && manifest.wraps.iter().any(|w| w == driver_id)
+            && seen_ids.insert(manifest.id.clone())
         {
             if let Ok(canonical) = fs::canonicalize(&dir) {
                 matched.push((manifest.id, canonical));
             }
         }
     }
+}
+
+pub(in crate::adapters::runner::embedded_js) fn discover_matching_wrapper_roots(
+    manifest_dir: &Path,
+    driver_id: Option<&str>,
+) -> Vec<PathBuf> {
+    let Some(driver_id) = driver_id else {
+        return Vec::new();
+    };
+    let mut seen_ids = std::collections::BTreeSet::new();
+    let mut matched = Vec::new();
+
+    if let Some(parent) = manifest_dir.parent() {
+        if parent.file_name().and_then(|n| n.to_str()) == Some("drivers") {
+            if let Some(root) = parent.parent() {
+                collect_matching_wrappers_in_dir(
+                    &root.join("wrappers"),
+                    driver_id,
+                    &mut seen_ids,
+                    &mut matched,
+                );
+            }
+        }
+    }
+
+    if let Ok(managed_root) = asset_core::runtime::app_settings::conversation_adapter_dir() {
+        collect_matching_wrappers_in_dir(
+            &managed_root.join("wrappers"),
+            driver_id,
+            &mut seen_ids,
+            &mut matched,
+        );
+    }
+
     matched.sort_by(|a, b| a.0.cmp(&b.0));
     matched.into_iter().map(|(_, p)| p).collect()
 }
@@ -97,6 +120,27 @@ impl SandboxModuleResolver {
         } else {
             self.wrapper_roots.first().map(|p| (p.as_path(), false))
         }
+    }
+    fn resolve_managed_wrapper_import(&self, name: &str) -> Option<PathBuf> {
+        let rest = name.strip_prefix("../../wrappers/")?;
+        let (wrapper_id, sub_path) = rest.split_once('/')?;
+        if wrapper_id.is_empty() || sub_path.is_empty() {
+            return None;
+        }
+        for component in Path::new(sub_path).components() {
+            if matches!(
+                component,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            ) {
+                return None;
+            }
+        }
+        let wrapper_root = self
+            .wrapper_roots
+            .iter()
+            .find(|wr| wr.file_name().and_then(|n| n.to_str()) == Some(wrapper_id))?;
+        let canonical = fs::canonicalize(wrapper_root.join(sub_path)).ok()?;
+        canonical.starts_with(wrapper_root).then_some(canonical)
     }
 }
 
@@ -137,9 +181,20 @@ impl Resolver for SandboxModuleResolver {
                 ));
             }
         }
-        let canonical = fs::canonicalize(&joined).map_err(|err| {
-            value_bridge::js_err(ctx, format!("cannot resolve module {name}: {err}"))
-        })?;
+        let canonical = match fs::canonicalize(&joined) {
+            Ok(path) => path,
+            Err(err) => {
+                if may_delegate_to_wrapper {
+                    if let Some(resolved) = self.resolve_managed_wrapper_import(name) {
+                        return Ok(resolved.to_string_lossy().to_string());
+                    }
+                }
+                return Err(value_bridge::js_err(
+                    ctx,
+                    format!("cannot resolve module {name}: {err}"),
+                ));
+            }
+        };
         let in_active_root = canonical.starts_with(active_root);
         let in_allowed_wrapper = may_delegate_to_wrapper
             && self

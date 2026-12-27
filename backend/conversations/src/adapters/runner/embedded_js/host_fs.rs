@@ -396,6 +396,36 @@ fn read_next_json_array_item<R: BufRead>(
     }
 }
 
+fn read_line_bounded<R: BufRead>(
+    reader: &mut R,
+    buf: &mut Vec<u8>,
+    max_bytes: u64,
+) -> Result<usize, String> {
+    buf.clear();
+    let mut total = 0usize;
+    loop {
+        let available = reader
+            .fill_buf()
+            .map_err(|err| format!("failed reading JSONL line: {err}"))?;
+        if available.is_empty() {
+            return Ok(total);
+        }
+        let (done, used) = match available.iter().position(|&b| b == b'\n') {
+            Some(pos) => (true, pos + 1),
+            None => (false, available.len()),
+        };
+        if (total as u64).saturating_add(used as u64) > max_bytes {
+            return Err(format!("JSONL line exceeds limit ({max_bytes} bytes)"));
+        }
+        buf.extend_from_slice(&available[..used]);
+        reader.consume(used);
+        total += used;
+        if done {
+            return Ok(total);
+        }
+    }
+}
+
 pub(super) fn build_host_fs<'js>(
     ctx: &Ctx<'js>,
     state: &SandboxHostState,
@@ -556,21 +586,22 @@ pub(super) fn build_host_fs<'js>(
                     validate_allowed_path(&raw, &roots, true).map_err(|err| js_err(&ctx, err))?;
                 let file = File::open(&resolved).map_err(|err| js_err(&ctx, err.to_string()))?;
                 let mut reader = BufReader::with_capacity(64 * 1024, file);
-                let mut line = String::new();
+                let mut line_buf = Vec::new();
                 let mut count = 0usize;
                 let mut line_num = 0usize;
                 loop {
                     if let Some(reason) = state_clone.interrupt_reason() {
                         return Err(js_err(&ctx, reason));
                     }
-                    line.clear();
-                    let read = reader
-                        .read_line(&mut line)
-                        .map_err(|err| js_err(&ctx, err.to_string()))?;
+                    let read = read_line_bounded(&mut reader, &mut line_buf, MAX_READ_BYTES)
+                        .map_err(|err| js_err(&ctx, err))?;
                     if read == 0 {
                         break;
                     }
                     line_num += 1;
+                    let line = std::str::from_utf8(&line_buf).map_err(|err| {
+                        js_err(&ctx, format!("invalid UTF-8 on line {line_num}: {err}"))
+                    })?;
                     let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
                     if trimmed.is_empty() {
                         continue;

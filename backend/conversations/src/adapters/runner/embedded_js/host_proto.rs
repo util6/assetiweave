@@ -1,5 +1,7 @@
 use super::value_bridge::{js_err, js_value_to_bytes};
-use rquickjs::{function::Func, Array, Ctx, Object, Result as JsResult, TypedArray, Value as JsValue};
+use rquickjs::{
+    function::Func, Array, Ctx, Object, Result as JsResult, TypedArray, Value as JsValue,
+};
 use std::collections::BTreeMap;
 
 /// JS safe integer upper bound (`2^53 - 1`) to avoid silent IEEE-754 precision loss.
@@ -114,40 +116,42 @@ pub(super) fn build_host_proto<'js>(ctx: &Ctx<'js>) -> JsResult<Object<'js>> {
     let proto = Object::new(ctx.clone())?;
     proto.set(
         "decode",
-        Func::from(|ctx: Ctx<'js>, input: JsValue<'js>| -> JsResult<Object<'js>> {
-            let bytes = js_value_to_bytes(&ctx, input)?;
-            let fields = decode_proto_wire(&bytes).map_err(|err| js_err(&ctx, err))?;
-            let result = Object::new(ctx.clone())?;
-            for (field_num, entries) in fields {
-                let arr = Array::new(ctx.clone())?;
-                for (idx, entry) in entries.into_iter().enumerate() {
-                    let obj = Object::new(ctx.clone())?;
-                    match entry {
-                        ProtoFieldValue::Varint(val) => {
-                            obj.set("type", 0)?;
-                            obj.set("val", u64_to_js_safe(&ctx, val)?)?;
+        Func::from(
+            |ctx: Ctx<'js>, input: JsValue<'js>| -> JsResult<Object<'js>> {
+                let bytes = js_value_to_bytes(&ctx, input)?;
+                let fields = decode_proto_wire(&bytes).map_err(|err| js_err(&ctx, err))?;
+                let result = Object::new(ctx.clone())?;
+                for (field_num, entries) in fields {
+                    let arr = Array::new(ctx.clone())?;
+                    for (idx, entry) in entries.into_iter().enumerate() {
+                        let obj = Object::new(ctx.clone())?;
+                        match entry {
+                            ProtoFieldValue::Varint(val) => {
+                                obj.set("type", 0)?;
+                                obj.set("val", u64_to_js_safe(&ctx, val)?)?;
+                            }
+                            ProtoFieldValue::Fixed64(raw) => {
+                                obj.set("type", 1)?;
+                                obj.set("val", u64_to_js_safe(&ctx, u64::from_le_bytes(raw))?)?;
+                                obj.set("bytes", TypedArray::<u8>::new_copy(ctx.clone(), raw)?)?;
+                            }
+                            ProtoFieldValue::LengthDelimited(data) => {
+                                obj.set("type", 2)?;
+                                obj.set("bytes", TypedArray::<u8>::new_copy(ctx.clone(), data)?)?;
+                            }
+                            ProtoFieldValue::Fixed32(raw) => {
+                                obj.set("type", 5)?;
+                                obj.set("val", u32::from_le_bytes(raw) as f64)?;
+                                obj.set("bytes", TypedArray::<u8>::new_copy(ctx.clone(), raw)?)?;
+                            }
                         }
-                        ProtoFieldValue::Fixed64(raw) => {
-                            obj.set("type", 1)?;
-                            obj.set("val", u64_to_js_safe(&ctx, u64::from_le_bytes(raw))?)?;
-                            obj.set("bytes", TypedArray::<u8>::new_copy(ctx.clone(), raw)?)?;
-                        }
-                        ProtoFieldValue::LengthDelimited(data) => {
-                            obj.set("type", 2)?;
-                            obj.set("bytes", TypedArray::<u8>::new_copy(ctx.clone(), data)?)?;
-                        }
-                        ProtoFieldValue::Fixed32(raw) => {
-                            obj.set("type", 5)?;
-                            obj.set("val", u32::from_le_bytes(raw) as f64)?;
-                            obj.set("bytes", TypedArray::<u8>::new_copy(ctx.clone(), raw)?)?;
-                        }
+                        arr.set(idx, obj)?;
                     }
-                    arr.set(idx, obj)?;
+                    result.set(field_num.to_string().as_str(), arr)?;
                 }
-                result.set(field_num.to_string().as_str(), arr)?;
-            }
-            Ok(result)
-        }),
+                Ok(result)
+            },
+        ),
     )?;
     Ok(proto)
 }

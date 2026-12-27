@@ -9,8 +9,9 @@ use conversations::{
     import_conversation_sessions_sqlx, load_conversation_session_detail_sqlx,
     run_embedded_js_driver, run_wrapped_embedded_js, upsert_conversation_adapter_sqlx,
     upsert_conversation_stream_sqlx, validate_conversation_adapter_package_dir,
-    ActiveWrapperPackage, ConversationAdapterManifest, ConversationPartKind, ConversationSourceKind, ConversationStream,
-    EmbeddedJsRequest, NormalizedConversationSession, WrappedDriverRequest,
+    ActiveWrapperPackage, ConversationAdapterManifest, ConversationPartKind,
+    ConversationSourceKind, ConversationStream, EmbeddedJsRequest, NormalizedConversationSession,
+    WrappedDriverRequest,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -347,7 +348,10 @@ fn opencode_driver_package_is_pure_source_without_version_suffix_or_copies() {
     for file in files {
         let name = file.file_name().unwrap().to_string_lossy();
         assert!(
-            !name.contains("-v1") && !name.contains("-v2") && !name.contains("_v1") && !name.contains("_v2"),
+            !name.contains("-v1")
+                && !name.contains("-v2")
+                && !name.contains("_v1")
+                && !name.contains("_v2"),
             "driver filename must not carry version suffix: {name}"
         );
         if file.extension().and_then(|e| e.to_str()) == Some("mjs") {
@@ -399,18 +403,52 @@ async fn opencode_legacy_json_handles_diffs_shells_and_budget_degradation() {
         }
     });
     conn.execute("INSERT INTO session VALUES ('ses-diff', 'Diff Fixture', '/tmp/project', '2026-08-06T00:00:02Z', NULL)", []).unwrap();
-    conn.execute("INSERT INTO message VALUES ('m-u', 'ses-diff', ?1)", [summary_diff.to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('p-u', 'm-u', 'ses-diff', ?1)", [json!({ "type": "text", "text": "修改入口文件" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO message VALUES ('m-a', 'ses-diff', ?1)", [json!({ "role": "assistant", "time": { "created": "2026-08-06T00:00:01Z" } }).to_string()]).unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('m-u', 'ses-diff', ?1)",
+        [summary_diff.to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('p-u', 'm-u', 'ses-diff', ?1)",
+        [json!({ "type": "text", "text": "修改入口文件" }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('m-a', 'ses-diff', ?1)",
+        [
+            json!({ "role": "assistant", "time": { "created": "2026-08-06T00:00:01Z" } })
+                .to_string(),
+        ],
+    )
+    .unwrap();
     conn.execute("INSERT INTO part VALUES ('p-todo', 'm-a', 'ses-diff', ?1)", [json!({ "type": "tool", "tool": "todowrite", "callID": "todo-1", "state": { "status": "completed", "output": "更新任务列表", "title": "1 todos" } }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('p-patch', 'm-a', 'ses-diff', ?1)", [json!({ "type": "patch", "hash": "patch-hash", "files": ["src/main.ts"] }).to_string()]).unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('p-patch', 'm-a', 'ses-diff', ?1)",
+        [json!({ "type": "patch", "hash": "patch-hash", "files": ["src/main.ts"] }).to_string()],
+    )
+    .unwrap();
 
     // Aggregated shell command kept intact without shell_execution_projection.
     let shell_cmd = "printf '%s\\n' '--- inspect ---' && rg 'quoted && value' ./src | sed 's/;/|/' && git status --short > /tmp/status.txt";
     conn.execute("INSERT INTO session VALUES ('ses-shell', 'Shell Fixture', '/tmp/project', '2026-08-06T00:00:03Z', NULL)", []).unwrap();
-    conn.execute("INSERT INTO message VALUES ('ms-u', 'ses-shell', ?1)", [json!({ "role": "user", "time": { "created": "2026-08-06T00:00:00Z" } }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('ps-u', 'ms-u', 'ses-shell', ?1)", [json!({ "type": "text", "text": "检查工作区" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO message VALUES ('ms-a', 'ses-shell', ?1)", [json!({ "role": "assistant", "time": { "created": "2026-08-06T00:00:01Z" } }).to_string()]).unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('ms-u', 'ses-shell', ?1)",
+        [json!({ "role": "user", "time": { "created": "2026-08-06T00:00:00Z" } }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('ps-u', 'ms-u', 'ses-shell', ?1)",
+        [json!({ "type": "text", "text": "检查工作区" }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('ms-a', 'ses-shell', ?1)",
+        [
+            json!({ "role": "assistant", "time": { "created": "2026-08-06T00:00:01Z" } })
+                .to_string(),
+        ],
+    )
+    .unwrap();
     conn.execute("INSERT INTO part VALUES ('ps-cmd', 'ms-a', 'ses-shell', ?1)", [json!({ "type": "tool", "command": shell_cmd, "output": "Error: failed", "callID": "opencode-shell-projection", "status": "failed", "exit_code": 1 }).to_string()]).unwrap();
 
     // Oversized patch budget degradation fixture.
@@ -426,19 +464,52 @@ async fn opencode_legacy_json_handles_diffs_shells_and_budget_degradation() {
         }
     });
     conn.execute("INSERT INTO session VALUES ('ses-budget', 'Budget Fixture', '/tmp/project', '2026-08-06T00:00:04Z', NULL)", []).unwrap();
-    conn.execute("INSERT INTO message VALUES ('mb-u', 'ses-budget', ?1)", [budget_summary.to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pb-u', 'mb-u', 'ses-budget', ?1)", [json!({ "type": "text", "text": "测试超载降级" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO message VALUES ('mb-a', 'ses-budget', ?1)", [json!({ "role": "assistant", "time": { "created": "2026-08-06T00:00:01Z" } }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pb-patch', 'mb-a', 'ses-budget', ?1)", [json!({ "type": "patch", "hash": "patch-hash", "files": ["src/a.ts", "src/b.ts"] }).to_string()]).unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mb-u', 'ses-budget', ?1)",
+        [budget_summary.to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pb-u', 'mb-u', 'ses-budget', ?1)",
+        [json!({ "type": "text", "text": "测试超载降级" }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mb-a', 'ses-budget', ?1)",
+        [
+            json!({ "role": "assistant", "time": { "created": "2026-08-06T00:00:01Z" } })
+                .to_string(),
+        ],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pb-patch', 'mb-a', 'ses-budget', ?1)",
+        [
+            json!({ "type": "patch", "hash": "patch-hash", "files": ["src/a.ts", "src/b.ts"] })
+                .to_string(),
+        ],
+    )
+    .unwrap();
     drop(conn);
 
     let source = json!({ "kind": "sqlite", "location": db_path });
-    let diff_res = run_driver("read_session", source.clone(), json!({ "session_id": "ses-diff" }), vec![]).await;
+    let diff_res = run_driver(
+        "read_session",
+        source.clone(),
+        json!({ "session_id": "ses-diff" }),
+        vec![],
+    )
+    .await;
     let diff_parts = &diff_res.sessions[0].turns[0].parts;
     assert_eq!(diff_parts.len(), 2);
     assert_eq!(diff_parts[0].kind, ConversationPartKind::Tool);
     assert_eq!(
-        diff_parts[0].content_card.as_ref().unwrap().renderer.as_deref(),
+        diff_parts[0]
+            .content_card
+            .as_ref()
+            .unwrap()
+            .renderer
+            .as_deref(),
         Some("terminal_output")
     );
     assert_eq!(meta_of(&diff_parts[0])["execution_kind"], "unclassified");
@@ -452,25 +523,35 @@ async fn opencode_legacy_json_handles_diffs_shells_and_budget_degradation() {
         .as_deref()
         .unwrap()
         .contains("diff --git a/src/main.ts b/src/main.ts"));
-    assert!(!diff_parts[1]
-        .text
-        .as_deref()
-        .unwrap()
-        .contains("xxxxxxxx"));
+    assert!(!diff_parts[1].text.as_deref().unwrap().contains("xxxxxxxx"));
 
-    let shell_res = run_driver("read_session", source, json!({ "session_id": "ses-shell" }), vec![]).await;
+    let shell_res = run_driver(
+        "read_session",
+        source,
+        json!({ "session_id": "ses-shell" }),
+        vec![],
+    )
+    .await;
     let shell_parts = &shell_res.sessions[0].turns[0].parts;
     assert_eq!(shell_parts.len(), 2);
     assert_eq!(shell_parts[0].command.as_deref(), Some(shell_cmd));
     assert_eq!(shell_parts[1].text.as_deref(), Some("Error: failed"));
-    assert!(meta_of(&shell_parts[0]).get("shell_execution_projection").is_none());
+    assert!(meta_of(&shell_parts[0])
+        .get("shell_execution_projection")
+        .is_none());
 
     let budget_source = json!({
         "kind": "sqlite",
         "location": db_path,
         "config": { "patch_budget_bytes": 500 }
     });
-    let budget_res = run_driver("read_session", budget_source, json!({ "session_id": "ses-budget" }), vec![]).await;
+    let budget_res = run_driver(
+        "read_session",
+        budget_source,
+        json!({ "session_id": "ses-budget" }),
+        vec![],
+    )
+    .await;
     assert!(
         budget_res
             .warnings
@@ -507,8 +588,16 @@ async fn opencode_legacy_json_subagents_usage_and_dispatch_fallback() {
     conn.execute("INSERT INTO session VALUES ('ses-child-1', '代码审查子代理 (@general subagent)', '/tmp/project', '2026-08-06T00:00:04Z', 'ses-parent')", []).unwrap();
     conn.execute("INSERT INTO session VALUES ('ses-child-2', '无后缀任务', '/tmp/project', '2026-08-06T00:00:06Z', 'ses-parent')", []).unwrap();
 
-    conn.execute("INSERT INTO message VALUES ('mp1', 'ses-parent', ?1)", [json!({ "role": "user", "time": { "created": "2026-08-06T00:00:00Z" } }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pp1', 'mp1', 'ses-parent', ?1)", [json!({ "type": "text", "text": "派发子任务" }).to_string()]).unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mp1', 'ses-parent', ?1)",
+        [json!({ "role": "user", "time": { "created": "2026-08-06T00:00:00Z" } }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pp1', 'mp1', 'ses-parent', ?1)",
+        [json!({ "type": "text", "text": "派发子任务" }).to_string()],
+    )
+    .unwrap();
     conn.execute("INSERT INTO message VALUES ('mp2', 'ses-parent', ?1)", [json!({
         "role": "assistant",
         "providerID": "anthropic",
@@ -527,38 +616,122 @@ async fn opencode_legacy_json_subagents_usage_and_dispatch_fallback() {
         "type": "tool", "tool": "task", "callID": "call-sub-2",
         "state": { "status": "completed", "input": { "prompt": "follow-up check" }, "output": "checked" }
     }).to_string()]).unwrap();
-    conn.execute("INSERT INTO message VALUES ('mp3', 'ses-parent', ?1)", [json!({
-        "role": "assistant",
-        "tokens": { "input": 50, "output": 20 },
-        "cost": 0.03,
-        "currency": "USD",
-        "time": { "created": "2026-08-06T00:00:08Z" }
-    }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pp4', 'mp3', 'ses-parent', ?1)", [json!({ "type": "text", "text": "汇总完成。" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO message VALUES ('mp4', 'ses-parent', ?1)", [json!({ "role": "user", "time": { "created": "2026-08-06T00:00:12Z" } }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pp5', 'mp4', 'ses-parent', ?1)", [json!({ "type": "text", "text": "继续下一问" }).to_string()]).unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mp3', 'ses-parent', ?1)",
+        [json!({
+            "role": "assistant",
+            "tokens": { "input": 50, "output": 20 },
+            "cost": 0.03,
+            "currency": "USD",
+            "time": { "created": "2026-08-06T00:00:08Z" }
+        })
+        .to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pp4', 'mp3', 'ses-parent', ?1)",
+        [json!({ "type": "text", "text": "汇总完成。" }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mp4', 'ses-parent', ?1)",
+        [json!({ "role": "user", "time": { "created": "2026-08-06T00:00:12Z" } }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pp5', 'mp4', 'ses-parent', ?1)",
+        [json!({ "type": "text", "text": "继续下一问" }).to_string()],
+    )
+    .unwrap();
     conn.execute("INSERT INTO message VALUES ('mp5', 'ses-parent', ?1)", [json!({
         "role": "assistant",
         "tokens": { "input": 0, "output": 0, "reasoning": 0, "cache": { "read": 0, "write": 0 } },
         "time": { "created": "2026-08-06T00:00:13Z" }
     }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pp6', 'mp5', 'ses-parent', ?1)", [json!({ "type": "text", "text": "零用量回复。" }).to_string()]).unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pp6', 'mp5', 'ses-parent', ?1)",
+        [json!({ "type": "text", "text": "零用量回复。" }).to_string()],
+    )
+    .unwrap();
 
     // Child 1: multi-round hidden session.
-    conn.execute("INSERT INTO message VALUES ('mc1-u1', 'ses-child-1', ?1)", [json!({ "role": "user", "time": { "created": "2026-08-06T00:00:02Z" } }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pc1-u1', 'mc1-u1', 'ses-child-1', ?1)", [json!({ "type": "text", "text": "<system-reminder>keep neutral</system-reminder>" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO message VALUES ('mc1-a1', 'ses-child-1', ?1)", [json!({ "role": "assistant", "time": { "created": "2026-08-06T00:00:03Z" } }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pc1-a1', 'mc1-a1', 'ses-child-1', ?1)", [json!({ "type": "text", "text": "子代理结论：无阻塞。" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO message VALUES ('mc1-u2', 'ses-child-1', ?1)", [json!({ "role": "user", "time": { "created": "2026-08-06T00:00:03.500Z" } }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pc1-u2', 'mc1-u2', 'ses-child-1', ?1)", [json!({ "type": "text", "text": "补充检查" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO message VALUES ('mc1-a2', 'ses-child-1', ?1)", [json!({ "role": "assistant", "time": { "created": "2026-08-06T00:00:04Z" } }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pc1-a2', 'mc1-a2', 'ses-child-1', ?1)", [json!({ "type": "text", "text": "补充检查通过。" }).to_string()]).unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mc1-u1', 'ses-child-1', ?1)",
+        [json!({ "role": "user", "time": { "created": "2026-08-06T00:00:02Z" } }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pc1-u1', 'mc1-u1', 'ses-child-1', ?1)",
+        [
+            json!({ "type": "text", "text": "<system-reminder>keep neutral</system-reminder>" })
+                .to_string(),
+        ],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mc1-a1', 'ses-child-1', ?1)",
+        [
+            json!({ "role": "assistant", "time": { "created": "2026-08-06T00:00:03Z" } })
+                .to_string(),
+        ],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pc1-a1', 'mc1-a1', 'ses-child-1', ?1)",
+        [json!({ "type": "text", "text": "子代理结论：无阻塞。" }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mc1-u2', 'ses-child-1', ?1)",
+        [
+            json!({ "role": "user", "time": { "created": "2026-08-06T00:00:03.500Z" } })
+                .to_string(),
+        ],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pc1-u2', 'mc1-u2', 'ses-child-1', ?1)",
+        [json!({ "type": "text", "text": "补充检查" }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mc1-a2', 'ses-child-1', ?1)",
+        [
+            json!({ "role": "assistant", "time": { "created": "2026-08-06T00:00:04Z" } })
+                .to_string(),
+        ],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pc1-a2', 'mc1-a2', 'ses-child-1', ?1)",
+        [json!({ "type": "text", "text": "补充检查通过。" }).to_string()],
+    )
+    .unwrap();
 
     // Child 2: whitespace-only delegation prompt + no role suffix.
-    conn.execute("INSERT INTO message VALUES ('mc2-u1', 'ses-child-2', ?1)", [json!({ "role": "user", "time": { "created": "2026-08-06T00:00:05Z" } }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pc2-u1', 'mc2-u1', 'ses-child-2', ?1)", [json!({ "type": "text", "text": "   \n  " }).to_string()]).unwrap();
-    conn.execute("INSERT INTO message VALUES ('mc2-a1', 'ses-child-2', ?1)", [json!({ "role": "assistant", "time": { "created": "2026-08-06T00:00:06Z" } }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pc2-a1', 'mc2-a1', 'ses-child-2', ?1)", [json!({ "type": "text", "text": "fallback ok" }).to_string()]).unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mc2-u1', 'ses-child-2', ?1)",
+        [json!({ "role": "user", "time": { "created": "2026-08-06T00:00:05Z" } }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pc2-u1', 'mc2-u1', 'ses-child-2', ?1)",
+        [json!({ "type": "text", "text": "   \n  " }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mc2-a1', 'ses-child-2', ?1)",
+        [
+            json!({ "role": "assistant", "time": { "created": "2026-08-06T00:00:06Z" } })
+                .to_string(),
+        ],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pc2-a1', 'mc2-a1', 'ses-child-2', ?1)",
+        [json!({ "type": "text", "text": "fallback ok" }).to_string()],
+    )
+    .unwrap();
     drop(conn);
 
     let res = run_driver(
@@ -569,12 +742,22 @@ async fn opencode_legacy_json_subagents_usage_and_dispatch_fallback() {
     )
     .await;
     assert_eq!(res.sessions.len(), 3);
-    let parent = res.sessions.iter().find(|s| s.external_id == "ses-parent").unwrap();
+    let parent = res
+        .sessions
+        .iter()
+        .find(|s| s.external_id == "ses-parent")
+        .unwrap();
     assert_eq!(parent.turns.len(), 2);
     assert_eq!(parent.turns[1].prompt, "继续下一问");
-    assert!(parent.turns[1].usage.is_none(), "all-zero usage must be omitted");
+    assert!(
+        parent.turns[1].usage.is_none(),
+        "all-zero usage must be omitted"
+    );
 
-    let usage = parent.turns[0].usage.as_ref().expect("accumulated turn usage");
+    let usage = parent.turns[0]
+        .usage
+        .as_ref()
+        .expect("accumulated turn usage");
     assert_eq!(usage.input_tokens, 150);
     assert_eq!(usage.output_tokens, 60);
     assert_eq!(usage.reasoning_tokens, 5);
@@ -594,20 +777,36 @@ async fn opencode_legacy_json_subagents_usage_and_dispatch_fallback() {
     assert_eq!(meta_of(anchors[0])["agent_role"], "general");
     assert_eq!(meta_of(anchors[1])["child_external_id"], "ses-child-2");
 
-    let child1 = res.sessions.iter().find(|s| s.external_id == "ses-child-1").unwrap();
+    let child1 = res
+        .sessions
+        .iter()
+        .find(|s| s.external_id == "ses-child-1")
+        .unwrap();
     assert_eq!(child1.user_visible, Some(false));
     assert_eq!(child1.execution_origin.as_deref(), Some("subagent"));
     assert_eq!(child1.title.as_deref(), Some("代码审查子代理"));
     assert_eq!(child1.turns.len(), 2);
-    assert!(child1.turns[0].prompt_kind.is_none(), "child delegation prompt must stay neutral");
-    let purpose1: Value = serde_json::from_str(child1.execution_purpose.as_deref().unwrap()).unwrap();
+    assert!(
+        child1.turns[0].prompt_kind.is_none(),
+        "child delegation prompt must stay neutral"
+    );
+    let purpose1: Value =
+        serde_json::from_str(child1.execution_purpose.as_deref().unwrap()).unwrap();
     assert_eq!(purpose1["parent_external_id"], "ses-parent");
     assert_eq!(purpose1["parent_turn_index"], 0);
     assert_eq!(purpose1["agent_role"], "general");
 
-    let child2 = res.sessions.iter().find(|s| s.external_id == "ses-child-2").unwrap();
-    assert!(!child2.turns[0].prompt.trim().is_empty(), "child prompt must not be empty");
-    let purpose2: Value = serde_json::from_str(child2.execution_purpose.as_deref().unwrap()).unwrap();
+    let child2 = res
+        .sessions
+        .iter()
+        .find(|s| s.external_id == "ses-child-2")
+        .unwrap();
+    assert!(
+        !child2.turns[0].prompt.trim().is_empty(),
+        "child prompt must not be empty"
+    );
+    let purpose2: Value =
+        serde_json::from_str(child2.execution_purpose.as_deref().unwrap()).unwrap();
     assert!(purpose2.get("agent_role").is_none());
 }
 
@@ -619,61 +818,178 @@ async fn opencode_ambient_batching_isolates_failures_and_routes_omo_and_final_an
 
     // Ambient batch + failure isolation.
     conn.execute("INSERT INTO session VALUES ('ses-amb', 'Ambient', '/tmp/project', '2026-08-06T00:00:05Z', NULL)", []).unwrap();
-    conn.execute("INSERT INTO message VALUES ('ma-u', 'ses-amb', ?1)", [json!({ "role": "user" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pa-u', 'ma-u', 'ses-amb', ?1)", [json!({ "type": "text", "text": "探查代码" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO message VALUES ('ma-a', 'ses-amb', ?1)", [json!({ "role": "assistant" }).to_string()]).unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('ma-u', 'ses-amb', ?1)",
+        [json!({ "role": "user" }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pa-u', 'ma-u', 'ses-amb', ?1)",
+        [json!({ "type": "text", "text": "探查代码" }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('ma-a', 'ses-amb', ?1)",
+        [json!({ "role": "assistant" }).to_string()],
+    )
+    .unwrap();
     for (id, payload) in [
-        ("pa-1", json!({ "type": "tool", "tool": "read", "callID": "oc-read-1", "state": { "status": "completed", "input": { "filePath": "/tmp/project/src/a.ts", "offset": 1, "limit": 25 }, "output": "const a = 1;" } })),
-        ("pa-2", json!({ "type": "tool", "tool": "grep", "callID": "oc-grep-2", "state": { "status": "completed", "input": { "pattern": "auth", "path": "/tmp/project/src" }, "output": "src/a.ts:1" } })),
-        ("pa-3", json!({ "type": "tool", "tool": "bash", "callID": "oc-bash-3", "state": { "status": "completed", "input": { "command": "rg -n \"foo\" src 2>/dev/null | head -n 40", "cwd": "/tmp/project" }, "output": "src/b.ts:2", "metadata": { "exit": 0 } } })),
-        ("pa-4", json!({ "type": "tool", "tool": "read", "callID": "oc-fail", "text": "ENOENT: missing", "state": { "status": "error", "input": { "filePath": "/tmp/project/src/missing.ts" }, "output": "ENOENT: missing" } })),
-        ("pa-5", json!({ "type": "tool", "tool": "glob", "callID": "oc-glob-4", "state": { "status": "completed", "input": { "pattern": "*.rs", "path": "/tmp/project/src" }, "output": "src/main.rs" } })),
+        (
+            "pa-1",
+            json!({ "type": "tool", "tool": "read", "callID": "oc-read-1", "state": { "status": "completed", "input": { "filePath": "/tmp/project/src/a.ts", "offset": 1, "limit": 25 }, "output": "const a = 1;" } }),
+        ),
+        (
+            "pa-2",
+            json!({ "type": "tool", "tool": "grep", "callID": "oc-grep-2", "state": { "status": "completed", "input": { "pattern": "auth", "path": "/tmp/project/src" }, "output": "src/a.ts:1" } }),
+        ),
+        (
+            "pa-3",
+            json!({ "type": "tool", "tool": "bash", "callID": "oc-bash-3", "state": { "status": "completed", "input": { "command": "rg -n \"foo\" src 2>/dev/null | head -n 40", "cwd": "/tmp/project" }, "output": "src/b.ts:2", "metadata": { "exit": 0 } } }),
+        ),
+        (
+            "pa-4",
+            json!({ "type": "tool", "tool": "read", "callID": "oc-fail", "text": "ENOENT: missing", "state": { "status": "error", "input": { "filePath": "/tmp/project/src/missing.ts" }, "output": "ENOENT: missing" } }),
+        ),
+        (
+            "pa-5",
+            json!({ "type": "tool", "tool": "glob", "callID": "oc-glob-4", "state": { "status": "completed", "input": { "pattern": "*.rs", "path": "/tmp/project/src" }, "output": "src/main.rs" } }),
+        ),
     ] {
-        conn.execute("INSERT INTO part VALUES (?1, 'ma-a', 'ses-amb', ?2)", [id, &payload.to_string()]).unwrap();
+        conn.execute(
+            "INSERT INTO part VALUES (?1, 'ma-a', 'ses-amb', ?2)",
+            [id, &payload.to_string()],
+        )
+        .unwrap();
     }
 
     // Final answer + synthetic / ignored / OMO routing + subagent callback identity match.
     conn.execute("INSERT INTO session VALUES ('ses-omo', 'OMO Fixture', '/tmp/project', '2026-08-06T00:00:30Z', NULL)", []).unwrap();
     for (mid, role, parts) in [
-        ("m0", "user", vec![json!({ "type": "text", "text": "<!-- OMO_INTERNAL_INITIATOR -->\nStandalone bootstrap" })]),
-        ("m0a", "assistant", vec![json!({ "type": "text", "text": "Bootstrap answer" })]),
-        ("m1", "user", vec![json!({ "type": "text", "text": "请确认配置" })]),
-        ("m2", "assistant", vec![json!({ "type": "text", "text": "配置已确认，请选择下一步。" })]),
-        ("m3", "assistant", vec![json!({ "type": "tool", "tool": "question", "callID": "q-1", "state": { "status": "pending", "input": { "questions": [{ "question": "继续吗" }] } } })]),
-        ("m5", "user", vec![json!({ "type": "text", "text": "执行后台任务" })]),
-        ("m6", "assistant", vec![
-            json!({ "type": "text", "text": "任务已完成，结果如下。" }),
-            json!({ "type": "tool", "tool": "bash", "callID": "call-bg", "state": { "status": "error", "input": { "command": "sleep 1" }, "output": "Tool execution interrupted", "error": { "message": "Tool execution interrupted" } } }),
-        ]),
-        ("m-ign", "user", vec![json!({ "type": "text", "text": "ignored noise", "ignored": true })]),
-        ("m-syn", "user", vec![json!({ "type": "text", "text": "synthetic continuation", "synthetic": true })]),
-        ("m-omo", "user", vec![json!({ "type": "text", "text": "<!-- OMO_INTERNAL_INITIATOR -->\nTodo continuation" })]),
-        ("m10", "user", vec![
-            json!({ "type": "text", "text": "attached file context", "synthetic": true }),
-            json!({ "type": "text", "text": "派发子代理" }),
-        ]),
-        ("m11", "assistant", vec![
-            json!({ "type": "tool", "tool": "task", "callID": "call-alpha", "state": { "status": "running", "input": { "prompt": "audit alpha", "subagent_type": "alpha-agent" }, "metadata": { "sessionId": "child-alpha" } } }),
-            json!({ "type": "tool", "tool": "task", "callID": "call-beta", "state": { "status": "running", "input": { "prompt": "audit beta", "subagent_type": "beta-agent" }, "metadata": { "sessionId": "child-beta" } } }),
-        ]),
-        ("m12", "user", vec![json!({ "type": "text", "text": "<!-- OMO_INTERNAL_INITIATOR -->\nSubagent task completed for child-alpha: alpha report ready" })]),
-        ("m13", "assistant", vec![json!({ "type": "text", "text": "收到子代理汇报。" })]),
+        (
+            "m0",
+            "user",
+            vec![
+                json!({ "type": "text", "text": "<!-- OMO_INTERNAL_INITIATOR -->\nStandalone bootstrap" }),
+            ],
+        ),
+        (
+            "m0a",
+            "assistant",
+            vec![json!({ "type": "text", "text": "Bootstrap answer" })],
+        ),
+        (
+            "m1",
+            "user",
+            vec![json!({ "type": "text", "text": "请确认配置" })],
+        ),
+        (
+            "m2",
+            "assistant",
+            vec![json!({ "type": "text", "text": "配置已确认，请选择下一步。" })],
+        ),
+        (
+            "m3",
+            "assistant",
+            vec![
+                json!({ "type": "tool", "tool": "question", "callID": "q-1", "state": { "status": "pending", "input": { "questions": [{ "question": "继续吗" }] } } }),
+            ],
+        ),
+        (
+            "m5",
+            "user",
+            vec![json!({ "type": "text", "text": "执行后台任务" })],
+        ),
+        (
+            "m6",
+            "assistant",
+            vec![
+                json!({ "type": "text", "text": "任务已完成，结果如下。" }),
+                json!({ "type": "tool", "tool": "bash", "callID": "call-bg", "state": { "status": "error", "input": { "command": "sleep 1" }, "output": "Tool execution interrupted", "error": { "message": "Tool execution interrupted" } } }),
+            ],
+        ),
+        (
+            "m-ign",
+            "user",
+            vec![json!({ "type": "text", "text": "ignored noise", "ignored": true })],
+        ),
+        (
+            "m-syn",
+            "user",
+            vec![json!({ "type": "text", "text": "synthetic continuation", "synthetic": true })],
+        ),
+        (
+            "m-omo",
+            "user",
+            vec![
+                json!({ "type": "text", "text": "<!-- OMO_INTERNAL_INITIATOR -->\nTodo continuation" }),
+            ],
+        ),
+        (
+            "m10",
+            "user",
+            vec![
+                json!({ "type": "text", "text": "attached file context", "synthetic": true }),
+                json!({ "type": "text", "text": "派发子代理" }),
+            ],
+        ),
+        (
+            "m11",
+            "assistant",
+            vec![
+                json!({ "type": "tool", "tool": "task", "callID": "call-alpha", "state": { "status": "running", "input": { "prompt": "audit alpha", "subagent_type": "alpha-agent" }, "metadata": { "sessionId": "child-alpha" } } }),
+                json!({ "type": "tool", "tool": "task", "callID": "call-beta", "state": { "status": "running", "input": { "prompt": "audit beta", "subagent_type": "beta-agent" }, "metadata": { "sessionId": "child-beta" } } }),
+            ],
+        ),
+        (
+            "m12",
+            "user",
+            vec![
+                json!({ "type": "text", "text": "<!-- OMO_INTERNAL_INITIATOR -->\nSubagent task completed for child-alpha: alpha report ready" }),
+            ],
+        ),
+        (
+            "m13",
+            "assistant",
+            vec![json!({ "type": "text", "text": "收到子代理汇报。" })],
+        ),
     ] {
-        conn.execute("INSERT INTO message VALUES (?1, 'ses-omo', ?2)", [mid, &json!({ "role": role }).to_string()]).unwrap();
+        conn.execute(
+            "INSERT INTO message VALUES (?1, 'ses-omo', ?2)",
+            [mid, &json!({ "role": role }).to_string()],
+        )
+        .unwrap();
         for (idx, part_val) in parts.iter().enumerate() {
-            conn.execute("INSERT INTO part VALUES (?1, ?2, 'ses-omo', ?3)", [format!("{mid}-p{idx}"), mid.to_string(), part_val.to_string()]).unwrap();
+            conn.execute(
+                "INSERT INTO part VALUES (?1, ?2, 'ses-omo', ?3)",
+                [
+                    format!("{mid}-p{idx}"),
+                    mid.to_string(),
+                    part_val.to_string(),
+                ],
+            )
+            .unwrap();
         }
     }
     drop(conn);
 
     let source = json!({ "kind": "sqlite", "location": db_path });
-    let amb_res = run_driver("read_session", source.clone(), json!({ "session_id": "ses-amb" }), vec![]).await;
+    let amb_res = run_driver(
+        "read_session",
+        source.clone(),
+        json!({ "session_id": "ses-amb" }),
+        vec![],
+    )
+    .await;
     let amb_parts = &amb_res.sessions[0].turns[0].parts;
     let ambient: Vec<_> = amb_parts
         .iter()
         .filter(|p| p.content_card.as_ref().map(|c| c.kind.as_str()) == Some("opencode.ambient"))
         .collect();
-    assert_eq!(ambient.len(), 2, "expected 2 ambient batches separated by failure");
+    assert_eq!(
+        ambient.len(),
+        2,
+        "expected 2 ambient batches separated by failure"
+    );
     assert_eq!(
         ambient[0].text.as_deref().unwrap(),
         "Read /tmp/project/src/a.ts#L1-25\nSearch \"auth\" @ /tmp/project/src\nSearch \"foo\" @ /tmp/project/src"
@@ -683,22 +999,50 @@ async fn opencode_ambient_batching_isolates_failures_and_routes_omo_and_final_an
         .iter()
         .find(|p| p.source_execution_id.as_deref() == Some("oc-fail"))
         .expect("failed read part");
-    assert_eq!(failed.content_card.as_ref().unwrap().kind, "opencode.result");
+    assert_eq!(
+        failed.content_card.as_ref().unwrap().kind,
+        "opencode.result"
+    );
     assert_eq!(failed.status.as_deref(), Some("error"));
     assert_eq!(failed.text.as_deref(), Some("ENOENT: missing"));
-    assert_eq!(ambient[1].text.as_deref(), Some("Find *.rs @ /tmp/project/src"));
+    assert_eq!(
+        ambient[1].text.as_deref(),
+        Some("Find *.rs @ /tmp/project/src")
+    );
 
-    let omo_res = run_driver("read_session", source, json!({ "session_id": "ses-omo" }), vec![]).await;
+    let omo_res = run_driver(
+        "read_session",
+        source,
+        json!({ "session_id": "ses-omo" }),
+        vec![],
+    )
+    .await;
     let turns = &omo_res.sessions[0].turns;
-    assert_eq!(turns.len(), 4, "standalone OMO + 3 human turns; ignored/syn/OMO frames absorbed");
+    assert_eq!(
+        turns.len(),
+        4,
+        "standalone OMO + 3 human turns; ignored/syn/OMO frames absorbed"
+    );
     assert_eq!(turns[0].prompt_kind.as_deref(), Some("system"));
-    assert!(turns[0].parts.iter().any(|p| p.text.as_deref().unwrap_or("").contains("Bootstrap answer")));
+    assert!(turns[0].parts.iter().any(|p| p
+        .text
+        .as_deref()
+        .unwrap_or("")
+        .contains("Bootstrap answer")));
 
-    let q_answer = turns[1].parts.iter().find(|p| p.text.as_deref().unwrap_or("").contains("配置已确认")).unwrap();
+    let q_answer = turns[1]
+        .parts
+        .iter()
+        .find(|p| p.text.as_deref().unwrap_or("").contains("配置已确认"))
+        .unwrap();
     assert_eq!(meta_of(q_answer)["is_final_answer"], true);
 
     let int_turn = &turns[2];
-    let int_answer = int_turn.parts.iter().find(|p| p.text.as_deref().unwrap_or("").contains("任务已完成")).unwrap();
+    let int_answer = int_turn
+        .parts
+        .iter()
+        .find(|p| p.text.as_deref().unwrap_or("").contains("任务已完成"))
+        .unwrap();
     assert_eq!(meta_of(int_answer)["is_final_answer"], true);
     let absorbed_text: String = int_turn
         .parts
@@ -709,15 +1053,26 @@ async fn opencode_ambient_batching_isolates_failures_and_routes_omo_and_final_an
         .join("\n");
     assert!(absorbed_text.contains("synthetic continuation"));
     assert!(absorbed_text.contains("Todo continuation"));
-    assert!(!int_turn.parts.iter().any(|p| p.text.as_deref().unwrap_or("").contains("ignored noise")));
+    assert!(!int_turn.parts.iter().any(|p| p
+        .text
+        .as_deref()
+        .unwrap_or("")
+        .contains("ignored noise")));
 
     let sub_turn = &turns[3];
     assert_eq!(sub_turn.prompt, "派发子代理");
     assert!(sub_turn.parts.iter().any(|p| {
         p.content_card.as_ref().map(|c| c.kind.as_str()) == Some("opencode.ambient")
-            && p.text.as_deref().unwrap_or("").contains("attached file context")
+            && p.text
+                .as_deref()
+                .unwrap_or("")
+                .contains("attached file context")
     }));
-    let subagents: Vec<_> = sub_turn.parts.iter().filter(|p| p.kind == ConversationPartKind::Subagent).collect();
+    let subagents: Vec<_> = sub_turn
+        .parts
+        .iter()
+        .filter(|p| p.kind == ConversationPartKind::Subagent)
+        .collect();
     assert_eq!(subagents.len(), 2);
     assert_eq!(meta_of(subagents[0])["status"], "completed");
     assert!(meta_of(subagents[0])["report_summary"]
@@ -726,7 +1081,10 @@ async fn opencode_ambient_batching_isolates_failures_and_routes_omo_and_final_an
         .contains("alpha report ready"));
     assert_eq!(meta_of(subagents[1])["status"], "running");
     assert!(
-        sub_turn.parts.iter().any(|p| p.text.as_deref().unwrap_or("").contains("收到子代理汇报。")),
+        sub_turn
+            .parts
+            .iter()
+            .any(|p| p.text.as_deref().unwrap_or("").contains("收到子代理汇报。")),
         "assistant follow-up after absorbed OMO callback must be preserved"
     );
 }
@@ -754,7 +1112,10 @@ async fn opencode_normalized_sqlite_dual_merge_and_version_drift_detection() {
     .unwrap();
     conn.execute(
         "INSERT INTO session_message VALUES ('m-u1', 'ses_sqlite_only', 'user', 1, ?1, ?1, ?2)",
-        rusqlite::params![created_ms, json!({ "time": { "created": created_ms }, "text": "更新入口并确认" }).to_string()],
+        rusqlite::params![
+            created_ms,
+            json!({ "time": { "created": created_ms }, "text": "更新入口并确认" }).to_string()
+        ],
     )
     .unwrap();
     conn.execute(
@@ -795,7 +1156,10 @@ async fn opencode_normalized_sqlite_dual_merge_and_version_drift_detection() {
     .unwrap();
     conn.execute(
         "INSERT INTO session_part VALUES ('m-a1', 'ses_sqlite_only', 3, 'text', NULL, ?1, ?1, ?2)",
-        rusqlite::params![created_ms + 1400, json!({ "type": "text", "text": "已更新，请确认。" }).to_string()],
+        rusqlite::params![
+            created_ms + 1400,
+            json!({ "type": "text", "text": "已更新，请确认。" }).to_string()
+        ],
     )
     .unwrap();
     conn.execute(
@@ -805,12 +1169,36 @@ async fn opencode_normalized_sqlite_dual_merge_and_version_drift_detection() {
     .unwrap();
 
     // Mixed dual-table row where legacy JSON has richer parts than empty normalized SQLite row.
-    conn.execute("INSERT INTO session VALUES ('ses-both', 'Both', '/tmp/s1', '2026-12-10T00:00:00Z', NULL)", []).unwrap();
-    conn.execute("INSERT INTO message VALUES ('mb-u', 'ses-both', ?1)", [json!({ "role": "user" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pb-u', 'mb-u', 'ses-both', 100, ?1)", [json!({ "type": "text", "text": "dual q" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO message VALUES ('mb-a', 'ses-both', ?1)", [json!({ "role": "assistant" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pb-a', 'mb-a', 'ses-both', 200, ?1)", [json!({ "type": "text", "text": "legacy rich answer" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pb-extra', 'mb-a', 'ses-both', 250, ?1)", [json!({ "type": "text", "text": "extra part" }).to_string()]).unwrap();
+    conn.execute(
+        "INSERT INTO session VALUES ('ses-both', 'Both', '/tmp/s1', '2026-12-10T00:00:00Z', NULL)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mb-u', 'ses-both', ?1)",
+        [json!({ "role": "user" }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pb-u', 'mb-u', 'ses-both', 100, ?1)",
+        [json!({ "type": "text", "text": "dual q" }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mb-a', 'ses-both', ?1)",
+        [json!({ "role": "assistant" }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pb-a', 'mb-a', 'ses-both', 200, ?1)",
+        [json!({ "type": "text", "text": "legacy rich answer" }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pb-extra', 'mb-a', 'ses-both', 250, ?1)",
+        [json!({ "type": "text", "text": "extra part" }).to_string()],
+    )
+    .unwrap();
     conn.execute(
         "INSERT INTO session_v2 VALUES ('ses-both', 'p1', NULL, 'Both', '/tmp/s1', ?1, ?1)",
         [Date::from_str_ms("2026-12-10T00:00:00Z")],
@@ -829,22 +1217,53 @@ async fn opencode_normalized_sqlite_dual_merge_and_version_drift_detection() {
         .version_token
         .clone();
 
-    let s2_res = run_driver("read_session", source.clone(), json!({ "session_id": "ses_sqlite_only" }), vec![]).await;
+    let s2_res = run_driver(
+        "read_session",
+        source.clone(),
+        json!({ "session_id": "ses_sqlite_only" }),
+        vec![],
+    )
+    .await;
     let s2 = &s2_res.sessions[0];
     assert!(s2.started_at.as_deref().unwrap().ends_with('Z'));
     assert!(s2.updated_at.as_deref().unwrap().ends_with('Z'));
-    assert_eq!(s2.turns[0].model.as_deref(), Some("deepseek-v4.1-flash-free"));
+    assert_eq!(
+        s2.turns[0].model.as_deref(),
+        Some("deepseek-v4.1-flash-free")
+    );
     assert_eq!(s2.turns[0].usage.as_ref().unwrap().input_tokens, 120);
-    assert!(s2.turns[0].parts.iter().any(|p| p.kind == ConversationPartKind::FileChange && p.text.as_deref().unwrap_or("").contains("diff --git a/src/index.ts")));
-    let s2_answer = s2.turns[0].parts.iter().find(|p| p.text.as_deref().unwrap_or("").contains("已更新")).unwrap();
+    assert!(s2.turns[0]
+        .parts
+        .iter()
+        .any(|p| p.kind == ConversationPartKind::FileChange
+            && p.text
+                .as_deref()
+                .unwrap_or("")
+                .contains("diff --git a/src/index.ts")));
+    let s2_answer = s2.turns[0]
+        .parts
+        .iter()
+        .find(|p| p.text.as_deref().unwrap_or("").contains("已更新"))
+        .unwrap();
     assert_eq!(meta_of(s2_answer)["is_final_answer"], true);
 
-    let both_res = run_driver("read_session", source.clone(), json!({ "session_id": "ses-both" }), vec![]).await;
-    assert!(both_res.sessions[0].turns[0].parts.iter().any(|p| p.text.as_deref().unwrap_or("").contains("legacy rich answer")));
+    let both_res = run_driver(
+        "read_session",
+        source.clone(),
+        json!({ "session_id": "ses-both" }),
+        vec![],
+    )
+    .await;
+    assert!(both_res.sessions[0].turns[0].parts.iter().any(|p| p
+        .text
+        .as_deref()
+        .unwrap_or("")
+        .contains("legacy rich answer")));
 
     // Non-tail part deletion in legacy table must change version_token.
     let conn = Connection::open(&db_path).unwrap();
-    conn.execute("DELETE FROM part WHERE id = 'pb-a'", []).unwrap();
+    conn.execute("DELETE FROM part WHERE id = 'pb-a'", [])
+        .unwrap();
     drop(conn);
     let list_after = run_driver("list_sessions", source, json!({}), vec![]).await;
     let both_tok_after = list_after
@@ -854,7 +1273,10 @@ async fn opencode_normalized_sqlite_dual_merge_and_version_drift_detection() {
         .unwrap()
         .version_token
         .clone();
-    assert_ne!(both_tok_before, both_tok_after, "non-tail part deletion must bump version_token");
+    assert_ne!(
+        both_tok_before, both_tok_after,
+        "non-tail part deletion must bump version_token"
+    );
 }
 
 struct Date;
@@ -918,20 +1340,92 @@ async fn opencode_t3code_wrapper_claims_stitches_remaps_children_and_persists() 
 
     let t3_db_path = state_root.join("statev2.sqlite");
     let t3 = create_t3_db(&t3_db_path);
-    insert_t3_thread(&t3, tid_stitch, "Stitched OC Thread", "opencode_a", repo.to_str().unwrap(), None, json!({}));
-    insert_t3_opencode_binding(&t3, tid_stitch, "opencode_a", native_seg1, 1, Some("node-1"), Some(&format!("run:thread:{tid_stitch}:ordinal:1")));
-    insert_t3_opencode_binding(&t3, tid_stitch, "opencode_b", native_seg2, 2, Some("node-2"), Some(&format!("run:thread:{tid_stitch}:ordinal:2")));
+    insert_t3_thread(
+        &t3,
+        tid_stitch,
+        "Stitched OC Thread",
+        "opencode_a",
+        repo.to_str().unwrap(),
+        None,
+        json!({}),
+    );
+    insert_t3_opencode_binding(
+        &t3,
+        tid_stitch,
+        "opencode_a",
+        native_seg1,
+        1,
+        Some("node-1"),
+        Some(&format!("run:thread:{tid_stitch}:ordinal:1")),
+    );
+    insert_t3_opencode_binding(
+        &t3,
+        tid_stitch,
+        "opencode_b",
+        native_seg2,
+        2,
+        Some("node-2"),
+        Some(&format!("run:thread:{tid_stitch}:ordinal:2")),
+    );
     insert_t3_user_message(&t3, "um-1", tid_stitch, 1, "node-1", "Clean prompt 1");
     insert_t3_user_message(&t3, "um-2", tid_stitch, 2, "node-2", "Clean prompt 2");
 
-    insert_t3_thread(&t3, tid_deleted, "Deleted OC Thread", "opencode_a", repo.to_str().unwrap(), Some("2026-11-25T03:00:00Z"), json!({}));
-    insert_t3_opencode_binding(&t3, tid_deleted, "opencode_a", native_deleted, 1, None, None);
+    insert_t3_thread(
+        &t3,
+        tid_deleted,
+        "Deleted OC Thread",
+        "opencode_a",
+        repo.to_str().unwrap(),
+        Some("2026-11-25T03:00:00Z"),
+        json!({}),
+    );
+    insert_t3_opencode_binding(
+        &t3,
+        tid_deleted,
+        "opencode_a",
+        native_deleted,
+        1,
+        None,
+        None,
+    );
 
-    insert_t3_thread(&t3, &tid_import, "Imported Thread", "opencode_a", repo.to_str().unwrap(), None, json!({ "creationSource": "server", "historyOrigin": "v1_import" }));
-    insert_t3_opencode_binding(&t3, &tid_import, "opencode_a", native_import_base, 1, None, None);
-    insert_t3_opencode_binding(&t3, &tid_import, "opencode_b", native_import_cont, 2, None, None);
+    insert_t3_thread(
+        &t3,
+        &tid_import,
+        "Imported Thread",
+        "opencode_a",
+        repo.to_str().unwrap(),
+        None,
+        json!({ "creationSource": "server", "historyOrigin": "v1_import" }),
+    );
+    insert_t3_opencode_binding(
+        &t3,
+        &tid_import,
+        "opencode_a",
+        native_import_base,
+        1,
+        None,
+        None,
+    );
+    insert_t3_opencode_binding(
+        &t3,
+        &tid_import,
+        "opencode_b",
+        native_import_cont,
+        2,
+        None,
+        None,
+    );
 
-    insert_t3_thread(&t3, tid_mirror, "Mirror Row", "opencode_a", repo.to_str().unwrap(), None, json!({ "creationSource": "provider", "lineage": { "relationshipToParent": "subagent", "parentThreadId": tid_stitch } }));
+    insert_t3_thread(
+        &t3,
+        tid_mirror,
+        "Mirror Row",
+        "opencode_a",
+        repo.to_str().unwrap(),
+        None,
+        json!({ "creationSource": "provider", "lineage": { "relationshipToParent": "subagent", "parentThreadId": tid_stitch } }),
+    );
     insert_t3_opencode_binding(&t3, tid_mirror, "opencode_a", native_free, 1, None, None);
     drop(t3);
 
@@ -956,21 +1450,104 @@ async fn opencode_t3code_wrapper_claims_stitches_remaps_children_and_persists() 
     let db_b = acc_b.join("opencode/opencode.db");
     let cb = create_sqlite_schema_db(&db_b);
     let t0 = Date::from_str_ms("2026-11-25T01:01:00Z");
-    cb.execute("INSERT INTO session_v2 VALUES (?1, 'p', NULL, 'Seg2', ?2, ?3, ?4)", rusqlite::params![native_seg2, repo.to_str().unwrap(), t0, t0 + 10_000]).unwrap();
-    cb.execute("INSERT INTO session_message VALUES ('s2-u', ?1, 'user', 1, ?2, ?2, ?3)", rusqlite::params![native_seg2, t0, json!({ "text": "Wrapped seg2" }).to_string()]).unwrap();
-    cb.execute("INSERT INTO session_message VALUES ('s2-a', ?1, 'assistant', 2, ?2, ?3, ?4)", rusqlite::params![native_seg2, t0 + 1000, t0 + 5000, json!({ "content": [] }).to_string()]).unwrap();
+    cb.execute(
+        "INSERT INTO session_v2 VALUES (?1, 'p', NULL, 'Seg2', ?2, ?3, ?4)",
+        rusqlite::params![native_seg2, repo.to_str().unwrap(), t0, t0 + 10_000],
+    )
+    .unwrap();
+    cb.execute(
+        "INSERT INTO session_message VALUES ('s2-u', ?1, 'user', 1, ?2, ?2, ?3)",
+        rusqlite::params![
+            native_seg2,
+            t0,
+            json!({ "text": "Wrapped seg2" }).to_string()
+        ],
+    )
+    .unwrap();
+    cb.execute(
+        "INSERT INTO session_message VALUES ('s2-a', ?1, 'assistant', 2, ?2, ?3, ?4)",
+        rusqlite::params![
+            native_seg2,
+            t0 + 1000,
+            t0 + 5000,
+            json!({ "content": [] }).to_string()
+        ],
+    )
+    .unwrap();
     cb.execute("INSERT INTO session_part VALUES ('s2-a', ?1, 0, 'tool', 'call-c1', ?2, ?2, ?3)", rusqlite::params![native_seg2, t0 + 1500, json!({ "type": "tool", "name": "task", "state": { "status": "completed", "input": { "prompt": "audit", "subagent_type": "reviewer" }, "metadata": { "sessionId": native_child }, "output": "done" } }).to_string()]).unwrap();
-    cb.execute("INSERT INTO session_part VALUES ('s2-a', ?1, 1, 'text', NULL, ?2, ?2, ?3)", rusqlite::params![native_seg2, t0 + 2000, json!({ "type": "text", "text": "seg2 reply" }).to_string()]).unwrap();
+    cb.execute(
+        "INSERT INTO session_part VALUES ('s2-a', ?1, 1, 'text', NULL, ?2, ?2, ?3)",
+        rusqlite::params![
+            native_seg2,
+            t0 + 2000,
+            json!({ "type": "text", "text": "seg2 reply" }).to_string()
+        ],
+    )
+    .unwrap();
 
     cb.execute("INSERT INTO session_v2 VALUES (?1, 'p', ?2, 'Child Task (@reviewer subagent)', ?3, ?4, ?5)", rusqlite::params![native_child, native_seg2, repo.to_str().unwrap(), t0 + 1600, t0 + 1800]).unwrap();
-    cb.execute("INSERT INTO session_message VALUES ('c1-u', ?1, 'user', 1, ?2, ?2, ?3)", rusqlite::params![native_child, t0 + 1600, json!({ "text": "child audit" }).to_string()]).unwrap();
-    cb.execute("INSERT INTO session_message VALUES ('c1-a', ?1, 'assistant', 2, ?2, ?3, ?4)", rusqlite::params![native_child, t0 + 1700, t0 + 1800, json!({ "content": [] }).to_string()]).unwrap();
-    cb.execute("INSERT INTO session_part VALUES ('c1-a', ?1, 0, 'text', NULL, ?2, ?2, ?3)", rusqlite::params![native_child, t0 + 1700, json!({ "type": "text", "text": "child ok" }).to_string()]).unwrap();
+    cb.execute(
+        "INSERT INTO session_message VALUES ('c1-u', ?1, 'user', 1, ?2, ?2, ?3)",
+        rusqlite::params![
+            native_child,
+            t0 + 1600,
+            json!({ "text": "child audit" }).to_string()
+        ],
+    )
+    .unwrap();
+    cb.execute(
+        "INSERT INTO session_message VALUES ('c1-a', ?1, 'assistant', 2, ?2, ?3, ?4)",
+        rusqlite::params![
+            native_child,
+            t0 + 1700,
+            t0 + 1800,
+            json!({ "content": [] }).to_string()
+        ],
+    )
+    .unwrap();
+    cb.execute(
+        "INSERT INTO session_part VALUES ('c1-a', ?1, 0, 'text', NULL, ?2, ?2, ?3)",
+        rusqlite::params![
+            native_child,
+            t0 + 1700,
+            json!({ "type": "text", "text": "child ok" }).to_string()
+        ],
+    )
+    .unwrap();
 
-    cb.execute("INSERT INTO session_v2 VALUES (?1, 'p', NULL, 'Import Cont', ?2, ?3, ?4)", rusqlite::params![native_import_cont, repo.to_str().unwrap(), t0, t0 + 1000]).unwrap();
-    cb.execute("INSERT INTO session_message VALUES ('ic-u', ?1, 'user', 1, ?2, ?2, ?3)", rusqlite::params![native_import_cont, t0, json!({ "text": "continuation prompt" }).to_string()]).unwrap();
-    cb.execute("INSERT INTO session_message VALUES ('ic-a', ?1, 'assistant', 2, ?2, ?3, ?4)", rusqlite::params![native_import_cont, t0 + 500, t0 + 1000, json!({ "content": [] }).to_string()]).unwrap();
-    cb.execute("INSERT INTO session_part VALUES ('ic-a', ?1, 0, 'text', NULL, ?2, ?2, ?3)", rusqlite::params![native_import_cont, t0 + 500, json!({ "type": "text", "text": "continuation reply" }).to_string()]).unwrap();
+    cb.execute(
+        "INSERT INTO session_v2 VALUES (?1, 'p', NULL, 'Import Cont', ?2, ?3, ?4)",
+        rusqlite::params![native_import_cont, repo.to_str().unwrap(), t0, t0 + 1000],
+    )
+    .unwrap();
+    cb.execute(
+        "INSERT INTO session_message VALUES ('ic-u', ?1, 'user', 1, ?2, ?2, ?3)",
+        rusqlite::params![
+            native_import_cont,
+            t0,
+            json!({ "text": "continuation prompt" }).to_string()
+        ],
+    )
+    .unwrap();
+    cb.execute(
+        "INSERT INTO session_message VALUES ('ic-a', ?1, 'assistant', 2, ?2, ?3, ?4)",
+        rusqlite::params![
+            native_import_cont,
+            t0 + 500,
+            t0 + 1000,
+            json!({ "content": [] }).to_string()
+        ],
+    )
+    .unwrap();
+    cb.execute(
+        "INSERT INTO session_part VALUES ('ic-a', ?1, 0, 'text', NULL, ?2, ?2, ?3)",
+        rusqlite::params![
+            native_import_cont,
+            t0 + 500,
+            json!({ "type": "text", "text": "continuation reply" }).to_string()
+        ],
+    )
+    .unwrap();
     drop(cb);
 
     let source = json!({
@@ -981,14 +1558,26 @@ async fn opencode_t3code_wrapper_claims_stitches_remaps_children_and_persists() 
             "opencode_data_dbs": [db_a, db_b]
         }
     });
-    let wrapped_list = run_wrapped("list_sessions", source.clone(), json!({}), vec![sandbox.path().to_path_buf()]).await;
+    let wrapped_list = run_wrapped(
+        "list_sessions",
+        source.clone(),
+        json!({}),
+        vec![sandbox.path().to_path_buf()],
+    )
+    .await;
     assert_eq!(wrapped_list.active_wrapper_ids, vec!["t3code"]);
     assert!(wrapped_list.claimed_native_ids.contains(native_seg1));
     assert!(wrapped_list.claimed_native_ids.contains(native_seg2));
     assert!(wrapped_list.claimed_native_ids.contains(native_deleted));
     assert!(wrapped_list.claimed_native_ids.contains(native_import_cont));
-    assert!(!wrapped_list.claimed_native_ids.contains(native_import_base), "import base must stay native");
-    assert!(!wrapped_list.claimed_native_ids.contains(native_free), "mirror row must not claim native");
+    assert!(
+        !wrapped_list.claimed_native_ids.contains(native_import_base),
+        "import base must stay native"
+    );
+    assert!(
+        !wrapped_list.claimed_native_ids.contains(native_free),
+        "mirror row must not claim native"
+    );
 
     let desc_ids: Vec<_> = wrapped_list
         .run_result
@@ -1009,7 +1598,10 @@ async fn opencode_t3code_wrapper_claims_stitches_remaps_children_and_persists() 
     )
     .await;
     for attr in &wrapped_read.attributed_sessions {
-        assert_eq!(attr.adapter_id, "opencode", "ADE wrapper must never hijack adapter_id");
+        assert_eq!(
+            attr.adapter_id, "opencode",
+            "ADE wrapper must never hijack adapter_id"
+        );
     }
     let main_id = format!("t3code:{tid_stitch}");
     let main: &NormalizedConversationSession = wrapped_read
@@ -1030,10 +1622,15 @@ async fn opencode_t3code_wrapper_claims_stitches_remaps_children_and_persists() 
         .find(|s| s.external_id == remapped_child_id)
         .expect("remapped child session");
     assert_eq!(child.user_visible, Some(false));
-    let child_purpose: Value = serde_json::from_str(child.execution_purpose.as_deref().unwrap()).unwrap();
+    let child_purpose: Value =
+        serde_json::from_str(child.execution_purpose.as_deref().unwrap()).unwrap();
     assert_eq!(child_purpose["parent_external_id"], main_id);
     assert_eq!(child_purpose["parent_turn_index"], 1);
-    let anchor = main.turns[1].parts.iter().find(|p| p.kind == ConversationPartKind::Subagent).expect("anchor");
+    let anchor = main.turns[1]
+        .parts
+        .iter()
+        .find(|p| p.kind == ConversationPartKind::Subagent)
+        .expect("anchor");
     assert_eq!(meta_of(anchor)["child_external_id"], remapped_child_id);
 
     // Custom OpenCode directory must never probe T3.
@@ -1041,11 +1638,31 @@ async fn opencode_t3code_wrapper_claims_stitches_remaps_children_and_persists() 
     fs::create_dir_all(&custom_dir).unwrap();
     let custom_db = custom_dir.join("opencode.db");
     let cc = create_legacy_db(&custom_db);
-    cc.execute("INSERT INTO session VALUES ('ses-custom', 'Custom', ?1, '2026-11-25T01:00:00Z', NULL)", [repo.to_str().unwrap()]).unwrap();
-    cc.execute("INSERT INTO message VALUES ('mc-u', 'ses-custom', ?1)", [json!({ "role": "user" }).to_string()]).unwrap();
-    cc.execute("INSERT INTO part VALUES ('pc-u', 'mc-u', 'ses-custom', ?1)", [json!({ "type": "text", "text": "custom prompt" }).to_string()]).unwrap();
-    cc.execute("INSERT INTO message VALUES ('mc-a', 'ses-custom', ?1)", [json!({ "role": "assistant" }).to_string()]).unwrap();
-    cc.execute("INSERT INTO part VALUES ('pc-a', 'mc-a', 'ses-custom', ?1)", [json!({ "type": "text", "text": "custom ok" }).to_string()]).unwrap();
+    cc.execute(
+        "INSERT INTO session VALUES ('ses-custom', 'Custom', ?1, '2026-11-25T01:00:00Z', NULL)",
+        [repo.to_str().unwrap()],
+    )
+    .unwrap();
+    cc.execute(
+        "INSERT INTO message VALUES ('mc-u', 'ses-custom', ?1)",
+        [json!({ "role": "user" }).to_string()],
+    )
+    .unwrap();
+    cc.execute(
+        "INSERT INTO part VALUES ('pc-u', 'mc-u', 'ses-custom', ?1)",
+        [json!({ "type": "text", "text": "custom prompt" }).to_string()],
+    )
+    .unwrap();
+    cc.execute(
+        "INSERT INTO message VALUES ('mc-a', 'ses-custom', ?1)",
+        [json!({ "role": "assistant" }).to_string()],
+    )
+    .unwrap();
+    cc.execute(
+        "INSERT INTO part VALUES ('pc-a', 'mc-a', 'ses-custom', ?1)",
+        [json!({ "type": "text", "text": "custom ok" }).to_string()],
+    )
+    .unwrap();
     drop(cc);
     let custom_list = run_driver(
         "list_sessions",
@@ -1100,11 +1717,16 @@ async fn opencode_t3code_wrapper_claims_stitches_remaps_children_and_persists() 
     };
     let test_db = TempTestDb::new("opencode-t3-e2e");
     let pool = open_migrated_pool(&test_db.path).await.unwrap();
-    upsert_conversation_adapter_sqlx(&pool, &adapter).await.unwrap();
-    upsert_conversation_stream_sqlx(&pool, &stream).await.unwrap();
-    let imported = import_conversation_sessions_sqlx(&pool, &stream, &wrapped_read.run_result.sessions, false)
+    upsert_conversation_adapter_sqlx(&pool, &adapter)
         .await
         .unwrap();
+    upsert_conversation_stream_sqlx(&pool, &stream)
+        .await
+        .unwrap();
+    let imported =
+        import_conversation_sessions_sqlx(&pool, &stream, &wrapped_read.run_result.sessions, false)
+            .await
+            .unwrap();
     assert_eq!(imported.session_count, 2);
 
     let sessions = conversations::list_recent_conversation_sessions_sqlx(
@@ -1115,7 +1737,11 @@ async fn opencode_t3code_wrapper_claims_stitches_remaps_children_and_persists() 
     )
     .await
     .unwrap();
-    assert_eq!(sessions.len(), 1, "only main visible session in recent list");
+    assert_eq!(
+        sessions.len(),
+        1,
+        "only main visible session in recent list"
+    );
     let detail = load_conversation_session_detail_sqlx(&pool, &sessions[0].session.session.id)
         .await
         .unwrap();
@@ -1134,16 +1760,33 @@ async fn opencode_embedded_driver_produces_golden_output() {
         "time": { "created": "2026-08-06T00:00:00Z" },
         "summary": { "diffs": [{ "file": "src/app.ts", "status": "modified", "patch": "@@ -1 +1 @@\n-a\n+b" }] }
     }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pg-u', 'mg-u', 'ses-golden', ?1)", [json!({ "type": "text", "text": "优化入口" }).to_string()]).unwrap();
-    conn.execute("INSERT INTO message VALUES ('mg-a', 'ses-golden', ?1)", [json!({
-        "role": "assistant",
-        "modelID": "glm-4.6",
-        "tokens": { "input": 88, "output": 12 },
-        "time": { "created": "2026-08-06T00:00:05Z" }
-    }).to_string()]).unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pg-u', 'mg-u', 'ses-golden', ?1)",
+        [json!({ "type": "text", "text": "优化入口" }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES ('mg-a', 'ses-golden', ?1)",
+        [json!({
+            "role": "assistant",
+            "modelID": "glm-4.6",
+            "tokens": { "input": 88, "output": 12 },
+            "time": { "created": "2026-08-06T00:00:05Z" }
+        })
+        .to_string()],
+    )
+    .unwrap();
     conn.execute("INSERT INTO part VALUES ('pg-a1', 'mg-a', 'ses-golden', ?1)", [json!({ "type": "tool", "tool": "read", "callID": "g-r1", "state": { "status": "completed", "input": { "filePath": "/tmp/project/src/app.ts", "offset": 1, "limit": 20 }, "output": "a" } }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pg-a2', 'mg-a', 'ses-golden', ?1)", [json!({ "type": "patch", "hash": "h1", "files": ["src/app.ts"] }).to_string()]).unwrap();
-    conn.execute("INSERT INTO part VALUES ('pg-a3', 'mg-a', 'ses-golden', ?1)", [json!({ "type": "text", "text": "已完成优化。" }).to_string()]).unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pg-a2', 'mg-a', 'ses-golden', ?1)",
+        [json!({ "type": "patch", "hash": "h1", "files": ["src/app.ts"] }).to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO part VALUES ('pg-a3', 'mg-a', 'ses-golden', ?1)",
+        [json!({ "type": "text", "text": "已完成优化。" }).to_string()],
+    )
+    .unwrap();
     drop(conn);
 
     // Embedded JS output verified directly against golden expectations (legacy Node adapter retired in T09).
@@ -1161,12 +1804,23 @@ async fn opencode_embedded_driver_produces_golden_output() {
     assert_eq!(emb_s.turns.len(), 1);
     assert_eq!(emb_s.turns[0].prompt, "优化入口");
     assert_eq!(emb_s.turns[0].model.as_deref(), Some("glm-4.6"));
-    assert_eq!(emb_s.turns[0].usage.as_ref().unwrap().input_tokens as u64, 88);
-    assert_eq!(emb_s.turns[0].usage.as_ref().unwrap().output_tokens as u64, 12);
+    assert_eq!(
+        emb_s.turns[0].usage.as_ref().unwrap().input_tokens as u64,
+        88
+    );
+    assert_eq!(
+        emb_s.turns[0].usage.as_ref().unwrap().output_tokens as u64,
+        12
+    );
     let emb_kinds: Vec<&str> = emb_s.turns[0]
         .parts
         .iter()
-        .map(|p| p.content_card.as_ref().map(|c| c.kind.as_str()).unwrap_or(""))
+        .map(|p| {
+            p.content_card
+                .as_ref()
+                .map(|c| c.kind.as_str())
+                .unwrap_or("")
+        })
         .collect();
     assert!(
         emb_kinds.contains(&"opencode.file-change"),

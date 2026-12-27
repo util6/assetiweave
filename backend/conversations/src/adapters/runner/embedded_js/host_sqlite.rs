@@ -148,9 +148,7 @@ fn sql_ref_to_js<'js>(ctx: &Ctx<'js>, value: ValueRef<'_>) -> JsResult<JsValue<'
                 .map_err(|err| js_err(ctx, format!("invalid UTF-8 text column: {err}")))?;
             Ok(rquickjs::String::from_str(ctx.clone(), text)?.into_value())
         }
-        ValueRef::Blob(bytes) => {
-            Ok(TypedArray::<u8>::new_copy(ctx.clone(), bytes)?.into_value())
-        }
+        ValueRef::Blob(bytes) => Ok(TypedArray::<u8>::new_copy(ctx.clone(), bytes)?.into_value()),
     }
 }
 
@@ -187,11 +185,14 @@ pub(super) fn build_host_sqlite<'js>(
                 conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS))
                     .map_err(|err| js_err(&ctx, format!("failed to set busy_timeout: {err}")))?;
 
-                let mut stmt = conn
-                    .prepare(&sql)
-                    .map_err(|err| js_err(&ctx, format!("failed to prepare sqlite query: {err}")))?;
-                let col_names: Vec<String> =
-                    stmt.column_names().iter().map(|s| (*s).to_string()).collect();
+                let mut stmt = conn.prepare(&sql).map_err(|err| {
+                    js_err(&ctx, format!("failed to prepare sqlite query: {err}"))
+                })?;
+                let col_names: Vec<String> = stmt
+                    .column_names()
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect();
 
                 let mut rows = stmt
                     .query(rusqlite::params_from_iter(sql_params.iter()))

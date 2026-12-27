@@ -117,6 +117,7 @@ function applyProtocolFramesToSession(session, adapterPrefix, runtime) {
         ? { prompt_kind: classification.promptKind, prompt_tag: classification.promptTag }
         : {}),
     };
+    delete nextTurn.prompt;
     delete nextTurn.wire;
     delete nextTurn.synthetic_texts;
     delete nextTurn._protocol_classified;
@@ -173,7 +174,7 @@ export function cleanSessions(
     for (const session of current) {
       if (session && typeof session === "object" && session.source_fingerprint != null) {
         session.source_fingerprint = appendPolicyFingerprint(session.source_fingerprint, {
-          continuationRulesOverride,
+          policyHash: policy.policyHash,
         });
       }
     }

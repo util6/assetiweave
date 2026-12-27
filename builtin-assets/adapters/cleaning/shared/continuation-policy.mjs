@@ -403,6 +403,9 @@ export function appendPolicyFingerprint(token, options = {}) {
   if (token === null || token === undefined) return null;
   const value = String(token);
   if (!value.trim()) return null;
-  const { policyHash } = loadContinuationPolicy(options);
+  const policyHash =
+    typeof options?.policyHash === "string" && options.policyHash.trim()
+      ? options.policyHash.trim()
+      : loadContinuationPolicy(options).policyHash;
   return `${value}|pp${PAYLOAD_POLICY_VERSION}:${policyHash}`;
 }

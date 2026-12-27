@@ -28,7 +28,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("directory", "Directory where scaffold files will be created"),
             param!("id", "Adapter identifier"),
             param!("name", "Adapter display name"),
-            param!("runtime_type", "Adapter runtime: node, python, bash, or executable", ["runtimeType"]),
+            param!("runtime_type", "Adapter runtime type: embedded_js", ["runtimeType"]),
             param!("runtime_entry", "Adapter entry path relative to the adapter directory", ["runtimeEntry"]),
             param!("runtime_version", "Runtime version requirement such as >=20 or >=3.10", ["runtimeVersion"]),
             param!("dry_run", "Preview without writing files", ["dryRun"]),
@@ -50,7 +50,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "conversation.adapter.runtime-status",
         "conversation.adapter.runtime-status",
-        "List detected system runtimes for conversation adapters",
+        "List active embedded JS runtime status for conversation adapters",
         Read,
         Friendly,
         false,
@@ -124,7 +124,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "conversation.adapter.try-run",
         "conversation.adapter.try-run",
-        "Run a conversation adapter manifest once and validate its NDJSON output",
+        "Run a conversation adapter manifest once and validate its embedded JS output",
         HighRiskWrite,
         Friendly,
         false,
@@ -201,7 +201,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             param!("directory", "Directory where scaffold files will be created"),
             param!("id", "Adapter identifier"),
             param!("name", "Adapter display name"),
-            param!("runtime_type", "Adapter runtime: node, python, bash, or executable", ["runtimeType"]),
+            param!("runtime_type", "Adapter runtime type: embedded_js", ["runtimeType"]),
             param!("runtime_entry", "Adapter entry path relative to the adapter directory", ["runtimeEntry"]),
             param!("runtime_version", "Runtime version requirement such as >=20 or >=3.10", ["runtimeVersion"]),
             param!("dry_run", "Preview without writing files", ["dryRun"]),
@@ -223,7 +223,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "list_conversation_adapter_runtime_statuses",
         "conversation.adapter.runtime-status",
-        "List detected system runtimes for conversation adapters",
+        "List active embedded JS runtime status for conversation adapters",
         Read,
         App,
         false,
@@ -267,7 +267,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "try_run_conversation_adapter",
         "conversation.adapter.try-run",
-        "Run a conversation adapter manifest once and validate its NDJSON output",
+        "Run a conversation adapter manifest once and validate its embedded JS output",
         HighRiskWrite,
         App,
         false,
@@ -351,14 +351,14 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "refresh_conversation_adapter_catalogs",
         "conversation.adapter_package.refresh_catalogs",
-        "Refresh conversation adapter Catalog v2 caches",
+        "Refresh conversation adapter catalog caches",
         Write,
         App,
         false,
         asset_service::conversations::ConversationAdapterCatalogRefreshParams,
         ServiceAsync => |service, params| service.conversations().refresh_conversation_adapter_catalogs(params).await,
         &[
-            param!("catalog_url", "Optional Catalog v2 index URL or local path", ["catalogUrl"]),
+            param!("catalog_url", "Optional adapter catalog index URL or local path", ["catalogUrl"]),
             param!("force", "Ignore the 24 hour cache window"),
         ],
         None

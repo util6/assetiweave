@@ -115,8 +115,10 @@ export function normalizeSessionPayload(session, options = {}) {
     }
 
     const shouldFilterEmpty = options.pruneEmptyResults === true || parts.some((p) => {
-      const k = p?.content_card?.kind ?? "";
-      return typeof k === "string" && (k.startsWith("codex.") || k.startsWith("antigravity.") || k.startsWith("codebuddy."));
+      const card = p?.content_card;
+      if (!card || typeof card !== "object") return false;
+      if (typeof card.semantic_role === "string" && card.semantic_role.length > 0) return true;
+      return typeof card.kind === "string" && card.kind.includes(".");
     });
     const splitParts = splitFileChangeParts(parts);
     turn.parts = shouldFilterEmpty ? splitParts.filter((part) => !isEmptyResultPayload(part)) : splitParts;

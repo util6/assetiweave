@@ -98,37 +98,39 @@ pub(super) fn attach_host_utils<'js>(
     let progress_cb = state.progress.clone();
     host.set(
         "progress",
-        Func::from(move |ctx: Ctx<'js>, payload: JsValue<'js>| -> JsResult<()> {
-            let Some(listener) = progress_cb.as_ref() else {
-                return Ok(());
-            };
-            let json = js_to_json(&ctx, payload)?;
-            let Some(obj) = json.as_object() else {
-                return Ok(());
-            };
-            let progress = ExternalAdapterProgress {
-                stage: obj
-                    .get("stage")
-                    .and_then(|v| v.as_str())
-                    .map(|s| sanitize_progress_text(s, 64)),
-                operation: obj
-                    .get("operation")
-                    .and_then(|v| v.as_str())
-                    .map(|s| sanitize_progress_text(s, 128)),
-                path: obj
-                    .get("path")
-                    .and_then(|v| v.as_str())
-                    .map(|s| sanitize_progress_path(s, 512)),
-                current: obj.get("current").and_then(|v| v.as_u64()),
-                total: obj.get("total").and_then(|v| v.as_u64()),
-                worker: obj
-                    .get("worker")
-                    .and_then(|v| v.as_str())
-                    .map(|s| sanitize_progress_text(s, 64)),
-            };
-            listener(&progress);
-            Ok(())
-        }),
+        Func::from(
+            move |ctx: Ctx<'js>, payload: JsValue<'js>| -> JsResult<()> {
+                let Some(listener) = progress_cb.as_ref() else {
+                    return Ok(());
+                };
+                let json = js_to_json(&ctx, payload)?;
+                let Some(obj) = json.as_object() else {
+                    return Ok(());
+                };
+                let progress = ExternalAdapterProgress {
+                    stage: obj
+                        .get("stage")
+                        .and_then(|v| v.as_str())
+                        .map(|s| sanitize_progress_text(s, 64)),
+                    operation: obj
+                        .get("operation")
+                        .and_then(|v| v.as_str())
+                        .map(|s| sanitize_progress_text(s, 128)),
+                    path: obj
+                        .get("path")
+                        .and_then(|v| v.as_str())
+                        .map(|s| sanitize_progress_path(s, 512)),
+                    current: obj.get("current").and_then(|v| v.as_u64()),
+                    total: obj.get("total").and_then(|v| v.as_u64()),
+                    worker: obj
+                        .get("worker")
+                        .and_then(|v| v.as_str())
+                        .map(|s| sanitize_progress_text(s, 64)),
+                };
+                listener(&progress);
+                Ok(())
+            },
+        ),
     )?;
 
     let warnings = state.warnings.clone();

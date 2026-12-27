@@ -1,4 +1,4 @@
-//! Test-only HTTP registry mock for the Catalog v2 transport.
+//! Test-only HTTP registry mock for the adapter catalog transport.
 //!
 //! The conversation adapter catalog chain must be exercised through a real
 //! socket, a real `reqwest` stack and real `If-None-Match` revalidation —
@@ -230,7 +230,7 @@ pub fn unreachable_url(path: &str) -> String {
     format!("http://{addr}/{}", normalize_path(path))
 }
 
-/// A minimal, schema-valid Catalog v2 index for the given packages.
+/// A minimal, schema-valid adapter catalog index for the given packages.
 ///
 /// Each package advertises one stable release and a *relative* `history_url`,
 /// which is what the real published catalog does.
@@ -249,7 +249,7 @@ pub fn sample_index(packages: &[(&str, &str, &str)]) -> String {
     serde_json::json!({ "schema_version": 2, "packages": entries }).to_string()
 }
 
-/// A minimal, schema-valid Catalog v2 history holding exactly one release.
+/// A minimal, schema-valid adapter catalog history holding exactly one release.
 pub fn sample_history(package_id: &str, adapter_id: &str, version: &str) -> String {
     serde_json::json!({
         "schema_version": 2,

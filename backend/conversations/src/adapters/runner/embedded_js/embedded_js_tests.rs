@@ -56,12 +56,22 @@ fn create_zcode_fixture_db(db_path: &Path) {
 
     conn.execute(
         "INSERT INTO session (id, title, directory, time_updated) VALUES (?1, ?2, ?3, ?4)",
-        ("sess-1", "Fix login bug", "/Users/dev/my-app", 1_700_000_010_000i64),
+        (
+            "sess-1",
+            "Fix login bug",
+            "/Users/dev/my-app",
+            1_700_000_010_000i64,
+        ),
     )
     .unwrap();
     conn.execute(
         "INSERT INTO session (id, title, directory, time_updated) VALUES (?1, ?2, ?3, ?4)",
-        ("sess-empty", "Empty", "/Users/dev/my-app", 1_700_000_005_000i64),
+        (
+            "sess-empty",
+            "Empty",
+            "/Users/dev/my-app",
+            1_700_000_005_000i64,
+        ),
     )
     .unwrap();
     conn.execute(
@@ -352,9 +362,7 @@ fn embedded_js_proto_wire_decoder_handles_all_supported_types() {
     );
     assert_eq!(
         decoded[&3],
-        vec![host_proto::ProtoFieldValue::LengthDelimited(
-            b"hi".to_vec()
-        )]
+        vec![host_proto::ProtoFieldValue::LengthDelimited(b"hi".to_vec())]
     );
     assert_eq!(
         decoded[&4],
@@ -684,5 +692,14 @@ async fn embedded_js_zcode_driver_probe_list_and_read_session() {
     let usage = session.turns[0].usage.as_ref().expect("turn usage");
     assert_eq!(usage.input_tokens, 120);
     assert_eq!(usage.output_tokens, 45);
-    assert_eq!(session.turns[0].parts.len(), 3);
+    // Paired successful shell result is emptied and pruned by shared cleaning pass 04.
+    assert_eq!(session.turns[0].parts.len(), 2);
+    assert_eq!(
+        session.turns[0].parts[0].command.as_deref(),
+        Some("cargo test")
+    );
+    assert_eq!(
+        session.turns[0].parts[1].text.as_deref(),
+        Some("All tests passed.")
+    );
 }

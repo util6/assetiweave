@@ -17,7 +17,7 @@ pub use validation::{
 };
 
 use super::sandbox_loader::{
-    discover_matching_sibling_wrapper_roots, SandboxModuleLoader, SandboxModuleResolver,
+    discover_matching_wrapper_roots, SandboxModuleLoader, SandboxModuleResolver,
 };
 use super::{
     build_host_object, canonicalize_roots, cleaning_runtime, drain_pending_jobs,
@@ -127,7 +127,9 @@ fn map_js_failure<'js>(
                 .to_string(),
         )
     } else {
-        Some(format!("inspect {entry_rel} around the reported stack frame"))
+        Some(format!(
+            "inspect {entry_rel} around the reported stack frame"
+        ))
     };
     Box::new(JsFailure {
         stage,
@@ -179,8 +181,8 @@ fn apply_optional_hook<'js>(
         report.pass_stage(stage, format!("no {hook_name}() hook exported (skipped)"));
         return Ok(sessions.clone());
     };
-    let out =
-        Array::new(ctx.clone()).map_err(|err| map_js_failure(stage, runtime_entry, ctx, state, err))?;
+    let out = Array::new(ctx.clone())
+        .map_err(|err| map_js_failure(stage, runtime_entry, ctx, state, err))?;
     for idx in 0..sessions.len() {
         let session: JsValue<'_> = sessions
             .get(idx)
@@ -212,18 +214,18 @@ fn run_cleaning_module<'js>(
     sessions: Array<'js>,
     clean_options: &JsonValue,
 ) -> JsStepResult<JsValue<'js>> {
-    let pipeline_path =
-        fs::canonicalize(cleaning_root.join(cleaning_runtime::CLEANING_PIPELINE_ENTRY)).map_err(
-            |err| {
-                fail_step(
-                    "cleaning",
-                    "CLEANING_UNAVAILABLE",
-                    format!("cleaning pipeline not found: {err}"),
-                    Some("cleaning/pipeline.mjs".to_string()),
-                    None,
-                )
-            },
-        )?;
+    let pipeline_path = fs::canonicalize(
+        cleaning_root.join(cleaning_runtime::CLEANING_PIPELINE_ENTRY),
+    )
+    .map_err(|err| {
+        fail_step(
+            "cleaning",
+            "CLEANING_UNAVAILABLE",
+            format!("cleaning pipeline not found: {err}"),
+            Some("cleaning/pipeline.mjs".to_string()),
+            None,
+        )
+    })?;
     let pipeline_source = fs::read_to_string(&pipeline_path).map_err(|err| {
         fail_step(
             "cleaning",
@@ -291,7 +293,9 @@ fn test_wrapper_contract<'js>(
                 "MISSING_EXPORT",
                 format!("wrapper '{runtime_entry}' must export function '{required}'"),
                 Some(runtime_entry.to_string()),
-                Some(format!("export function {required}(...) from {runtime_entry}")),
+                Some(format!(
+                    "export function {required}(...) from {runtime_entry}"
+                )),
             ));
         }
     }
@@ -359,7 +363,10 @@ pub fn run_embedded_js_self_test(params: AdapterSelfTestParams) -> AdapterSelfTe
                 params.plugin_dir.display()
             ),
             Some("conversation-adapter.json".to_string()),
-            Some("pass a valid plugin directory or run 'aiwc conversation adapter scaffold'".to_string()),
+            Some(
+                "pass a valid plugin directory or run 'aiwc conversation adapter scaffold'"
+                    .to_string(),
+            ),
             None,
         );
     };
@@ -371,7 +378,10 @@ pub fn run_embedded_js_self_test(params: AdapterSelfTestParams) -> AdapterSelfTe
             "MANIFEST_NOT_FOUND",
             format!("manifest not found: {}", manifest_path.display()),
             Some("conversation-adapter.json".to_string()),
-            Some("create conversation-adapter.json or run 'aiwc conversation adapter scaffold'".to_string()),
+            Some(
+                "create conversation-adapter.json or run 'aiwc conversation adapter scaffold'"
+                    .to_string(),
+            ),
             None,
         );
     }
@@ -423,14 +433,19 @@ pub fn run_embedded_js_self_test(params: AdapterSelfTestParams) -> AdapterSelfTe
                 code,
                 format!("invalid conversation-adapter.json: {err_text}"),
                 Some("conversation-adapter.json".to_string()),
-                Some("ensure all required manifest fields exist and JSON syntax is valid".to_string()),
+                Some(
+                    "ensure all required manifest fields exist and JSON syntax is valid"
+                        .to_string(),
+                ),
                 None,
             );
         }
     };
 
     report.adapter_id = Some(manifest.id.clone());
-    let plugin_kind = manifest.kind.unwrap_or(ConversationAdapterPluginKind::Driver);
+    let plugin_kind = manifest
+        .kind
+        .unwrap_or(ConversationAdapterPluginKind::Driver);
     report.kind = Some(match plugin_kind {
         ConversationAdapterPluginKind::Driver => "driver".to_string(),
         ConversationAdapterPluginKind::Wrapper => "wrapper".to_string(),
@@ -521,7 +536,9 @@ pub fn run_embedded_js_self_test(params: AdapterSelfTestParams) -> AdapterSelfTe
                     "SOURCE_NOT_FOUND",
                     format!("source fixture path does not exist: {}", expanded.display()),
                     Some(expanded.to_string_lossy().to_string()),
-                    Some("pass an existing sample file or directory via --source <path>".to_string()),
+                    Some(
+                        "pass an existing sample file or directory via --source <path>".to_string(),
+                    ),
                     None,
                 );
             }
@@ -539,15 +556,19 @@ pub fn run_embedded_js_self_test(params: AdapterSelfTestParams) -> AdapterSelfTe
         };
 
     let mut allowed_roots = vec![manifest_root.clone()];
-    let wrapper_roots =
-        discover_matching_sibling_wrapper_roots(&manifest_root, Some(manifest.id.as_str()));
+    let wrapper_roots = discover_matching_wrapper_roots(&manifest_root, Some(manifest.id.as_str()));
     for wroot in &wrapper_roots {
         if !allowed_roots.contains(wroot) {
             allowed_roots.push(wroot.clone());
         }
     }
     if let Some(src) = source_path.as_deref() {
-        allowed_roots.push(src.parent().filter(|_| src.is_file()).unwrap_or(src).to_path_buf());
+        allowed_roots.push(
+            src.parent()
+                .filter(|_| src.is_file())
+                .unwrap_or(src)
+                .to_path_buf(),
+        );
     }
     let allowed_roots = canonicalize_roots(&allowed_roots);
     let wrapper_roots = canonicalize_roots(&wrapper_roots);
@@ -557,7 +578,14 @@ pub fn run_embedded_js_self_test(params: AdapterSelfTestParams) -> AdapterSelfTe
     let runtime = match Runtime::new() {
         Ok(rt) => rt,
         Err(err) => {
-            return report.fail("load", "RUNTIME_INIT_ERROR", err.to_string(), None, None, None);
+            return report.fail(
+                "load",
+                "RUNTIME_INIT_ERROR",
+                err.to_string(),
+                None,
+                None,
+                None,
+            );
         }
     };
     runtime.set_memory_limit(DEFAULT_MEMORY_LIMIT_BYTES);
@@ -586,7 +614,14 @@ pub fn run_embedded_js_self_test(params: AdapterSelfTestParams) -> AdapterSelfTe
     let context = match Context::full(&runtime) {
         Ok(ctx) => ctx,
         Err(err) => {
-            return report.fail("load", "CONTEXT_INIT_ERROR", err.to_string(), None, None, None);
+            return report.fail(
+                "load",
+                "CONTEXT_INIT_ERROR",
+                err.to_string(),
+                None,
+                None,
+                None,
+            );
         }
     };
     let entry_source = match fs::read_to_string(&entry_path) {

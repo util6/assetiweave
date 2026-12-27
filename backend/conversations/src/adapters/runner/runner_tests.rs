@@ -257,9 +257,7 @@ fn external_adapter_validation_rejects_card_kind_owned_by_another_namespace() {
         .unwrap(),
     )
     .unwrap();
-    assert!(
-        validate_external_adapter_manifest(manifest_path.to_string_lossy().as_ref()).is_err()
-    );
+    assert!(validate_external_adapter_manifest(manifest_path.to_string_lossy().as_ref()).is_err());
 }
 
 #[test]
@@ -307,9 +305,7 @@ fn external_adapter_validation_rejects_runtime_entry_outside_adapter_directory()
         .unwrap(),
     )
     .unwrap();
-    assert!(
-        validate_external_adapter_manifest(manifest_path.to_string_lossy().as_ref()).is_err()
-    );
+    assert!(validate_external_adapter_manifest(manifest_path.to_string_lossy().as_ref()).is_err());
 }
 
 #[test]

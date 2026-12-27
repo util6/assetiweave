@@ -1117,7 +1117,6 @@ async fn test_web_record_model_tags_are_hydrated_on_list_and_detail() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn replay_conversation_session_projection_succeeds_with_resident_split_pools() {
-
     let root =
         std::env::temp_dir().join(format!("assetiweave-replay-split-pool-{}", Uuid::new_v4()));
     let adapter_dir = root.join("adapter");

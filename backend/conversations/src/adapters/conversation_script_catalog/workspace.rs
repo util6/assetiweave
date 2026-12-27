@@ -15,6 +15,61 @@ use crate::model::{
 };
 use crate::service::ConversationsService;
 
+fn sync_referenced_sibling_wrappers(
+    package_dir: &Path,
+    manifest: &crate::adapters::runner::types::ConversationAdapterManifest,
+    managed_root: &Path,
+) -> AppResult<()> {
+    let Some(parent) = package_dir.parent() else {
+        return Ok(());
+    };
+    if parent.file_name().and_then(|n| n.to_str()) != Some("drivers") {
+        return Ok(());
+    }
+    let Some(adapter_root) = parent.parent() else {
+        return Ok(());
+    };
+    let wrappers_dir = adapter_root.join("wrappers");
+    if !wrappers_dir.is_dir() {
+        return Ok(());
+    }
+    let Some(runtime) = manifest.runtime.as_ref() else {
+        return Ok(());
+    };
+    let entry_path = package_dir.join(&runtime.entry);
+    let Ok(entry_source) = fs::read_to_string(&entry_path) else {
+        return Ok(());
+    };
+    for entry in fs::read_dir(&wrappers_dir).map_err(AppError::external)? {
+        let entry = entry.map_err(AppError::external)?;
+        let dir = entry.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let Some(wrapper_name) = dir.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !entry_source.contains(&format!("../../wrappers/{wrapper_name}/")) {
+            continue;
+        }
+        let Ok(raw_manifest) = fs::read_to_string(dir.join("conversation-adapter.json")) else {
+            continue;
+        };
+        let Ok(wrapper_manifest) = serde_json::from_str::<
+            crate::adapters::runner::types::ConversationAdapterManifest,
+        >(&raw_manifest) else {
+            continue;
+        };
+        if wrapper_manifest.kind
+            == Some(crate::adapters::runner::types::ConversationAdapterPluginKind::Wrapper)
+            && wrapper_manifest.wraps.iter().any(|w| w == &manifest.id)
+        {
+            sync_tree_if_changed(&dir, &managed_root.join("wrappers").join(wrapper_name))?;
+        }
+    }
+    Ok(())
+}
+
 impl ConversationsService {
     pub async fn upgrade_conversation_adapter_workspace(
         &self,
@@ -250,6 +305,13 @@ impl ConversationsService {
             strict_version_gate: true,
             sync_managed_workspace: false,
         };
+        if !params.dry_run {
+            sync_referenced_sibling_wrappers(
+                &package_dir,
+                &validation.adapter_validation.manifest,
+                &managed_root,
+            )?;
+        }
         let mut promoted = promote_conversation_adapter_workspace_package_with_options(
             self,
             &package_dir,

@@ -337,14 +337,10 @@ pub enum ConversationAdapterCommands {
     #[command(about = "Unregister a conversation adapter")]
     Unregister(ConversationAdapterUnregisterArgs),
 
-    #[command(
-        about = "Scaffold a zero-build pure-JS embedded adapter plugin (driver or wrapper)"
-    )]
+    #[command(about = "Scaffold a zero-build pure-JS embedded adapter plugin (driver or wrapper)")]
     Scaffold(ConversationAdapterScaffoldArgs),
 
-    #[command(
-        about = "Offline self-test a pure-JS adapter plugin on the embedded Rust JS engine"
-    )]
+    #[command(about = "Offline self-test a pure-JS adapter plugin on the embedded Rust JS engine")]
     Test(ConversationAdapterTestArgs),
 
     #[command(
@@ -370,7 +366,10 @@ pub struct ConversationAdapterScaffoldArgs {
     )]
     pub kind: String,
 
-    #[arg(long, help = "Adapter plugin ID (lowercase ASCII, digits, '-', '_', '.')")]
+    #[arg(
+        long,
+        help = "Adapter plugin ID (lowercase ASCII, digits, '-', '_', '.')"
+    )]
     pub id: String,
 
     #[arg(long, help = "Human-readable plugin display name")]
