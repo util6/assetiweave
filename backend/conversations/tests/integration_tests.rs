@@ -1077,3 +1077,6 @@ mod t3code_wrapper_consistency;
 
 #[path = "integration_tests/claude_code_and_codebuddy_embedded.rs"]
 mod claude_code_and_codebuddy_embedded;
+
+#[path = "integration_tests/codex_embedded.rs"]
+mod codex_embedded;
