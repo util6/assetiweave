@@ -37,7 +37,7 @@ pub async fn dispatch(cli: CliArgs, renderer: &OutputRenderer) -> Result<()> {
         Some(Commands::Source(args)) => source::handle_source(args, svc(), format).await,
         Some(Commands::Profile(args)) => system::handle_profile(args, svc(), renderer).await,
         Some(Commands::Conversation(args)) => {
-            conversation::handle_conversation(args, svc(), renderer).await
+            conversation::handle_conversation(args, service.as_ref(), renderer).await
         }
         Some(Commands::Memory(args)) => memory::handle_memory(args, svc(), format).await,
         Some(Commands::Account(args)) => account::handle_account(args, svc(), renderer).await,

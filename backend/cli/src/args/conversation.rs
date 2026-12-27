@@ -338,6 +338,16 @@ pub enum ConversationAdapterCommands {
     Unregister(ConversationAdapterUnregisterArgs),
 
     #[command(
+        about = "Scaffold a zero-build pure-JS embedded adapter plugin (driver or wrapper)"
+    )]
+    Scaffold(ConversationAdapterScaffoldArgs),
+
+    #[command(
+        about = "Offline self-test a pure-JS adapter plugin on the embedded Rust JS engine"
+    )]
+    Test(ConversationAdapterTestArgs),
+
+    #[command(
         about = "Enable a conversation adapter in SQLite plugin_enablements",
         after_long_help = crate::affordance::conversation::help("adapter enable")
     )]
@@ -348,6 +358,71 @@ pub enum ConversationAdapterCommands {
         after_long_help = crate::affordance::conversation::help("adapter disable")
     )]
     Disable(ConversationAdapterToggleArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct ConversationAdapterScaffoldArgs {
+    #[arg(
+        long,
+        default_value = "driver",
+        value_parser = ["driver", "wrapper"],
+        help = "Plugin role to generate: 'driver' or 'wrapper'"
+    )]
+    pub kind: String,
+
+    #[arg(long, help = "Adapter plugin ID (lowercase ASCII, digits, '-', '_', '.')")]
+    pub id: String,
+
+    #[arg(long, help = "Human-readable plugin display name")]
+    pub name: String,
+
+    #[arg(
+        long,
+        alias = "directory",
+        value_name = "DIR",
+        help = "Target directory for the generated plugin files"
+    )]
+    pub dir: String,
+
+    #[arg(
+        long,
+        value_name = "DRIVER_ID",
+        value_delimiter = ',',
+        help = "Target native driver IDs wrapped by this ADE wrapper (required for --kind wrapper)"
+    )]
+    pub wraps: Vec<String>,
+
+    #[arg(long, help = "Preview generated paths without writing files")]
+    pub dry_run: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ConversationAdapterTestArgs {
+    #[arg(
+        value_name = "PLUGIN_DIR",
+        help = "Path to the adapter plugin directory or conversation-adapter.json"
+    )]
+    pub plugin_dir: String,
+
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Optional local fixture file or directory passed as source.location"
+    )]
+    pub source: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "ID",
+        help = "Optional specific session ID to test in readSession()"
+    )]
+    pub session_id: Option<String>,
+
+    #[arg(
+        long,
+        help = "Emit machine-readable structured diagnostic JSON on stdout"
+    )]
+    pub json: bool,
 }
 
 #[derive(Args, Debug)]

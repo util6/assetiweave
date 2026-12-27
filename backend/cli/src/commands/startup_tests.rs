@@ -148,8 +148,13 @@ fn clap_tree_leaf_inventory_matches_exhaustive_routing_table() {
         );
     }
 
-    // Confirm every discovered `--dry-run` leaf appears in `dry_run_samples`.
+    // Confirm every discovered `--dry-run` leaf appears in `dry_run_samples`
+    // (excluding pure-static local-file generators that never open SQLite).
+    let static_dry_run_exempt = ["conversation adapter scaffold"];
     for leaf in &dry_run_leaves {
+        if static_dry_run_exempt.contains(&leaf.as_str()) {
+            continue;
+        }
         let covered = dry_run_samples.iter().any(|sample| {
             let joined = sample.join(" ");
             joined.starts_with(leaf.as_str())
@@ -196,6 +201,24 @@ fn readonly_and_flag_branches_route_accurately() {
     assert_eq!(
         parse_intent(&["conversation", "adapter", "inspect", "codex"]),
         StartupIntent::READ_ONLY
+    );
+    assert_eq!(
+        parse_intent(&[
+            "conversation",
+            "adapter",
+            "scaffold",
+            "--id",
+            "demo",
+            "--name",
+            "Demo",
+            "--dir",
+            "/tmp/demo"
+        ]),
+        StartupIntent::STATIC
+    );
+    assert_eq!(
+        parse_intent(&["conversation", "adapter", "test", "/tmp/demo"]),
+        StartupIntent::STATIC
     );
     assert_eq!(
         parse_intent(&["conversation", "data", "audit"]),

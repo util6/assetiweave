@@ -13,10 +13,22 @@ use anyhow::Result;
 
 pub async fn handle_conversation(
     args: ConversationArgs,
-    service: &CliService,
+    service: Option<&CliService>,
     renderer: &OutputRenderer,
 ) -> Result<()> {
     let format = renderer.format();
+    if let ConversationCommands::Adapter(a) = &args.command {
+        match &a.command {
+            ConversationAdapterCommands::Scaffold(s) => {
+                return handle_adapter_scaffold(s, format);
+            }
+            ConversationAdapterCommands::Test(t) => {
+                return handle_adapter_test(t, format).await;
+            }
+            _ => {}
+        }
+    }
+    let service = service.expect("service must be bootstrapped for non-static conversation command");
     match args.command {
         ConversationCommands::Search(s) => {
             let query = match s.query {
@@ -244,6 +256,9 @@ pub async fn handle_conversation(
                     .await?;
                 render::render_json_value(&res);
             }
+            ConversationAdapterCommands::Scaffold(_) | ConversationAdapterCommands::Test(_) => {
+                unreachable!()
+            }
             ConversationAdapterCommands::Enable(e) => {
                 render_adapter_toggle(service, e.adapter_id, true, renderer).await?;
             }
@@ -365,6 +380,133 @@ async fn render_adapter_toggle(
         AdapterToggleViewModel::from_enablement(state),
     ))?;
     Ok(())
+}
+
+fn handle_adapter_scaffold(
+    args: &crate::args::conversation::ConversationAdapterScaffoldArgs,
+    format: OutputFormat,
+) -> Result<()> {
+    let kind = match args.kind.as_str() {
+        "driver" => asset_service::conversations::ConversationAdapterPluginKind::Driver,
+        "wrapper" => asset_service::conversations::ConversationAdapterPluginKind::Wrapper,
+        other => {
+            return Err(CliError::new_with_hint(
+                "INVALID_PARAMETER",
+                format!("unsupported plugin kind: {other}"),
+                "pass --kind driver or --kind wrapper",
+            )
+            .into());
+        }
+    };
+    let result = asset_service::conversations::scaffold_external_adapter(
+        asset_service::conversations::ExternalAdapterScaffoldParams {
+            directory: args.dir.clone(),
+            id: args.id.clone(),
+            name: args.name.clone(),
+            kind: Some(kind),
+            wraps: args.wraps.clone(),
+            runtime_type: None,
+            runtime_entry: None,
+            runtime_version: None,
+            dry_run: args.dry_run,
+        },
+    )
+    .map_err(|err| {
+        CliError::new_with_hint(
+            "SCAFFOLD_FAILED",
+            err.to_string(),
+            "check --kind, --id, --name, --dir, and --wraps arguments",
+        )
+    })?;
+    if format == OutputFormat::Json {
+        render::render_ok_json(&result);
+    } else {
+        let mode = if result.dry_run {
+            "dry-run"
+        } else {
+            "created"
+        };
+        println!("Adapter scaffold ({mode}, {}): {}", args.kind, args.id);
+        println!("  Manifest: {}", result.manifest_path);
+        println!("  Package:  {}", result.export_request_fixture_path);
+        println!("  Entry:    {}", result.export_response_fixture_path);
+        println!("  Fixture:  {}", result.request_fixture_path);
+        if !result.dry_run {
+            println!(
+                "Next: aiwc conversation adapter test {} --source {} --json",
+                args.dir, result.request_fixture_path
+            );
+        }
+    }
+    Ok(())
+}
+
+async fn handle_adapter_test(
+    args: &crate::args::conversation::ConversationAdapterTestArgs,
+    format: OutputFormat,
+) -> Result<()> {
+    use std::io::Write as _;
+    let params = asset_service::conversations::AdapterSelfTestParams {
+        plugin_dir: std::path::PathBuf::from(&args.plugin_dir),
+        source: args.source.as_ref().map(std::path::PathBuf::from),
+        session_id: args.session_id.clone(),
+        cleaning_dir: None,
+        timeout: None,
+    };
+    let report = tokio::task::spawn_blocking(move || {
+        asset_service::conversations::run_embedded_js_self_test(params)
+    })
+    .await
+    .map_err(|err| CliError::new("SELF_TEST_JOIN_ERROR", format!("{err}")))?;
+
+    if args.json || format == OutputFormat::Json {
+        let json = serde_json::to_string_pretty(&report)?;
+        println!("{json}");
+        let _ = std::io::stdout().flush();
+        if !report.ok {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
+    if report.ok {
+        println!(
+            "PASS {} ({}): {}",
+            report.adapter_id.as_deref().unwrap_or("plugin"),
+            report.kind.as_deref().unwrap_or("driver"),
+            report.message
+        );
+        println!("  Stages: {}", report.stages_passed.join(" -> "));
+        if report.session_count > 0 || report.turn_count > 0 {
+            println!(
+                "  Stats:  {} session(s), {} turn(s), {} part(s)",
+                report.session_count, report.turn_count, report.part_count
+            );
+        }
+        if !report.card_kinds_seen.is_empty() {
+            println!("  Cards:  {}", report.card_kinds_seen.join(", "));
+        }
+        for warn in &report.warnings {
+            println!("  Warn:   {warn}");
+        }
+        return Ok(());
+    }
+
+    println!(
+        "FAIL [{} / {}]: {}",
+        report.stage, report.code, report.message
+    );
+    if let Some(file_hint) = report.file_hint.as_deref() {
+        println!("  File:       {file_hint}");
+    }
+    if let Some(suggestion) = report.suggestion.as_deref() {
+        println!("  Suggestion: {suggestion}");
+    }
+    if let Some(stack) = report.stack.as_deref() {
+        println!("  Stack:\n{stack}");
+    }
+    let _ = std::io::stdout().flush();
+    std::process::exit(1);
 }
 
 #[cfg(test)]

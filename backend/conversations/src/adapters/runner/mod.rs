@@ -39,6 +39,10 @@ mod tests;
 pub mod types;
 
 pub use content_digest::adapter_runtime_content_hash;
+pub use embedded_js::self_test::{
+    run_embedded_js_self_test, AdapterSelfTestDiagnostic, AdapterSelfTestParams,
+    AdapterSelfTestReport, ALLOWED_ICON_HINTS,
+};
 pub use embedded_js::wrapper_orchestrator::{
     discover_active_wrappers_for_driver, ensure_not_wrapper_stream_id, run_wrapped_embedded_js,
     ActiveWrapperPackage, AttributedSession, WrappedDriverRequest, WrappedRunResult,
