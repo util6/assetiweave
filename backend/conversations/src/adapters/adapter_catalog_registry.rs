@@ -131,9 +131,9 @@ pub(crate) fn map_registry_error(error: RegistryError) -> AppError {
 }
 
 #[cfg(test)]
-#[path = "conversation_adapter_catalog_v2_mock.rs"]
+#[path = "adapter_catalog_mock.rs"]
 pub(crate) mod mock;
 
 #[cfg(test)]
-#[path = "conversation_adapter_catalog_v2_registry_tests.rs"]
+#[path = "adapter_catalog_registry_tests.rs"]
 mod tests;

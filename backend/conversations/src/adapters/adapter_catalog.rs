@@ -8,8 +8,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
 
-pub use crate::adapters::conversation_adapter_catalog_v2_fetch::*;
-use crate::adapters::conversation_adapter_catalog_v2_registry;
+pub use crate::adapters::adapter_catalog_fetch::*;
+use crate::adapters::adapter_catalog_registry;
 use crate::adapters::conversation_script_catalog::{
     decide_market_update, parse_remote_version, MarketUpdateInput, RemoteCatalog,
 };
@@ -57,8 +57,10 @@ impl ConversationsService {
                 "conversation adapter package release version must be SemVer: {error}"
             ))
         })?;
-        let catalog_url =
-            resolve_catalog_v2_source(params.catalog_url.as_deref(), params.source_dir.as_deref())?;
+        let catalog_url = resolve_adapter_catalog_source(
+            params.catalog_url.as_deref(),
+            params.source_dir.as_deref(),
+        )?;
         let releases = self
             .list_conversation_adapter_package_releases(
                 ConversationAdapterPackageReleaseListParams {
@@ -122,8 +124,10 @@ impl ConversationsService {
         &self,
         params: ConversationAdapterPackageReleaseListParams,
     ) -> AppResult<Vec<ConversationAdapterCatalogRelease>> {
-        let catalog_url =
-            resolve_catalog_v2_source(params.catalog_url.as_deref(), params.source_dir.as_deref())?;
+        let catalog_url = resolve_adapter_catalog_source(
+            params.catalog_url.as_deref(),
+            params.source_dir.as_deref(),
+        )?;
         let package_id = params.package_id.trim();
         if package_id.is_empty() {
             return Err(AppError::Validation(
@@ -171,8 +175,10 @@ impl ConversationsService {
         &self,
         params: ConversationAdapterCatalogRefreshParams,
     ) -> AppResult<(Vec<ConversationAdapterCatalogRelease>, CatalogProvenance)> {
-        let catalog_url =
-            resolve_catalog_v2_source(params.catalog_url.as_deref(), params.source_dir.as_deref())?;
+        let catalog_url = resolve_adapter_catalog_source(
+            params.catalog_url.as_deref(),
+            params.source_dir.as_deref(),
+        )?;
         let cached = self
             .load_cached_conversation_adapter_catalog_releases(&catalog_url, None)
             .await?;
@@ -183,13 +189,11 @@ impl ConversationsService {
         //
         // 传输走 `plugin_manager::RegistryClient`（异步 + ETag 磁盘缓存），
         // 解析与校验仍留在 Core（schema / package_id / SemVer / Core 兼容性）。
-        let client = conversation_adapter_catalog_v2_registry::registry_client(
-            &self.kernel.config().home_dir,
-        )?;
-        let index_document = conversation_adapter_catalog_v2_registry::fetch_catalog_document(
+        let client = adapter_catalog_registry::registry_client(&self.kernel.config().home_dir)?;
+        let index_document = adapter_catalog_registry::fetch_catalog_document(
             &client,
-            &conversation_adapter_catalog_v2_registry::catalog_namespace(
-                conversation_adapter_catalog_v2_registry::INDEX_NAMESPACE,
+            &adapter_catalog_registry::catalog_namespace(
+                adapter_catalog_registry::INDEX_NAMESPACE,
                 &catalog_url,
             ),
             &catalog_url,
@@ -205,35 +209,34 @@ impl ConversationsService {
         } else {
             CatalogProvenance::online()
         };
-        let index: CatalogV2Index =
+        let index: AdapterCatalogIndex =
             serde_json::from_str(&index_document.text).map_err(|error| {
                 AppError::Validation(format!(
                     "conversation adapter Catalog v2 index is invalid: {error}"
                 ))
             })?;
-        validate_catalog_v2_index(&index)?;
+        validate_adapter_catalog_index(&index)?;
 
         let mut releases = Vec::new();
         for package in index.packages {
             let history_url = resolve_catalog_document_url(&catalog_url, &package.history_url)?;
-            let history_document =
-                conversation_adapter_catalog_v2_registry::fetch_catalog_document(
-                    &client,
-                    &conversation_adapter_catalog_v2_registry::catalog_namespace(
-                        conversation_adapter_catalog_v2_registry::HISTORY_NAMESPACE,
-                        &history_url,
-                    ),
+            let history_document = adapter_catalog_registry::fetch_catalog_document(
+                &client,
+                &adapter_catalog_registry::catalog_namespace(
+                    adapter_catalog_registry::HISTORY_NAMESPACE,
                     &history_url,
-                )
-                .await?;
-            let history: CatalogV2History =
-                serde_json::from_str(&history_document.text).map_err(|error| {
+                ),
+                &history_url,
+            )
+            .await?;
+            let history: AdapterCatalogHistory = serde_json::from_str(&history_document.text)
+                .map_err(|error| {
                     AppError::Validation(format!(
                         "conversation adapter Catalog v2 history is invalid ({}): {error}",
                         package.package_id
                     ))
                 })?;
-            validate_catalog_v2_history(&package, &history)?;
+            validate_adapter_catalog_history(&package, &history)?;
             for release in history.releases.clone() {
                 releases.push(release.into_model(
                     &catalog_url,
@@ -259,8 +262,10 @@ impl ConversationsService {
         &self,
         params: ConversationAdapterPackageUpdateCheckParams,
     ) -> AppResult<Vec<ConversationAdapterPackageUpdateStatus>> {
-        let catalog_url =
-            resolve_catalog_v2_source(params.catalog_url.as_deref(), params.source_dir.as_deref())?;
+        let catalog_url = resolve_adapter_catalog_source(
+            params.catalog_url.as_deref(),
+            params.source_dir.as_deref(),
+        )?;
         let (releases, provenance) = self
             .refresh_catalog_releases(ConversationAdapterCatalogRefreshParams {
                 catalog_url: Some(catalog_url),
@@ -509,5 +514,5 @@ pub(crate) fn annotate_market_status(
 }
 
 #[cfg(test)]
-#[path = "conversation_adapter_catalog_v2_tests.rs"]
+#[path = "adapter_catalog_tests.rs"]
 mod tests;

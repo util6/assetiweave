@@ -18,7 +18,7 @@ use std::path::Path;
 /// The plugin registry is its own repository; the core binary ships **no**
 /// catalog document. Everything the market shows comes from this URL, from the
 /// on-disk ETag cache, or from an explicitly supplied local source directory.
-pub const DEFAULT_CATALOG_V2_URL: &str =
+pub const DEFAULT_CATALOG_URL: &str =
     "https://raw.githubusercontent.com/util6/assetiweave-plugins/main/index.json";
 
 /// Environment override for the catalog URL (highest-priority non-explicit source).
@@ -33,13 +33,13 @@ pub const LOCAL_CATALOG_INDEX_FILE: &str = plugin_manager::LOCAL_SOURCE_DOCUMENT
 pub const CATALOG_CACHE_MAX_AGE_HOURS: i64 = 24;
 
 #[derive(Debug, Deserialize)]
-pub struct CatalogV2Index {
+pub struct AdapterCatalogIndex {
     pub schema_version: u32,
-    pub packages: Vec<CatalogV2PackageIndex>,
+    pub packages: Vec<AdapterCatalogPackageIndex>,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CatalogV2PackageIndex {
+pub struct AdapterCatalogPackageIndex {
     pub package_id: String,
     pub stable_version: Option<String>,
     pub beta_version: Option<String>,
@@ -47,7 +47,7 @@ pub struct CatalogV2PackageIndex {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CatalogV2History {
+pub struct AdapterCatalogHistory {
     pub schema_version: u32,
     pub package_id: String,
     pub adapter_id: String,
@@ -58,11 +58,11 @@ pub struct CatalogV2History {
     pub package_manifest_file: String,
     #[serde(default = "default_adapter_manifest_file")]
     pub adapter_manifest_file: String,
-    pub releases: Vec<CatalogV2Release>,
+    pub releases: Vec<AdapterCatalogRelease>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct CatalogV2Release {
+pub struct AdapterCatalogRelease {
     pub version: String,
     pub channel: ConversationAdapterReleaseChannel,
     pub released_at: Option<String>,
@@ -75,13 +75,13 @@ pub struct CatalogV2Release {
     pub breaking_change: bool,
     pub runtime_protocol: String,
     pub adapter_manifest: Option<Value>,
-    pub source: Option<CatalogV2Source>,
+    pub source: Option<AdapterCatalogSource>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CatalogV2Source {
+pub struct AdapterCatalogSource {
     #[serde(rename = "type")]
-    kind: CatalogV2SourceKind,
+    kind: AdapterCatalogSourceKind,
     url: String,
     #[serde(default)]
     branch: Option<String>,
@@ -91,17 +91,17 @@ pub struct CatalogV2Source {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum CatalogV2SourceKind {
+pub enum AdapterCatalogSourceKind {
     Github,
     ArtifactZip,
     LocalDirectory,
 }
 
-impl CatalogV2Release {
+impl AdapterCatalogRelease {
     pub fn into_model(
         self,
         catalog_url: &str,
-        history: &CatalogV2History,
+        history: &AdapterCatalogHistory,
         etag: Option<String>,
         fetched_at: &str,
     ) -> AppResult<ConversationAdapterCatalogRelease> {
@@ -143,17 +143,17 @@ impl CatalogV2Release {
     }
 }
 
-/// Explicit catalog URL, or [`DEFAULT_CATALOG_V2_URL`] when none was supplied.
+/// Explicit catalog URL, or [`DEFAULT_CATALOG_URL`] when none was supplied.
 ///
 /// This normalizes a *setting* value; it deliberately ignores the environment so
 /// callers that compare against the default keep a stable answer. Use
-/// [`resolve_catalog_v2_source`] for the full precedence chain.
+/// [`resolve_adapter_catalog_source`] for the full precedence chain.
 #[allow(dead_code)]
-pub fn normalized_catalog_v2_url(value: Option<&str>) -> String {
+pub fn normalized_catalog_url(value: Option<&str>) -> String {
     value
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .unwrap_or(DEFAULT_CATALOG_V2_URL)
+        .unwrap_or(DEFAULT_CATALOG_URL)
         .to_string()
 }
 
@@ -166,16 +166,16 @@ pub fn normalized_catalog_v2_url(value: Option<&str>) -> String {
 ///    plugin repository,
 /// 3. [`CATALOG_URL_ENV`],
 /// 4. [`CATALOG_SOURCE_DIR_ENV`],
-/// 5. [`DEFAULT_CATALOG_V2_URL`].
+/// 5. [`DEFAULT_CATALOG_URL`].
 ///
 /// A source directory is expanded (including `~`) and normalized to the
 /// `index.json` inside it, so the index and its relative history URLs resolve
 /// against the directory rather than its parent.
-pub fn resolve_catalog_v2_source(
+pub fn resolve_adapter_catalog_source(
     catalog_url: Option<&str>,
     source_dir: Option<&str>,
 ) -> AppResult<String> {
-    resolve_catalog_v2_source_with_env(catalog_url, source_dir, &process_env)
+    resolve_adapter_catalog_source_with_env(catalog_url, source_dir, &process_env)
 }
 
 fn trim_non_empty(value: Option<&str>) -> Option<&str> {
@@ -188,7 +188,7 @@ fn process_env(key: &str) -> Option<String> {
     std::env::var(key).ok()
 }
 
-fn resolve_catalog_v2_source_with_env(
+fn resolve_adapter_catalog_source_with_env(
     catalog_url: Option<&str>,
     source_dir: Option<&str>,
     env: &dyn Fn(&str) -> Option<String>,
@@ -211,7 +211,7 @@ fn resolve_catalog_v2_source_with_env(
     {
         return catalog_source_in_directory(&dir);
     }
-    Ok(DEFAULT_CATALOG_V2_URL.to_string())
+    Ok(DEFAULT_CATALOG_URL.to_string())
 }
 
 fn catalog_source_in_directory(raw: &str) -> AppResult<String> {
@@ -249,7 +249,7 @@ pub fn resolve_catalog_document_url(index_url: &str, history_url: &str) -> AppRe
         .to_string())
 }
 
-pub fn validate_catalog_v2_index(index: &CatalogV2Index) -> AppResult<()> {
+pub fn validate_adapter_catalog_index(index: &AdapterCatalogIndex) -> AppResult<()> {
     if index.schema_version != 2 {
         return Err(AppError::Validation(
             "conversation adapter Catalog index schema_version must be 2".to_string(),
@@ -287,9 +287,9 @@ pub fn validate_catalog_v2_index(index: &CatalogV2Index) -> AppResult<()> {
     Ok(())
 }
 
-pub fn validate_catalog_v2_history(
-    package: &CatalogV2PackageIndex,
-    history: &CatalogV2History,
+pub fn validate_adapter_catalog_history(
+    package: &AdapterCatalogPackageIndex,
+    history: &AdapterCatalogHistory,
 ) -> AppResult<()> {
     if history.schema_version != 2 || history.package_id != package.package_id {
         return Err(AppError::Validation(format!(

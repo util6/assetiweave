@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -14,9 +15,136 @@ import {
 export const RULE_NO_BLOCKING_HTTP = "no-blocking-http-in-plugin-paths";
 export const RULE_NO_EMBEDDED_PLUGIN_ASSETS = "no-embedded-plugin-assets";
 export const RULE_NO_OUT_OF_PACKAGE_SDK = "no-out-of-package-sdk-require";
+export const RULE_CLEANING_NO_HOST_IO = "cleaning-no-host-io";
+export const RULE_LAYER_BOUNDARY = "adapter-layer-unidirectional-boundary";
+export const RULE_NO_FORBIDDEN_RUNTIME_PRIMITIVES = "no-forbidden-adapter-runtime-primitives";
+export const RULE_SINGLE_SOURCE_OF_TRUTH = "adapter-single-source-of-truth";
+export const RULE_NO_BARREL_SHELL = "no-passthrough-barrel-shell";
+export const RULE_NO_DUPLICATE_DRIVER_HELPER = "no-duplicate-driver-helper";
+export const RULE_ADE_ATTRIBUTION_REDLINE = "ade-attribution-redline";
 export const RULE_NO_LEGACY_WEB_CAPTURE = "no-legacy-web-capture-regression";
 export const RULE_NO_COMPANION_CONTENT_SCRIPTS = "no-companion-ai-content-scripts";
 export const RULE_DEAD_GUARD_SCOPE = "dead-guard-scope";
+
+const CONTRACT_ENTRYPOINTS = new Set([
+  "probe",
+  "listSessions",
+  "readSession",
+  "beforeClean",
+  "afterClean",
+]);
+
+const ALLOWED_BARREL_ENTRY_FILENAMES = new Set([
+  "index.mjs",
+  "index.js",
+  "driver.mjs",
+  "wrapper.mjs",
+  "pipeline.mjs",
+  "reproject.mjs",
+  "shell-projector.mjs",
+]);
+
+const FORBIDDEN_UI_MANIFEST_FIELDS = new Set([
+  "renderer_script",
+  "ui_bundle",
+  "component",
+  "html",
+  "custom_renderer",
+]);
+
+const DUPLICATE_FILE_MIN_BYTES = 100;
+
+/**
+ * Shrinking-only ratchet for pre-existing T03–T07 self-contained driver helper names.
+ * Drivers cannot import across driver boundaries or into `cleaning/` internals; any
+ * NEW duplicate helper name (including `executionTextValue` / `emitProgress`) fails hard.
+ */
+export const LEGACY_DUPLICATE_DRIVER_HELPER_RATCHET = new Set([
+  "accumulateTurnUsage",
+  "anchorHostTurn",
+  "anchorText",
+  "basenameOf",
+  "buildAbsorbedProtocolPart",
+  "buildPromptEnvelopePart",
+  "buildSessionsFromFile",
+  "claimedSetFrom",
+  "classifyPromptText",
+  "collapseWhitespace",
+  "collectJsonlFiles",
+  "compactObject",
+  "convergePlanChecklistParts",
+  "detectClientFlavor",
+  "dirnameOf",
+  "displayTurns",
+  "dispositionFor",
+  "executionKindForTool",
+  "extractReasoningText",
+  "fileVersionToken",
+  "getRememberedSource",
+  "hasSubstantiveTurnOutput",
+  "inferProjectPath",
+  "innerTagText",
+  "isAbsolutePath",
+  "isAgentToolNotificationText",
+  "isDefaultNativeScope",
+  "isExplicitT3StateSource",
+  "isInternalExecutionPath",
+  "isNativeFileClaimed",
+  "isPromptEnvelopePart",
+  "isSubagentSessionPath",
+  "isSubstantiveOutput",
+  "joinPath",
+  "linkChildrenToAnchors",
+  "listNativeSessions",
+  "matchWireRule",
+  "metadata",
+  "nestedStringField",
+  "normalizedTitleSet",
+  "parseJson",
+  "parseJsonValue",
+  "parseJsonl",
+  "parseMetadataObject",
+  "parseTagAttrs",
+  "pick",
+  "promptEnvelopePart",
+  "quoteIdent",
+  "readJsonFile",
+  "readNativeSession",
+  "readNativeSessionBundle",
+  "readNativeSessions",
+  "readStableJsonlLines",
+  "reasoningPart",
+  "rememberActiveSource",
+  "rememberSource",
+  "resolveCandidateNativeRoots",
+  "resolveCandidateRoots",
+  "resolvePrompt",
+  "resolveT3StateRoot",
+  "safeListDir",
+  "safeStat",
+  "sanitizeSessionShortTitle",
+  "sessionRows",
+  "sessionVersionToken",
+  "sharesChecklistIdentity",
+  "smallMetadata",
+  "sourceExecutionId",
+  "stripChecklistInternalMeta",
+  "stripSubagentPrefixForWrapper",
+  "stripTagsBySet",
+  "subagentAnchorPart",
+  "subagentExternalId",
+  "subagentPurpose",
+  "summarizeChildSession",
+  "summarizeReport",
+  "tableColumns",
+  "textPart",
+  "tokenCount",
+  "toolResultPart",
+  "toolText",
+  "turnHasAnswer",
+  "updateChecklistLabel",
+  "updateSubagentAnchor",
+]);
 
 /**
  * Legacy `agent_market` paths (`infrastructure/agent_market/**`,
@@ -375,35 +503,60 @@ function walkJsFiles(dir) {
   return results;
 }
 
+function stripExtensionRegexes(source) {
+  return source.replace(/\/[^/\n]*sqlite\|sqlite3\|db[^/\n]*\/[a-z]*/gi, "");
+}
+
 function checkAdapterSdkIsolation(rootDir, violations) {
   const adaptersRoot = path.join(rootDir, "builtin-assets/adapters");
   if (!fs.existsSync(adaptersRoot)) return 0;
 
+  const cleaningRoot = path.resolve(adaptersRoot, "cleaning");
   const wrappersRoot = path.resolve(adaptersRoot, "wrappers");
+  const driversRoot = path.resolve(adaptersRoot, "drivers");
   const packages = [];
   for (const entry of fs.readdirSync(adaptersRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name === "common" || entry.name === "cleaning") continue;
+    if (!entry.isDirectory()) continue;
+    if (entry.name === "cleaning") {
+      packages.push({
+        pkgDir: cleaningRoot,
+        layer: "cleaning",
+        allowWrapperImport: false,
+        wrappersRoot,
+        cleaningRoot,
+        driversRoot,
+      });
+      continue;
+    }
+    if (entry.name === "common") continue;
     if (entry.name === "drivers" || entry.name === "wrappers") {
       const layerRoot = path.resolve(adaptersRoot, entry.name);
       for (const child of fs.readdirSync(layerRoot, { withFileTypes: true })) {
         if (!child.isDirectory()) continue;
         packages.push({
           pkgDir: path.resolve(layerRoot, child.name),
+          layer: entry.name === "drivers" ? "driver" : "wrapper",
           allowWrapperImport: entry.name === "drivers",
           wrappersRoot,
+          cleaningRoot,
+          driversRoot,
         });
       }
       continue;
     }
     packages.push({
       pkgDir: path.resolve(adaptersRoot, entry.name),
+      layer: "legacy",
       allowWrapperImport: false,
       wrappersRoot,
+      cleaningRoot,
+      driversRoot,
     });
   }
 
   let fileCount = 0;
-  for (const { pkgDir: adapterDir, allowWrapperImport, wrappersRoot: allowedWrappersRoot } of packages) {
+  for (const pkg of packages) {
+    const { pkgDir: adapterDir, layer } = pkg;
     const jsFiles = walkJsFiles(adapterDir);
 
     for (const file of jsFiles) {
@@ -412,7 +565,21 @@ function checkAdapterSdkIsolation(rootDir, violations) {
       const code = stripJsCommentsPreserveLines(raw);
       const rel = toPosix(path.relative(rootDir, file));
 
-      // 1. Env var escape hatch must never appear in adapter scripts.
+      // 0. Cleaning layer must remain pure (zero host I/O calls).
+      if (layer === "cleaning") {
+        const hostIoRe = /\bhost\.(?:fs|sqlite|proto|http|exec|hash|path|progress|warn)\b/g;
+        let hostMatch;
+        while ((hostMatch = hostIoRe.exec(code)) !== null) {
+          violations.push({
+            rule: RULE_CLEANING_NO_HOST_IO,
+            file: rel,
+            line: lineNumberAt(raw, hostMatch.index),
+            message: `cleaning layer must not invoke host I/O '${hostMatch[0]}'`,
+          });
+        }
+      }
+
+      // 1. Forbidden runtime primitives across ALL layers (embedded JS sandbox).
       const envRe = /\bASSETIWEAVE_WEB_PLUGIN_SDK\b/g;
       let match;
       while ((match = envRe.exec(code)) !== null) {
@@ -421,6 +588,37 @@ function checkAdapterSdkIsolation(rootDir, violations) {
           file: rel,
           line: lineNumberAt(raw, match.index),
           message: "adapter must not read environment variable ASSETIWEAVE_WEB_PLUGIN_SDK",
+        });
+      }
+
+      const processEnvRe = /\bprocess\.env\b/g;
+      while ((match = processEnvRe.exec(code)) !== null) {
+        violations.push({
+          rule: RULE_NO_FORBIDDEN_RUNTIME_PRIMITIVES,
+          file: rel,
+          line: lineNumberAt(raw, match.index),
+          message: "adapter must not access process.env in embedded JS runtime",
+        });
+      }
+
+      const childProcessRe = /\bchild_process\b/g;
+      while ((match = childProcessRe.exec(code)) !== null) {
+        violations.push({
+          rule: RULE_NO_FORBIDDEN_RUNTIME_PRIMITIVES,
+          file: rel,
+          line: lineNumberAt(raw, match.index),
+          message: "adapter must not reference child_process in embedded JS runtime",
+        });
+      }
+
+      const codeWithoutExtRegexes = stripExtensionRegexes(code);
+      const sqlite3Re = /\bsqlite3\b/g;
+      while ((match = sqlite3Re.exec(codeWithoutExtRegexes)) !== null) {
+        violations.push({
+          rule: RULE_NO_FORBIDDEN_RUNTIME_PRIMITIVES,
+          file: rel,
+          line: lineNumberAt(raw, match.index),
+          message: "adapter must not reference sqlite3 CLI/module in embedded JS runtime",
         });
       }
 
@@ -452,11 +650,10 @@ function checkAdapterSdkIsolation(rootDir, violations) {
         checkStaticSpecifier(
           literalMatch[1],
           file,
-          adapterDir,
+          pkg,
           rel,
           lineNumberAt(raw, match.index),
           violations,
-          allowWrapperImport ? allowedWrappersRoot : null,
         );
       }
 
@@ -466,12 +663,31 @@ function checkAdapterSdkIsolation(rootDir, violations) {
         checkStaticSpecifier(
           match[1],
           file,
-          adapterDir,
+          pkg,
           rel,
           lineNumberAt(raw, match.index),
           violations,
-          allowWrapperImport ? allowedWrappersRoot : null,
         );
+      }
+
+      // 5. Non-entry pass-through barrel shell detection.
+      const baseName = path.basename(file);
+      if (!ALLOWED_BARREL_ENTRY_FILENAMES.has(baseName)) {
+        const statements = code
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => l.length > 0);
+        if (
+          statements.length > 0 &&
+          statements.every((l) => /^export\s+(?:\*|\{[^}]*\})\s+from\s+['"][^'"]+['"];?$/.test(l))
+        ) {
+          violations.push({
+            rule: RULE_NO_BARREL_SHELL,
+            file: rel,
+            line: 1,
+            message: "non-entry pass-through barrel file (only export ... from) is forbidden",
+          });
+        }
       }
     }
   }
@@ -479,16 +695,17 @@ function checkAdapterSdkIsolation(rootDir, violations) {
   return fileCount;
 }
 
-function checkStaticSpecifier(
-  specifier,
-  file,
-  adapterDir,
-  rel,
-  line,
-  violations,
-  allowedWrappersRoot = null,
-) {
-  if (specifier.startsWith("node:")) return;
+function checkStaticSpecifier(specifier, file, pkg, rel, line, violations) {
+  const { pkgDir: adapterDir, layer, allowWrapperImport, wrappersRoot, cleaningRoot, driversRoot } = pkg;
+  if (specifier.startsWith("node:")) {
+    violations.push({
+      rule: RULE_NO_FORBIDDEN_RUNTIME_PRIMITIVES,
+      file: rel,
+      line,
+      message: `adapter must not import Node built-in '${specifier}' in embedded JS runtime`,
+    });
+    return;
+  }
   if (specifier.startsWith("/")) {
     violations.push({
       rule: RULE_NO_OUT_OF_PACKAGE_SDK,
@@ -500,9 +717,32 @@ function checkStaticSpecifier(
   }
   if (specifier.startsWith(".")) {
     const resolved = path.resolve(path.dirname(file), specifier);
+    if (layer === "driver" && (resolved === cleaningRoot || resolved.startsWith(`${cleaningRoot}${path.sep}`))) {
+      violations.push({
+        rule: RULE_LAYER_BOUNDARY,
+        file: rel,
+        line,
+        message: `driver must not import cleaning/ internal module: '${specifier}'`,
+      });
+      return;
+    }
+    if (
+      layer === "driver" &&
+      resolved.startsWith(`${driversRoot}${path.sep}`) &&
+      resolved !== adapterDir &&
+      !resolved.startsWith(`${adapterDir}${path.sep}`)
+    ) {
+      violations.push({
+        rule: RULE_LAYER_BOUNDARY,
+        file: rel,
+        line,
+        message: `driver must not import another driver module: '${specifier}'`,
+      });
+      return;
+    }
     const inOwnPackage = resolved === adapterDir || resolved.startsWith(`${adapterDir}${path.sep}`);
     const inAllowedWrapper =
-      allowedWrappersRoot !== null && resolved.startsWith(`${allowedWrappersRoot}${path.sep}`);
+      allowWrapperImport && resolved.startsWith(`${wrappersRoot}${path.sep}`);
     if (!inOwnPackage && !inAllowedWrapper) {
       violations.push({
         rule: RULE_NO_OUT_OF_PACKAGE_SDK,
@@ -512,6 +752,234 @@ function checkStaticSpecifier(
       });
     }
   }
+}
+
+function checkSingleSourceOfTruth(rootDir, violations) {
+  let scanned = 0;
+
+  // 1. Zero generatedCopies in packaging scripts or adapter manifests/scripts.
+  const pkgScript = path.join(rootDir, "scripts/conversation-adapter-packages.mjs");
+  if (fs.existsSync(pkgScript)) {
+    scanned += 1;
+    const raw = fs.readFileSync(pkgScript, "utf8");
+    const lines = raw.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      if (/\bgeneratedCopies\b/.test(lines[i])) {
+        violations.push({
+          rule: RULE_SINGLE_SOURCE_OF_TRUTH,
+          file: "scripts/conversation-adapter-packages.mjs",
+          line: i + 1,
+          message: "generatedCopies is retired; keep a single source of truth for cleaning/ and adapters",
+        });
+      }
+    }
+  }
+
+  const adaptersRoot = path.join(rootDir, "builtin-assets/adapters");
+  if (!fs.existsSync(adaptersRoot)) return scanned;
+
+  // 2. Zero duplicated large files (>= 100 bytes) across adapter directories.
+  const byHash = new Map();
+  const adapterFiles = walkFilesMatching(adaptersRoot, () => true);
+  for (const file of adapterFiles.sort()) {
+    scanned += 1;
+    const rel = toPosix(path.relative(rootDir, file));
+    const buf = fs.readFileSync(file);
+    if (/\.(json|js|mjs|cjs|ts)$/.test(file) && /\bgeneratedCopies\b/.test(buf.toString("utf8"))) {
+      violations.push({
+        rule: RULE_SINGLE_SOURCE_OF_TRUTH,
+        file: rel,
+        line: 1,
+        message: "generatedCopies is forbidden inside builtin-assets/adapters/",
+      });
+    }
+    if (buf.length < DUPLICATE_FILE_MIN_BYTES) continue;
+    const hash = crypto.createHash("sha256").update(buf).digest("hex");
+    const list = byHash.get(hash) ?? [];
+    list.push({ rel, dir: path.dirname(rel) });
+    byHash.set(hash, list);
+  }
+  for (const list of byHash.values()) {
+    const distinctDirs = new Set(list.map((item) => item.dir));
+    if (distinctDirs.size > 1) {
+      violations.push({
+        rule: RULE_SINGLE_SOURCE_OF_TRUTH,
+        file: list[1].rel,
+        line: 1,
+        message: `duplicate file content across adapter directories (also at ${list[0].rel})`,
+      });
+    }
+  }
+
+  return scanned;
+}
+
+function checkDuplicateDriverHelpers(rootDir, violations, { checkRatchetStaleness = false } = {}) {
+  const driversRoot = path.join(rootDir, "builtin-assets/adapters/drivers");
+  if (!fs.existsSync(driversRoot)) return 0;
+
+  const fnToDrivers = new Map();
+  let scanned = 0;
+
+  for (const entry of fs.readdirSync(driversRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const driverId = entry.name;
+    const driverDir = path.join(driversRoot, driverId);
+    for (const file of walkJsFiles(driverDir)) {
+      scanned += 1;
+      const raw = fs.readFileSync(file, "utf8");
+      const code = stripJsCommentsPreserveLines(raw);
+      const rel = toPosix(path.relative(rootDir, file));
+      const fnRe = /^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/gm;
+      let m;
+      while ((m = fnRe.exec(code)) !== null) {
+        const name = m[1];
+        if (CONTRACT_ENTRYPOINTS.has(name)) continue;
+        const drivers = fnToDrivers.get(name) ?? new Map();
+        const locs = drivers.get(driverId) ?? [];
+        locs.push({ rel, line: lineNumberAt(raw, m.index) });
+        drivers.set(driverId, locs);
+        fnToDrivers.set(name, drivers);
+      }
+    }
+  }
+
+  const activeDuplicates = new Set();
+  for (const [name, drivers] of [...fnToDrivers.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (drivers.size < 2) continue;
+    activeDuplicates.add(name);
+    if (LEGACY_DUPLICATE_DRIVER_HELPER_RATCHET.has(name)) continue;
+    const driverList = [...drivers.keys()].sort().join(", ");
+    const firstLoc = drivers.values().next().value[0];
+    violations.push({
+      rule: RULE_NO_DUPLICATE_DRIVER_HELPER,
+      file: firstLoc.rel,
+      line: firstLoc.line,
+      message: `duplicate top-level helper function '${name}' defined across ${drivers.size} drivers (${driverList})`,
+    });
+  }
+
+  if (checkRatchetStaleness) {
+    for (const name of [...LEGACY_DUPLICATE_DRIVER_HELPER_RATCHET].sort()) {
+      if (!activeDuplicates.has(name)) {
+        violations.push({
+          rule: RULE_NO_DUPLICATE_DRIVER_HELPER,
+          file: "scripts/check-plugin-architecture-guards.mjs",
+          line: 1,
+          message: `stale LEGACY_DUPLICATE_DRIVER_HELPER_RATCHET entry '${name}' is no longer duplicated; remove it to shrink the ratchet`,
+        });
+      }
+    }
+  }
+
+  return scanned;
+}
+
+function checkAdeAttributionAndRendererRedlines(rootDir, violations) {
+  let scanned = 0;
+  const adaptersRoot = path.join(rootDir, "builtin-assets/adapters");
+  if (fs.existsSync(adaptersRoot)) {
+    const manifestFiles = walkFilesMatching(
+      adaptersRoot,
+      (_full, name) => name === "conversation-adapter.json" || name === "conversation-adapter-package.json",
+    );
+    for (const file of manifestFiles.sort()) {
+      scanned += 1;
+      const rel = toPosix(path.relative(rootDir, file));
+      const base = path.basename(file);
+      let manifest;
+      try {
+        manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+      } catch {
+        continue;
+      }
+      const inWrappers = rel.includes("/wrappers/");
+      const inDrivers = rel.includes("/drivers/");
+
+      if (base === "conversation-adapter.json") {
+        if (manifest.kind === "wrapper") {
+          if (!Array.isArray(manifest.wraps) || manifest.wraps.length === 0) {
+            violations.push({
+              rule: RULE_ADE_ATTRIBUTION_REDLINE,
+              file: rel,
+              line: 1,
+              message: `wrapper manifest '${manifest.id ?? rel}' must declare non-empty wraps`,
+            });
+          } else if (manifest.wraps.includes(manifest.id) || manifest.wraps.includes("t3code")) {
+            violations.push({
+              rule: RULE_ADE_ATTRIBUTION_REDLINE,
+              file: rel,
+              line: 1,
+              message: `wrapper manifest '${manifest.id ?? rel}' wraps must not target itself or 't3code'`,
+            });
+          }
+          if (inDrivers) {
+            violations.push({
+              rule: RULE_ADE_ATTRIBUTION_REDLINE,
+              file: rel,
+              line: 1,
+              message: "kind:'wrapper' manifest must live under wrappers/, not drivers/",
+            });
+          }
+        } else {
+          if (inWrappers) {
+            violations.push({
+              rule: RULE_ADE_ATTRIBUTION_REDLINE,
+              file: rel,
+              line: 1,
+              message: "manifest under wrappers/ must declare kind: 'wrapper'",
+            });
+          }
+          if (manifest.id === "t3code") {
+            violations.push({
+              rule: RULE_ADE_ATTRIBUTION_REDLINE,
+              file: rel,
+              line: 1,
+              message: "non-wrapper manifest must never register id = 't3code'",
+            });
+          }
+        }
+        for (const field of FORBIDDEN_UI_MANIFEST_FIELDS) {
+          if (field in manifest) {
+            violations.push({
+              rule: RULE_ADE_ATTRIBUTION_REDLINE,
+              file: rel,
+              line: 1,
+              message: `renderer red-line: manifest must not declare '${field}'`,
+            });
+          }
+        }
+      } else if (base === "conversation-adapter-package.json") {
+        if (!inWrappers && manifest.adapter_id === "t3code") {
+          violations.push({
+            rule: RULE_ADE_ATTRIBUTION_REDLINE,
+            file: rel,
+            line: 1,
+            message: "non-wrapper package manifest must never register adapter_id = 't3code'",
+          });
+        }
+      }
+    }
+  }
+
+  const externalManifestRs = path.join(
+    rootDir,
+    "backend/conversations/src/adapters/runner/external_manifest.rs",
+  );
+  if (fs.existsSync(externalManifestRs)) {
+    scanned += 1;
+    const raw = fs.readFileSync(externalManifestRs, "utf8");
+    if (!/RESERVED_WRAPPER_ADAPTER_IDS\s*:\s*&\[&str\]\s*=\s*&\[[^\]]*"t3code"/.test(raw)) {
+      violations.push({
+        rule: RULE_ADE_ATTRIBUTION_REDLINE,
+        file: "backend/conversations/src/adapters/runner/external_manifest.rs",
+        line: 1,
+        message: "RESERVED_WRAPPER_ADAPTER_IDS must retain 't3code'",
+      });
+    }
+  }
+
+  return scanned;
 }
 
 function walkFilesMatching(dir, predicate, results = []) {
@@ -681,6 +1149,11 @@ export function checkPluginArchitectureGuards(
   const blockingScanned = checkBlockingHttp(resolvedRoot, violations);
   const embeddedScanned = checkEmbeddedPluginAssets(resolvedRoot, violations);
   const adapterFilesScanned = checkAdapterSdkIsolation(resolvedRoot, violations);
+  const singleSourceScanned = checkSingleSourceOfTruth(resolvedRoot, violations);
+  const duplicateHelpersScanned = checkDuplicateDriverHelpers(resolvedRoot, violations, {
+    checkRatchetStaleness: requireScopesExist,
+  });
+  const adeManifestsScanned = checkAdeAttributionAndRendererRedlines(resolvedRoot, violations);
   const legacyCaptureScanned = checkLegacyWebCaptureRegression(resolvedRoot, violations);
   const companionManifestsScanned = checkCompanionManifestNoContentScripts(resolvedRoot, violations);
 
@@ -690,6 +1163,9 @@ export function checkPluginArchitectureGuards(
       blockingScanned,
       embeddedScanned,
       adapterFilesScanned,
+      singleSourceScanned,
+      duplicateHelpersScanned,
+      adeManifestsScanned,
       legacyCaptureScanned,
       companionManifestsScanned,
     },

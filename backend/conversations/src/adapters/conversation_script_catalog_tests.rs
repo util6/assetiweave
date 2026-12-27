@@ -675,7 +675,6 @@ fn workspace_snapshot_dirs(package_root: &Path) -> Vec<String> {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn workspace_upgrade_promotes_only_a_probed_immutable_runtime_copy() {
-
     let root =
         std::env::temp_dir().join(format!("assetiweave-workspace-upgrade-{}", Uuid::new_v4()));
     let package_dir = root.join("workspace").join("external-test");
@@ -931,8 +930,11 @@ async fn local_registration_and_unregistration_never_modify_external_package_fil
     )
     .expect("write adapter manifest");
     let executable = package_dir.join("driver.mjs");
-    fs::write(&executable, "export function probe() { return { ok: true }; }\n")
-        .expect("write adapter driver");
+    fs::write(
+        &executable,
+        "export function probe() { return { ok: true }; }\n",
+    )
+    .expect("write adapter driver");
     let discovered =
         discover_local_conversation_adapter_packages(&root).expect("discover local package");
     assert_eq!(discovered.len(), 1);
@@ -1004,7 +1006,7 @@ async fn local_registration_and_unregistration_never_modify_external_package_fil
 
 #[test]
 fn conversation_script_catalog_uses_reqwest_not_ureq() {
-    let source = include_str!("conversation_script_catalog/legacy_catalog.rs");
+    let source = include_str!("conversation_script_catalog/local_catalog.rs");
     assert!(!source.contains(concat!("ur", "eq::")));
 }
 
@@ -1077,8 +1079,11 @@ async fn refresh_conversation_adapter_package_runtime_skips_write_when_state_unc
     .expect("write adapter manifest");
 
     let executable = package_dir.join("driver.mjs");
-    fs::write(&executable, "export function probe() { return { ok: true }; }\n")
-        .expect("write driver");
+    fs::write(
+        &executable,
+        "export function probe() { return { ok: true }; }\n",
+    )
+    .expect("write driver");
 
     let validation =
         crate::adapters::runner::validate_conversation_adapter_package_dir(&package_dir)
@@ -1135,7 +1140,6 @@ async fn refresh_conversation_adapter_package_runtime_skips_write_when_state_unc
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn workspace_promotion_freezes_the_effective_common_scripts_into_the_snapshot() {
-
     let root =
         std::env::temp_dir().join(format!("assetiweave-workspace-common-{}", Uuid::new_v4()));
     let package_dir = root.join("workspace").join("common-policy");
@@ -1172,8 +1176,11 @@ async fn workspace_promotion_freezes_the_effective_common_scripts_into_the_snaps
     )
     .expect("write adapter manifest");
     let executable = package_dir.join("driver.mjs");
-    fs::write(&executable, "export function probe() { return { revision: 1 }; }\n")
-        .expect("write driver");
+    fs::write(
+        &executable,
+        "export function probe() { return { revision: 1 }; }\n",
+    )
+    .expect("write driver");
     fs::write(package_dir.join("payload-policy.mjs"), "bundled policy\n")
         .expect("write bundled policy");
     fs::write(

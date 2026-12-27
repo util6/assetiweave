@@ -6,12 +6,19 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  RULE_ADE_ATTRIBUTION_REDLINE,
+  RULE_CLEANING_NO_HOST_IO,
   RULE_DEAD_GUARD_SCOPE,
+  RULE_LAYER_BOUNDARY,
+  RULE_NO_BARREL_SHELL,
   RULE_NO_BLOCKING_HTTP,
   RULE_NO_COMPANION_CONTENT_SCRIPTS,
+  RULE_NO_DUPLICATE_DRIVER_HELPER,
   RULE_NO_EMBEDDED_PLUGIN_ASSETS,
+  RULE_NO_FORBIDDEN_RUNTIME_PRIMITIVES,
   RULE_NO_LEGACY_WEB_CAPTURE,
   RULE_NO_OUT_OF_PACKAGE_SDK,
+  RULE_SINGLE_SOURCE_OF_TRUTH,
   checkPluginArchitectureGuards,
   formatViolation,
 } from "./check-plugin-architecture-guards.mjs";
@@ -170,7 +177,13 @@ test("detects out-of-package SDK require, env var fallback, and createRequire in
     );
     const { violations } = checkPluginArchitectureGuards(root);
     assert.ok(violations.length >= 3, `expected >= 3 violations, got ${violations.length}`);
-    assert.ok(violations.every((v) => v.rule === RULE_NO_OUT_OF_PACKAGE_SDK));
+    assert.ok(
+      violations.every(
+        (v) =>
+          v.rule === RULE_NO_OUT_OF_PACKAGE_SDK ||
+          v.rule === RULE_NO_FORBIDDEN_RUNTIME_PRIMITIVES,
+      ),
+    );
     assert.ok(violations.some((v) => v.line === 2 && v.message.includes("escaping package boundary")));
     assert.ok(violations.some((v) => v.line === 3 && v.message.includes("ASSETIWEAVE_WEB_PLUGIN_SDK")));
     assert.ok(violations.some((v) => v.line === 4 && v.message.includes("createRequire")));
@@ -220,5 +233,173 @@ test("detects forbidden content_scripts, web_accessible_resources, or scripting 
     const { violations } = checkPluginArchitectureGuards(root);
     assert.equal(violations.length, 3, violations.map(formatViolation).join(" | "));
     assert.ok(violations.every((v) => v.rule === RULE_NO_COMPANION_CONTENT_SCRIPTS));
+  });
+});
+
+test("fault-injection: rejects host I/O calls inside cleaning/", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/cleaning/bad-pass.mjs",
+      "export function clean(x) { return host.fs.readText(x); }\nexport function db() { return host.sqlite.query('select 1'); }\n",
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    const hits = violations.filter((v) => v.rule === RULE_CLEANING_NO_HOST_IO);
+    assert.equal(hits.length, 2, violations.map(formatViolation).join(" | "));
+    assert.ok(hits.some((v) => v.line === 1 && v.message.includes("host.fs")));
+    assert.ok(hits.some((v) => v.line === 2 && v.message.includes("host.sqlite")));
+  });
+});
+
+test("fault-injection: rejects driver importing cleaning/ internals or another driver", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/cleaning/passes/01.mjs",
+      "export function p() {}\n",
+    );
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/drivers/beta/helper.mjs",
+      "export function b() {}\n",
+    );
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/drivers/alpha/driver.mjs",
+      [
+        'import { p } from "../../cleaning/passes/01.mjs";',
+        'import { b } from "../beta/helper.mjs";',
+        "export { p, b };",
+      ].join("\n"),
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    const hits = violations.filter((v) => v.rule === RULE_LAYER_BOUNDARY);
+    assert.equal(hits.length, 2, violations.map(formatViolation).join(" | "));
+    assert.ok(hits.some((v) => v.message.includes("cleaning/")));
+    assert.ok(hits.some((v) => v.message.includes("another driver")));
+  });
+});
+
+test("fault-injection: rejects node:*, child_process, sqlite3 CLI, createRequire, and process.env across all adapter layers", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/cleaning/bad.mjs",
+      [
+        'import fs from "node:fs";',
+        'import { spawn } from "child_process";',
+        'const cli = "sqlite3";',
+        "const env = process.env.HOME;",
+        "const loader = createRequire(import.meta.url);",
+        "export { fs, spawn, cli, env, loader };",
+      ].join("\n"),
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    assert.ok(violations.some((v) => v.rule === RULE_NO_FORBIDDEN_RUNTIME_PRIMITIVES && v.message.includes("node:fs")));
+    assert.ok(violations.some((v) => v.rule === RULE_NO_FORBIDDEN_RUNTIME_PRIMITIVES && v.message.includes("child_process")));
+    assert.ok(violations.some((v) => v.rule === RULE_NO_FORBIDDEN_RUNTIME_PRIMITIVES && v.message.includes("sqlite3")));
+    assert.ok(violations.some((v) => v.rule === RULE_NO_FORBIDDEN_RUNTIME_PRIMITIVES && v.message.includes("process.env")));
+    assert.ok(violations.some((v) => v.rule === RULE_NO_OUT_OF_PACKAGE_SDK && v.message.includes("createRequire")));
+  });
+});
+
+test("fault-injection: allows SQLite file extension regex without false-positive sqlite3 violation", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/drivers/demo/db.mjs",
+      "export const isDb = (p) => /\\.(?:sqlite|sqlite3|db)$/i.test(p);\n",
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    assert.equal(violations.length, 0, violations.map(formatViolation).join(" | "));
+  });
+});
+
+test("fault-injection: rejects generatedCopies and duplicate large files across adapter dirs", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "scripts/conversation-adapter-packages.mjs",
+      "const generatedCopies = [];\n",
+    );
+    const shared = "export function sharedLogic(x) { return String(x ?? '').trim().replace(/\\s+/g, ' ').slice(0, 128); }\n".repeat(2);
+    writeTempFile(root, "builtin-assets/adapters/drivers/a/dup.mjs", shared);
+    writeTempFile(root, "builtin-assets/adapters/drivers/b/dup.mjs", shared);
+    const { violations } = checkPluginArchitectureGuards(root);
+    const hits = violations.filter((v) => v.rule === RULE_SINGLE_SOURCE_OF_TRUTH);
+    assert.equal(hits.length, 2, violations.map(formatViolation).join(" | "));
+    assert.ok(hits.some((v) => v.message.includes("generatedCopies")));
+    assert.ok(hits.some((v) => v.message.includes("duplicate file content")));
+  });
+});
+
+test("fault-injection: rejects non-entry pass-through barrel file while allowing index.mjs", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/drivers/demo/reexport-shell.mjs",
+      'export { foo } from "./real.mjs";\nexport * from "./other.mjs";\n',
+    );
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/cleaning/protocol-frames/index.mjs",
+      'export { scanProtocolBlocks } from "./envelope-lexer.mjs";\n',
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    const hits = violations.filter((v) => v.rule === RULE_NO_BARREL_SHELL);
+    assert.equal(hits.length, 1, violations.map(formatViolation).join(" | "));
+    assert.equal(hits[0].file, "builtin-assets/adapters/drivers/demo/reexport-shell.mjs");
+  });
+});
+
+test("fault-injection: rejects new duplicate top-level helper function across 2+ drivers", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/drivers/alpha/util.mjs",
+      "export function executionTextValue(v) { return String(v); }\nexport function probe() {}\n",
+    );
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/drivers/beta/util.mjs",
+      "export function executionTextValue(v) { return String(v ?? ''); }\nexport function probe() {}\n",
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    const hits = violations.filter((v) => v.rule === RULE_NO_DUPLICATE_DRIVER_HELPER);
+    assert.equal(hits.length, 1, violations.map(formatViolation).join(" | "));
+    assert.match(hits[0].message, /executionTextValue/);
+  });
+});
+
+test("fault-injection: enforces ADE attribution and renderer red-lines", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/wrappers/empty-wrap/conversation-adapter.json",
+      JSON.stringify({ id: "empty-wrap", kind: "wrapper", wraps: [] }),
+    );
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/drivers/t3code/conversation-adapter.json",
+      JSON.stringify({ id: "t3code", renderer_script: "evil.js" }),
+    );
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/drivers/t3code/conversation-adapter-package.json",
+      JSON.stringify({ adapter_id: "t3code" }),
+    );
+    writeTempFile(
+      root,
+      "backend/conversations/src/adapters/runner/external_manifest.rs",
+      "pub const RESERVED_WRAPPER_ADAPTER_IDS: &[&str] = &[];\n",
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    const hits = violations.filter((v) => v.rule === RULE_ADE_ATTRIBUTION_REDLINE);
+    assert.equal(hits.length, 5, violations.map(formatViolation).join(" | "));
+    assert.ok(hits.some((v) => v.message.includes("non-empty wraps")));
+    assert.ok(hits.some((v) => v.message.includes("id = 't3code'")));
+    assert.ok(hits.some((v) => v.message.includes("adapter_id = 't3code'")));
+    assert.ok(hits.some((v) => v.message.includes("renderer_script")));
+    assert.ok(hits.some((v) => v.message.includes("RESERVED_WRAPPER_ADAPTER_IDS")));
   });
 });
