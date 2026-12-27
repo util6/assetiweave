@@ -2449,3 +2449,52 @@ test("CodeBuddy attaches leading harness frames and keeps pendingSummaryChildId 
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("CodeBuddy renders large multiline cb_summary as accordion capped at 64 KiB without merging into ambient batches", () => {
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codebuddy-cb-summary-"));
+  try {
+    const sessionId = "session-cb-summary-accordion";
+    const sessionFile = path.join(fixtureRoot, `${sessionId}.jsonl`);
+    const summaryBody = Array.from({ length: 1800 }, (_, i) => `summary line ${i}: ${"x".repeat(60)}`).join("\n");
+    const entry = (id, role, text, timestamp) => JSON.stringify({
+      id, sessionId, timestamp, type: "message", role,
+      content: [{ type: role === "user" ? "input_text" : "text", text }], cwd: "/project",
+    });
+    writeFileSync(sessionFile, [
+      entry("u-1", "user", "继续重构", 1791000001000),
+      JSON.stringify({
+        id: "fc-r1", sessionId, timestamp: 1791000002000, type: "function_call",
+        name: "Read", callId: "call_r1", arguments: { file_path: "/project/a.ts" }, cwd: "/project",
+      }),
+      entry("u-sum", "user", `<cb_summary>\n${summaryBody}\n</cb_summary>`, 1791000003000),
+      JSON.stringify({
+        id: "fc-r2", sessionId, timestamp: 1791000004000, type: "function_call",
+        name: "Read", callId: "call_r2", arguments: { file_path: "/project/b.ts" }, cwd: "/project",
+      }),
+      entry("a-1", "assistant", "已完成。", 1791000005000),
+    ].join("\n"));
+
+    const session = readFixtureSession(sessionFile);
+    assert.equal(session.turns.length, 1);
+    const summaryPart = session.turns[0].parts.find((p) => {
+      try {
+        return JSON.parse(p.metadata_json || "{}").tag === "cb_summary";
+      } catch {
+        return false;
+      }
+    });
+    assert.ok(summaryPart, "cb_summary part must exist inside active turn");
+    assert.equal(summaryPart.content_card?.renderer, "accordion");
+    assert.equal(summaryPart.text.length, 64 * 1024);
+    assert.equal(JSON.parse(summaryPart.metadata_json).truncated, true);
+    const compactAmbientParts = session.turns[0].parts.filter(
+      (p) => p.content_card?.kind === "codebuddy.ambient" && p.content_card?.renderer === "compact_action",
+    );
+    assert.ok(compactAmbientParts.length >= 1, "Read actions remain compact_action ambient cards");
+    for (const compactPart of compactAmbientParts) {
+      assert.doesNotMatch(compactPart.text ?? "", /summary line 0:/);
+    }
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.zcode-session",
   "name": "ZCode Session Parser",
-  "version": "0.11.2",
+  "version": "0.11.5",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,29 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "0.11.5",
+      "date": "2026-12-27",
+      "notes": [
+        "Sync shared common/sqlite.mjs (HAS_NATIVE_SQLITE export) and common/jsonl-reader.mjs."
+      ]
+    },
+    {
+      "version": "0.11.4",
+      "date": "2026-12-27",
+      "notes": [
+        "Adopt shared common/sqlite.mjs and common/stable-read.mjs (re-querying session rows before/after loadTurns).",
+        "Remove silent default LIMIT 500 and upgrade message/part markers to include numeric timestamps, row counts, MAX(rowid), and data byte lengths."
+      ]
+    },
+    {
+      "version": "0.11.3",
+      "date": "2026-12-27",
+      "notes": [
+        "Wire unified per-part safety fuses via shared applyTextBudgets (payload-policy v17).",
+        "Preserve read/search errors, restrict extractLocation to explicit line ranges, render large/multiline harness protocol frames as accordion cards, and expose lexer budgetExceeded."
+      ]
+    },
     {
       "version": "0.11.2",
       "date": "2026-12-26",

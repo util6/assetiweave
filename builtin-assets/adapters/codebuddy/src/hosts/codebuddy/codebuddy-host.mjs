@@ -2,7 +2,7 @@ import { appendPolicyFingerprint, syncChildParentTurnIndices } from "../../../pa
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { expandPath, isInternalExecutionPath } from "../../lib/paths.mjs";
-import { readStableFile, sanitizeSessionShortTitle } from "../../lib/protocol.mjs";
+import { readStableJsonlFile, sanitizeSessionShortTitle } from "../../lib/protocol.mjs";
 import { finalizeSessionPayload } from "../../domain/content-cards.mjs";
 import {
   isSubagentSessionPath,
@@ -39,9 +39,9 @@ export function buildSessionsFromFile(filePath, {
   finalize = true,
 } = {}) {
   if (isInternalExecutionPath(filePath)) return [];
-  const { text, versionToken } = readStableFile(filePath);
+  const { lines, versionToken } = readStableJsonlFile(filePath);
   const sid = path.basename(filePath, ".jsonl");
-  const parsed = parseJsonl(text, sid, filePath, {
+  const parsed = parseJsonl(lines, sid, filePath, {
     externalIdForChild: childExternalIdForParent
       ? (childFile, fallbackId) => childExternalIdForParent(childFile?.sessionId || childFile?.id || fallbackId)
       : null,

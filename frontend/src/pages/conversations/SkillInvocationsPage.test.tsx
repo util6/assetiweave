@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useOptionalTaskCenter } from "../../app/backgroundTasks/TaskCenterProvider";
+import { TooltipProvider } from "../../components/ui/tooltip";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { SkillInvocationsPage } from "../../pages/conversations/SkillInvocationsPage";
 import {
@@ -125,7 +126,9 @@ vi.mock("../../services/conversations", async () => {
     listConversationSkillInvocationSessions: vi
       .fn()
       .mockImplementation(async () => defaultSessionsPage),
-    startConversationSkillBackfill: vi.fn().mockResolvedValue("task-backfill-1"),
+    startConversationSkillBackfill: vi
+      .fn()
+      .mockResolvedValue("task-backfill-1"),
   };
 });
 
@@ -235,9 +238,7 @@ describe("SkillInvocationsPage", () => {
       ).toBeTruthy();
     });
     expect(
-      sessionsRender.container.querySelector(
-        '[aria-busy="true"] .ui-skeleton',
-      ),
+      sessionsRender.container.querySelector('[aria-busy="true"] .ui-skeleton'),
     ).toBeTruthy();
   });
 
@@ -342,7 +343,9 @@ describe("SkillInvocationsPage", () => {
 
       observerRef.trigger?.();
       await waitFor(() => {
-        expect(listConversationSkillInvocationSessions).toHaveBeenCalledTimes(2);
+        expect(listConversationSkillInvocationSessions).toHaveBeenCalledTimes(
+          2,
+        );
       });
       // After fetchNextPage fails, observer must NOT immediately re-attach and retry in a loop.
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -448,5 +451,103 @@ describe("SkillInvocationsPage", () => {
     } finally {
       vi.mocked(useOptionalTaskCenter).mockReturnValue(null);
     }
+  });
+
+  it("constrains matched session cards to single-line truncated prompt with hover tooltip", async () => {
+    const longTitle =
+      "Extremely Long Session Title With Continuous Identifier https://example.com/very/long/session/title/path";
+    const longProjectPath =
+      "~/code-space/very/deeply/nested/workspace/directory/for/skill-invocations-regression";
+    const longPrompt =
+      "Use $to-spec to analyze this very long prompt without horizontal overflow across the matched sessions panel: " +
+      "https://example.com/path/".repeat(6);
+
+    vi.mocked(listConversationSkillInvocationSessions).mockResolvedValueOnce({
+      items: [
+        {
+          session_id: "conversation-session-long",
+          short_id: "long1234",
+          title: longTitle,
+          adapter_id: "codex",
+          project_path: longProjectPath,
+          updated_at: "2026-12-26T00:00:00Z",
+          turn_count: 1,
+          matched_turns: [
+            {
+              turn_id: "conversation-turn-long-0",
+              turn_index: 0,
+              prompt_preview: longPrompt,
+              mention_count: 1,
+              attribution_status: "resolved",
+              started_at: "2026-12-26T00:00:00Z",
+            },
+          ],
+        },
+      ],
+      total_sessions: 1,
+      has_more: false,
+      next_offset: null,
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider>
+          <TooltipProvider delayDuration={0}>
+            <SkillInvocationsPage onJumpToTurn={vi.fn()} />
+          </TooltipProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    const promptEl = await screen.findByText(longPrompt);
+    const turnButton = promptEl.closest("button");
+    const sessionCard = promptEl.closest("article");
+    const virtualList = promptEl.closest("[data-virtualized-collection]");
+    const scrollContent = promptEl.closest(".render-safe-scroll-content");
+
+    expect(scrollContent?.className).toContain("grid-cols-1");
+    expect(scrollContent?.className).toContain("min-w-0");
+    expect(virtualList?.className).toContain("grid-cols-1");
+    expect(virtualList?.className).toContain("min-w-0");
+
+    expect(sessionCard?.className).toContain("min-w-0");
+    expect(sessionCard?.className).toContain("overflow-hidden");
+
+    expect(turnButton?.className).toContain("flex");
+    expect(turnButton?.className).not.toContain("inline-flex");
+    expect(turnButton?.className).toContain("min-w-0");
+    expect(turnButton?.className).toContain("max-w-full");
+    expect(turnButton?.className).toContain("whitespace-normal");
+    expect(turnButton?.className).not.toContain("whitespace-nowrap");
+
+    expect(promptEl.className).toContain("truncate");
+    expect(promptEl.className).not.toContain("line-clamp-2");
+    expect(promptEl.className).toContain("min-w-0");
+    expect(promptEl.className).toContain("flex-1");
+
+    Object.defineProperty(promptEl, "clientWidth", {
+      configurable: true,
+      get: () => 200,
+    });
+    Object.defineProperty(promptEl, "scrollWidth", {
+      configurable: true,
+      get: () => 960,
+    });
+    Object.defineProperty(promptEl, "clientHeight", {
+      configurable: true,
+      get: () => 20,
+    });
+    Object.defineProperty(promptEl, "scrollHeight", {
+      configurable: true,
+      get: () => 20,
+    });
+
+    fireEvent.mouseEnter(promptEl);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toBe(longPrompt);
   });
 });

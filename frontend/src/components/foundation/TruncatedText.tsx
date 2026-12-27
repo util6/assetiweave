@@ -29,8 +29,8 @@ export type TruncatedTextProps<T extends React.ElementType = "span"> =
 
 const TRUNCATION_CLASS_MAP: Record<1 | 2 | 3, string> = {
   1: "truncate",
-  2: "line-clamp-2",
-  3: "line-clamp-3",
+  2: "line-clamp-2 whitespace-normal",
+  3: "line-clamp-3 whitespace-normal",
 };
 
 const CLOSE_GRACE_MS = 80;

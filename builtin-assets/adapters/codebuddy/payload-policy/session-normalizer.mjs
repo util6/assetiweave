@@ -67,7 +67,7 @@ export function normalizeSessionPayload(session) {
       const result = results.get(executionIdOf(part)) ?? null;
       const resultMetadata = parseMetadata(result?.metadata_json);
       const executionKind = classifyExecution(part, metadata, result, resultMetadata);
-      const outcome = inferOutcome(part, result, executionKind);
+      const outcome = inferOutcome(part, result, executionKind, metadata, resultMetadata);
       applyOutcome(part, outcome);
 
       if (executionKind === "read" || executionKind === "search") {
@@ -92,7 +92,7 @@ export function normalizeSessionPayload(session) {
       const invocation = invocations.get(executionIdOf(part)) ?? null;
       const invocationMetadata = parseMetadata(invocation?.metadata_json);
       const executionKind = classifyExecution(part, metadata, invocation, invocationMetadata);
-      const outcome = inferOutcome(invocation, part, executionKind);
+      const outcome = inferOutcome(invocation, part, executionKind, invocationMetadata, metadata);
       applyOutcome(part, outcome);
 
       if (isFailure(part)) {
@@ -122,6 +122,7 @@ export function normalizeSessionPayload(session) {
       }
     }
 
+    // Preserve OpenCode/Claude/ZCode paired empty-result placeholders; only prune legacy empty results for these hosts.
     const shouldFilterEmpty = parts.some((p) => {
       const k = p?.content_card?.kind ?? "";
       return typeof k === "string" && (k.startsWith("codex.") || k.startsWith("antigravity.") || k.startsWith("codebuddy."));
@@ -250,10 +251,19 @@ export function classifyExecution(part, metadata = {}, peer = null, peerMetadata
   return "unclassified";
 }
 
-function inferOutcome(command, result, executionKind) {
+function inferOutcome(command, result, executionKind, commandMetadata = {}, resultMetadata = {}) {
   const resultText = cleanText(result?.text);
   const explicitExit = integer(result?.exit_code) ?? integer(command?.exit_code);
   const status = String(result?.status ?? command?.status ?? "").toLowerCase();
+  const hasExplicitMetaError = resultMetadata?.is_error === true
+    || commandMetadata?.is_error === true
+    || (typeof resultMetadata?.error === "string" && resultMetadata.error.trim().length > 0);
+  if (hasExplicitMetaError) {
+    return {
+      status: result?.status ?? command?.status ?? "failed",
+      exitCode: explicitExit != null && explicitExit !== 0 ? explicitExit : 1,
+    };
+  }
   const skipTextInference = executionKind === "read" || executionKind === "search";
   const textExit = (explicitExit == null && !SUCCESS_STATUSES.has(status) && !skipTextInference)
     ? exitCodeFromText(resultText)
@@ -265,6 +275,9 @@ function inferOutcome(command, result, executionKind) {
   }
   if (exitCode === 0 || SUCCESS_STATUSES.has(status)) {
     return { status: result?.status ?? command?.status ?? "completed", exitCode: 0 };
+  }
+  if (skipTextInference && readSearchFailureText(resultText)) {
+    return { status: "failed", exitCode: exitCode ?? 1 };
   }
   if (!skipTextInference && failureText(resultText)) {
     return { status: "failed", exitCode: exitCode ?? 1 };
@@ -281,6 +294,13 @@ function applyOutcome(part, outcome) {
   if (outcome.exitCode != null) part.exit_code = outcome.exitCode;
 }
 
+function readSearchFailureText(value) {
+  const text = String(value ?? "");
+  if (!text) return false;
+  return /^(?:(?:The\s+)?command|Process)\s+exited\s+with\s+code\s+[1-9]\d*\b/i.test(text)
+    || /^(?:(?:cat|head|tail|sed|awk|ls|find|fd|rg|grep|egrep|fgrep|bat|tree):\s+[^\n]*(?:no such file|cannot open|cannot access|permission denied|is a directory|not a directory|invalid|os error\s+\d+)|(?:error|fatal):\s+(?:enoent|eacces|eisdir|enotdir|no such file|permission denied|file not found|cannot read|cannot access|failed to read|invalid path|path\b[^\n]*does not exist)|(?:enoent|eacces|eisdir|enotdir):\s+|file (?:does not exist|not found)\b|no such file or directory\b)/i.test(text);
+}
+
 function failureText(value) {
   return /(?:(?:^|\n)\s*(?:(?:The\s+)?command|Process)\s+exited\s+with\s+code|process exited with code|exit code|exited with status)\s*[:=]?\s*[1-9]\d*\b/i.test(value)
     || /(?:^|\n)(?:error|failed|failure|fatal):\s+/i.test(value)
@@ -292,6 +312,37 @@ function exitCodeFromText(value) {
     /(?:(?:^|\n)\s*(?:(?:The\s+)?command|Process)\s+exited\s+with\s+code|process exited with code|exit code|exited with status)\s*[:=]?\s*(-?\d+)\b/i,
   );
   return match ? Number(match[1]) : null;
+}
+
+function extractExplicitLineRange(command, candidate) {
+  const cmd = String(command ?? "");
+  const sedMatch = cmd.match(/\bsed\b[^\n;|&]*?\s-(?:n\b|-quiet\b|-silent\b)[^\n;|&]*?\s['"]?(\d+)(?:\s*,\s*(\d+))?p['"]?/i);
+  if (sedMatch) {
+    const start = integer(sedMatch[1]);
+    return { start, end: sedMatch[2] != null ? integer(sedMatch[2]) : start };
+  }
+  const headMatch = cmd.match(/(?:^|\s)head\s+(?:-n\s*(\d+)|-(\d+))\b/);
+  if (headMatch) {
+    const count = integer(headMatch[1] ?? headMatch[2]);
+    return count != null && count > 0 ? { start: 1, end: count } : { start: null, end: null };
+  }
+  const tailMatch = cmd.match(/(?:^|\s)tail\s+(?:-n\s*\+(\d+)|\+(\d+))\b/);
+  if (tailMatch) {
+    const start = integer(tailMatch[1] ?? tailMatch[2]);
+    return start != null && start > 0 ? { start, end: null } : { start: null, end: null };
+  }
+  const rawCandidate = String(candidate ?? "");
+  const hashMatch = rawCandidate.match(/#L(\d+)(?:-L?(\d+))?$/i);
+  if (hashMatch) {
+    return { start: integer(hashMatch[1]), end: hashMatch[2] != null ? integer(hashMatch[2]) : null };
+  }
+  if (!/^https?:\/\//i.test(rawCandidate)) {
+    const colonMatch = rawCandidate.match(/:(\d+)(?:-(\d+))?$/);
+    if (colonMatch) {
+      return { start: integer(colonMatch[1]), end: colonMatch[2] != null ? integer(colonMatch[2]) : null };
+    }
+  }
+  return { start: null, end: null };
 }
 
 export function extractLocation(command, cwd, metadata = {}) {
@@ -316,11 +367,14 @@ export function extractLocation(command, cwd, metadata = {}) {
     .replace(/^['"]|['"]$/g, "")
     .replace(/[;,|]+$/, "")
     .trim();
-  const pathMatches = cleaned.match(/(?:^|\s)(~?(?:\.{0,2}\/|\/|[A-Za-z]:[\\/])[^\s'";,|]+|[^\s'";,|]+\.[A-Za-z0-9_-]+)(?:\s|$)/g);
+  const pathMatches = cleaned.match(/(?:^|\s)(~?(?:\.{0,2}\/|\/|[A-Za-z]:[\\/])[^\s'";,|]+|[^\s'";,|]+\.[A-Za-z0-9_-]+(?:#L\d+(?:-L?\d+)?|:\d+(?:-\d+)?)?)(?:\s|$)/g);
   const candidate = explicit ? cleaned : pathMatches?.at(-1)?.trim();
   if (!candidate) return null;
-  const filePath = normalizePath(candidate, cwd);
-  const range = String(command ?? "").match(/(?:sed\s+-n\s+['"]?)?(\d+)(?:,(\d+))?p?['"]?/i);
+  const bareCandidate = /^https?:\/\//i.test(candidate)
+    ? candidate.replace(/#L\d+(?:-L?\d+)?$/i, "")
+    : candidate.replace(/(?:#L\d+(?:-L?\d+)?|:\d+(?:-\d+)?)$/i, "");
+  const filePath = normalizePath(bareCandidate, cwd);
+  const range = extractExplicitLineRange(command, candidate);
   const lineStart = integer(
     metadata.line_start ??
     metadata.lineStart ??
@@ -328,7 +382,7 @@ export function extractLocation(command, cwd, metadata = {}) {
     args.StartLine ??
     args.start_line ??
     args.line_start
-  ) ?? integer(range?.[1]);
+  ) ?? range.start;
   const explicitEnd = integer(
     metadata.line_end ??
     metadata.lineEnd ??
@@ -337,7 +391,7 @@ export function extractLocation(command, cwd, metadata = {}) {
     args.line_end
   );
   const limit = integer(metadata.line_limit ?? metadata.lineLimit ?? metadata.limit ?? args.limit);
-  const lineEnd = explicitEnd ?? (lineStart != null && limit != null && limit > 0 ? lineStart + limit - 1 : integer(range?.[2]));
+  const lineEnd = explicitEnd ?? (lineStart != null && limit != null && limit > 0 ? lineStart + limit - 1 : range.end);
   return { filePath, lineStart, lineEnd };
 }
 

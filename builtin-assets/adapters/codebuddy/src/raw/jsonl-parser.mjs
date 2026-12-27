@@ -198,9 +198,9 @@ export function handleToolResult({ entry, currentTurn, pendingToolCalls }) {
   if (entry.timestamp) currentTurn.ended_at = new Date(entry.timestamp).toISOString();
 }
 
-export function parseJsonl(text, sessionIdFallback, filePath, options = {}) {
+export function parseJsonl(input, sessionIdFallback, filePath, options = {}) {
   const externalIdForChild = typeof options.externalIdForChild === "function" ? options.externalIdForChild : null;
-  const lines = text.trim().split("\n");
+  const lines = Array.isArray(input) ? input : String(input ?? "").trim().split("\n");
   let sessionId = sessionIdFallback;
   let projectPath = null;
   let sessionTitle = null;

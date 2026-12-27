@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "claude-code",
   "name": "Claude Code",
-  "version": "1.10.2",
+  "version": "1.10.5",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
@@ -128,6 +128,7 @@
       "default_renderer": "compact_action",
       "allowed_renderers": [
         "compact_action",
+        "accordion",
         "plain"
       ],
       "icon_hint": "eye"

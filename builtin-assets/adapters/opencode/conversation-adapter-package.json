@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.opencode-session",
   "name": "OpenCode Session Parser",
-  "version": "1.10.2",
+  "version": "1.10.6",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,36 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.10.6",
+      "date": "2026-12-27",
+      "notes": [
+        "Sync shared common/sqlite.mjs (HAS_NATIVE_SQLITE export) and common/jsonl-reader.mjs."
+      ]
+    },
+    {
+      "version": "1.10.5",
+      "date": "2026-12-27",
+      "notes": [
+        "Adopt shared common/sqlite.mjs (node:sqlite primary) and add row-level readStableValue anti-tear checks for native single-session reads."
+      ]
+    },
+    {
+      "version": "1.10.4",
+      "date": "2026-12-27",
+      "notes": [
+        "Allow accordion renderer on opencode.ambient in manifest so large/multiline/summary harness frames pass projection validation."
+      ]
+    },
+    {
+      "version": "1.10.3",
+      "date": "2026-12-26",
+      "notes": [
+        "Remove shared opencode.db stat.size/mtimeMs from T3 Code version tokens to prevent mass session_version_drift on WAL checkpoints and unrelated writes.",
+        "Sort child version parts deterministically across dual v1/v2 OpenCode tables, enhance v1 message/part version expressions with time_updated and COUNT(*), and verify row-level read stability inside the adapter.",
+        "Wire unified per-part safety fuses via shared applyTextBudgets (payload-policy v17), preserve read/search errors, restrict extractLocation to explicit line ranges, render large/multiline harness protocol frames as accordion cards, and expose lexer budgetExceeded."
+      ]
+    },
     {
       "version": "1.10.2",
       "date": "2026-12-26",

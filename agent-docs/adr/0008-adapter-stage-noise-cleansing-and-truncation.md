@@ -32,3 +32,18 @@
 
 - SQLite 数据库体积下降 80% 以上，FTS 全文搜索索引质量与响应速度显著提升。
 - 上层 AI 在检索历史记录时获得的均是高度浓缩、高信息密度的自包含结论。
+
+## 2026-12-27 修订：取消整会话 384 KiB 配额并统一单 Part 分级安全阀
+
+在多代适配器与 Zstd 分层存储演进后，原有 `MAX_SESSION_TEXT_CHARS = 384 * 1024` 整会话字符总预算会导致长会话前序/后序回答、推理与上下文互相争抢甚至被静默截空，且仅有 `antigravity` / `codex` 两家各自维护了一份重复实现。
+
+本次修订将文本裁剪规则统一收口至 `builtin-assets/adapters/common/payload-policy/text-budget.mjs`（`PAYLOAD_POLICY_VERSION = 17`），并接入全部 6 个本地适配器（`antigravity`、`claude-code`、`codebuddy`、`codex`、`opencode`、`zcode`）：
+
+1. **移除整会话 384 KiB 总配额**：不同轮次与不同 Part 之间不再互相挤压。
+2. **统一单 Part 四层安全阀**：
+   - `answer` / `user`：1 MiB 极端安全阀；
+   - `secondary`（`reasoning` / `plan` / `code` / `skill`）：512 KiB 安全阀；
+   - `envelope`（`prompt_envelope` / `protocol_frame`）：64 KiB 安全阀；
+   - `standard`（工具 / 结果输出）：先经低信号智能行压缩至 24 KiB（跳过 `diff`、`file_change`、`plan`、`skill`、`envelope`、`ambient`），再以 96 KiB 兜底。
+3. **不重复触发清洗**：`applyTextBudgets` 不再在末尾二次调用 `normalizeSessionPayload`，确保 `compactAmbientActions` 顺序不被破坏。
+4. **同步修复关联协议与清洗陷阱**：`inferOutcome` 不再将含显式错误标记或行首 FS/CLI 报错的 `read`/`search` 误判为成功并抹除报错文本；`extractLocation` 仅解析显式行号范围；多行/超长/摘要类 `harness` 协议帧改用 `renderer: "accordion"` 且不再混入轻量 `ambient` 折叠条。

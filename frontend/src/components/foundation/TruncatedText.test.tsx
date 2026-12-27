@@ -493,4 +493,26 @@ describe("TruncatedText", () => {
     );
     expect(tooltip.querySelector(".ui-tooltip-arrow")).not.toBeNull();
   });
+
+  it("resets inherited nowrap with whitespace-normal for multi-line clamp modes inside buttons", () => {
+    render(
+      <TooltipProvider>
+        <button className="whitespace-nowrap" type="button">
+          <TruncatedText data-testid="clamp-2" lines={2}>
+            Two line clamped text inside a nowrap button
+          </TruncatedText>
+          <TruncatedText data-testid="clamp-3" lines={3}>
+            Three line clamped text inside a nowrap button
+          </TruncatedText>
+        </button>
+      </TooltipProvider>,
+    );
+
+    const clamp2 = screen.getByTestId("clamp-2");
+    const clamp3 = screen.getByTestId("clamp-3");
+    expect(clamp2.className).toContain("line-clamp-2");
+    expect(clamp2.className).toContain("whitespace-normal");
+    expect(clamp3.className).toContain("line-clamp-3");
+    expect(clamp3.className).toContain("whitespace-normal");
+  });
 });

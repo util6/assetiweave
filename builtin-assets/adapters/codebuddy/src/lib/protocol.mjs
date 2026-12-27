@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
+import { readStableJsonlLines } from "../../jsonl-reader.mjs";
+import { readStableTextFile } from "../../stable-read.mjs";
 
 export const ADAPTER_ID = "codebuddy";
 export const CONTENT_CARD_SCHEMA_VERSION = "codebuddy-content-cards-v3";
@@ -51,13 +53,11 @@ export function fileVersionToken(filePath) {
 }
 
 export function readStableFile(filePath) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const before = fileVersionToken(filePath);
-    const text = readFileSync(filePath, "utf8");
-    const after = fileVersionToken(filePath);
-    if (before === after) return { text, versionToken: after };
-  }
-  throw new Error(`session changed while being read: ${filePath}`);
+  return readStableTextFile(filePath, fileVersionToken);
+}
+
+export function readStableJsonlFile(filePath) {
+  return readStableJsonlLines(filePath, fileVersionToken);
 }
 
 export function compactObject(value) {

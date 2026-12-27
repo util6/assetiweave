@@ -8,6 +8,7 @@ import { parseSqliteDb } from "../../raw/sqlite-proto-parser.mjs";
 import { inferProjectPath } from "../../domain/project-path.mjs";
 import { isSyntheticWorkOrderText } from "../../domain/work-orders.mjs";
 import { buildSessionTree, materializeSessionTree } from "../native/session-tree.mjs";
+import { formatStatVersionToken } from "../native/discovery.mjs";
 import { createAcpLocator } from "./acp-locator.mjs";
 import {
   alignCleanUserMessages,
@@ -401,7 +402,7 @@ export function createT3CodeHost() {
             external_id: makeT3CodeExternalId(thread.threadId, sub.childId),
             updated_at: new Date(sub.mtimeMs || Date.now()).toISOString(),
             source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath, sub.childId),
-            version_token: appendPolicyFingerprint(`${sub.size}:${sub.mtimeMs}`),
+            version_token: appendPolicyFingerprint(formatStatVersionToken(sub.size, sub.mtimeMs)),
           });
         }
       }

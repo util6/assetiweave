@@ -7,6 +7,70 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.10.6",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.10.6-universal.zip",
+      "artifact_size": 427253,
+      "artifact_sha256": "f9164c75c458af1ce59bee65ffd9f62bb479fd8fc8efb155a6f769b845f21881",
+      "changelog_markdown": "## 1.10.6\n\n- Sync shared common/sqlite.mjs (HAS_NATIVE_SQLITE export) and common/jsonl-reader.mjs.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.10.5",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.10.5-universal.zip",
+      "artifact_size": 421243,
+      "artifact_sha256": "df5f7e7ebc14ee060c0ead98da92f4ea005e429c271c1d0620b661e40ea30901",
+      "changelog_markdown": "## 1.10.5\n\n- Adopt shared common/sqlite.mjs (node:sqlite primary) and add row-level readStableValue anti-tear checks for native single-session reads.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.10.4",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.10.4-universal.zip",
+      "artifact_size": 411481,
+      "artifact_sha256": "8a0146bf6f30b7ce2914241fe339c1f3da6806651dd0e413b9188f5ec57df034",
+      "changelog_markdown": "## 1.10.4\n\n- Allow accordion renderer on opencode.ambient in manifest so large/multiline/summary harness frames pass projection validation.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
+      "version": "1.10.3",
+      "channel": "stable",
+      "released_at": "2026-12-26T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-1.10.3-universal.zip",
+      "artifact_size": 411251,
+      "artifact_sha256": "ae170436548996ad00f4f7d9fef235afa4c176a1d8e1eaf27d2028596093609a",
+      "changelog_markdown": "## 1.10.3\n\n- Remove shared opencode.db stat.size/mtimeMs from T3 Code version tokens to prevent mass session_version_drift on WAL checkpoints and unrelated writes.\n- Sort child version parts deterministically across dual v1/v2 OpenCode tables, enhance v1 message/part version expressions with time_updated and COUNT(*), and verify row-level read stability inside the adapter.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+      }
+    },
+    {
       "version": "1.10.2",
       "channel": "stable",
       "released_at": "2026-12-26T00:00:00Z",

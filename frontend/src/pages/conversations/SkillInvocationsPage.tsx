@@ -95,7 +95,9 @@ export function SkillInvocationsPage({
   const setSessionQuery = useConversationUiStore(
     (state) => state.setSkillInvocationsSessionQuery,
   );
-  const filter = useConversationUiStore((state) => state.skillInvocationsFilter);
+  const filter = useConversationUiStore(
+    (state) => state.skillInvocationsFilter,
+  );
   const setFilter = useConversationUiStore(
     (state) => state.setSkillInvocationsFilter,
   );
@@ -156,30 +158,33 @@ export function SkillInvocationsPage({
     [overview?.needs_remapping],
   );
 
-  const resolvedSelection = useMemo<SelectedSkillInvocationTarget | null>(() => {
-    if (selectedTarget?.skillId) {
-      if (skills.some((s) => s.skill_id === selectedTarget.skillId)) {
-        return selectedTarget;
+  const resolvedSelection =
+    useMemo<SelectedSkillInvocationTarget | null>(() => {
+      if (selectedTarget?.skillId) {
+        if (skills.some((s) => s.skill_id === selectedTarget.skillId)) {
+          return selectedTarget;
+        }
       }
-    }
-    if (selectedTarget?.rawPathKey) {
-      if (remappings.some((r) => r.raw_path_key === selectedTarget.rawPathKey)) {
-        return selectedTarget;
+      if (selectedTarget?.rawPathKey) {
+        if (
+          remappings.some((r) => r.raw_path_key === selectedTarget.rawPathKey)
+        ) {
+          return selectedTarget;
+        }
       }
-    }
-    if (filter === "needs_remapping") {
-      return remappings[0]
-        ? { rawPathKey: remappings[0].raw_path_key, skillId: null }
-        : null;
-    }
-    if (skills[0]) {
-      return { skillId: skills[0].skill_id, rawPathKey: null };
-    }
-    if (remappings[0]) {
-      return { rawPathKey: remappings[0].raw_path_key, skillId: null };
-    }
-    return null;
-  }, [filter, remappings, selectedTarget, skills]);
+      if (filter === "needs_remapping") {
+        return remappings[0]
+          ? { rawPathKey: remappings[0].raw_path_key, skillId: null }
+          : null;
+      }
+      if (skills[0]) {
+        return { skillId: skills[0].skill_id, rawPathKey: null };
+      }
+      if (remappings[0]) {
+        return { rawPathKey: remappings[0].raw_path_key, skillId: null };
+      }
+      return null;
+    }, [filter, remappings, selectedTarget, skills]);
 
   useEffect(() => {
     if (!resolvedSelection) {
@@ -341,7 +346,9 @@ export function SkillInvocationsPage({
           icon={<Sparkles className="size-4" />}
           title={t("conversation.skillInvocations.title")}
           titleAction={
-            onManualOpen ? <ManualHelpButton onOpen={onManualOpen} /> : undefined
+            onManualOpen ? (
+              <ManualHelpButton onOpen={onManualOpen} />
+            ) : undefined
           }
         />
       }
@@ -369,7 +376,9 @@ export function SkillInvocationsPage({
     >
       <PrimaryScrollRestorer
         ready={hits.length > 0}
-        resetKey={selectionKey(resolvedSelection) || "skill-invocations-sessions"}
+        resetKey={
+          selectionKey(resolvedSelection) || "skill-invocations-sessions"
+        }
         scrollElementRef={sessionListScrollRef}
         targetScrollTop={initialSessionsScrollTop}
         virtualized={hitsVirtualized}
@@ -382,6 +391,7 @@ export function SkillInvocationsPage({
         minimumWidth={640}
         responsiveClassName="max-[960px]:w-full max-[960px]:grid-cols-1"
         scrollBarLabel={t("layout.scrollColumns")}
+        scrollBarMode="auto"
         scrollLeftLabel={t("layout.scrollColumnsLeft")}
         scrollRightLabel={t("layout.scrollColumnsRight")}
         storageKey="assetiweave.skillInvocationsColumns.v1"
@@ -402,7 +412,7 @@ export function SkillInvocationsPage({
           scrollRole="local"
           title={t("conversation.skillInvocations.skillsColumnTitle")}
         >
-          <div className="p-2.5">
+          <div className="min-w-0 p-2.5">
             {isOverviewPending ? (
               <ConversationListSkeleton />
             ) : (
@@ -413,19 +423,23 @@ export function SkillInvocationsPage({
                       {t("conversation.skillInvocations.emptySkills")}
                     </EmptyPanel>
                   ) : (
-                    <RenderActivityProvider scrollElementRef={skillListScrollRef}>
+                    <RenderActivityProvider
+                      scrollElementRef={skillListScrollRef}
+                    >
                       <div className="render-safe-scroll-content">
                         <VirtualizedCollection
                           className={
                             skillsVirtualized
                               ? undefined
-                              : "flex flex-col gap-1.5"
+                              : "flex min-w-0 flex-col gap-1.5"
                           }
                           deferredRenderingEnabled={
                             renderingFlags.deferredSkeletonRendering &&
                             skillsVirtualized
                           }
-                          enabled={renderingFlags.conversationListVirtualization}
+                          enabled={
+                            renderingFlags.conversationListVirtualization
+                          }
                           estimateSize={66}
                           fallback={() => <SkillInvocationRowSkeleton />}
                           gap={6}
@@ -464,7 +478,7 @@ export function SkillInvocationsPage({
                         {t("conversation.skillInvocations.remappingSection")}
                       </span>
                     </div>
-                    <div className="flex flex-col gap-1.5">
+                    <div className="flex min-w-0 flex-col gap-1.5">
                       {remappings.map((item) => (
                         <SkillRemappingRowCard
                           item={item}
@@ -532,7 +546,7 @@ export function SkillInvocationsPage({
           subheader={sessionSubheader}
           title={t("conversation.skillInvocations.sessionsColumnTitle")}
         >
-          <div className="p-4">
+          <div className="min-w-0 p-4">
             {!resolvedSelection ? (
               <EmptyPanel>
                 {t("conversation.skillInvocations.selectPrompt")}
@@ -547,9 +561,13 @@ export function SkillInvocationsPage({
               </EmptyPanel>
             ) : (
               <RenderActivityProvider scrollElementRef={sessionListScrollRef}>
-                <div className="render-safe-scroll-content grid gap-3">
+                <div className="render-safe-scroll-content grid min-w-0 grid-cols-1 gap-3">
                   <VirtualizedCollection
-                    className={hitsVirtualized ? undefined : "grid gap-3"}
+                    className={
+                      hitsVirtualized
+                        ? undefined
+                        : "grid min-w-0 grid-cols-1 gap-3"
+                    }
                     contentVisibilityContainmentEnabled={
                       renderingFlags.sessionCardContentVisibilityContainment
                     }

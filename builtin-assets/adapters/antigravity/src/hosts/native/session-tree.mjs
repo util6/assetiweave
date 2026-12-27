@@ -3,7 +3,7 @@ import path from "node:path";
 import { compactObject, emitWarning, firstNonEmptyString } from "../../lib/protocol.mjs";
 import { isInternalExecutionPath } from "../../lib/paths.mjs";
 import { displayTurns, titleFromUserText } from "../../lib/text-budget.mjs";
-import { buildTurnsFromSteps, findTranscriptFile, readTranscriptSteps } from "../../raw/transcript-parser.mjs";
+import { buildTurnsFromSteps, findTranscriptFile, readStableTranscriptSteps } from "../../raw/transcript-parser.mjs";
 import { inferProjectPath } from "../../domain/project-path.mjs";
 import {
   SUBAGENT_PROMPT_FALLBACK,
@@ -54,7 +54,10 @@ export function buildSessionTree(options) {
   visited.add(externalId);
 
   const registryEntries = readSubagentRegistry(conversationDir);
-  const rawSteps = readTranscriptSteps(transcriptPath);
+  const { steps: rawSteps, versionToken } = readStableTranscriptSteps(
+    transcriptPath,
+    (filePath) => sessionVersionToken(filePath, externalId),
+  );
   let delegationPrompt = null;
   let steps = rawSteps;
   if (hidden) {
@@ -155,7 +158,7 @@ export function buildSessionTree(options) {
     started_at: turns[0]?.started_at ?? null,
     updated_at: turns.at(-1)?.ended_at ?? turns.at(-1)?.started_at ?? null,
     source_locator: transcriptPath,
-    source_fingerprint: appendPolicyFingerprint(sessionVersionToken(transcriptPath, externalId)),
+    source_fingerprint: appendPolicyFingerprint(versionToken),
     user_visible: !hidden,
     execution_origin: hidden
       ? "subagent"

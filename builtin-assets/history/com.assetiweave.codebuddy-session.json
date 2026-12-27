@@ -7,6 +7,54 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.11.5",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.11.5-universal.zip",
+      "artifact_size": 391326,
+      "artifact_sha256": "69faf123a541cf7efa35e32edec76fe4098cd18d79339a585dfd40e571c3d51b",
+      "changelog_markdown": "## 1.11.5\n\n- Stream session JSONL and read only subagent header lines via shared common/jsonl-reader.mjs.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
+      "version": "1.11.4",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.11.4-universal.zip",
+      "artifact_size": 385076,
+      "artifact_sha256": "04a053c24bb19e01e482ec00118757cfa7456c96e9281675eb20e125a4744638",
+      "changelog_markdown": "## 1.11.4\n\n- Adopt shared common/sqlite.mjs (PRAGMA busy_timeout, read-only CLI fallback with timeout) and common/stable-read.mjs (3 attempts with backoff).",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
+      "version": "1.11.3",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.codebuddy-session-1.11.3-universal.zip",
+      "artifact_size": 376716,
+      "artifact_sha256": "689488a13f00f4b46d1385578df88afa2558c2333d14f2a9349def1a4b6be773",
+      "changelog_markdown": "## 1.11.3\n\n- Wire unified per-part safety fuses via shared applyTextBudgets (payload-policy v17).\n- Preserve read/search errors, restrict extractLocation to explicit line ranges, render large/multiline harness protocol frames such as cb_summary as accordion cards, and expose lexer budgetExceeded.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+      }
+    },
+    {
       "version": "1.11.2",
       "channel": "stable",
       "released_at": "2026-12-26T00:00:00Z",

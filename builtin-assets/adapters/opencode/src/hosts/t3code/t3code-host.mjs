@@ -1,8 +1,8 @@
 import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { createHash } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { expandPath } from "../../lib/paths.mjs";
+import { sleepSync } from "../../lib/sqlite.mjs";
 import { CONTENT_CARD_SCHEMA_VERSION, compactObject, emitWarning, normalizeTimestamp, sanitizeSessionShortTitle, sessionVersionToken } from "../../lib/protocol.mjs";
 import { readSession as readNativeSession } from "../opencode/opencode-host.mjs";
 import { collectOpencodeDataDbs } from "./instances.mjs";
@@ -19,6 +19,8 @@ import { resolveDefaultT3CodeSource, resolveT3CodeSourceFromLocation } from "./s
 
 const T3CODE_PREFIX = "t3code:";
 const ORIGIN = "opencode-t3code";
+const MAX_STABLE_READ_ATTEMPTS = 3;
+const STABLE_READ_RETRY_DELAY_MS = 25;
 
 export function makeT3CodeExternalId(threadId, subagentId = null) {
   return subagentId ? `${T3CODE_PREFIX}${threadId}:subagent:${subagentId}` : `${T3CODE_PREFIX}${threadId}`;
@@ -65,13 +67,8 @@ function sha256(parts) {
   return createHash("sha256").update(parts.join("\0")).digest("hex");
 }
 
-function statOrNull(filePath) {
-  try {
-    const stat = statSync(filePath);
-    return stat.isFile() ? stat : null;
-  } catch {
-    return null;
-  }
+function compareAscii(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function segmentKey(segment) {
@@ -131,13 +128,14 @@ function buildDelegatePurpose(thread) {
 function computeVersionToken(thread, resolvedSegments, childRows, dbProjectPath) {
   const segmentParts = resolvedSegments.map((segment) => {
     if (!segment.located) return `missing:${segment.nativeSessionId}`;
-    const stat = statOrNull(segment.located.dbPath);
     const version = segment.located.row
       ? `${segment.located.row.message_version ?? 0}:${segment.located.row.part_version ?? 0}:${segment.located.row.updated_at ?? ""}`
       : "0:0:";
-    return `${segment.located.dbPath}:${stat?.size ?? 0}:${stat?.mtimeMs ?? 0}:${segment.nativeSessionId}:${version}`;
+    return `${segment.located.dbPath}:${segment.nativeSessionId}:${version}`;
   });
-  const childParts = childRows.map((row) => `${row.id}:${row.updated_at ?? ""}:${row.message_version ?? 0}:${row.part_version ?? 0}`);
+  const childParts = childRows
+    .map((row) => `${row.id}:${row.updated_at ?? ""}:${row.message_version ?? 0}:${row.part_version ?? 0}`)
+    .sort(compareAscii);
   return sha256([
     CONTENT_CARD_SCHEMA_VERSION,
     thread.updatedAt ?? "",
@@ -226,16 +224,33 @@ export function createT3CodeHost() {
     return resolveDefaultT3CodeSource();
   }
 
-  function resolveThread(thread, state) {
+  function resolveThread(thread, state, { fresh = false } = {}) {
     const groups = groupSegments(threadSegments(thread));
-    const resolvedSegments = groups.map((group) => ({
-      ...group,
-      located: state.locator.locate(group.nativeSessionId),
-    }));
+    const locatedBySession = new Map();
+    const resolvedSegments = groups.map((group) => {
+      const key = String(group.nativeSessionId);
+      if (!locatedBySession.has(key)) {
+        locatedBySession.set(
+          key,
+          fresh ? state.locator.locateFresh(group.nativeSessionId) : state.locator.locate(group.nativeSessionId),
+        );
+      }
+      return {
+        ...group,
+        located: locatedBySession.get(key),
+      };
+    });
     const childRows = [];
     const seen = new Set();
+    const seenParents = new Set();
     for (const segment of resolvedSegments) {
-      for (const row of state.locator.childrenOf(segment.nativeSessionId)) {
+      const parentKey = String(segment.nativeSessionId);
+      if (seenParents.has(parentKey)) continue;
+      seenParents.add(parentKey);
+      const children = fresh
+        ? state.locator.childrenOfFresh(segment.nativeSessionId, segment.located)
+        : state.locator.childrenOf(segment.nativeSessionId);
+      for (const row of children) {
         const id = String(row.id);
         if (seen.has(id)) continue;
         seen.add(id);
@@ -245,8 +260,7 @@ export function createT3CodeHost() {
     return { resolvedSegments, childRows };
   }
 
-  function readThread(thread, state) {
-    const { resolvedSegments, childRows } = resolveThread(thread, state);
+  function readThreadOnce(thread, state, resolvedSegments) {
     const threadExternalId = makeT3CodeExternalId(thread.threadId);
 
     const usageCount = new Map();
@@ -260,12 +274,13 @@ export function createT3CodeHost() {
     const stitchedMeta = [];
     const childrenByExternalId = new Map();
     const childIdMap = new Map();
+    const missingNativeIds = [];
     let inferredProjectPath = null;
     let resolvedCount = 0;
 
     for (const segment of resolvedSegments) {
       if (!segment.located) {
-        emitWarning(`T3 Code thread ${thread.threadId} missing native OpenCode database row for ${segment.nativeSessionId}`);
+        missingNativeIds.push(segment.nativeSessionId);
         continue;
       }
       let bundle = [];
@@ -295,8 +310,51 @@ export function createT3CodeHost() {
       }
     }
 
-    if (resolvedCount === 0 || stitchedTurns.length === 0) return [];
+    return {
+      threadExternalId,
+      stitchedTurns,
+      stitchedMeta,
+      childrenByExternalId,
+      childIdMap,
+      missingNativeIds,
+      inferredProjectPath,
+      resolvedCount,
+    };
+  }
 
+  function readThread(thread, state) {
+    const dbProjectPath = thread.worktreePath || thread.workspaceRoot || null;
+    let snapshot = resolveThread(thread, state);
+    let versionToken = computeVersionToken(thread, snapshot.resolvedSegments, snapshot.childRows, dbProjectPath);
+    let readResult = null;
+
+    for (let attempt = 0; attempt < MAX_STABLE_READ_ATTEMPTS; attempt += 1) {
+      readResult = readThreadOnce(thread, state, snapshot.resolvedSegments);
+      if (readResult.resolvedCount === 0 || readResult.stitchedTurns.length === 0) {
+        for (const missingId of readResult.missingNativeIds) {
+          emitWarning(`T3 Code thread ${thread.threadId} missing native OpenCode database row for ${missingId}`);
+        }
+        return [];
+      }
+      const after = resolveThread(thread, state, { fresh: true });
+      const versionAfter = computeVersionToken(thread, after.resolvedSegments, after.childRows, dbProjectPath);
+      if (versionAfter === versionToken) {
+        versionToken = versionAfter;
+        break;
+      }
+      // 读取期间本会话发生并发写入：短退避重读，仍未收敛时如实携带最新 versionAfter 交由契约拒收。
+      snapshot = after;
+      versionToken = versionAfter;
+      if (attempt < MAX_STABLE_READ_ATTEMPTS - 1) {
+        sleepSync(STABLE_READ_RETRY_DELAY_MS * (attempt + 1));
+      }
+    }
+
+    for (const missingId of readResult.missingNativeIds) {
+      emitWarning(`T3 Code thread ${thread.threadId} missing native OpenCode database row for ${missingId}`);
+    }
+
+    const { threadExternalId, stitchedTurns, stitchedMeta, childrenByExternalId, childIdMap, inferredProjectPath } = readResult;
     let dbMessages = [];
     try {
       dbMessages = readOpencodeUserMessages(state.source.dbPath, thread.threadId);
@@ -314,7 +372,6 @@ export function createT3CodeHost() {
     });
     remapAnchorMetadata(stitchedTurns, childIdMap);
 
-    const dbProjectPath = thread.worktreePath || thread.workspaceRoot || null;
     const projectPath = dbProjectPath || inferredProjectPath || null;
     const title = thread.title?.trim()
       || sanitizeSessionShortTitle(stitchedTurns[0]?.user_text)
@@ -326,7 +383,7 @@ export function createT3CodeHost() {
       started_at: normalizeTimestamp(stitchedTurns[0]?.started_at ?? thread.createdAt) ?? null,
       updated_at: normalizeTimestamp(stitchedTurns.at(-1)?.ended_at ?? stitchedTurns.at(-1)?.started_at ?? thread.updatedAt) ?? null,
       source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath),
-      source_fingerprint: appendPolicyFingerprint(computeVersionToken(thread, resolvedSegments, childRows, dbProjectPath)),
+      source_fingerprint: appendPolicyFingerprint(versionToken),
       execution_origin: ORIGIN,
       execution_purpose: buildDelegatePurpose(thread),
       user_visible: true,

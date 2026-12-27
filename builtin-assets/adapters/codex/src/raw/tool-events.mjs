@@ -24,7 +24,7 @@ export function compactSandboxSnippet(raw) {
     .filter((line) => line.trim() && !line.trim().startsWith("//"));
   if (lines.length === 0) return "";
   const joined = lines.join("\n").trim();
-  return joined.length > 600 ? `${joined.slice(0, 597)}...` : joined;
+  return joined.length > 4000 ? `${joined.slice(0, 3997)}...` : joined;
 }
 
 export function extractExecSandboxAction(payload) {

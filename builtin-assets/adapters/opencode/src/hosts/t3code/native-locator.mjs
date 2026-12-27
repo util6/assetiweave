@@ -93,5 +93,42 @@ export function createNativeLocator(dataDbs) {
     }
   }
 
-  return { locate, childrenOf, contextFor, preloadAll };
+  function locateFresh(nativeSessionId) {
+    if (!nativeSessionId) return null;
+    const key = String(nativeSessionId);
+    const cached = locateCache.get(key);
+    const orderedDbs = cached?.dbPath
+      ? [cached.dbPath, ...dataDbs.filter((dbPath) => dbPath !== cached.dbPath)]
+      : dataDbs;
+    for (const dbPath of orderedDbs) {
+      const context = contextFor(dbPath);
+      if (!context) continue;
+      try {
+        const rows = sessionRowsById(context, dbPath, key);
+        if (rows.length > 0) {
+          const hit = { dbPath, context, row: rows[0] };
+          locateCache.set(key, hit);
+          return hit;
+        }
+      } catch {}
+    }
+    locateCache.set(key, null);
+    return null;
+  }
+
+  function childrenOfFresh(nativeSessionId, locatedOverride = null) {
+    const located = locatedOverride ?? locateFresh(nativeSessionId);
+    if (!located?.context) return [];
+    const parentKey = `${located.dbPath}\u0000${String(nativeSessionId)}`;
+    try {
+      const rows = childRowsForParents(located.context, located.dbPath, [String(nativeSessionId)])
+        .filter((row) => !isInternalExecutionPath(row.project_path));
+      childrenCache.set(parentKey, rows);
+      return rows;
+    } catch {
+      return [];
+    }
+  }
+
+  return { locate, locateFresh, childrenOf, childrenOfFresh, contextFor, preloadAll };
 }

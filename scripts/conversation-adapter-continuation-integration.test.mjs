@@ -61,7 +61,7 @@ function exerciseContinuation(adapterId, fixture, { env, listRequest, readReques
   const baseline = readOnce();
   assert.equal(baseline.session.turns.length, 1, `${adapterId}: default rules must merge interrupted turns`);
   assert.equal(baseline.session.turns[0].user_text, "检查构建");
-  assert.match(baseline.descriptor.version_token, /\|pp16:[0-9a-f]{12}$/);
+  assert.match(baseline.descriptor.version_token, /\|pp17:[0-9a-f]{12}$/);
   assert.equal(baseline.session.source_fingerprint, baseline.descriptor.version_token);
 
   // 修改本地规则关闭合并：双端指纹必须同时变化，且能无损恢复被合并的两个原始轮次。
@@ -270,7 +270,7 @@ test("appendPolicyFingerprint returns null for empty tokens and tracks local ove
   process.env.ASSETIWEAVE_HOME = policyHome;
   try {
     const policyModule = await import("../builtin-assets/adapters/common/payload-policy.mjs");
-    assert.equal(policyModule.PAYLOAD_POLICY_VERSION, 16);
+    assert.equal(policyModule.PAYLOAD_POLICY_VERSION, 17);
     assert.equal(policyModule.appendPolicyFingerprint(null), null);
     assert.equal(policyModule.appendPolicyFingerprint(""), null);
     assert.equal(policyModule.appendPolicyFingerprint("   "), null);
@@ -278,7 +278,7 @@ test("appendPolicyFingerprint returns null for empty tokens and tracks local ove
     const first = policyModule.appendPolicyFingerprint("token-1");
     const second = policyModule.appendPolicyFingerprint("token-1");
     assert.equal(first, second, "policy fingerprint must be deterministic");
-    assert.match(first, /^token-1\|pp16:[0-9a-f]{12}$/);
+    assert.match(first, /^token-1\|pp17:[0-9a-f]{12}$/);
 
     const overrideDir = path.join(policyHome, "adapter-rules");
     mkdirSync(overrideDir, { recursive: true });
@@ -286,7 +286,7 @@ test("appendPolicyFingerprint returns null for empty tokens and tracks local ove
     writeFileSync(overridePath, JSON.stringify({ schema_version: 1, max_prompt_chars: 12 }));
     const changed = policyModule.appendPolicyFingerprint("token-1");
     assert.notEqual(changed, first, "local override must change the policy fingerprint");
-    assert.match(changed, /^token-1\|pp16:[0-9a-f]{12}$/);
+    assert.match(changed, /^token-1\|pp17:[0-9a-f]{12}$/);
     assert.equal(policyModule.appendPolicyFingerprint("token-2"), `token-2${changed.slice("token-1".length)}`);
 
     rmSync(overridePath);

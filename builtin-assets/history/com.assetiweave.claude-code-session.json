@@ -7,6 +7,54 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.10.5",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.10.5-universal.zip",
+      "artifact_size": 392063,
+      "artifact_sha256": "25637b6d75357ffa7e058d0e1219e43792ccf5c526fee5a9d01e700e1c12026b",
+      "changelog_markdown": "## 1.10.5\n\n- Stream session JSONL and subagent header lookup via shared common/jsonl-reader.mjs without full-file UTF-8 string allocations.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+      }
+    },
+    {
+      "version": "1.10.4",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.10.4-universal.zip",
+      "artifact_size": 385666,
+      "artifact_sha256": "9c00b06e415a6f1b75d5341aafc02560c4d3a4795ad68f467ad3318d4e2a72f6",
+      "changelog_markdown": "## 1.10.4\n\n- Adopt shared common/sqlite.mjs and common/stable-read.mjs (3 attempts with backoff), and include CONTENT_CARD_SCHEMA_VERSION in T3 subagent version tokens.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+      }
+    },
+    {
+      "version": "1.10.3",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.claude-code-session-1.10.3-universal.zip",
+      "artifact_size": 379245,
+      "artifact_sha256": "7fe6e0b3298b72e6fe67380900ed4a8ebe0653c2cc4983fc3bd38f0c0139035f",
+      "changelog_markdown": "## 1.10.3\n\n- Wire unified per-part safety fuses via shared applyTextBudgets (payload-policy v17).\n- Preserve read/search errors, restrict extractLocation to explicit line ranges, render large/multiline harness protocol frames as accordion cards, and expose lexer budgetExceeded.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+      }
+    },
+    {
       "version": "1.10.2",
       "channel": "stable",
       "released_at": "2026-12-26T00:00:00Z",

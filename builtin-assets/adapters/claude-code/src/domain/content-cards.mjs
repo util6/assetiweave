@@ -3,6 +3,7 @@
  * @description 负责清理执行壳、归一化命令/结果文本并委派共享 payload-policy 收尾。
  */
 import {
+  applyTextBudgets,
   captureRawCommands,
   compactAmbientActions,
   mergeInterruptedTurns,
@@ -160,5 +161,5 @@ export function finalizeStructuredContentCards(session) {
   }
   const rawCommands = captureRawCommands(session);
   const normalized = normalizeSessionPayload(session);
-  return compactAmbientActions(normalized, { adapterPrefix: "claude-code", rawCommands });
+  return applyTextBudgets(compactAmbientActions(normalized, { adapterPrefix: "claude-code", rawCommands }));
 }

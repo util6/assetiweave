@@ -182,6 +182,14 @@ export function isAmbientPart(part) {
   const cardKind = String(part.content_card?.kind || "").toLowerCase();
   const renderer = String(part.content_card?.renderer || "").toLowerCase();
   if (cardKind === "prompt_envelope" || renderer === "accordion") return false;
+  const meta = parseMetadata(part.metadata_json);
+  if (
+    meta.type === "protocol_frame"
+    && meta.plane === "harness"
+    && (String(part.text || "").includes("\n") || String(part.text || "").length > 240)
+  ) {
+    return false;
+  }
   const semanticRole = String(part.content_card?.semantic_role || "").toLowerCase();
   return cardKind.endsWith(".ambient") || semanticRole === "ambient";
 }

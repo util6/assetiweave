@@ -1,7 +1,7 @@
 import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { existsSync } from "node:fs";
 import { isInternalExecutionPath } from "../../lib/paths.mjs";
-import { emit } from "../../lib/protocol.mjs";
+import { emit, filesVersionToken } from "../../lib/protocol.mjs";
 import { displayTurns, sanitizeSessionShortTitle, textPart } from "../../lib/text-budget.mjs";
 import { inferProjectPath } from "../../domain/project-path.mjs";
 import {
@@ -16,7 +16,7 @@ import {
   subagentTaskPrompt,
   summarizeChildSession,
 } from "../../domain/subagents.mjs";
-import { readStableRollout, resolveRolloutPath, rolloutFilesForSession } from "../../raw/rollout-files.mjs";
+import { readStableRolloutLines, resolveRolloutPath, rolloutFilesForSession } from "../../raw/rollout-files.mjs";
 import { normalizeTurns } from "../../raw/rollout-turns.mjs";
 
 /** 子代理线程树的最大展开层数，超过后壳化为叶子会话 */
@@ -33,8 +33,8 @@ export function parseRowRollout(row, sourceLocation = null) {
   if (!rolloutPath || !existsSync(rolloutPath)) return null;
   const files = rolloutFilesForSession(rolloutPath, String(row.id), sourceLocation);
   if (!files.length) return null;
-  const { text, versionToken } = readStableRollout(files, row.updated_at);
-  return { rolloutPath, files, versionToken, parsed: normalizeTurns(text) };
+  const { lines, versionToken } = readStableRolloutLines(files, row.updated_at);
+  return { rolloutPath, files, versionToken, parsed: normalizeTurns(lines) };
 }
 
 /**
@@ -69,8 +69,8 @@ export function buildShellChildSession(row, spawn, parentExternalId) {
     started_at: updatedAt,
     updated_at: updatedAt,
     source_locator: null,
-    // rollout 不存在时以 threads.updated_at 作为稳定指纹，重同步不会抖动。
-    source_fingerprint: appendPolicyFingerprint(updatedAt),
+    // rollout 不存在时以含 schema 版本的 updated_at 哈希作为稳定指纹，重同步不会抖动。
+    source_fingerprint: appendPolicyFingerprint(filesVersionToken([], updatedAt)),
     user_visible: false,
     execution_origin: "subagent",
     execution_purpose: subagentPurpose({
@@ -145,7 +145,7 @@ export function placeholderChildSession(row, spawn, parentExternalId) {
     started_at: updatedAt,
     updated_at: updatedAt,
     source_locator: null,
-    source_fingerprint: appendPolicyFingerprint(updatedAt),
+    source_fingerprint: appendPolicyFingerprint(filesVersionToken([], updatedAt)),
     user_visible: false,
     execution_origin: "subagent",
     execution_purpose: subagentPurpose({

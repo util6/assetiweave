@@ -664,3 +664,57 @@ test("ZCode preserves human prompt in mixed synthetic user messages and reports 
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
 });
+
+test("ZCode removes silent default LIMIT 500 and detects in-place part updates and row deletions", async () => {
+  const { configuredLimit } = await import("../builtin-assets/adapters/zcode/src/hosts/zcode/sqlite-sessions.mjs");
+  assert.equal(configuredLimit({}), null);
+  assert.equal(configuredLimit(null), null);
+  assert.equal(configuredLimit({ max_sessions: 3 }), 3);
+
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-zcode-stage2-"));
+  try {
+    const dbPath = path.join(fixtureRoot, "zcode.db");
+    const inserts = [
+      "CREATE TABLE session (id TEXT, title TEXT, time_updated INTEGER, path TEXT, directory TEXT);",
+      "CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+      "CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+    ];
+    for (let i = 0; i < 505; i += 1) {
+      inserts.push(`INSERT INTO session VALUES ('s-${i}', 'S${i}', ${1761800000000 + i}, '/tmp/project', NULL);`);
+    }
+    inserts.push("INSERT INTO message VALUES ('m-1', 's-504', 1000, '{\"role\":\"user\"}');");
+    inserts.push("INSERT INTO part VALUES ('p-1', 'm-1', 's-504', 1000, '{\"type\":\"text\",\"text\":\"short\"}');");
+    inserts.push("INSERT INTO part VALUES ('p-2', 'm-1', 's-504', 1000, '{\"type\":\"text\",\"text\":\"extra\"}');");
+    runSqlite(dbPath, inserts.join("\n"));
+
+    const listAll = runAdapter(dbPath, "list_sessions").filter((e) => e.type === "item" && e.item?.kind === "session_descriptor");
+    assert.equal(listAll.length, 505, "all 505 sessions must be listed without silent LIMIT 500 truncation");
+
+    const cappedRes = spawnSync(process.execPath, [adapterPath], {
+      encoding: "utf8",
+      input: JSON.stringify({
+        protocol_version: 1,
+        method: "list_sessions",
+        source: { location: dbPath, config: { max_sessions: 3 } },
+        params: {},
+      }),
+    });
+    assert.equal(cappedRes.status, 0, cappedRes.stderr);
+    const capped = cappedRes.stdout.trim().split("\n").filter(Boolean).map((l) => JSON.parse(l))
+      .filter((e) => e.type === "item" && e.item?.kind === "session_descriptor");
+    assert.equal(capped.length, 3);
+
+    const tokenBefore = listAll.find((e) => e.item.external_id === "s-504").item.version_token;
+    runSqlite(dbPath, "UPDATE part SET data = '{\"type\":\"text\",\"text\":\"edited longer body\"}' WHERE id = 'p-1';");
+    const listAfterEdit = runAdapter(dbPath, "list_sessions").filter((e) => e.type === "item" && e.item?.kind === "session_descriptor");
+    const tokenAfterEdit = listAfterEdit.find((e) => e.item.external_id === "s-504").item.version_token;
+    assert.notEqual(tokenAfterEdit, tokenBefore, "in-place part.data edit must change version_token");
+
+    runSqlite(dbPath, "DELETE FROM part WHERE id = 'p-2';");
+    const listAfterDelete = runAdapter(dbPath, "list_sessions").filter((e) => e.type === "item" && e.item?.kind === "session_descriptor");
+    const tokenAfterDelete = listAfterDelete.find((e) => e.item.external_id === "s-504").item.version_token;
+    assert.notEqual(tokenAfterDelete, tokenAfterEdit, "part deletion must change version_token");
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});

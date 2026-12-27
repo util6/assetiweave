@@ -2,7 +2,7 @@ import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { CONTENT_CARD_SCHEMA_VERSION, emit, sha256 } from "../../lib/protocol.mjs";
+import { CONTENT_CARD_SCHEMA_VERSION, emit, filesVersionToken, sha256 } from "../../lib/protocol.mjs";
 import { sanitizeSessionShortTitle } from "../../lib/text-budget.mjs";
 import { inferProjectPath } from "../../domain/project-path.mjs";
 import { resolveRolloutPath, rolloutFilesForSession } from "../../raw/rollout-files.mjs";
@@ -339,7 +339,12 @@ export function listT3CodeDescriptors(source, index) {
           external_id: `${mainId}${SUBAGENT_MARKER}${childId}`,
           updated_at: childUpdatedAt == null ? new Date().toISOString() : String(childUpdatedAt),
           source_locator: makeT3CodeLocator(thread.threadId, source.dbPath, childId),
-          version_token: appendPolicyFingerprint(fileToken(rowFiles(childEntry))),
+          version_token: appendPolicyFingerprint(
+            filesVersionToken(
+              rowFiles(childEntry),
+              childRow.updated_at == null ? null : String(childRow.updated_at),
+            ),
+          ),
         });
       }
     }

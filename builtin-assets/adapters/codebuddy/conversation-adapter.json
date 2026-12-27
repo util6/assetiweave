@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "codebuddy",
   "name": "CodeBuddy",
-  "version": "1.11.2",
+  "version": "1.11.5",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
@@ -128,6 +128,7 @@
       "default_renderer": "compact_action",
       "allowed_renderers": [
         "compact_action",
+        "accordion",
         "plain"
       ],
       "icon_hint": "eye"

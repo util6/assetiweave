@@ -1,7 +1,7 @@
 import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { emitProgress } from "../../lib/protocol.mjs";
+import { emitProgress, emitWarning } from "../../lib/protocol.mjs";
 import { expandPath, isInternalExecutionPath, isUuidDir } from "../../lib/paths.mjs";
 import { hasValidConversationSteps } from "../../lib/sqlite.mjs";
 import { displayTurns, titleFromUserText } from "../../lib/text-budget.mjs";
@@ -145,7 +145,8 @@ export function createNativeHost() {
         });
         return buildSessionsForConversationDir(targetPath, externalId, context);
       }
-    } catch {
+    } catch (error) {
+      emitWarning(`Antigravity native parse_error (${targetPath}): ${error instanceof Error ? error.message : String(error)}`);
       return { sessions: [], skipReason: "parse_error" };
     }
     return { sessions: [], skipReason: "not_found" };

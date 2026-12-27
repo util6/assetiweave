@@ -185,7 +185,7 @@ export function DeferredSkeletonBoundary({
     <div
       aria-hidden={renderState === "ready" ? undefined : true}
       className={cn(
-        "deferred-render-boundary",
+        "deferred-render-boundary min-w-0",
         renderState === "ready" &&
           contentVisibilityContainment &&
           "render-safe-content",

@@ -45,10 +45,11 @@ import { accumulateTurnUsage, DEFAULT_USAGE_PROVIDER } from "./turn-usage.mjs";
  * @param {string} text - JSONL 日志文件的完整文本内容
  * @returns {{ turns: Array<object>, projectPath: string|null }} 解析后的 Turn 数组与项目路径
  */
-export function normalizeTurns(text) {
+export function normalizeTurns(input) {
+  const lines = Array.isArray(input) ? input : String(input ?? "").split(/\r?\n/);
   const turns = [];
   let current = null;
-  const patchExecutions = patchExecutionsFromRollout(text);
+  const patchExecutions = patchExecutionsFromRollout(lines);
   let projectPath = patchExecutions.projectPath;
   let pendingSkillRead = null;
   const planCallIds = new Set();
@@ -60,7 +61,7 @@ export function normalizeTurns(text) {
   let currentCompleted = false;
   const pendingLeadingParts = [];
   const fsmStateOf = (turn) => (!turn ? "idle" : (turnHasAnswer(turn) ? "active_answered" : "active_unanswered"));
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of lines) {
     if (!line.trim()) continue;
     let parsed;
     try {

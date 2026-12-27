@@ -1,6 +1,7 @@
 import { compactJson, parseJson } from "../lib/protocol.mjs";
 import { splitFileChangeParts } from "./file-diff.mjs";
 import {
+  applyTextBudgets,
   captureRawCommands,
   compactAmbientActions,
   mergeInterruptedTurns,
@@ -192,5 +193,5 @@ export function finalizeStructuredContentCards(session) {
   }
   const rawCommands = captureRawCommands(session);
   const normalized = normalizeSessionPayload(session);
-  return compactAmbientActions(normalized, { adapterPrefix: "zcode", rawCommands });
+  return applyTextBudgets(compactAmbientActions(normalized, { adapterPrefix: "zcode", rawCommands }));
 }

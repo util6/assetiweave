@@ -318,6 +318,7 @@ function VirtualizedCollectionInner<Item>(
             <div
               aria-posinset={index + 1}
               aria-setsize={items.length}
+              className="min-w-0"
               data-index={index}
               data-virtual-item-key={key}
               key={key}

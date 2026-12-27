@@ -227,7 +227,7 @@ function pushBlock(blocks, text, fields) {
  * 单遍扫描协议帧块。
  * @param {string} rawText
  * @param {object} profile
- * @returns {{blocks: Array<{kind:string,name:string,attrs:object,start:number,end:number,raw:string,innerText:string,closed:boolean}>, remainderText: string}}
+ * @returns {{blocks: Array<{kind:string,name:string,attrs:object,start:number,end:number,raw:string,innerText:string,closed:boolean}>, remainderText: string, budgetExceeded: boolean}}
  */
 export function scanProtocolBlocks(rawText, profile) {
   const text = typeof rawText === "string" ? rawText : String(rawText ?? "");
@@ -417,5 +417,5 @@ export function scanProtocolBlocks(rawText, profile) {
     cursor = block.end;
   }
   if (cursor < length) remainderText += text.slice(cursor);
-  return { blocks, remainderText };
+  return { blocks, remainderText, budgetExceeded: scanState.budgetExceeded };
 }

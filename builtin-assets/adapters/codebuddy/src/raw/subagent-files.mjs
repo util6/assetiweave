@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { readFirstFileLines } from "../../jsonl-reader.mjs";
 
 export function findSubagentsForSession(filePath, sessionId) {
   if (!filePath || !sessionId) return [];
@@ -14,12 +15,12 @@ export function findSubagentsForSession(filePath, sessionId) {
         let promptSnippet = "";
         let childSessionId = null;
         try {
-          const lines = readFileSync(subPath, "utf8").split("\n");
+          const lines = readFirstFileLines(subPath, 8);
           const first = lines[0] ? JSON.parse(lines[0]) : null;
           promptSnippet = first?.content?.[0]?.text || "";
           // 子文件通常自带独立 sessionId，直接作为子会话 external_id；
           // 头部若干行里取第一个非空值即可，不必全量扫描。
-          for (const raw of lines.slice(0, 8)) {
+          for (const raw of lines) {
             if (!raw?.trim()) continue;
             try {
               const value = JSON.parse(raw);
@@ -40,7 +41,7 @@ export function findSubagentsForSession(filePath, sessionId) {
 /** 读取子代理文件前若干行里的原生 sessionId；缺失时返回 null。 */
 export function readInternalSessionId(filePath) {
   try {
-    for (const raw of readFileSync(filePath, "utf8").split("\n").slice(0, 8)) {
+    for (const raw of readFirstFileLines(filePath, 8)) {
       if (!raw?.trim()) continue;
       try {
         const value = JSON.parse(raw);

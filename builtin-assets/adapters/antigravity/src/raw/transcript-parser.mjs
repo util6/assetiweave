@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
+import { forEachFileLine, readStableJsonlObjects } from "../../jsonl-reader.mjs";
 import { emitWarning, firstNonEmptyString, collapseWhitespace } from "../lib/protocol.mjs";
 import { displayTurns, extractUserRequestText, reasoningPart, sanitizeSessionShortTitle, textPart } from "../lib/text-budget.mjs";
 import { inferProjectPathFromToolCalls, inferProjectPathFromTranscriptSteps } from "../domain/project-path.mjs";
@@ -58,21 +59,22 @@ export function conversationDirForTranscript(transcriptPath) {
 
 export function readTranscriptSteps(transcriptPath) {
   const steps = [];
-  let text = "";
   try {
-    text = readFileSync(transcriptPath, "utf8");
+    forEachFileLine(transcriptPath, (line) => {
+      if (!line.trim()) return;
+      try {
+        steps.push(JSON.parse(line));
+      } catch {}
+    });
   } catch {
-    return steps;
-  }
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    try {
-      steps.push(JSON.parse(line));
-    } catch {
-      continue;
-    }
+    return [];
   }
   return steps;
+}
+
+export function readStableTranscriptSteps(transcriptPath, computeToken) {
+  const { objects, versionToken } = readStableJsonlObjects(transcriptPath, computeToken);
+  return { steps: objects, versionToken };
 }
 
 function tokenCount(value) {

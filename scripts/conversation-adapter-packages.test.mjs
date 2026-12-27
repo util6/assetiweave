@@ -448,6 +448,97 @@ test("Card declarations: enforces the adapter namespace and rejects duplicate id
   );
 });
 
+test("common/sqlite.mjs: bindSqlForCli preserves literal ? and queryAll/sqliteJson enforce read/missing contracts", async () => {
+  const { bindSqlForCli, queryAll, sqliteJson } = await import("../builtin-assets/adapters/common/sqlite.mjs");
+  const { DatabaseSync } = await import("node:sqlite");
+
+  assert.equal(
+    bindSqlForCli("SELECT '?' AS q, \"col?\" FROM t -- skip?\n/* block? */ WHERE name = ? AND n = ?", ["a'b", 7]),
+    "SELECT '?' AS q, \"col?\" FROM t -- skip?\n/* block? */ WHERE name = 'a''b' AND n = 7",
+  );
+
+  const fixture = mkdtempSync(path.join(tmpdir(), "assetiweave-common-sqlite-"));
+  try {
+    const missing = path.join(fixture, "missing.sqlite");
+    assert.deepEqual(queryAll(missing, "SELECT 1"), []);
+    assert.throws(() => sqliteJson(missing, "SELECT 1"), /not found/i);
+
+    const dbPath = path.join(fixture, "sample.sqlite");
+    const db = new DatabaseSync(dbPath);
+    db.exec("CREATE TABLE items (id INTEGER, label TEXT); INSERT INTO items VALUES (1, 'ok?'), (2, 'other');");
+    db.close();
+
+    const rows = queryAll(dbPath, "SELECT '?' AS q, id, label FROM items WHERE label = ?", ["ok?"]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].q, "?");
+    assert.equal(rows[0].id, 1);
+    assert.equal(rows[0].label, "ok?");
+  } finally {
+    rmSync(fixture, { force: true, recursive: true });
+  }
+});
+
+test("common/stable-read.mjs: retries on transient token drift and throws after exhausting attempts", async () => {
+  const { readStableValue } = await import("../builtin-assets/adapters/common/stable-read.mjs");
+  let tokenReads = 0;
+  const tokens = ["t1", "t2", "t2", "t2"];
+  const stable = readStableValue({
+    readToken: () => tokens[tokenReads++] ?? "t2",
+    readValue: () => "snapshot-ok",
+    maxAttempts: 3,
+    baseDelayMs: 5,
+    label: "unit-fixture",
+  });
+  assert.equal(stable.value, "snapshot-ok");
+  assert.equal(stable.versionToken, "t2");
+  assert.equal(tokenReads, 4);
+
+  let seq = 0;
+  assert.throws(
+    () => readStableValue({
+      readToken: () => `drift-${seq++}`,
+      readValue: () => "torn",
+      maxAttempts: 2,
+      baseDelayMs: 5,
+      label: "always-drifting",
+    }),
+    /session changed while being read: always-drifting/,
+  );
+});
+
+test("common/jsonl-reader.mjs: handles chunked UTF-8 splits, early exit, and bufferToLines", async () => {
+  const { bufferToLines, forEachFileLine, readFirstFileLines } = await import(
+    "../builtin-assets/adapters/common/jsonl-reader.mjs"
+  );
+  const fixture = mkdtempSync(path.join(tmpdir(), "assetiweave-jsonl-reader-"));
+  try {
+    const filePath = path.join(fixture, "sample.jsonl");
+    const content = [
+      JSON.stringify({ id: 1, text: "中文第一行😀" }),
+      JSON.stringify({ id: 2, text: "第二行内容" }),
+      JSON.stringify({ id: 3, text: "第三行不应读到" }),
+    ].join("\r\n");
+    writeFileSync(filePath, content, "utf8");
+
+    const head = readFirstFileLines(filePath, 2, { chunkBytes: 13 });
+    assert.equal(head.length, 2);
+    assert.equal(JSON.parse(head[0]).text, "中文第一行😀");
+    assert.equal(JSON.parse(head[1]).text, "第二行内容");
+
+    const visited = [];
+    forEachFileLine(filePath, (line) => {
+      visited.push(line);
+      if (visited.length === 1) return false;
+    }, { chunkBytes: 11 });
+    assert.equal(visited.length, 1);
+
+    const bufLines = bufferToLines(Buffer.from("第一行\r\n第二行\n末行无换行", "utf8"));
+    assert.deepEqual(bufLines, ["第一行", "第二行", "末行无换行"]);
+  } finally {
+    rmSync(fixture, { force: true, recursive: true });
+  }
+});
+
 test("Card declarations: cross-adapter naming consistency rejects divergent zh/en/icon", () => {
   const consistent = [
     ...cardKindDeclarations("alpha", [cardKind({ id: "alpha.tool" })]),

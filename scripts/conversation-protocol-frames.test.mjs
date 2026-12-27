@@ -855,3 +855,54 @@ test("lexer & classifier: apostrophe, unclosed quote, unmatched bracket, nested 
   assert.equal(claudeRuntime.classifyPromptText("<user_request>Hello</user_request>").envelope, null);
   assert.equal(zcodeRuntime.classifyPromptText("<user_request>Hello</user_request>").envelope, null);
 });
+
+test("cards & lexer: buildAbsorbedProtocolPart promotes large/multiline/summary harness frames to accordion and scanProtocolBlocks reports budgetExceeded", () => {
+  const summaryPart = buildAbsorbedProtocolPart({
+    adapterPrefix: "codebuddy",
+    tag: "cb_summary",
+    plane: "harness",
+    text: "short summary",
+  });
+  assert.equal(summaryPart.content_card.renderer, "accordion");
+  assert.equal(summaryPart.command_label, "上下文摘要");
+
+  const multiLinePart = buildAbsorbedProtocolPart({
+    adapterPrefix: "codebuddy",
+    tag: "custom-harness",
+    plane: "harness",
+    text: "first line\nsecond line",
+  });
+  assert.equal(multiLinePart.content_card.renderer, "accordion");
+  assert.equal(multiLinePart.command_label, "custom-harness");
+
+  const longPart = buildAbsorbedProtocolPart({
+    adapterPrefix: "codebuddy",
+    tag: "system-reminder",
+    plane: "harness",
+    text: "a".repeat(241),
+  });
+  assert.equal(longPart.content_card.renderer, "accordion");
+
+  const shortPart = buildAbsorbedProtocolPart({
+    adapterPrefix: "codebuddy",
+    tag: "system-reminder",
+    plane: "harness",
+    text: "short single line",
+  });
+  assert.equal(shortPart.content_card.renderer, "compact_action");
+
+  const normalScan = scanProtocolBlocks("<system-reminder>ok</system-reminder> hello", PROFILE);
+  assert.equal(normalScan.budgetExceeded, false);
+
+  for (const adapterId of ["antigravity", "claude-code", "codebuddy", "codex", "opencode", "zcode"]) {
+    const manifestPath = path.join(repositoryRoot, "builtin-assets/adapters", adapterId, "conversation-adapter.json");
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    const ambientCard = manifest.card_kinds.find((entry) => entry.id === `${adapterId}.ambient`);
+    assert.ok(ambientCard, `${adapterId}: missing ${adapterId}.ambient card_kind declaration`);
+    assert.equal(ambientCard.default_renderer, "compact_action");
+    assert.ok(
+      ambientCard.allowed_renderers.includes("accordion"),
+      `${adapterId}: ${adapterId}.ambient must allow "accordion" renderer in manifest`,
+    );
+  }
+});

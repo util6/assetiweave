@@ -1,4 +1,5 @@
 import {
+  applyTextBudgets,
   captureRawCommands,
   compactAmbientActions,
   mergeInterruptedTurns,
@@ -116,5 +117,5 @@ export function finalizeSessionPayload(session) {
   pruneEmptyTurns(session);
   const rawCommands = captureRawCommands(session);
   const normalized = normalizeSessionPayload(session);
-  return compactAmbientActions(normalized, { adapterPrefix: "codebuddy", rawCommands });
+  return applyTextBudgets(compactAmbientActions(normalized, { adapterPrefix: "codebuddy", rawCommands }));
 }

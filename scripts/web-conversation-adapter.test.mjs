@@ -95,4 +95,76 @@ for (const adapterId of ["chatgpt-web", "gemini-web", "qwen-web"]) {
       rmSync(fixtureRoot, { force: true, recursive: true });
     }
   });
+
+  test(`${adapterId} streams single-session reads, attaches pp17 fingerprints, extracts skill_mentions, and applies text budgets`, () => {
+    const fixtureRoot = mkdtempSync(path.join(tmpdir(), `assetiweave-${adapterId}-stage3-`));
+    try {
+      const noisyLog = [
+        ...Array.from({ length: 900 }, (_, i) => `info line ${i}: normal output ok`),
+        "fatal: panic exploded in test",
+        ...Array.from({ length: 900 }, (_, i) => `tail line ${i}: normal output ok`),
+      ].join("\n");
+      const hugeDiff = `diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n+${"d".repeat(32 * 1024)}`;
+
+      writeFileSync(path.join(fixtureRoot, "sessions.json"), JSON.stringify({
+        meta: { nested: { sessions: "not-root-array", brace: "{escaped \"quotes\"}" } },
+        sessions: [
+          {
+            external_id: "session-other",
+            updated_at: "2026-12-20T00:00:00Z",
+            turns: [{
+              external_id: "t0",
+              user_text: "包含 {大括号} 和 \"sessions\" 的文本",
+              parts: [{ role: "assistant", kind: "text", text: "ok" }],
+            }],
+          },
+          {
+            external_id: "session-target",
+            updated_at: "2026-12-27T00:00:00Z",
+            source_fingerprint: "raw-fp-1",
+            turns: [{
+              external_id: "t1",
+              user_text: "请用 $my-skill 检查日志",
+              parts: [
+                { role: "tool", kind: "tool", text: noisyLog },
+                { role: "tool", kind: "file_change", text: hugeDiff },
+              ],
+            }],
+          },
+        ],
+      }));
+
+      const adapterPath = path.join(repositoryRoot, "builtin-assets", "adapters", adapterId, "adapter.js");
+      const listRes = spawnSync(process.execPath, [adapterPath], {
+        encoding: "utf8",
+        input: JSON.stringify({ method: "list_sessions", source: { location: fixtureRoot }, params: {} }),
+      });
+      assert.equal(listRes.status, 0, listRes.stderr);
+      const listMsgs = listRes.stdout.trim().split("\n").map((line) => JSON.parse(line));
+      const desc = listMsgs.find((m) => m.type === "item" && m.item?.external_id === "session-target")?.item;
+      assert.ok(desc);
+      assert.match(desc.version_token, /\|pp17:[0-9a-f]{12}$/);
+
+      const readRes = spawnSync(process.execPath, [adapterPath], {
+        encoding: "utf8",
+        input: JSON.stringify({
+          method: "read_session",
+          source: { location: fixtureRoot },
+          params: { session_id: "session-target" },
+        }),
+      });
+      assert.equal(readRes.status, 0, readRes.stderr);
+      const readMsgs = readRes.stdout.trim().split("\n").map((line) => JSON.parse(line));
+      const session = readMsgs.find((m) => m.type === "item")?.item?.session;
+      assert.ok(session);
+      assert.equal(session.external_id, "session-target");
+      assert.equal(session.source_fingerprint, desc.version_token);
+      assert.equal(session.turns[0].skill_mentions?.[0]?.slug, "my-skill");
+      assert.equal(JSON.parse(session.turns[0].parts[0].metadata_json).compacted_for_browsing, true);
+      assert.match(session.turns[0].parts[0].text, /fatal: panic exploded in test/);
+      assert.equal(session.turns[0].parts[1].text.length, hugeDiff.length);
+    } finally {
+      rmSync(fixtureRoot, { force: true, recursive: true });
+    }
+  });
 }

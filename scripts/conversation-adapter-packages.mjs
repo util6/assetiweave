@@ -16,6 +16,9 @@ const IGNORED_PACKAGE_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"])
 const PAYLOAD_POLICY_ADAPTERS = [
   "antigravity", "claude-code", "codebuddy", "codex", "opencode", "zcode",
 ];
+const WEB_ADAPTERS = [
+  "chatgpt-web", "gemini-web", "qwen-web",
+];
 const T3CODE_ADAPTERS = [
   "antigravity", "claude-code", "codebuddy", "codex", "opencode",
 ];
@@ -39,6 +42,36 @@ const generatedCopies = [
     [
       "builtin-assets/adapters/common/protocol-frames",
       `builtin-assets/adapters/${adapterId}/protocol-frames`,
+    ],
+    [
+      "builtin-assets/adapters/common/sqlite.mjs",
+      `builtin-assets/adapters/${adapterId}/sqlite.mjs`,
+    ],
+    [
+      "builtin-assets/adapters/common/stable-read.mjs",
+      `builtin-assets/adapters/${adapterId}/stable-read.mjs`,
+    ],
+    [
+      "builtin-assets/adapters/common/jsonl-reader.mjs",
+      `builtin-assets/adapters/${adapterId}/jsonl-reader.mjs`,
+    ],
+  ]),
+  ...WEB_ADAPTERS.flatMap((adapterId) => [
+    [
+      "builtin-assets/adapters/common/web-adapter-runtime.mjs",
+      `builtin-assets/adapters/${adapterId}/web-adapter-runtime.mjs`,
+    ],
+    [
+      "builtin-assets/adapters/common/web-session-stream.mjs",
+      `builtin-assets/adapters/${adapterId}/web-session-stream.mjs`,
+    ],
+    [
+      "builtin-assets/adapters/common/payload-policy.mjs",
+      `builtin-assets/adapters/${adapterId}/payload-policy.mjs`,
+    ],
+    [
+      "builtin-assets/adapters/common/payload-policy",
+      `builtin-assets/adapters/${adapterId}/payload-policy`,
     ],
   ]),
   ...T3CODE_ADAPTERS.map((adapterId) => [

@@ -2163,6 +2163,7 @@ function runFixtureAdapter(input) {
   const result = spawnSync(process.execPath, [adapterPath], {
     encoding: "utf8",
     input: JSON.stringify(input),
+    maxBuffer: 32 * 1024 * 1024,
   });
   assert.equal(result.status, 0, result.stderr);
   const messages = result.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
@@ -3354,6 +3355,15 @@ test("Antigravity text budgets keep later final answers non-empty under huge pri
     const { session } = runFixtureAdapter({ method: "read_session", source: { location: transcriptPath }, params: {} });
     assert.ok(session);
     assert.equal(session.turns.length, 2);
+    const reasoningParts = session.turns[0].parts.filter(
+      (part) => part.content_card?.kind === "antigravity.reasoning",
+    );
+    assert.ok(reasoningParts.length > 0, "prior reasoning must be preserved");
+    const totalReasoningChars = reasoningParts.reduce((sum, part) => sum + (part.text?.length ?? 0), 0);
+    assert.ok(
+      totalReasoningChars >= 512 * 1024,
+      `expected merged reasoning to exceed legacy 384 KiB session cap (capped only at 512 KiB per-part fuse), got ${totalReasoningChars}`,
+    );
     const finalAnswer = session.turns[1].parts.find(
       (part) => part.role === "assistant" && part.kind === "text" && part.content_card?.kind === "antigravity.answer",
     );
@@ -3439,4 +3449,84 @@ test("Antigravity retains standalone Background task completed turn when it trig
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }
+});
+
+test("Antigravity handles Windows file URIs, per-root summary caching, and schema-versioned sessionVersionToken", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { fileUriToProjectPath } = await import("../builtin-assets/adapters/antigravity/src/lib/paths.mjs");
+  const { createSummaryStore, sessionVersionToken } = await import("../builtin-assets/adapters/antigravity/src/hosts/native/discovery.mjs");
+
+  assert.equal(fileUriToProjectPath("file:///C:/Users/dev/repo"), "C:/Users/dev/repo");
+  assert.equal(fileUriToProjectPath("file://localhost/C:/Users/dev/repo%201"), "C:/Users/dev/repo 1");
+  assert.equal(fileUriToProjectPath("C:\\Users\\dev\\repo"), "C:\\Users\\dev\\repo");
+  assert.equal(fileUriToProjectPath("/Users/dev/repo"), "/Users/dev/repo");
+
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-antigravity-stage2-"));
+  try {
+    const rootA = path.join(fixtureRoot, "group-a", "antigravity");
+    const rootB = path.join(fixtureRoot, "group-b", "antigravity");
+    mkdirSync(rootA, { recursive: true });
+    mkdirSync(rootB, { recursive: true });
+
+    const dbA = new DatabaseSync(path.join(rootA, "conversation_summaries.db"));
+    dbA.exec("CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, workspace_uris TEXT); INSERT INTO conversation_summaries VALUES ('id-a', 'Title A', '[]');");
+    dbA.close();
+    const dbB = new DatabaseSync(path.join(rootB, "conversation_summaries.db"));
+    dbB.exec("CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, workspace_uris TEXT); INSERT INTO conversation_summaries VALUES ('id-b', 'Title B', '[]');");
+    dbB.close();
+
+    const store = createSummaryStore(rootA);
+    assert.equal(store.getSummaryTitle("id-a", [rootA]), "Title A");
+    assert.equal(store.getSummaryTitle("id-b", [rootB]), "Title B");
+
+    const filePath = path.join(rootA, "transcript_full.jsonl");
+    writeFileSync(filePath, "{}\n");
+    const token = sessionVersionToken(filePath, "id-a");
+    assert.match(token, /^[0-9a-f]{64}$/);
+    const missingToken = sessionVersionToken(null, "fallback-1");
+    assert.match(missingToken, /^[0-9a-f]{64}$/);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Antigravity decodeProto handles 64-bit varints, Uint8Array input, wire types 0/1/2/5, and truncated bounds safely", async () => {
+  const { decodeProto } = await import("../builtin-assets/adapters/antigravity/src/raw/sqlite-proto-parser.mjs");
+
+  const encodeVarint = (big) => {
+    const out = [];
+    let v = BigInt(big);
+    while (v >= 0x80n) {
+      out.push(Number((v & 0x7fn) | 0x80n));
+      v >>= 7n;
+    }
+    out.push(Number(v));
+    return out;
+  };
+
+  const payload = Buffer.from([
+    // field 1, wireType 0 (64-bit varint > 2^32)
+    ...encodeVarint((1n << 3n) | 0n),
+    ...encodeVarint(0x1_0000_0005n),
+    // field 2, wireType 1 (fixed64, skipped)
+    ...encodeVarint((2n << 3n) | 1n),
+    1, 2, 3, 4, 5, 6, 7, 8,
+    // field 3, wireType 2 (bytes "hi")
+    ...encodeVarint((3n << 3n) | 2n),
+    2, 0x68, 0x69,
+    // field 4, wireType 5 (fixed32, skipped)
+    ...encodeVarint((4n << 3n) | 5n),
+    1, 2, 3, 4,
+    // field 5, wireType 2 with out-of-bounds length 99
+    ...encodeVarint((5n << 3n) | 2n),
+    99, 0x41,
+  ]);
+  const view = new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength);
+  const decoded = decodeProto(view);
+  assert.equal(decoded[1][0].val, 0x1_0000_0005n);
+  assert.equal(decoded[3][0].buf.toString("utf8"), "hi");
+  assert.equal(decoded[5], undefined, "out-of-bounds length-delimited field must be ignored safely");
+
+  const truncatedVarint = Buffer.from([...encodeVarint((1n << 3n) | 0n), 0x80]);
+  assert.deepEqual(decodeProto(truncatedVarint), {});
 });

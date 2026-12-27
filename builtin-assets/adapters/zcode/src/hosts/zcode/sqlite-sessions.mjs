@@ -41,16 +41,20 @@ export function validateSchema(dbPath) {
 }
 
 export function configuredLimit(config) {
-  if (!config || typeof config !== "object") return 500;
-  const value = config.max_sessions ?? 500;
+  if (!config || typeof config !== "object" || config.max_sessions == null) return null;
+  const value = config.max_sessions;
   if (!Number.isInteger(value) || typeof value === "boolean") {
     throw new Error("source.config.max_sessions must be an integer");
   }
-  return Math.min(Math.max(value, 1), 5000);
+  return Math.max(value, 1);
 }
 
-export function sessionRows(dbPath, sessionId, maxSessions) {
+export function sessionRows(dbPath, sessionId, maxSessions = null) {
   const columns = tableColumns(dbPath, "session");
+  const messageCols = tableColumns(dbPath, "message");
+  const partCols = tableColumns(dbPath, "part");
+  const msgTimeMax = messageCols.has("time_updated") ? "MAX(time_updated)" : "MAX(time_created)";
+  const partTimeMax = partCols.has("time_updated") ? "MAX(time_updated)" : "MAX(time_created)";
   const projectExpression = columns.has("path") && columns.has("directory")
     ? "COALESCE(NULLIF(path, ''), NULLIF(directory, ''))"
     : columns.has("path")
@@ -71,15 +75,18 @@ export function sessionRows(dbPath, sessionId, maxSessions) {
   }
   let query = `
     SELECT id, title, ${projectExpression} AS project_path, time_updated,
-           COALESCE((SELECT MAX(CAST(time_created AS TEXT) || ':' || id)
+           COALESCE((SELECT COALESCE(${msgTimeMax}, 0) || ':' || COUNT(*) || ':' || COALESCE(MAX(rowid), 0) || ':' || COALESCE(SUM(LENGTH(COALESCE(data, ''))), 0)
                      FROM message WHERE session_id = session.id), '') AS message_marker,
-           COALESCE((SELECT MAX(CAST(time_created AS TEXT) || ':' || id)
+           COALESCE((SELECT COALESCE(${partTimeMax}, 0) || ':' || COUNT(*) || ':' || COALESCE(MAX(rowid), 0) || ':' || COALESCE(SUM(LENGTH(COALESCE(data, ''))), 0)
                      FROM part WHERE session_id = session.id), '') AS part_marker
     FROM session
   `;
   if (filters.length > 0) {
     query += ` WHERE ${filters.join(" AND ")}`;
   }
-  query += ` ORDER BY time_updated DESC, id DESC LIMIT ${maxSessions}`;
+  query += " ORDER BY time_updated DESC, id DESC";
+  if (Number.isInteger(maxSessions) && maxSessions > 0) {
+    query += ` LIMIT ${maxSessions}`;
+  }
   return sqliteJson(dbPath, query).filter((row) => !isInternalExecutionPath(row.project_path));
 }

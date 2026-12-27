@@ -4,7 +4,7 @@ import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
  */
 import path from "node:path";
 import { isInternalExecutionPath } from "../../lib/paths.mjs";
-import { collapseWhitespace, compactObject, readStableFile } from "../../lib/protocol.mjs";
+import { collapseWhitespace, compactObject, readStableJsonlFile } from "../../lib/protocol.mjs";
 import { displayTurns, resolveSessionTitle } from "../../lib/text.mjs";
 import { inferProjectPathFromTurns } from "../../domain/project-path.mjs";
 import {
@@ -40,8 +40,8 @@ import {
 export function buildSubagentSession(agentFile, parentExternalId) {
   const agentId = agentIdFromFilePath(agentFile);
   const meta = readSubagentMeta(agentFile);
-  const { text, versionToken } = readStableFile(agentFile);
-  const parsed = parseJsonl(text, { parentExternalId, ignoreSidechain: true });
+  const { lines, versionToken } = readStableJsonlFile(agentFile);
+  const parsed = parseJsonl(lines, { parentExternalId, ignoreSidechain: true });
   const turns = clearSystemPromptKind(displayTurns(parsed.turns));
   if (!turns.length) return null;
   const projectPath = parsed.projectPath ?? inferProjectPathFromTurns(turns);
@@ -149,8 +149,8 @@ export function buildParentSessionWithChildren(filePath, options = {}) {
   const parentExternalId = options.parentExternalId ?? nativeExternalId;
   const mainExternalId = options.mainExternalId ?? parentExternalId;
   const agentFiles = discoverSubagentFiles(filePath);
-  const { text, versionToken } = readStableFile(filePath);
-  const parsed = parseJsonl(text, {
+  const { lines, versionToken } = readStableJsonlFile(filePath);
+  const parsed = parseJsonl(lines, {
     parentExternalId,
     subagentMetaByToolUseId: subagentMetaIndex(agentFiles),
     collectSidechain: true,

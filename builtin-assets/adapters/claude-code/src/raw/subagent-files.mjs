@@ -3,8 +3,8 @@
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { forEachFileLine } from "../../jsonl-reader.mjs";
 import { stringField } from "../lib/json.mjs";
-import { readStableFile } from "../lib/protocol.mjs";
 
 /**
  * 列出某个父会话文件对应的子代理文件。
@@ -68,20 +68,24 @@ export function subagentMetaIndex(agentFiles) {
  * @returns {string}
  */
 export function resolveParentExternalIdForSubagent(agentFile) {
+  let foundSessionId = null;
   try {
-    const { text } = readStableFile(agentFile);
-    for (const line of text.split(/\r?\n/)) {
-      if (!line.trim()) continue;
+    forEachFileLine(agentFile, (line) => {
+      if (!line.trim()) return;
       let value;
       try {
         value = JSON.parse(line);
       } catch {
-        continue;
+        return;
       }
       const sessionId = stringField(value, ["sessionId", "session_id"]);
-      if (sessionId) return sessionId;
-    }
+      if (sessionId) {
+        foundSessionId = sessionId;
+        return false;
+      }
+    }, { chunkBytes: 16 * 1024 });
   } catch {}
+  if (foundSessionId) return foundSessionId;
   const subagentsDir = path.dirname(agentFile);
   if (path.basename(subagentsDir) === "subagents") {
     const parentDir = path.dirname(subagentsDir);

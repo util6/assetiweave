@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.codebuddy-session",
   "name": "CodeBuddy Session Parser",
-  "version": "1.11.2",
+  "version": "1.11.5",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,28 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.11.5",
+      "date": "2026-12-27",
+      "notes": [
+        "Stream session JSONL and read only subagent header lines via shared common/jsonl-reader.mjs."
+      ]
+    },
+    {
+      "version": "1.11.4",
+      "date": "2026-12-27",
+      "notes": [
+        "Adopt shared common/sqlite.mjs (PRAGMA busy_timeout, read-only CLI fallback with timeout) and common/stable-read.mjs (3 attempts with backoff)."
+      ]
+    },
+    {
+      "version": "1.11.3",
+      "date": "2026-12-27",
+      "notes": [
+        "Wire unified per-part safety fuses via shared applyTextBudgets (payload-policy v17).",
+        "Preserve read/search errors, restrict extractLocation to explicit line ranges, render large/multiline harness protocol frames such as cb_summary as accordion cards, and expose lexer budgetExceeded."
+      ]
+    },
     {
       "version": "1.11.2",
       "date": "2026-12-26",

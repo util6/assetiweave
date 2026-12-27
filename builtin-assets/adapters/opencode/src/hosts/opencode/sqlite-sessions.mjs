@@ -28,6 +28,10 @@ function buildV1Context(dbPath, tables) {
   const messageIdCol = pick(messageColumns, ["id", "message_id"]);
   const partSessionCol = pick(partColumns, ["session_id", "sessionID", "session"]);
   const partMessageCol = pick(partColumns, ["message_id", "messageID", "message"]);
+  const messageTimeCol = pick(messageColumns, ["time_updated", "updated_at", "time_created", "created_at"]);
+  const partTimeCol = pick(partColumns, ["time_updated", "updated_at", "time_created", "created_at"]);
+  const messageMaxExpr = messageTimeCol ? `MAX(m.${quoteIdent(messageTimeCol)})` : "MAX(m.rowid)";
+  const partMaxExpr = partTimeCol ? `MAX(p.${quoteIdent(partTimeCol)})` : "MAX(p.rowid)";
   return {
     table: "session",
     schemaVersion: "v1",
@@ -39,11 +43,11 @@ function buildV1Context(dbPath, tables) {
     projectCol: pick(sessionColumns, ["project", "project_path", "cwd", "directory", "path"]),
     updatedCol: pick(sessionColumns, ["updated_at", "time_updated", "timeUpdated", "created_at"]),
     parentCol: pick(sessionColumns, ["parent_id", "parentID", "parent_session_id", "parent"]),
-    messageVersionExpr: `(SELECT COALESCE(MAX(m.rowid), 0) FROM message m WHERE m.${quoteIdent(messageSessionCol)} = s.${quoteIdent(idCol)})`,
+    messageVersionExpr: `(SELECT COALESCE(${messageMaxExpr}, 0) || ':' || COUNT(*) FROM message m WHERE m.${quoteIdent(messageSessionCol)} = s.${quoteIdent(idCol)})`,
     partVersionExpr: partSessionCol
-      ? `(SELECT COALESCE(MAX(p.rowid), 0) FROM part p WHERE p.${quoteIdent(partSessionCol)} = s.${quoteIdent(idCol)})`
+      ? `(SELECT COALESCE(${partMaxExpr}, 0) || ':' || COUNT(*) FROM part p WHERE p.${quoteIdent(partSessionCol)} = s.${quoteIdent(idCol)})`
       : messageIdCol && partMessageCol
-        ? `(SELECT COALESCE(MAX(p.rowid), 0) FROM part p JOIN message m ON p.${quoteIdent(partMessageCol)} = m.${quoteIdent(messageIdCol)} WHERE m.${quoteIdent(messageSessionCol)} = s.${quoteIdent(idCol)})`
+        ? `(SELECT COALESCE(${partMaxExpr}, 0) || ':' || COUNT(*) FROM part p JOIN message m ON p.${quoteIdent(partMessageCol)} = m.${quoteIdent(messageIdCol)} WHERE m.${quoteIdent(messageSessionCol)} = s.${quoteIdent(idCol)})`
         : "0",
     msgCountExpr: "0",
     partCountExpr: "0",
@@ -121,6 +125,14 @@ export function sessionSelectSql(subCtx) {
   return `SELECT s.${quoteIdent(idCol)} AS id, ${titleCol ? `s.${quoteIdent(titleCol)}` : "NULL"} AS title, ${projectCol ? `s.${quoteIdent(projectCol)}` : "NULL"} AS project_path, ${updatedCol ? `s.${quoteIdent(updatedCol)}` : "NULL"} AS updated_at, ${parentExpr} AS parent_id, ${messageVersionExpr} AS message_version, ${partVersionExpr} AS part_version, ${sqlString(schemaVersion)} AS schema_version, ${msgCountExpr} AS v2_msg_count, ${partCountExpr} AS v2_part_count FROM ${quoteIdent(table)} s`;
 }
 
+function hasNoVersionRows(versionValue) {
+  const text = String(versionValue ?? "0").trim();
+  if (!text || text === "0") return true;
+  const colon = text.lastIndexOf(":");
+  if (colon >= 0) return Number(text.slice(colon + 1)) === 0;
+  return Number(text) === 0;
+}
+
 function shouldPreferV2OverV1(v1Row, v2Row) {
   const v2Time = parseTimestampScore(v2Row.updated_at);
   const v1Time = parseTimestampScore(v1Row.updated_at);
@@ -130,7 +142,7 @@ function shouldPreferV2OverV1(v1Row, v2Row) {
   if (Number(v2Row.v2_part_count ?? 0) > 0) {
     return true;
   }
-  if (Number(v1Row.message_version ?? 0) === 0 && Number(v2Row.v2_msg_count ?? 0) > 0) {
+  if (hasNoVersionRows(v1Row.message_version) && Number(v2Row.v2_msg_count ?? 0) > 0) {
     return true;
   }
   return false;

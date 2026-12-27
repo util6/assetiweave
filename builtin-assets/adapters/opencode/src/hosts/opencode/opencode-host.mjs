@@ -1,4 +1,5 @@
 import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
+import { readStableValue } from "../../../stable-read.mjs";
 import { existsSync } from "node:fs";
 import { expandPath, isInternalExecutionPath } from "../../lib/paths.mjs";
 import {
@@ -146,28 +147,69 @@ export function readSession({ sourceLocation = null, sessionId = null, excludeId
     return buildSessionBundles(topLevelSessionRows(context, dbPath), context, dbPath, excluded).flat();
   }
 
-  const targetRows = sessionRowsById(context, dbPath, String(requestedSessionId));
-  if (targetRows.length === 0) return [];
-  const target = targetRows[0];
-  if (!context.parentCol || !target.parent_id) {
-    return buildSessionBundles(targetRows, context, dbPath, excluded).flat();
-  }
-
-  // 直接读取子会话：连同父会话一起解析，才能得到与父会话打包时一致的
-  // parent_turn_index / spawn_anchor；返回时只保留该子会话本身。
-  const parentId = String(target.parent_id);
-  const parentRows = sessionRowsById(context, dbPath, parentId);
-  if (parentRows.length > 0) {
-    for (const bundle of buildSessionBundles(parentRows, context, dbPath, excluded)) {
-      const child = bundle.find((session) => session.external_id === String(target.id));
-      if (child) return [child];
+  const readSnapshotToken = (parentIdHint) => {
+    const rows = [];
+    const current = sessionRowsById(context, dbPath, String(requestedSessionId));
+    rows.push(...current);
+    const targetRow = current[0] ?? null;
+    if (targetRow && context.parentCol && targetRow.parent_id) {
+      const parentRows = sessionRowsById(context, dbPath, String(targetRow.parent_id));
+      rows.push(...parentRows);
+      rows.push(...childRowsForParents(context, dbPath, [String(targetRow.parent_id)]));
+    } else if (targetRow) {
+      rows.push(...childRowsForParents(context, dbPath, [String(targetRow.id)]));
+    } else if (parentIdHint) {
+      rows.push(...sessionRowsById(context, dbPath, parentIdHint));
     }
-  }
-  const childTurns = displayTurns(
-    readTurnsBySession(dbPath, context, [target])
-      .get(String(target.id)) ?? [],
-  );
-  return [buildOrphanChildSession(target, childTurns, dbPath, parentId)];
+    return rows
+      .map((row) => [
+        row.id ?? "",
+        row.updated_at ?? "",
+        row.message_version ?? "",
+        row.part_version ?? "",
+        row.v2_msg_count ?? "",
+        row.v2_part_count ?? "",
+        row.schema_version ?? "",
+      ].join(":"))
+      .sort()
+      .join("|");
+  };
+
+  const initialRows = sessionRowsById(context, dbPath, String(requestedSessionId));
+  if (initialRows.length === 0) return [];
+  const initialParentId = (context.parentCol && initialRows[0].parent_id)
+    ? String(initialRows[0].parent_id)
+    : null;
+
+  const stable = readStableValue({
+    readToken: () => readSnapshotToken(initialParentId),
+    readValue: () => {
+      const targetRows = sessionRowsById(context, dbPath, String(requestedSessionId));
+      if (targetRows.length === 0) return [];
+      const target = targetRows[0];
+      if (!context.parentCol || !target.parent_id) {
+        return buildSessionBundles(targetRows, context, dbPath, excluded).flat();
+      }
+
+      // 直接读取子会话：连同父会话一起解析，才能得到与父会话打包时一致的
+      // parent_turn_index / spawn_anchor；返回时只保留该子会话本身。
+      const parentId = String(target.parent_id);
+      const parentRows = sessionRowsById(context, dbPath, parentId);
+      if (parentRows.length > 0) {
+        for (const bundle of buildSessionBundles(parentRows, context, dbPath, excluded)) {
+          const child = bundle.find((session) => session.external_id === String(target.id));
+          if (child) return [child];
+        }
+      }
+      const childTurns = displayTurns(
+        readTurnsBySession(dbPath, context, [target])
+          .get(String(target.id)) ?? [],
+      );
+      return [buildOrphanChildSession(target, childTurns, dbPath, parentId)];
+    },
+    label: `opencode:${requestedSessionId}`,
+  });
+  return stable.value;
 }
 
 export function createOpencodeHost() {

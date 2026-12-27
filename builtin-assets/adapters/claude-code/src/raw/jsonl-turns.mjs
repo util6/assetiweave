@@ -174,7 +174,8 @@ export function parseJsonl(text, options = {}) {
     return true;
   };
 
-  for (const line of String(text ?? "").split(/\r?\n/)) {
+  const lines = Array.isArray(text) ? text : String(text ?? "").split(/\r?\n/);
+  for (const line of lines) {
     if (!line.trim()) continue;
     let value;
     try {

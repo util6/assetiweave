@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "codex",
   "name": "Codex",
-  "version": "1.12.2",
+  "version": "1.12.5",
   "protocol_version": 1,
   "runtime": {
     "type": "node",
@@ -155,6 +155,7 @@
       "default_renderer": "compact_action",
       "allowed_renderers": [
         "compact_action",
+        "accordion",
         "plain"
       ],
       "icon_hint": "eye"

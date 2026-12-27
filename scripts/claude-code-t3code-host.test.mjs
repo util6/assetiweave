@@ -494,6 +494,9 @@ test("claude-code T3 host stitches account switches, isolates cross-provider tur
 
     const child = sessions.find((s) => s.external_id === `t3code:${tid}:subagent:s1`);
     assert.ok(child, "native subagent must fold under the t3code parent namespace");
+    const subDesc = descriptorsOf(listEvents).find((d) => d.external_id === `t3code:${tid}:subagent:s1`);
+    assert.ok(subDesc, "subagent descriptor must exist");
+    assert.equal(child.source_fingerprint, subDesc.version_token, "subagent source_fingerprint must match descriptor version_token");
     assert.equal(JSON.parse(child.execution_purpose).parent_external_id, `t3code:${tid}`);
     assert.equal(child.external_id.startsWith(`t3code:${tid}:subagent:`), true);
 
@@ -937,7 +940,7 @@ test("claude-code T3 host continuation policy changes version_token and source_f
     const baseline = readOnce();
     assert.equal(baseline.session.turns.length, 1);
     assert.equal(baseline.session.turns[0].user_text, "检查构建");
-    assert.match(baseline.descriptor.version_token, /\|pp16:[0-9a-f]{12}$/);
+    assert.match(baseline.descriptor.version_token, /\|pp17:[0-9a-f]{12}$/);
     assert.equal(baseline.session.source_fingerprint, baseline.descriptor.version_token);
 
     writeFileSync(overridePath, JSON.stringify({ schema_version: 1, enabled: false }));

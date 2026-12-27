@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -1287,7 +1287,7 @@ test("OpenCode T3 host continuation policy changes version_token and source_fing
     const baseline = readOnce();
     assert.equal(baseline.session.turns.length, 1);
     assert.equal(baseline.session.turns[0].user_text, "检查构建");
-    assert.match(baseline.descriptor.version_token, /\|pp16:[0-9a-f]{12}$/);
+    assert.match(baseline.descriptor.version_token, /\|pp17:[0-9a-f]{12}$/);
     assert.equal(baseline.session.source_fingerprint, baseline.descriptor.version_token);
 
     writeFileSync(overridePath, JSON.stringify({ schema_version: 1, enabled: false }));
@@ -1302,6 +1302,189 @@ test("OpenCode T3 host continuation policy changes version_token and source_fing
     assert.equal(restored.descriptor.version_token, baseline.descriptor.version_token);
     assert.equal(restored.session.source_fingerprint, baseline.session.source_fingerprint);
     assert.equal(restored.session.turns.length, 1);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+test("OpenCode T3 host ignores shared opencode.db WAL checkpoint, unrelated writes, and mtime changes", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "oc-t3-wal-isolation-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(stateRoot, { recursive: true });
+    writeSettings(stateRoot, [{ instanceId: "opencode", environment: [] }]);
+    const t3db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    const repo = path.join(sandbox, "repos", "wal-app");
+    mkdirSync(repo, { recursive: true });
+    const tid = "0e000000-0000-4000-8000-000000000001";
+    const nativeId = "ses_walisolation00000000001";
+    const unrelatedId = "ses_walunrelated00000000002";
+    insertThread(t3db, { threadId: tid, title: "WAL Isolation", providerInstanceId: "opencode", worktreePath: repo });
+    const ptId = insertOpencodeProviderThread(t3db, { threadId: tid, instanceId: "opencode", nativeId });
+    const nodeId = insertOpencodeTurn(t3db, { threadId: tid, providerThreadId: ptId, nativeId, instanceId: "opencode", ordinal: 1 });
+    insertUserMessage(t3db, { messageId: "msg-wal-1", threadId: tid, ordinal: 1, nodeId, text: "Check WAL" });
+    t3db.close();
+
+    const dbPath = defaultNativeDbPath(sandbox);
+    const nativeDb = createNativeDb(dbPath);
+    nativeDb.exec("PRAGMA journal_mode = WAL;");
+    insertNativeSession(nativeDb, { sessionId: nativeId, title: "Target", project: repo });
+    insertNativeTurn(nativeDb, { sessionId: nativeId, suffix: "1", userText: "Check WAL", assistantText: "Done" });
+    const source = { kind: "live", location: "" };
+    const options = { homeDir: sandbox };
+
+    const beforeDesc = descriptorsOf(runAdapter({ method: "list_sessions", source, params: {} }, options))
+      .find((entry) => entry.external_id === `t3code:${tid}`);
+    assert.ok(beforeDesc);
+
+    // 写入无关会话 + WAL checkpoint + 强制修改库文件 mtime。
+    insertNativeSession(nativeDb, { sessionId: unrelatedId, title: "Unrelated", project: repo });
+    insertNativeTurn(nativeDb, { sessionId: unrelatedId, suffix: "u1", userText: "Other", assistantText: "Other done" });
+    nativeDb.exec("PRAGMA wal_checkpoint(FULL);");
+    const future = new Date(Date.now() + 10_000);
+    utimesSync(dbPath, future, future);
+    nativeDb.close();
+
+    const afterRead = sessionsOf(runAdapter({
+      method: "read_session",
+      source,
+      params: { session_id: beforeDesc.external_id, source_locator: beforeDesc.source_locator },
+    }, options)).find((entry) => entry.external_id === `t3code:${tid}`);
+    assert.ok(afterRead);
+    assert.equal(afterRead.source_fingerprint, beforeDesc.version_token);
+
+    const afterDesc = descriptorsOf(runAdapter({ method: "list_sessions", source, params: {} }, options))
+      .find((entry) => entry.external_id === `t3code:${tid}`);
+    assert.equal(afterDesc.version_token, beforeDesc.version_token);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+test("OpenCode T3 host version_token stays deterministic across dual v1+v2 tables with equal child timestamps", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "oc-t3-dual-table-child-order-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(stateRoot, { recursive: true });
+    writeSettings(stateRoot, [{ instanceId: "opencode", environment: [] }]);
+    const repo = path.join(sandbox, "repos", "dual-child-app");
+    mkdirSync(repo, { recursive: true });
+    const tid = "0f000000-0000-4000-8000-000000000001";
+    const parentId = "ses_dualparent0000000000001";
+    const childA = "ses_dualchildA0000000000001";
+    const childB = "ses_dualchildB0000000000002";
+    const sameTs = 1798000005000;
+
+    const dbPath = defaultNativeDbPath(sandbox);
+    const nativeDb = createNativeDb(dbPath);
+    nativeDb.exec(`
+      CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, title TEXT, directory TEXT, time_created INTEGER, time_updated INTEGER);
+      CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);
+      CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, call_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+    `);
+    const seedV2 = (id, parent, updatedAt) => {
+      nativeDb.prepare("INSERT INTO session_v2 VALUES (?, 'p1', ?, ?, ?, ?, ?)").run(id, parent, `Title ${id}`, repo, updatedAt, updatedAt);
+      nativeDb.prepare("INSERT INTO session_message VALUES (?, ?, 'user', 1, ?, ?, ?)").run(`mu-${id}`, id, updatedAt, updatedAt, JSON.stringify({ role: "user", time: { created: updatedAt } }));
+      nativeDb.prepare("INSERT INTO session_part VALUES (?, ?, 1, 'text', NULL, ?, ?, ?)").run(`mu-${id}`, id, updatedAt, updatedAt, JSON.stringify({ type: "text", text: "Hello" }));
+      nativeDb.prepare("INSERT INTO session_message VALUES (?, ?, 'assistant', 2, ?, ?, ?)").run(`ma-${id}`, id, updatedAt + 1, updatedAt + 1, JSON.stringify({ role: "assistant", time: { created: updatedAt + 1 } }));
+      nativeDb.prepare("INSERT INTO session_part VALUES (?, ?, 1, 'text', NULL, ?, ?, ?)").run(`ma-${id}`, id, updatedAt + 1, updatedAt + 1, JSON.stringify({ type: "text", text: "Answer" }));
+    };
+    seedV2(parentId, null, 1798000000000);
+    seedV2(childA, parentId, sameTs);
+    seedV2(childB, parentId, sameTs);
+    // 写入同 ID 的空 v1 行验证 hasNoVersionRows("0:0") 仍优先 v2。
+    nativeDb.prepare("INSERT INTO session (id, title, project, updated_at, parent_id) VALUES (?, 'Empty v1', ?, ?, NULL)")
+      .run(parentId, repo, "2026-12-20T00:00:00.000Z");
+    insertNativeSession(nativeDb, { sessionId: "ses_v1only00000000000000001", title: "V1 only", project: repo });
+    nativeDb.close();
+
+    const t3db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    insertThread(t3db, { threadId: tid, title: "Dual Table Order", providerInstanceId: "opencode", worktreePath: repo });
+    const ptId = insertOpencodeProviderThread(t3db, { threadId: tid, instanceId: "opencode", nativeId: parentId });
+    const nodeId = insertOpencodeTurn(t3db, { threadId: tid, providerThreadId: ptId, nativeId: parentId, instanceId: "opencode", ordinal: 1 });
+    insertUserMessage(t3db, { messageId: "msg-dual-1", threadId: tid, ordinal: 1, nodeId, text: "Hello" });
+    t3db.close();
+
+    const source = { kind: "live", location: "" };
+    const options = { homeDir: sandbox };
+    const desc = descriptorsOf(runAdapter({ method: "list_sessions", source, params: {} }, options))
+      .find((entry) => entry.external_id === `t3code:${tid}`);
+    assert.ok(desc);
+    const read = sessionsOf(runAdapter({
+      method: "read_session",
+      source,
+      params: { session_id: desc.external_id, source_locator: desc.source_locator },
+    }, options)).find((entry) => entry.external_id === `t3code:${tid}`);
+    assert.ok(read);
+    assert.equal(read.source_fingerprint, desc.version_token);
+    assert.equal(read.turns[0].parts.find((p) => p.content_card?.kind === "opencode.answer")?.text, "Answer");
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+test("OpenCode v1 version token detects non-tail part deletion and timestamped in-place updates", () => {
+  const sandbox = mkdtempSync(path.join(tmpdir(), "oc-t3-v1-sensitivity-"));
+  try {
+    const stateRoot = path.join(sandbox, ".t3", "userdata");
+    mkdirSync(stateRoot, { recursive: true });
+    writeSettings(stateRoot, [{ instanceId: "opencode", environment: [] }]);
+    const repo = path.join(sandbox, "repos", "v1-sens-app");
+    mkdirSync(repo, { recursive: true });
+    const tid = "10000000-0000-4000-8000-000000000001";
+    const nativeId = "ses_v1sensitivity0000000001";
+
+    const dbPath = defaultNativeDbPath(sandbox);
+    mkdirSync(path.dirname(dbPath), { recursive: true });
+    const nativeDb = new DatabaseSync(dbPath);
+    nativeDb.exec(`
+      CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT, title TEXT, directory TEXT, time_created INTEGER, time_updated INTEGER);
+      CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+      CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+    `);
+    nativeDb.prepare("INSERT INTO session VALUES (?, NULL, 'V1 Sens', ?, 1797000000000, 1797000000000)").run(nativeId, repo);
+    nativeDb.prepare("INSERT INTO message VALUES ('m1', ?, 1797000000000, 1797000000000, ?)").run(nativeId, JSON.stringify({ role: "user", time: { created: 1797000000000 } }));
+    nativeDb.prepare("INSERT INTO part VALUES ('p1', 'm1', ?, 1797000000000, 1797000000000, ?)").run(nativeId, JSON.stringify({ type: "text", text: "Prompt" }));
+    nativeDb.prepare("INSERT INTO message VALUES ('m2', ?, 1797000000001, 1797000000001, ?)").run(nativeId, JSON.stringify({ role: "assistant", time: { created: 1797000000001 } }));
+    nativeDb.prepare("INSERT INTO part VALUES ('p2', 'm2', ?, 1797000000001, 1797000000001, ?)").run(nativeId, JSON.stringify({ type: "text", text: "First part" }));
+    nativeDb.prepare("INSERT INTO part VALUES ('p3', 'm2', ?, 1797000000002, 1797000000002, ?)").run(nativeId, JSON.stringify({ type: "text", text: "Tail part" }));
+
+    const t3db = createT3Db(path.join(stateRoot, "statev2.sqlite"));
+    insertThread(t3db, { threadId: tid, title: "V1 Sensitivity", providerInstanceId: "opencode", worktreePath: repo });
+    const ptId = insertOpencodeProviderThread(t3db, { threadId: tid, instanceId: "opencode", nativeId });
+    const nodeId = insertOpencodeTurn(t3db, { threadId: tid, providerThreadId: ptId, nativeId, instanceId: "opencode", ordinal: 1 });
+    insertUserMessage(t3db, { messageId: "msg-v1-1", threadId: tid, ordinal: 1, nodeId, text: "Prompt" });
+    t3db.close();
+
+    const source = { kind: "live", location: "" };
+    const options = { homeDir: sandbox };
+    const readPair = () => {
+      const descriptor = descriptorsOf(runAdapter({ method: "list_sessions", source, params: {} }, options))
+        .find((entry) => entry.external_id === `t3code:${tid}`);
+      assert.ok(descriptor);
+      const session = sessionsOf(runAdapter({
+        method: "read_session",
+        source,
+        params: { session_id: descriptor.external_id, source_locator: descriptor.source_locator },
+      }, options)).find((entry) => entry.external_id === `t3code:${tid}`);
+      assert.ok(session);
+      assert.equal(session.source_fingerprint, descriptor.version_token);
+      return descriptor.version_token;
+    };
+
+    const baseToken = readPair();
+
+    // 原地更新 tail part 并推进 part.time_updated（不改 session.time_updated）。
+    nativeDb.prepare("UPDATE part SET time_updated = 1797000009999, data = ? WHERE id = 'p3'")
+      .run(JSON.stringify({ type: "text", text: "Tail part edited" }));
+    const updatedToken = readPair();
+    assert.notEqual(updatedToken, baseToken);
+
+    // 删除非末条 part（不改 session.time_updated）。
+    nativeDb.prepare("DELETE FROM part WHERE id = 'p2'").run();
+    const deletedToken = readPair();
+    assert.notEqual(deletedToken, updatedToken);
+    nativeDb.close();
   } finally {
     rmSync(sandbox, { force: true, recursive: true });
   }

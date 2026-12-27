@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.antigravity-session",
   "name": "Antigravity Session Parser",
-  "version": "1.12.2",
+  "version": "1.12.6",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,36 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.12.6",
+      "date": "2026-12-27",
+      "notes": [
+        "Stream transcript JSONL via shared common/jsonl-reader.mjs, harden BigInt/bounds-checked Protobuf decoding, and read native SQLite BLOB payloads directly without hex() doubling."
+      ]
+    },
+    {
+      "version": "1.12.5",
+      "date": "2026-12-27",
+      "notes": [
+        "Adopt shared common/sqlite.mjs (node:sqlite primary, busy_timeout, safe CLI binding) and common/stable-read.mjs (anti-tear retry with backoff).",
+        "Include CONTENT_CARD_SCHEMA_VERSION in native and T3 subagent version tokens, track summary cache per root, emit warnings on parse_error, and fix Windows USERPROFILE/file URI paths."
+      ]
+    },
+    {
+      "version": "1.12.4",
+      "date": "2026-12-27",
+      "notes": [
+        "Allow accordion renderer on antigravity.ambient in manifest so large/multiline/summary harness frames pass projection validation."
+      ]
+    },
+    {
+      "version": "1.12.3",
+      "date": "2026-12-27",
+      "notes": [
+        "Retire 384 KiB session-wide text cap in favor of unified per-part safety fuses (payload-policy v17).",
+        "Preserve read/search errors, restrict extractLocation to explicit line ranges, render large/multiline harness protocol frames as accordion cards, and expose lexer budgetExceeded."
+      ]
+    },
     {
       "version": "1.12.2",
       "date": "2026-12-26",

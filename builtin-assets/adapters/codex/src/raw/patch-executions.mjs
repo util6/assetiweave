@@ -131,7 +131,8 @@ export function patchExecutionsFromRollout(text) {
   const openNestedPatchCalls = [];
   const nestedPatchCallsByTurn = new Map();
   const nestedPatchTurnIds = new Map();
-  for (const line of text.split(/\r?\n/)) {
+  const lines = Array.isArray(text) ? text : String(text ?? "").split(/\r?\n/);
+  for (const line of lines) {
     if (!line.trim()) continue;
     let parsed;
     try {

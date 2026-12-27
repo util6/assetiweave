@@ -481,6 +481,11 @@ test("Codex T3 host filters native subagent mirror rows and folds real subagents
     assert.equal(childOnly.length, 1);
     assert.equal(childOnly[0].external_id, `t3code:${tid}:subagent:${childNative}`);
     assert.equal(childOnly[0].user_visible, false);
+    const childDesc = listSessions({}, { homeDir: sandbox.home })
+      .filter((event) => event.type === "item" && event.item?.kind === "session_descriptor")
+      .find((event) => event.item.external_id === `t3code:${tid}:subagent:${childNative}`)?.item;
+    assert.ok(childDesc, "subagent descriptor must exist");
+    assert.equal(childOnly[0].source_fingerprint, childDesc.version_token, "subagent source_fingerprint must match descriptor version_token");
 
     const tokenBefore = listSessions({}, { homeDir: sandbox.home })
       .filter((event) => event.type === "item" && event.item?.kind === "session_descriptor")
@@ -733,7 +738,7 @@ test("Codex T3 host continuation policy changes version_token and source_fingerp
     const baseline = readOnce();
     assert.equal(baseline.session.turns.length, 1);
     assert.equal(baseline.session.turns[0].user_text, "检查构建");
-    assert.match(baseline.descriptor.version_token, /\|pp16:[0-9a-f]{12}$/);
+    assert.match(baseline.descriptor.version_token, /\|pp17:[0-9a-f]{12}$/);
     assert.equal(baseline.session.source_fingerprint, baseline.descriptor.version_token);
 
     writeFileSync(overridePath, JSON.stringify({ schema_version: 1, enabled: false }));

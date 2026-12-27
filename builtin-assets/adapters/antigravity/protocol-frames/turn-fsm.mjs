@@ -69,8 +69,18 @@ export function buildPromptEnvelopePart(text) {
   };
 }
 
+const ACCORDION_HARNESS_TAGS = new Set([
+  "cb_summary",
+  "context_summary",
+  "conversation_history_summary",
+  "t3_code_instructions",
+  "t3_code_orchestration_instructions",
+]);
+const COMPACT_PROTOCOL_MAX_CHARS = 240;
+
 /**
- * 把吸收进活跃轮次的协议帧投影为 `<adapterPrefix>.ambient` 紧凑折叠卡片。
+ * 把吸收进活跃轮次的协议帧投影为 `<adapterPrefix>.ambient` 卡片。
+ * 短单行帧保持 `compact_action`；多行、超长或摘要/宿主指令类 harness 帧投影为 `accordion`。
  * @param {{adapterPrefix?:string, tag?:string, plane?:string, text?:string, metadata?:object}} input
  * @returns {object}
  */
@@ -81,6 +91,17 @@ export function buildAbsorbedProtocolPart(input = {}) {
   const tag = typeof input.tag === "string" && input.tag.trim() ? input.tag.trim() : "protocol";
   const plane = typeof input.plane === "string" && input.plane.trim() ? input.plane.trim() : "harness";
   const text = input.text === undefined || input.text === null ? "" : String(input.text).trim();
+  const loweredTag = tag.toLowerCase();
+  const useAccordion = plane === "harness" && (
+    ACCORDION_HARNESS_TAGS.has(loweredTag)
+    || text.length > COMPACT_PROTOCOL_MAX_CHARS
+    || text.includes("\n")
+  );
+  const commandLabel = useAccordion
+    ? (ACCORDION_HARNESS_TAGS.has(loweredTag)
+      ? (loweredTag.includes("summary") ? "上下文摘要" : "宿主上下文")
+      : tag)
+    : null;
   const metadata = compactObject({
     ...parseMetadata(input.metadata),
     type: "protocol_frame",
@@ -96,12 +117,13 @@ export function buildAbsorbedProtocolPart(input = {}) {
     cwd: null,
     status: null,
     exit_code: null,
+    command_label: commandLabel,
     metadata_json: JSON.stringify(metadata),
     content_card: {
       schema_version: 1,
       kind: `${adapterPrefix}.ambient`,
       semantic_role: "ambient",
-      renderer: "compact_action",
+      renderer: useAccordion ? "accordion" : "compact_action",
     },
   };
 }

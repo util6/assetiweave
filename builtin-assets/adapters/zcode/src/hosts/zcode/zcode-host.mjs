@@ -1,4 +1,5 @@
 import { appendPolicyFingerprint } from "../../../payload-policy.mjs";
+import { readStableValue } from "../../../stable-read.mjs";
 import {
   emit,
   emitProgress,
@@ -44,11 +45,32 @@ export function listSessions(dbPath, rows) {
   });
 }
 
-export function readSession(dbPath, rows, sessionId) {
+export function readSession(dbPath, rows, sessionId, maxSessions = null) {
   emitProgress({ stage: "reading", operation: "read_session" });
   const sessions = [];
   for (const row of rows) {
-    const turns = loadTurns(dbPath, String(row.id));
+    let turns = [];
+    let fingerprint = appendPolicyFingerprint(sessionVersionToken(row));
+    if (sessionId) {
+      const readCurrentToken = () => {
+        const freshRow = sessionRows(dbPath, String(row.id), maxSessions)[0] ?? null;
+        return freshRow ? appendPolicyFingerprint(sessionVersionToken(freshRow)) : "missing";
+      };
+      let stable;
+      try {
+        stable = readStableValue({
+          readToken: readCurrentToken,
+          readValue: () => loadTurns(dbPath, String(row.id)),
+          label: String(sessionId),
+        });
+      } catch {
+        throw new Error(`ZCode session changed while it was being read: ${sessionId}`);
+      }
+      turns = stable.value;
+      fingerprint = stable.versionToken;
+    } else {
+      turns = loadTurns(dbPath, String(row.id));
+    }
     if (!turns.length) continue;
     sessions.push({
       external_id: String(row.id),
@@ -59,17 +81,9 @@ export function readSession(dbPath, rows, sessionId) {
       started_at: turns[0]?.started_at ?? null,
       updated_at: turns.at(-1)?.ended_at ?? turns.at(-1)?.started_at ?? timestamp(row.time_updated),
       source_locator: dbPath,
-      source_fingerprint: appendPolicyFingerprint(sessionVersionToken(row)),
+      source_fingerprint: fingerprint,
       turns,
     });
-  }
-
-  if (sessionId && rows.length > 0) {
-    const beforeToken = appendPolicyFingerprint(sessionVersionToken(rows[0]));
-    const returnedToken = sessions.length > 0 ? sessions[0].source_fingerprint : null;
-    if (returnedToken && beforeToken !== returnedToken) {
-      throw new Error(`ZCode session changed while it was being read: ${sessionId}`);
-    }
   }
 
   let turnCount = 0;
@@ -135,7 +149,7 @@ export function createZcodeHost() {
       return;
     }
 
-    readSession(dbPath, rows, sessionId);
+    readSession(dbPath, rows, sessionId, maxSessions);
   }
 
   return { run };

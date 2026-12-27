@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
+import { CONTENT_CARD_SCHEMA_VERSION, sha256 } from "../../lib/protocol.mjs";
 import {
   expandPath,
   fileUriToProjectPath,
@@ -103,12 +104,16 @@ export function discoverBrainDirs(startLocation) {
   return validBrainDirs;
 }
 
+export function formatStatVersionToken(size, mtimeMs) {
+  return sha256(`${CONTENT_CARD_SCHEMA_VERSION}\0${size}:${mtimeMs}`);
+}
+
 export function sessionVersionToken(locator, fallbackKey = null) {
   if (locator && existsSync(locator)) {
     const st = statSync(locator);
-    return `${st.size}:${st.mtimeMs}`;
+    return formatStatVersionToken(st.size, st.mtimeMs);
   }
-  return `summary-${fallbackKey ?? "none"}`;
+  return sha256(`${CONTENT_CARD_SCHEMA_VERSION}\0summary-${fallbackKey ?? "none"}`);
 }
 
 export function readConversationSummaryRows(sumDbPath) {
@@ -122,14 +127,16 @@ export function readConversationSummaryRows(sumDbPath) {
 }
 
 export function createSummaryStore(defaultLocation) {
-  let cachedSummaryTitles = null;
-  let cachedSummaryWorkspaces = null;
+  const cachedSummaryTitles = new Map();
+  const loadedTitleRoots = new Set();
+  const cachedSummaryWorkspaces = new Map();
+  const loadedWorkspaceRoots = new Set();
 
   function loadTitles(startLocation = null) {
-    if (cachedSummaryTitles !== null) return cachedSummaryTitles;
-    cachedSummaryTitles = new Map();
     const roots = resolveCandidateRoots(startLocation || expandPath(defaultLocation));
     for (const root of roots) {
+      if (loadedTitleRoots.has(root)) continue;
+      loadedTitleRoots.add(root);
       const sumDbPath = path.join(root, "conversation_summaries.db");
       if (!existsSync(sumDbPath)) continue;
       const rows = queryAll(sumDbPath, "SELECT conversation_id, title FROM conversation_summaries;");
@@ -145,10 +152,10 @@ export function createSummaryStore(defaultLocation) {
   }
 
   function loadWorkspaces(startLocation = null) {
-    if (cachedSummaryWorkspaces !== null) return cachedSummaryWorkspaces;
-    cachedSummaryWorkspaces = new Map();
     const roots = resolveCandidateRoots(startLocation || expandPath(defaultLocation));
     for (const root of roots) {
+      if (loadedWorkspaceRoots.has(root)) continue;
+      loadedWorkspaceRoots.add(root);
       const sumDbPath = path.join(root, "conversation_summaries.db");
       if (!existsSync(sumDbPath)) continue;
       const rows = queryAll(sumDbPath, "SELECT conversation_id, workspace_uris FROM conversation_summaries;");

@@ -1,4 +1,5 @@
 import {
+  applyTextBudgets,
   captureRawCommands,
   compactAmbientActions,
   mergeInterruptedTurns,
@@ -173,5 +174,5 @@ export function finalizeStructuredContentCards(session) {
   }
   const rawCommands = captureRawCommands(session);
   const normalized = normalizeSessionPayload(session);
-  return compactAmbientActions(normalized, { adapterPrefix: "opencode", rawCommands });
+  return applyTextBudgets(compactAmbientActions(normalized, { adapterPrefix: "opencode", rawCommands }));
 }

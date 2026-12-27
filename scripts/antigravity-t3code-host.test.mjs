@@ -534,6 +534,7 @@ test("T3 Code host: stitches multi-session turns, skips non-antigravity turns, u
 
     assert.equal(main.external_id, `t3code:${tid}`);
     assert.equal(main.source_fingerprint, mainDesc.version_token, "source_fingerprint must match descriptor version_token");
+    assert.equal(child.source_fingerprint, subDesc.version_token, "subagent source_fingerprint must match descriptor version_token");
     assert.equal(main.execution_origin, "antigravity-t3code");
     assert.equal(main.project_path, "~/code-space/my-repo");
     assert.equal(main.turns.length, 2);
@@ -1134,7 +1135,7 @@ test("antigravity T3 host continuation policy changes version_token and source_f
     const baseline = readOnce();
     assert.equal(baseline.session.turns.length, 1);
     assert.equal(baseline.session.turns[0].user_text, "检查构建");
-    assert.match(baseline.descriptor.version_token, /\|pp16:[0-9a-f]{12}$/);
+    assert.match(baseline.descriptor.version_token, /\|pp17:[0-9a-f]{12}$/);
     assert.equal(baseline.session.source_fingerprint, baseline.descriptor.version_token);
 
     writeFileSync(overridePath, JSON.stringify({ schema_version: 1, enabled: false }));

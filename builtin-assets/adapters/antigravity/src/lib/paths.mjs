@@ -32,6 +32,9 @@ const APP_DATA_DIR_SEGMENTS = [
 ];
 
 export function getHomeDir() {
+  if (process.platform === "win32") {
+    return process.env.USERPROFILE || homedir();
+  }
   return process.env.HOME || homedir();
 }
 
@@ -90,17 +93,25 @@ export function isAppDataPath(candidate) {
 export function fileUriToProjectPath(uri) {
   if (!uri || typeof uri !== "string") return null;
   const trimmed = uri.trim();
-  if (!trimmed.startsWith("file://")) return trimmed.startsWith("/") ? trimmed : null;
+  if (!trimmed.startsWith("file://")) {
+    if (trimmed.startsWith("/") || /^[A-Za-z]:[\\/]/.test(trimmed)) return trimmed;
+    return null;
+  }
   let rest = trimmed.slice("file://".length);
-  if (!rest.startsWith("/")) {
+  if (/^localhost\//i.test(rest)) {
+    rest = rest.slice("localhost".length);
+  } else if (!rest.startsWith("/")) {
     const slash = rest.indexOf("/");
     rest = slash >= 0 ? rest.slice(slash) : `/${rest}`;
   }
+  let decoded = rest;
   try {
-    return decodeURIComponent(rest);
-  } catch {
-    return rest;
+    decoded = decodeURIComponent(rest);
+  } catch {}
+  if (/^\/[A-Za-z]:[\\/]/.test(decoded)) {
+    return decoded.slice(1);
   }
+  return decoded;
 }
 
 export function toPortableProjectPath(p) {

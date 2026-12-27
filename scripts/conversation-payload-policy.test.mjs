@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  MAX_COMPACTED_TOOL_TEXT_CHARS,
+  MAX_ENVELOPE_PART_CHARS,
+  MAX_HIGH_VALUE_PART_CHARS,
+  applyTextBudgets,
   captureRawCommands,
   compactAmbientActions,
   createPromptSkillExtractorRegistry,
@@ -1904,4 +1908,237 @@ test("reprojectStoredSession extracts skill_mentions for human turns and rescues
   const subagentTurn = { turn_kind: "Agent", prompt: "use $tdd", skill_mentions: [{ slug: "tdd", syntax_kind: "codex_xml", raw_token: null, explicit_path: "/x/SKILL.md" }] };
   assert.deepEqual(extractTurnSkillMentions(subagentTurn), []);
   assert.equal(subagentTurn.skill_mentions, undefined);
+});
+
+test("applyTextBudgets removes session-wide cap and enforces tiered per-part safety fuses", () => {
+  const bigAnswer = "A".repeat(100 * 1024);
+  const oversizedAnswer = "B".repeat(MAX_HIGH_VALUE_PART_CHARS + 512);
+  const oversizedEnvelope = "E".repeat(MAX_ENVELOPE_PART_CHARS + 512);
+  const oversizedProtocolFrame = "P".repeat(MAX_ENVELOPE_PART_CHARS + 256);
+  const oversizedDiff = `diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n+${"d".repeat(MAX_HIGH_VALUE_PART_CHARS + 1024)}`;
+  const oversizedSkill = "S".repeat(MAX_COMPACTED_TOOL_TEXT_CHARS + 20 * 1024);
+  const noisyLog = [
+    ...Array.from({ length: 1000 }, (_, i) => `info line ${i}: steady progress output ok`),
+    "fatal: panic happened here",
+    ...Array.from({ length: 1000 }, (_, i) => `tail line ${i}: steady progress output ok`),
+  ].join("\n");
+
+  const session = {
+    turns: [
+      ...Array.from({ length: 10 }, () => ({
+        parts: [{
+          role: "assistant",
+          kind: "text",
+          text: bigAnswer,
+          content_card: { schema_version: 1, kind: "codex.answer", renderer: "markdown" },
+          metadata_json: null,
+        }],
+      })),
+      {
+        parts: [
+          {
+            role: "assistant",
+            kind: "text",
+            text: oversizedAnswer,
+            content_card: { schema_version: 1, kind: "codex.answer", renderer: "markdown" },
+            metadata_json: null,
+          },
+          {
+            role: "system",
+            kind: "metadata",
+            text: oversizedEnvelope,
+            content_card: { schema_version: 1, kind: "prompt_envelope", semantic_role: "ambient", renderer: "accordion" },
+            metadata_json: JSON.stringify({ type: "prompt_envelope" }),
+          },
+          {
+            role: "system",
+            kind: "metadata",
+            text: oversizedProtocolFrame,
+            content_card: { schema_version: 1, kind: "codebuddy.ambient", semantic_role: "ambient", renderer: "accordion" },
+            metadata_json: JSON.stringify({ type: "protocol_frame", plane: "harness", tag: "cb_summary" }),
+          },
+          {
+            role: "tool",
+            kind: "metadata",
+            text: oversizedSkill,
+            content_card: { schema_version: 1, kind: "antigravity.skill-content", semantic_role: "skill-content", renderer: "markdown" },
+            metadata_json: JSON.stringify({ type: "skill" }),
+          },
+          {
+            role: "tool",
+            kind: "tool",
+            text: noisyLog,
+            content_card: { schema_version: 1, kind: "codex.result", renderer: "terminal_output" },
+            metadata_json: JSON.stringify({ type: "result" }),
+          },
+          {
+            role: "tool",
+            kind: "file_change",
+            text: oversizedDiff,
+            content_card: { schema_version: 1, kind: "codex.file-change", renderer: "diff" },
+            metadata_json: null,
+          },
+        ],
+      },
+    ],
+  };
+
+  applyTextBudgets(session);
+
+  // 10 x 100 KiB (> 1 MiB session total) answers stay intact.
+  for (let i = 0; i < 10; i += 1) {
+    const answerPart = session.turns[i].parts[0];
+    assert.equal(answerPart.text.length, bigAnswer.length);
+    assert.equal(answerPart.metadata_json, null);
+  }
+
+  const [, overflowTurnParts] = [null, session.turns[10].parts];
+  const answerMeta = JSON.parse(overflowTurnParts[0].metadata_json);
+  assert.equal(overflowTurnParts[0].text.length, MAX_HIGH_VALUE_PART_CHARS);
+  assert.equal(answerMeta.truncated, true);
+  assert.equal(answerMeta.original_chars, oversizedAnswer.length);
+  assert.equal(answerMeta.display_budget_chars, MAX_HIGH_VALUE_PART_CHARS);
+
+  assert.equal(overflowTurnParts[1].text.length, MAX_ENVELOPE_PART_CHARS);
+  assert.equal(JSON.parse(overflowTurnParts[1].metadata_json).truncated, true);
+
+  assert.equal(overflowTurnParts[2].text.length, MAX_ENVELOPE_PART_CHARS);
+  assert.equal(JSON.parse(overflowTurnParts[2].metadata_json).truncated, true);
+
+  // Skill body with role: "tool" must NOT be compacted.
+  assert.equal(overflowTurnParts[3].text.length, oversizedSkill.length);
+
+  // Noisy tool result gets compacted while retaining signal lines.
+  const logMeta = JSON.parse(overflowTurnParts[4].metadata_json);
+  assert.equal(logMeta.compacted_for_browsing, true);
+  assert.ok(overflowTurnParts[4].text.length <= MAX_COMPACTED_TOOL_TEXT_CHARS);
+  assert.match(overflowTurnParts[4].text, /fatal: panic happened here/);
+
+  // Diff parts are never truncated.
+  assert.equal(overflowTurnParts[5].text.length, oversizedDiff.length);
+  assert.equal(overflowTurnParts[5].metadata_json, null);
+});
+
+test("inferOutcome preserves read/search errors from is_error metadata and line-1 FS/CLI errors", () => {
+  const session = {
+    turns: [{
+      parts: [
+        part({
+          cardType: "command",
+          command: "cat /missing-a",
+          source_execution_id: "r-meta-err",
+          metadata: { tool_name: "read_file", execution_kind: "read" },
+        }),
+        part({
+          text: "could not read file",
+          source_execution_id: "r-meta-err",
+          metadata: { tool_name: "read_file", execution_kind: "read", is_error: true },
+        }),
+        part({
+          cardType: "command",
+          command: "cat /missing-b",
+          source_execution_id: "r-cli-err",
+          metadata: { tool_name: "read_file", execution_kind: "read" },
+        }),
+        part({
+          text: "cat: /missing-b: No such file or directory",
+          source_execution_id: "r-cli-err",
+          metadata: { tool_name: "read_file", execution_kind: "read" },
+        }),
+        part({
+          cardType: "command",
+          command: "rg foo /missing-dir",
+          source_execution_id: "s-enoent",
+          metadata: { tool_name: "grep_search", execution_kind: "search" },
+        }),
+        part({
+          text: "Error: ENOENT: no such file or directory, open '/missing-dir'",
+          source_execution_id: "s-enoent",
+          metadata: { tool_name: "grep_search", execution_kind: "search" },
+        }),
+      ],
+    }],
+  };
+
+  normalizeSessionPayload(session);
+  const results = session.turns[0].parts.filter((p) => p.content_card?.kind === "opencode.result");
+  assert.equal(results.length, 3);
+  for (const res of results) {
+    assert.equal(res.status, "failed");
+    assert.equal(res.exit_code, 1);
+    assert.equal(JSON.parse(res.metadata_json).signal, "focus");
+    assert.ok(res.text && res.text.length > 0);
+  }
+});
+
+test("extractLocation only parses explicit line ranges and leaves filename/search digits untouched", () => {
+  assert.deepEqual(extractLocation("cat 01-db-audit.mjs", "/repo", {}), {
+    filePath: "/repo/01-db-audit.mjs",
+    lineStart: null,
+    lineEnd: null,
+  });
+  assert.deepEqual(extractLocation("head -n 50 src/foo.ts", "/repo", {}), {
+    filePath: "/repo/src/foo.ts",
+    lineStart: 1,
+    lineEnd: 50,
+  });
+  assert.deepEqual(extractLocation('rg "404" app.log', "/repo", {}), {
+    filePath: "/repo/app.log",
+    lineStart: null,
+    lineEnd: null,
+  });
+  assert.deepEqual(extractLocation("sed -n '10,25p' src/foo.ts", "/repo", {}), {
+    filePath: "/repo/src/foo.ts",
+    lineStart: 10,
+    lineEnd: 25,
+  });
+  assert.deepEqual(extractLocation("tail -n +12 src/foo.ts", "/repo", {}), {
+    filePath: "/repo/src/foo.ts",
+    lineStart: 12,
+    lineEnd: null,
+  });
+  assert.deepEqual(extractLocation("src/foo.ts#L10-20", "/repo", {}), {
+    filePath: "/repo/src/foo.ts",
+    lineStart: 10,
+    lineEnd: 20,
+  });
+});
+
+test("compactAmbientActions never merges large or multiline harness protocol frames into Read/Search batches", () => {
+  const session = {
+    turns: [{
+      parts: [
+        part({
+          text: "Read /repo/a.ts",
+          content_card: { schema_version: 1, kind: "codebuddy.ambient", semantic_role: "ambient", renderer: "compact_action" },
+          metadata: { type: "ambient", signal: "ambient", execution_kind: "read", tool_name: "read_file", file_path: "/repo/a.ts" },
+        }),
+        {
+          role: "system",
+          kind: "metadata",
+          text: "line 1\nline 2\nline 3",
+          content_card: { schema_version: 1, kind: "codebuddy.ambient", semantic_role: "ambient", renderer: "accordion" },
+          metadata_json: JSON.stringify({ type: "protocol_frame", plane: "harness", tag: "cb_summary" }),
+        },
+        {
+          role: "system",
+          kind: "metadata",
+          text: "x".repeat(300),
+          content_card: { schema_version: 1, kind: "codebuddy.ambient", semantic_role: "ambient", renderer: "compact_action" },
+          metadata_json: JSON.stringify({ type: "protocol_frame", plane: "harness", tag: "custom-note" }),
+        },
+        part({
+          text: "Read /repo/b.ts",
+          content_card: { schema_version: 1, kind: "codebuddy.ambient", semantic_role: "ambient", renderer: "compact_action" },
+          metadata: { type: "ambient", signal: "ambient", execution_kind: "read", tool_name: "read_file", file_path: "/repo/b.ts" },
+        }),
+      ],
+    }],
+  };
+
+  compactAmbientActions(session, { adapterPrefix: "codebuddy" });
+  assert.equal(session.turns[0].parts.length, 4);
+  assert.equal(session.turns[0].parts[1].content_card.renderer, "accordion");
+  assert.equal(session.turns[0].parts[1].text, "line 1\nline 2\nline 3");
+  assert.equal(session.turns[0].parts[2].text.length, 300);
 });

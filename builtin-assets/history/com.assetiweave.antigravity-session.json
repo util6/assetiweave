@@ -7,6 +7,70 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "1.12.6",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.12.6-universal.zip",
+      "artifact_size": 481461,
+      "artifact_sha256": "112ad2bfc826b596b50600d08ab1ab9808daad60b196a8f07ac0d5e6d85e8027",
+      "changelog_markdown": "## 1.12.6\n\n- Stream transcript JSONL via shared common/jsonl-reader.mjs, harden BigInt/bounds-checked Protobuf decoding, and read native SQLite BLOB payloads directly without hex() doubling.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
+      }
+    },
+    {
+      "version": "1.12.5",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.12.5-universal.zip",
+      "artifact_size": 474277,
+      "artifact_sha256": "de14393592131f51d7b5186051247ce77714ac8db8bc48314db942a44c06ee34",
+      "changelog_markdown": "## 1.12.5\n\n- Adopt shared common/sqlite.mjs (node:sqlite primary, busy_timeout, safe CLI binding) and common/stable-read.mjs (anti-tear retry with backoff).\n- Include CONTENT_CARD_SCHEMA_VERSION in native and T3 subagent version tokens, track summary cache per root, emit warnings on parse_error, and fix Windows USERPROFILE/file URI paths.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
+      }
+    },
+    {
+      "version": "1.12.4",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.12.4-universal.zip",
+      "artifact_size": 466142,
+      "artifact_sha256": "4061ff0a88c6e13e76303995797f6041eb37e5d4d17791953d52bbb3ea3dfe5b",
+      "changelog_markdown": "## 1.12.4\n\n- Allow accordion renderer on antigravity.ambient in manifest so large/multiline/summary harness frames pass projection validation.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
+      }
+    },
+    {
+      "version": "1.12.3",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-1.12.3-universal.zip",
+      "artifact_size": 465909,
+      "artifact_sha256": "a5e5aebc6406cc77d3206fb6a84a3ff960c97f3a8ae04c16b91cfefbe3f02944",
+      "changelog_markdown": "## 1.12.3\n\n- Retire 384 KiB session-wide text cap in favor of unified per-part safety fuses (payload-policy v17).\n- Preserve read/search errors, restrict extractLocation to explicit line ranges, render large/multiline harness protocol frames as accordion cards, and expose lexer budgetExceeded.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
+      }
+    },
+    {
       "version": "1.12.2",
       "channel": "stable",
       "released_at": "2026-12-26T00:00:00Z",

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "qwen-web",
   "name": "Qwen Web",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "protocol_version": 1,
   "runtime": {
     "type": "node",

@@ -7,6 +7,54 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "0.11.5",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.zcode-session-0.11.5-universal.zip",
+      "artifact_size": 297908,
+      "artifact_sha256": "e88ede4959698e73369177711ee1f31d312d7e35f4421492ca79e007de0c8d2c",
+      "changelog_markdown": "## 0.11.5\n\n- Sync shared common/sqlite.mjs (HAS_NATIVE_SQLITE export) and common/jsonl-reader.mjs.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode"
+      }
+    },
+    {
+      "version": "0.11.4",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.zcode-session-0.11.4-universal.zip",
+      "artifact_size": 291898,
+      "artifact_sha256": "27371be03a02fd3487858cac9c44c8667a9a545624ae46de6e130be24a9babde",
+      "changelog_markdown": "## 0.11.4\n\n- Adopt shared common/sqlite.mjs and common/stable-read.mjs (re-querying session rows before/after loadTurns).\n- Remove silent default LIMIT 500 and upgrade message/part markers to include numeric timestamps, row counts, MAX(rowid), and data byte lengths.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode"
+      }
+    },
+    {
+      "version": "0.11.3",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.5.2, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.zcode-session-0.11.3-universal.zip",
+      "artifact_size": 283722,
+      "artifact_sha256": "bb3aafce3fcb53691eb04f8bf07c5caed57bd38fdb454d91c2a551dc527da71f",
+      "changelog_markdown": "## 0.11.3\n\n- Wire unified per-part safety fuses via shared applyTextBudgets (payload-policy v17).\n- Preserve read/search errors, restrict extractLocation to explicit line ranges, render large/multiline harness protocol frames as accordion cards, and expose lexer budgetExceeded.",
+      "breaking_change": false,
+      "runtime_protocol": "stdio-ndjson-v1",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode"
+      }
+    },
+    {
       "version": "0.11.2",
       "channel": "stable",
       "released_at": "2026-12-26T00:00:00Z",

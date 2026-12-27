@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_id": "com.assetiweave.claude-code-session",
   "name": "Claude Code Session Parser",
-  "version": "1.10.2",
+  "version": "1.10.5",
   "min_core_version": "0.5.2",
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
@@ -14,6 +14,28 @@
     "protocol": "stdio-ndjson-v1"
   },
   "changelog": [
+    {
+      "version": "1.10.5",
+      "date": "2026-12-27",
+      "notes": [
+        "Stream session JSONL and subagent header lookup via shared common/jsonl-reader.mjs without full-file UTF-8 string allocations."
+      ]
+    },
+    {
+      "version": "1.10.4",
+      "date": "2026-12-27",
+      "notes": [
+        "Adopt shared common/sqlite.mjs and common/stable-read.mjs (3 attempts with backoff), and include CONTENT_CARD_SCHEMA_VERSION in T3 subagent version tokens."
+      ]
+    },
+    {
+      "version": "1.10.3",
+      "date": "2026-12-27",
+      "notes": [
+        "Wire unified per-part safety fuses via shared applyTextBudgets (payload-policy v17).",
+        "Preserve read/search errors, restrict extractLocation to explicit line ranges, render large/multiline harness protocol frames as accordion cards, and expose lexer budgetExceeded."
+      ]
+    },
     {
       "version": "1.10.2",
       "date": "2026-12-26",

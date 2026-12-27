@@ -301,7 +301,7 @@ export function createT3CodeHost() {
           external_id: makeT3CodeExternalId(thread.threadId, sub.childId),
           updated_at: new Date(sub.mtimeMs || Date.now()).toISOString(),
           source_locator: makeT3CodeLocator(thread.threadId, state.source.dbPath, sub.childId),
-          version_token: appendPolicyFingerprint(`${sub.size}:${sub.mtimeMs}`),
+          version_token: appendPolicyFingerprint(sha256(`${CONTENT_CARD_SCHEMA_VERSION}\0${sub.size}\0${sub.mtimeMs}`)),
         });
       }
     }

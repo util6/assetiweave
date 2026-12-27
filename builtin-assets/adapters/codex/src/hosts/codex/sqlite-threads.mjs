@@ -114,7 +114,7 @@ export function listSessions(sourceLocation = null, options = {}) {
         external_id: externalId,
         updated_at: updatedAt,
         source_locator: null,
-        version_token: appendPolicyFingerprint(updatedAt),
+        version_token: appendPolicyFingerprint(filesVersionToken([], updatedAt)),
       }];
     }
     const files = rolloutFilesForSession(resolvedPath, externalId, sourceLocation);
@@ -124,7 +124,7 @@ export function listSessions(sourceLocation = null, options = {}) {
         external_id: externalId,
         updated_at: updatedAt,
         source_locator: null,
-        version_token: appendPolicyFingerprint(updatedAt),
+        version_token: appendPolicyFingerprint(filesVersionToken([], updatedAt)),
       }];
     }
     return [{

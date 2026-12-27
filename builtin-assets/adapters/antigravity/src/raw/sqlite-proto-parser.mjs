@@ -2,49 +2,78 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { emitProgress } from "../lib/protocol.mjs";
 import { isInternalExecutionPath } from "../lib/paths.mjs";
-import { queryAll } from "../lib/sqlite.mjs";
+import { HAS_NATIVE_SQLITE, queryAll } from "../lib/sqlite.mjs";
 import { isInternalSessionMeta, isSyntheticWorkOrderText } from "../domain/work-orders.mjs";
 import { buildTurnsFromSteps } from "./transcript-parser.mjs";
 
-export function decodeProto(buf) {
-  if (!buf || !Buffer.isBuffer(buf)) return {};
+export function decodeProto(input) {
+  if (!input) return {};
+  const buf = Buffer.isBuffer(input)
+    ? input
+    : (input instanceof Uint8Array
+      ? Buffer.from(input.buffer, input.byteOffset, input.byteLength)
+      : null);
+  if (!buf) return {};
   let pos = 0;
   const fields = {};
   while (pos < buf.length) {
-    let key = 0, shift = 0;
-    while (pos < buf.length) {
-      const b = buf[pos++];
-      key |= (b & 0x7f) << shift;
-      if (!(b & 0x80)) break;
-      shift += 7;
+    let key = 0n;
+    let shift = 0n;
+    let keyDone = false;
+    while (pos < buf.length && shift <= 63n) {
+      const b = BigInt(buf[pos++]);
+      key |= (b & 0x7fn) << shift;
+      if (!(b & 0x80n)) {
+        keyDone = true;
+        break;
+      }
+      shift += 7n;
     }
-    const fieldNum = key >> 3;
-    const wireType = key & 0x07;
+    if (!keyDone) break;
+    const fieldNum = Number(key >> 3n);
+    const wireType = Number(key & 0x07n);
+    if (!Number.isSafeInteger(fieldNum) || fieldNum <= 0) break;
     if (wireType === 0) {
-      let val = 0n, vShift = 0n;
-      while (pos < buf.length) {
+      let val = 0n;
+      let vShift = 0n;
+      let valDone = false;
+      while (pos < buf.length && vShift <= 63n) {
         const b = BigInt(buf[pos++]);
         val |= (b & 0x7fn) << vShift;
-        if (!(b & 0x80n)) break;
+        if (!(b & 0x80n)) {
+          valDone = true;
+          break;
+        }
         vShift += 7n;
       }
+      if (!valDone) break;
       fields[fieldNum] = fields[fieldNum] || [];
       fields[fieldNum].push({ type: "varint", val });
     } else if (wireType === 2) {
-      let len = 0, lShift = 0;
-      while (pos < buf.length) {
-        const b = buf[pos++];
-        len |= (b & 0x7f) << lShift;
-        if (!(b & 0x80)) break;
-        lShift += 7;
+      let len = 0n;
+      let lShift = 0n;
+      let lenDone = false;
+      while (pos < buf.length && lShift <= 35n) {
+        const b = BigInt(buf[pos++]);
+        len |= (b & 0x7fn) << lShift;
+        if (!(b & 0x80n)) {
+          lenDone = true;
+          break;
+        }
+        lShift += 7n;
       }
-      const slice = buf.subarray(pos, pos + len);
-      pos += len;
+      if (!lenDone) break;
+      const byteLen = Number(len);
+      if (!Number.isSafeInteger(byteLen) || byteLen < 0 || pos + byteLen > buf.length) break;
+      const slice = buf.subarray(pos, pos + byteLen);
+      pos += byteLen;
       fields[fieldNum] = fields[fieldNum] || [];
-      fields[fieldNum].push({ type: "bytes", len, buf: slice });
+      fields[fieldNum].push({ type: "bytes", len: byteLen, buf: slice });
     } else if (wireType === 1) {
+      if (pos + 8 > buf.length) break;
       pos += 8;
     } else if (wireType === 5) {
+      if (pos + 4 > buf.length) break;
       pos += 4;
     } else {
       break;
@@ -69,21 +98,24 @@ export function getProtoTimestamp(top) {
 }
 
 export function parseSqliteSteps(dbPath) {
+  const sql = HAS_NATIVE_SQLITE
+    ? "SELECT idx, step_type, step_payload FROM steps ORDER BY idx ASC;"
+    : "SELECT idx, step_type, hex(step_payload) as hex_payload FROM steps ORDER BY idx ASC;";
   emitProgress({
     stage: "scan",
     operation: "query_sqlite_steps",
-    path: `${path.basename(dbPath)}: SELECT idx, step_type, hex(step_payload) FROM steps`,
+    path: `${path.basename(dbPath)}: ${sql}`,
   });
-  const rows = queryAll(
-    dbPath,
-    "SELECT idx, step_type, hex(step_payload) as hex_payload FROM steps ORDER BY idx ASC;",
-    [],
-    { maxBuffer: 100 * 1024 * 1024 },
-  );
+  const rows = queryAll(dbPath, sql, [], { maxBuffer: 100 * 1024 * 1024 });
   const steps = [];
   for (const r of rows) {
-    if (!r.hex_payload) continue;
-    const buf = Buffer.from(r.hex_payload, "hex");
+    const rawPayload = HAS_NATIVE_SQLITE ? r.step_payload : r.hex_payload;
+    if (!rawPayload) continue;
+    const buf = Buffer.isBuffer(rawPayload)
+      ? rawPayload
+      : (rawPayload instanceof Uint8Array
+        ? Buffer.from(rawPayload.buffer, rawPayload.byteOffset, rawPayload.byteLength)
+        : Buffer.from(String(rawPayload), "hex"));
     const top = decodeProto(buf);
     const ts = getProtoTimestamp(top);
 

@@ -9,6 +9,7 @@ import {
   normalizeSessionPayload,
   PAYLOAD_POLICY_VERSION,
 } from "../builtin-assets/adapters/codex/payload-policy.mjs";
+import { filesVersionToken } from "../builtin-assets/adapters/codex/src/lib/protocol.mjs";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const adapterPath = path.join(repositoryRoot, "builtin-assets/adapters/codex/adapter.mjs");
@@ -2186,7 +2187,11 @@ test("Codex adapter emits a shell subagent session when its rollout was cleaned 
     assert.equal(child.user_visible, false);
     assert.equal(child.execution_origin, "subagent");
     assert.equal(child.source_locator, null);
-    assert.equal(child.source_fingerprint, appendPolicyFingerprint("2026-09-14T00:00:09Z"), "壳会话指纹使用 updated_at 并混入策略指纹");
+    assert.equal(
+      child.source_fingerprint,
+      appendPolicyFingerprint(filesVersionToken([], "2026-09-14T00:00:09Z")),
+      "壳会话指纹需混入 schema 版本与策略指纹",
+    );
     assert.equal(child.turns.length, 1, "壳会话只保留单轮摘要");
     assert.match(child.turns[0].parts[0].text, /已清理/);
     assert.equal(JSON.parse(child.execution_purpose).parent_external_id, "main-shell");
@@ -3113,6 +3118,11 @@ test("Codex text budgets keep later final answers non-empty when earlier huge an
 
     const session = readFixtureSession(fixtureRoot);
     assert.equal(session.turns.length, 2);
+    const earlierAnswers = session.turns[0].parts.filter((part) => part.role === "assistant" && part.kind === "text");
+    assert.equal(earlierAnswers.length, 4);
+    for (const part of earlierAnswers) {
+      assert.equal(part.text.length, hugeAnswer.length, "earlier 100 KiB answers must stay untruncated without session cap");
+    }
     const finalAnswer = session.turns[1].parts.find((part) => part.role === "assistant" && part.kind === "text");
     assert.ok(finalAnswer, "later final answer part must exist");
     assert.match(finalAnswer.text ?? "", /最后回答必须保留，不可被前序大文本挤空/);
@@ -3265,6 +3275,80 @@ test("Codex ignores skill links inside code blocks and attaches codex_link to th
         explicit_path: "/repo/skills/to-spec/SKILL.md",
       },
     ]);
+  } finally {
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Codex readRolloutFile decompresses .jsonl.zst via native node:zlib with empty PATH and shell subagent tokens include schema version", async () => {
+  const zlib = await import("node:zlib");
+  const { readRolloutFile } = await import("../builtin-assets/adapters/codex/src/raw/rollout-files.mjs");
+  const { CONTENT_CARD_SCHEMA_VERSION, filesVersionToken } = await import("../builtin-assets/adapters/codex/src/lib/protocol.mjs");
+
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-zstd-"));
+  const originalPath = process.env.PATH;
+  try {
+    const zstPath = path.join(fixtureRoot, "rollout.jsonl.zst");
+    const sample = `${event("2026-09-12T00:00:00Z", "user", "hello zstd")}\n`;
+    writeFileSync(zstPath, zlib.zstdCompressSync(Buffer.from(sample, "utf8")));
+    if (typeof zlib.zstdDecompressSync === "function") {
+      process.env.PATH = "";
+      assert.equal(readRolloutFile(zstPath), sample);
+      if (originalPath === undefined) delete process.env.PATH;
+      else process.env.PATH = originalPath;
+    }
+
+    const dbPath = path.join(fixtureRoot, "state_5.sqlite");
+    const updatedAt = "2026-09-12T00:01:00Z";
+    const missingRollout = path.join(fixtureRoot, "deleted.jsonl");
+    runSqlite(fixtureRoot, [
+      "CREATE TABLE threads (id TEXT, rollout_path TEXT, title TEXT, updated_at TEXT, source TEXT);",
+      `INSERT INTO threads VALUES ('shell-sub', '${sqlString(missingRollout)}', 'Shell child', '${updatedAt}', '${sqlString(JSON.stringify({ subagent: { thread_spawn: { parent_thread_id: "parent-1", agent_role: "research" } } }))}');`,
+    ].join("\n"));
+
+    const listRes = spawnSync(process.execPath, [adapterPath], {
+      encoding: "utf8",
+      input: JSON.stringify({ method: "list_sessions", source: { location: dbPath }, params: {} }),
+    });
+    assert.equal(listRes.status, 0, listRes.stderr);
+    const listMsgs = listRes.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    const desc = listMsgs.find((m) => m.type === "item" && m.item?.kind === "session_descriptor" && m.item.external_id === "shell-sub")?.item;
+    assert.ok(desc, "shell subagent descriptor must be emitted");
+    assert.equal(desc.version_token, appendPolicyFingerprint(filesVersionToken([], updatedAt)));
+    assert.notEqual(desc.version_token, appendPolicyFingerprint(updatedAt));
+    assert.ok(CONTENT_CARD_SCHEMA_VERSION.length > 0);
+  } finally {
+    if (originalPath === undefined) delete process.env.PATH;
+    else process.env.PATH = originalPath;
+    rmSync(fixtureRoot, { force: true, recursive: true });
+  }
+});
+
+test("Codex readStableRolloutLines feeds normalizeTurns(lines) for both .jsonl and .jsonl.zst", async () => {
+  const zlib = await import("node:zlib");
+  const { readStableRolloutLines } = await import("../builtin-assets/adapters/codex/src/raw/rollout-files.mjs");
+  const { normalizeTurns } = await import("../builtin-assets/adapters/codex/src/raw/rollout-turns.mjs");
+
+  const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-codex-lines-"));
+  try {
+    const raw = [
+      event("2026-09-12T00:00:00Z", "user", "第一问"),
+      event("2026-09-12T00:00:01Z", "assistant", "第一答"),
+    ].join("\n");
+    const jsonlPath = path.join(fixtureRoot, "rollout.jsonl");
+    const zstPath = path.join(fixtureRoot, "rollout.jsonl.zst");
+    writeFileSync(jsonlPath, raw, "utf8");
+    writeFileSync(zstPath, zlib.zstdCompressSync(Buffer.from(raw, "utf8")));
+
+    const fromPlain = readStableRolloutLines([jsonlPath], "2026-09-12T00:00:01Z");
+    const parsedPlain = normalizeTurns(fromPlain.lines);
+    assert.equal(parsedPlain.turns.length, 1);
+    assert.equal(parsedPlain.turns[0].user_text, "第一问");
+
+    const fromZst = readStableRolloutLines([zstPath], "2026-09-12T00:00:01Z");
+    const parsedZst = normalizeTurns(fromZst.lines);
+    assert.equal(parsedZst.turns.length, 1);
+    assert.equal(parsedZst.turns[0].user_text, "第一问");
   } finally {
     rmSync(fixtureRoot, { force: true, recursive: true });
   }

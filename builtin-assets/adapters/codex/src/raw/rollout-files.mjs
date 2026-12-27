@@ -1,6 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import * as zlib from "node:zlib";
+import { bufferToLines, readJsonlLines } from "../../jsonl-reader.mjs";
+import { readStableValue } from "../../stable-read.mjs";
 import { expandPath } from "../lib/paths.mjs";
 import { filesVersionToken } from "../lib/protocol.mjs";
 
@@ -16,12 +19,19 @@ export const ZSTD_OUTPUT_BUFFER_BYTES = 512 * 1024 * 1024;
  */
 export function readRolloutFile(filePath) {
   if (filePath.endsWith(".zst")) {
+    if (typeof zlib.zstdDecompressSync === "function") {
+      return zlib.zstdDecompressSync(readFileSync(filePath)).toString("utf8");
+    }
     const envPath = process.env.PATH || "";
-    const extraPaths = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
-    const combinedPath = [...new Set([...envPath.split(":"), ...extraPaths])].join(":");
+    const parts = envPath ? envPath.split(path.delimiter) : [];
+    const extraPaths = process.platform === "win32"
+      ? []
+      : ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+    const combinedPath = [...new Set([...parts, ...extraPaths])].join(path.delimiter);
     const res = spawnSync("zstd", ["-dc", filePath], {
       env: { ...process.env, PATH: combinedPath },
       maxBuffer: ZSTD_OUTPUT_BUFFER_BYTES,
+      timeout: 30_000,
       encoding: "utf8",
     });
     if (res.error) throw res.error;
@@ -90,14 +100,39 @@ export function resolveRolloutPath(rawPath, sourceLocation = null) {
  * @param {Array<string>} filePaths - 按时间顺序排列的分卷绝对路径列表
  * @returns {string} 拼接去重后的完整 JSONL 文本
  */
-export function mergeRolloutFiles(filePaths) {
-  if (filePaths.length === 0) return "";
-  if (filePaths.length === 1) return readRolloutFile(filePaths[0]);
+export function readRolloutLines(filePath) {
+  if (filePath.endsWith(".zst")) {
+    if (typeof zlib.zstdDecompressSync === "function") {
+      return bufferToLines(zlib.zstdDecompressSync(readFileSync(filePath)));
+    }
+    const envPath = process.env.PATH || "";
+    const parts = envPath ? envPath.split(path.delimiter) : [];
+    const extraPaths = process.platform === "win32"
+      ? []
+      : ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+    const combinedPath = [...new Set([...parts, ...extraPaths])].join(path.delimiter);
+    const res = spawnSync("zstd", ["-dc", filePath], {
+      env: { ...process.env, PATH: combinedPath },
+      maxBuffer: ZSTD_OUTPUT_BUFFER_BYTES,
+      timeout: 30_000,
+      encoding: null,
+    });
+    if (res.error) throw res.error;
+    if (res.status !== 0) {
+      throw new Error(`zstd exited with code ${res.status}: ${(res.stderr || Buffer.alloc(0)).toString("utf8").trim()}`);
+    }
+    return bufferToLines(res.stdout);
+  }
+  return readJsonlLines(filePath);
+}
+
+export function mergeRolloutLines(filePaths) {
+  if (filePaths.length === 0) return [];
+  if (filePaths.length === 1) return readRolloutLines(filePaths[0]).filter((l) => l.trim());
 
   let accumulatedLines = [];
   for (let i = 0; i < filePaths.length; i++) {
-    const text = readRolloutFile(filePaths[i]);
-    const lines = text.split(/\r?\n/).filter((l) => l.trim());
+    const lines = readRolloutLines(filePaths[i]).filter((l) => l.trim());
     if (lines.length === 0) continue;
 
     let historyBaseEndOrd = null;
@@ -134,7 +169,22 @@ export function mergeRolloutFiles(filePaths) {
     accumulatedLines.push(...lines);
   }
 
-  return accumulatedLines.join("\n");
+  return accumulatedLines;
+}
+
+export function mergeRolloutFiles(filePaths) {
+  if (filePaths.length === 0) return "";
+  if (filePaths.length === 1) return readRolloutFile(filePaths[0]);
+  return mergeRolloutLines(filePaths).join("\n");
+}
+
+export function readStableRolloutLines(filePaths, updatedAt = null) {
+  const res = readStableValue({
+    readToken: () => filesVersionToken(filePaths, updatedAt),
+    readValue: () => mergeRolloutLines(filePaths),
+    label: filePaths.join(", "),
+  });
+  return { lines: res.value, versionToken: res.versionToken };
 }
 
 /**
@@ -145,13 +195,12 @@ export function mergeRolloutFiles(filePaths) {
  * @returns {{ text: string, versionToken: string }} 稳定内容与校验 Token
  */
 export function readStableRollout(filePaths, updatedAt = null) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const before = filesVersionToken(filePaths, updatedAt);
-    const text = mergeRolloutFiles(filePaths);
-    const after = filesVersionToken(filePaths, updatedAt);
-    if (before === after) return { text, versionToken: after };
-  }
-  throw new Error(`session changed while being read: ${filePaths.join(", ")}`);
+  const res = readStableValue({
+    readToken: () => filesVersionToken(filePaths, updatedAt),
+    readValue: () => mergeRolloutFiles(filePaths),
+    label: filePaths.join(", "),
+  });
+  return { text: res.value, versionToken: res.versionToken };
 }
 
 export function readStableFile(filePath, updatedAt = null) {
