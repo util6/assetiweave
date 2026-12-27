@@ -1080,3 +1080,6 @@ mod claude_code_and_codebuddy_embedded;
 
 #[path = "integration_tests/codex_embedded.rs"]
 mod codex_embedded;
+
+#[path = "integration_tests/opencode_embedded.rs"]
+mod opencode_embedded;
