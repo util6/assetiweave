@@ -78,8 +78,9 @@ assert.ok(
   "manifest must include the packaging script needed to rebuild",
 );
 assert.ok(
-  files.has("builtin-assets/adapters/common/shell-projector.cjs"),
-  "manifest must include shared adapter sources",
+  files.has("builtin-assets/adapters/cleaning/shell-projector.mjs") &&
+    files.has("builtin-assets/adapters/cleaning/pipeline.mjs"),
+  "manifest must include shared cleaning core sources",
 );
 
 // Dry-run must not materialise the target directory.

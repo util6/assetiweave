@@ -117,16 +117,15 @@ fn write_adapter_package(
     record_kind: &str,
     marker: Option<PathBuf>,
 ) {
-    use std::os::unix::fs::PermissionsExt;
-
     let caps = if record_kind == "web" {
         r#"["probe", "web_records", "list_sessions", "read_session"]"#
     } else {
         r#"["probe", "list_sessions", "read_session"]"#
     };
-    let marker_line = match marker {
-        Some(path) => format!("printf 'invoked\\n' >> '{0}'\n", path.display()),
-        None => String::new(),
+    let throw_on_invoke = if marker.is_some() {
+        r#"throw new Error("adapter must not be invoked on list read path");"#
+    } else {
+        ""
     };
 
     fs::create_dir_all(dir).expect("create package dir");
@@ -142,7 +141,7 @@ fn write_adapter_package(
   "record_kind": "{record_kind}",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": {caps},
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
         ),
@@ -157,38 +156,39 @@ fn write_adapter_package(
   "name": "422 Fixture",
   "version": "1.0.0",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": {caps},
   "input_kinds": ["directory"]
 }}"#
         ),
     )
     .expect("write adapter manifest");
-    let executable = dir.join("adapter.sh");
+    let executable = dir.join("driver.mjs");
     fs::write(
         &executable,
         format!(
-            r#"#!/bin/sh
-request=$(cat)
-{marker_line}case "$request" in
-  *list_sessions*)
-    printf '%s\n' '{{"type":"item","item":{{"kind":"session_descriptor","external_id":"{external_id}","version_token":"v1"}}}}'
-    printf '%s\n' '{{"type":"complete","item":{{"session_count":1,"snapshot_complete":true}}}}'
-    ;;
-  *)
-    printf '%s\n' '{{"type":"item","item":{{"kind":"session","session":{{"external_id":"{external_id}","source_fingerprint":"v1","turns":[{{"external_id":"turn-1","turn_index":0,"user_text":"hello","parts":[]}}]}}}}}}'
-    printf '%s\n' '{{"type":"complete","item":{{"session_count":1}}}}'
-    ;;
-esac
+            r#"export function probe() {{ return {{ ok: true }}; }}
+export function listSessions() {{
+  {throw_on_invoke}
+  return {{
+    descriptors: [{{ external_id: "{external_id}", version_token: "v1" }}],
+    snapshot_complete: true,
+  }};
+}}
+export function readSession() {{
+  {throw_on_invoke}
+  return {{
+    sessions: [{{
+      external_id: "{external_id}",
+      source_fingerprint: "v1",
+      turns: [{{ external_id: "turn-1", turn_index: 0, user_text: "hello", parts: [] }}],
+    }}],
+  }};
+}}
 "#
         ),
     )
     .expect("write adapter script");
-    let mut permissions = fs::metadata(&executable)
-        .expect("adapter metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).expect("make adapter executable");
 }
 
 async fn open_service(db_path: PathBuf) -> AppService {

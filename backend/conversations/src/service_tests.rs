@@ -631,7 +631,7 @@ async fn upsert_conversation_export_fixture(
                 "name": "Fixture export adapter",
                 "version": "0.1.0",
                 "protocol_version": 1,
-                "command": [adapter_manifest_entry(root, script)],
+                "runtime": { "type": "embedded_js", "entry": adapter_manifest_entry(root, script) },
                 "capabilities": &adapter_capabilities,
                 "input_kinds": ["directory"]
             })
@@ -1029,11 +1029,15 @@ async fn conversation_session_export_uses_adapter_markdown_formatter() {
         .expect("open application service");
     let script = write_executable_script(
         &root,
-        "adapter.sh",
-        r#"#!/bin/sh
-cat >/dev/null
-printf '%s\n' '{"type":"item","item":{"kind":"markdown_export","content":"adapter markdown export","relative_path":"plugin/export.md"}}'
-printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
+        "driver.mjs",
+        r#"export function exportMarkdown() {
+  return {
+    markdown_export: {
+      content: "adapter markdown export",
+      relative_path: "plugin/export.md",
+    },
+  };
+}
 "#,
     );
     let session_id = upsert_conversation_export_fixture(
@@ -1079,19 +1083,22 @@ async fn conversation_sync_reports_read_and_import_progress_in_full_and_incremen
         .unwrap();
     let script = write_executable_script(
         &root,
-        "adapter.sh",
-        r#"#!/bin/sh
-request=$(cat)
-case "$request" in
-  *list_sessions*)
-    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"export-session","version_token":"v1"}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1,"snapshot_complete":true}}'
-    ;;
-  *)
-    printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"export-session","source_fingerprint":"v1","turns":[{"external_id":"turn-1","turn_index":0,"user_text":"Sync this","parts":[]}]}}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
-    ;;
-esac
+        "driver.mjs",
+        r#"export function listSessions() {
+  return {
+    descriptors: [{ external_id: "export-session", version_token: "v1" }],
+    snapshot_complete: true,
+  };
+}
+export function readSession() {
+  return {
+    sessions: [{
+      external_id: "export-session",
+      source_fingerprint: "v1",
+      turns: [{ external_id: "turn-1", turn_index: 0, user_text: "Sync this", parts: [] }],
+    }],
+  };
+}
 "#,
     );
     let session_id = upsert_conversation_export_fixture(
@@ -1153,20 +1160,23 @@ async fn conversation_sync_grouped_concurrency_and_task_runtime_integration() {
 
     let script_1 = write_executable_script(
         &root,
-        "adapter1.sh",
-        r#"#!/bin/sh
-request=$(cat)
-case "$request" in
-  *list_sessions*)
-    printf '%s\n' '{"type":"progress","progress":{"stage":"reading","operation":"scanning","worker":"worker-1","current":1,"total":1}}'
-    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"s1","version_token":"v1"}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1,"snapshot_complete":true}}'
-    ;;
-  *)
-    printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"s1","source_fingerprint":"v1","turns":[{"external_id":"turn-1","turn_index":0,"user_text":"Hello from 1","parts":[]}]}}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
-    ;;
-esac
+        "driver1.mjs",
+        r#"export function listSessions(host) {
+  host.progress({ stage: "reading", operation: "scanning", worker: "worker-1", current: 1, total: 1 });
+  return {
+    descriptors: [{ external_id: "s1", version_token: "v1" }],
+    snapshot_complete: true,
+  };
+}
+export function readSession() {
+  return {
+    sessions: [{
+      external_id: "s1",
+      source_fingerprint: "v1",
+      turns: [{ external_id: "turn-1", turn_index: 0, user_text: "Hello from 1", parts: [] }],
+    }],
+  };
+}
 "#,
     );
 
@@ -1266,40 +1276,39 @@ async fn conversation_sync_isolates_single_session_failure_and_retries_dirty() {
     fs::write(&marker_path, "fail").unwrap();
     let marker_str = marker_path.to_string_lossy();
 
+    let marker_json = serde_json::to_string(&marker_str).unwrap();
     let script_content = format!(
-        r#"#!/bin/sh
-request=$(cat)
-case "$request" in
-  *list_sessions*)
-    printf '%s\n' '{{"type":"item","item":{{"kind":"session_descriptor","external_id":"session-1","version_token":"v1"}}}}'
-    printf '%s\n' '{{"type":"item","item":{{"kind":"session_descriptor","external_id":"session-2","version_token":"v1"}}}}'
-    printf '%s\n' '{{"type":"item","item":{{"kind":"session_descriptor","external_id":"session-3","version_token":"v1"}}}}'
-    printf '%s\n' '{{"type":"complete","item":{{"session_count":3,"snapshot_complete":true}}}}'
-    ;;
-  *session-2*)
-    if [ -f "{marker_str}" ]; then
-      echo "/Users/testuser/source/session2.json: process failed with crash" >&2
-      exit 1
-    else
-      printf '%s\n' '{{"type":"item","item":{{"kind":"session","session":{{"external_id":"session-2","source_fingerprint":"v1","turns":[{{"external_id":"turn-2","turn_index":0,"user_text":"Hello 2","parts":[]}}]}}}}}}'
-      printf '%s\n' '{{"type":"complete","item":{{"session_count":1}}}}'
-    fi
-    ;;
-  *session-1*)
-    printf '%s\n' '{{"type":"item","item":{{"kind":"session","session":{{"external_id":"session-1","source_fingerprint":"v1","turns":[{{"external_id":"turn-1","turn_index":0,"user_text":"Hello 1","parts":[]}}]}}}}}}'
-    printf '%s\n' '{{"type":"complete","item":{{"session_count":1}}}}'
-    ;;
-  *session-3*)
-    printf '%s\n' '{{"type":"item","item":{{"kind":"session","session":{{"external_id":"session-3","source_fingerprint":"v1","turns":[{{"external_id":"turn-3","turn_index":0,"user_text":"Hello 3","parts":[]}}]}}}}}}'
-    printf '%s\n' '{{"type":"complete","item":{{"session_count":1}}}}'
-    ;;
-  *)
-    exit 1
-    ;;
-esac
+        r#"const MARKER = {marker_json};
+export function listSessions() {{
+  return {{
+    descriptors: [
+      {{ external_id: "session-1", version_token: "v1" }},
+      {{ external_id: "session-2", version_token: "v1" }},
+      {{ external_id: "session-3", version_token: "v1" }},
+    ],
+    snapshot_complete: true,
+  }};
+}}
+export function readSession(host, _source, params) {{
+  const id = params && params.session_id;
+  if (id === "session-2") {{
+    const st = host.fs.stat(MARKER);
+    if (st && st.exists) {{
+      throw new Error("/Users/testuser/source/session2.json: process failed with crash");
+    }}
+    return {{ sessions: [{{ external_id: "session-2", source_fingerprint: "v1", turns: [{{ external_id: "turn-2", turn_index: 0, user_text: "Hello 2", parts: [] }}] }}] }};
+  }}
+  if (id === "session-1") {{
+    return {{ sessions: [{{ external_id: "session-1", source_fingerprint: "v1", turns: [{{ external_id: "turn-1", turn_index: 0, user_text: "Hello 1", parts: [] }}] }}] }};
+  }}
+  if (id === "session-3") {{
+    return {{ sessions: [{{ external_id: "session-3", source_fingerprint: "v1", turns: [{{ external_id: "turn-3", turn_index: 0, user_text: "Hello 3", parts: [] }}] }}] }};
+  }}
+  throw new Error("unexpected session id: " + id);
+}}
 "#
     );
-    let script = write_executable_script(&root, "adapter.sh", &script_content);
+    let script = write_executable_script(&root, "driver.mjs", &script_content);
 
     let adapter_id = format!("fixture-fault-{}", Uuid::new_v4());
     let source_id = format!("{adapter_id}-source");
@@ -1312,7 +1321,7 @@ esac
             "name": "Fixture fault adapter",
             "version": "0.1.0",
             "protocol_version": 1,
-            "command": [adapter_manifest_entry(&root, &script)],
+            "runtime": { "type": "embedded_js", "entry": adapter_manifest_entry(&root, &script) },
             "capabilities": ["list_sessions", "read_session"],
             "input_kinds": ["directory"]
         })
@@ -1482,28 +1491,29 @@ async fn conversation_sync_exposes_failures_and_partial_success_to_task_runtime(
         .await
         .unwrap();
 
-    let script_content = r#"#!/bin/sh
-request=$(cat)
-case "$request" in
-  *list_sessions*)
-    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"s-ok","version_token":"v1"}}'
-    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"s-bad","version_token":"v1"}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":2,"snapshot_complete":true}}'
-    ;;
-  *s-bad*)
-    echo "malformed JSON error" >&2
-    exit 1
-    ;;
-  *s-ok*)
-    printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"s-ok","source_fingerprint":"v1","turns":[{"external_id":"turn-1","turn_index":0,"user_text":"Hello","parts":[]}]}}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
-    ;;
-  *)
-    exit 1
-    ;;
-esac
+    let script_content = r#"export function listSessions() {
+  return {
+    descriptors: [
+      { external_id: "s-ok", version_token: "v1" },
+      { external_id: "s-bad", version_token: "v1" },
+    ],
+    snapshot_complete: true,
+  };
+}
+export function readSession(_host, _source, params) {
+  if (params && params.session_id === "s-bad") {
+    throw new Error("malformed JSON error");
+  }
+  return {
+    sessions: [{
+      external_id: "s-ok",
+      source_fingerprint: "v1",
+      turns: [{ external_id: "turn-1", turn_index: 0, user_text: "Hello", parts: [] }],
+    }],
+  };
+}
 "#;
-    let script = write_executable_script(&root, "adapter.sh", script_content);
+    let script = write_executable_script(&root, "driver.mjs", script_content);
 
     let adapter_id = format!("stage-fault-{}", Uuid::new_v4());
     let source_id = format!("{adapter_id}-source");
@@ -1516,7 +1526,7 @@ esac
             "name": "Stage fault adapter",
             "version": "0.1.0",
             "protocol_version": 1,
-            "command": [adapter_manifest_entry(&root, &script)],
+            "runtime": { "type": "embedded_js", "entry": adapter_manifest_entry(&root, &script) },
             "capabilities": ["list_sessions", "read_session"],
             "input_kinds": ["directory"]
         })
@@ -1617,7 +1627,7 @@ esac
         !sync_stage.failures.is_empty(),
         "failures should not be empty"
     );
-    assert_eq!(sync_stage.failures[0].code, "adapter_process_error");
+    assert_eq!(sync_stage.failures[0].code, "adapter_error");
     assert_eq!(sync_stage.failures[0].identity.as_deref(), Some("s-bad"));
 
     drop(service);
@@ -1634,27 +1644,29 @@ async fn conversation_sync_empty_sessions_and_contract_change_converge() {
         .await
         .unwrap();
 
-    let script_content = r#"#!/bin/sh
-request=$(cat)
-case "$request" in
-  *list_sessions*)
-    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"session-normal","version_token":"v1"}}'
-    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"session-empty","version_token":"v1"}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":2,"snapshot_complete":true}}'
-    ;;
-  *session-normal*)
-    printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"session-normal","source_fingerprint":"v1","turns":[{"external_id":"t-1","turn_index":0,"user_text":"Hi","parts":[]}]}}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
-    ;;
-  *session-empty*)
-    printf '%s\n' '{"type":"complete","item":{"session_count":0}}'
-    ;;
-  *)
-    exit 1
-    ;;
-esac
+    let script_content = r#"export function listSessions() {
+  return {
+    descriptors: [
+      { external_id: "session-normal", version_token: "v1" },
+      { external_id: "session-empty", version_token: "v1" },
+    ],
+    snapshot_complete: true,
+  };
+}
+export function readSession(_host, _source, params) {
+  if (params && params.session_id === "session-empty") {
+    return { sessions: [] };
+  }
+  return {
+    sessions: [{
+      external_id: "session-normal",
+      source_fingerprint: "v1",
+      turns: [{ external_id: "t-1", turn_index: 0, user_text: "Hi", parts: [] }],
+    }],
+  };
+}
 "#;
-    let script = write_executable_script(&root, "adapter.sh", script_content);
+    let script = write_executable_script(&root, "driver.mjs", script_content);
 
     let adapter_id = format!("fixture-empty-{}", Uuid::new_v4());
     let source_id = format!("{adapter_id}-source");
@@ -1667,7 +1679,7 @@ esac
             "name": "Fixture empty adapter",
             "version": "0.1.0",
             "protocol_version": 1,
-            "command": [adapter_manifest_entry(&root, &script)],
+            "runtime": { "type": "embedded_js", "entry": adapter_manifest_entry(&root, &script) },
             "capabilities": ["list_sessions", "read_session"],
             "input_kinds": ["directory"]
         })
@@ -1852,15 +1864,17 @@ async fn conversation_session_export_dry_run_calls_adapter_without_writing_file(
         .expect("open application service");
     let script = write_executable_script(
         &root,
-        "adapter.sh",
-        r#"#!/bin/sh
-cat >/dev/null
-printf 'ran' > "$0.ran"
-printf '%s\n' '{"type":"item","item":{"kind":"markdown_export","content":"dry run markdown","relative_path":"plugin/dry-run.md"}}'
-printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
+        "driver.mjs",
+        r#"export function exportMarkdown() {
+  return {
+    markdown_export: {
+      content: "dry run markdown",
+      relative_path: "plugin/dry-run.md",
+    },
+  };
+}
 "#,
     );
-    let ran_marker = script.with_file_name("adapter.sh.ran");
     let session_id = upsert_conversation_export_fixture(
         &service,
         &root,
@@ -1886,7 +1900,6 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
     let path = PathBuf::from(result["path"].as_str().expect("export path"));
     assert_eq!(path, output_root.join("plugin/dry-run.md"));
     assert_eq!(result["bytes"], "dry run markdown".len());
-    assert!(ran_marker.exists());
     assert!(!path.exists());
     assert_eq!(result["legacy_adapter_exporter_used"], true);
     drop(service);
@@ -1906,11 +1919,15 @@ async fn web_record_export_uses_adapter_markdown_formatter() {
         .expect("open application service");
     let script = write_executable_script(
         &root,
-        "adapter.sh",
-        r#"#!/bin/sh
-cat >/dev/null
-printf '%s\n' '{"type":"item","item":{"kind":"markdown_export","content":"web adapter markdown export","relative_path":"web/export.md"}}'
-printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
+        "driver.mjs",
+        r#"export function exportMarkdown() {
+  return {
+    markdown_export: {
+      content: "web adapter markdown export",
+      relative_path: "web/export.md",
+    },
+  };
+}
 "#,
     );
     let session_id = upsert_conversation_export_fixture(
@@ -2359,11 +2376,15 @@ async fn conversation_session_export_rejects_unsafe_adapter_relative_path() {
         .expect("open application service");
     let script = write_executable_script(
         &root,
-        "adapter.sh",
-        r#"#!/bin/sh
-cat >/dev/null
-printf '%s\n' '{"type":"item","item":{"kind":"markdown_export","content":"unsafe","relative_path":"../escape.md"}}'
-printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
+        "driver.mjs",
+        r#"export function exportMarkdown() {
+  return {
+    markdown_export: {
+      content: "unsafe",
+      relative_path: "../escape.md",
+    },
+  };
+}
 "#,
     );
     let session_id = upsert_conversation_export_fixture(
@@ -2406,11 +2427,15 @@ async fn conversation_session_export_requires_manifest_markdown_capability() {
         .expect("open application service");
     let script = write_executable_script(
         &root,
-        "adapter.sh",
-        r#"#!/bin/sh
-cat >/dev/null
-printf '%s\n' '{"type":"item","item":{"kind":"markdown_export","content":"adapter markdown export","relative_path":"plugin/export.md"}}'
-printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
+        "driver.mjs",
+        r#"export function exportMarkdown() {
+  return {
+    markdown_export: {
+      content: "adapter markdown export",
+      relative_path: "plugin/export.md",
+    },
+  };
+}
 "#,
     );
     let session_id = upsert_conversation_export_fixture(
@@ -2431,7 +2456,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
             "name": "Fixture export adapter",
             "version": "0.1.0",
             "protocol_version": 1,
-            "command": [adapter_manifest_entry(&root, &script)],
+            "runtime": { "type": "embedded_js", "entry": adapter_manifest_entry(&root, &script) },
             "capabilities": ["read_session"],
             "input_kinds": ["directory"]
         })
@@ -2469,11 +2494,15 @@ async fn conversation_session_export_rejects_trusted_hash_mismatch() {
         .expect("open application service");
     let script = write_executable_script(
         &root,
-        "adapter.sh",
-        r#"#!/bin/sh
-cat >/dev/null
-printf '%s\n' '{"type":"item","item":{"kind":"markdown_export","content":"adapter markdown export","relative_path":"plugin/export.md"}}'
-printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
+        "driver.mjs",
+        r#"export function exportMarkdown() {
+  return {
+    markdown_export: {
+      content: "adapter markdown export",
+      relative_path: "plugin/export.md",
+    },
+  };
+}
 "#,
     );
     let session_id = upsert_conversation_export_fixture(
@@ -2524,11 +2553,15 @@ async fn conversation_session_export_rejects_manifest_tampering_after_trust() {
         .expect("open application service");
     let script = write_executable_script(
         &root,
-        "adapter.sh",
-        r#"#!/bin/sh
-cat >/dev/null
-printf '%s\n' '{"type":"item","item":{"kind":"markdown_export","content":"adapter markdown export","relative_path":"plugin/export.md"}}'
-printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
+        "driver.mjs",
+        r#"export function exportMarkdown() {
+  return {
+    markdown_export: {
+      content: "adapter markdown export",
+      relative_path: "plugin/export.md",
+    },
+  };
+}
 "#,
     );
     let session_id = upsert_conversation_export_fixture(
@@ -2567,7 +2600,7 @@ printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
             "name": "Fixture export adapter",
             "version": "0.1.0",
             "protocol_version": 1,
-            "command": [adapter_manifest_entry(&root, &script), "--changed"],
+            "runtime": { "type": "embedded_js", "entry": adapter_manifest_entry(&root, &script), "args": ["--changed"] },
             "capabilities": ["export_markdown"],
             "input_kinds": ["directory"]
         })
@@ -2603,11 +2636,8 @@ async fn app_initialization_migrates_legacy_adapter_trusted_hashes() {
     let db_path = root.join("app.db");
     let script = write_executable_script(
         &root,
-        "adapter.sh",
-        r#"#!/bin/sh
-cat >/dev/null
-printf '%s\n' '{"type":"complete","item":{}}'
-"#,
+        "driver.mjs",
+        "export function probe() { return { ok: true }; }\n",
     );
     let manifest_path = root.join("conversation-adapter.json");
     fs::write(
@@ -2618,7 +2648,7 @@ printf '%s\n' '{"type":"complete","item":{}}'
             "name": "Legacy Hash Adapter",
             "version": "0.1.0",
             "protocol_version": 1,
-            "command": [adapter_manifest_entry(&root, &script)],
+            "runtime": { "type": "embedded_js", "entry": adapter_manifest_entry(&root, &script) },
             "capabilities": ["probe", "read_session"],
             "input_kinds": ["directory"]
         })
@@ -2702,11 +2732,15 @@ async fn conversation_session_export_rejects_symlink_escape_under_output_root() 
         .expect("open application service");
     let script = write_executable_script(
         &root,
-        "adapter.sh",
-        r#"#!/bin/sh
-cat >/dev/null
-printf '%s\n' '{"type":"item","item":{"kind":"markdown_export","content":"escape","relative_path":"link/export.md"}}'
-printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
+        "driver.mjs",
+        r#"export function exportMarkdown() {
+  return {
+    markdown_export: {
+      content: "escape",
+      relative_path: "link/export.md",
+    },
+  };
+}
 "#,
     );
     let session_id = upsert_conversation_export_fixture(

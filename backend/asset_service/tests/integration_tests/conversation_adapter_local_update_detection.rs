@@ -73,8 +73,6 @@ fn write_package_dir(
     version: &str,
     script_body: &str,
 ) {
-    use std::os::unix::fs::PermissionsExt;
-
     fs::create_dir_all(dir).expect("create package dir");
     fs::write(
         dir.join("conversation-adapter-package.json"),
@@ -88,7 +86,7 @@ fn write_package_dir(
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "read_session"],
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
         ),
@@ -103,24 +101,18 @@ fn write_package_dir(
   "name": "Local Update Fixture",
   "version": "{version}",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }}"#
         ),
     )
     .expect("write adapter manifest");
-    let executable = dir.join("adapter.sh");
+    let executable = dir.join("driver.mjs");
     fs::write(&executable, script_body).expect("write adapter script");
-    let mut permissions = fs::metadata(&executable)
-        .expect("adapter metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).expect("make adapter executable");
 }
 
-const PROBE_OK: &str =
-    "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":1}}'\n";
+const PROBE_OK: &str = "export function probe() { return { revision: 1 }; }\n";
 
 /// Stage the official adapter packages that #196 stopped embedding in the
 /// binary. Production installs them from the market; these catalog assertions
@@ -136,7 +128,7 @@ fn stage_official_adapter_packages(adapter_root: &Path) {
     ] {
         copy_tree(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../builtin-assets/adapters")
+                .join("../../builtin-assets/adapters/drivers")
                 .join(adapter_id),
             &adapter_root.join(adapter_id),
         );

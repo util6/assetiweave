@@ -1200,7 +1200,7 @@ const localPackageEntry: ConversationAdapterPackageCatalogEntry = {
       "/tmp/conversation-adapters/local-session/conversation-adapter-package.json",
     adapter_manifest_path:
       "/tmp/conversation-adapters/local-session/conversation-adapter.json",
-    runtime_protocol: "stdio-ndjson-v1",
+    runtime_protocol: "embedded-js",
     runtime_ready: true,
     origin: "local_directory",
     update_policy: "manual",
@@ -1289,7 +1289,7 @@ const entries: ConversationAdapterPackageCatalogEntry[] = [
       install_dir: "/tmp/packages/io.github.util6.codex-session/versions/1.0.0",
       manifest_path: "/tmp/package/conversation-adapter-package.json",
       adapter_manifest_path: "/tmp/package/conversation-adapter.json",
-      runtime_protocol: "stdio-ndjson-v1",
+      runtime_protocol: "embedded-js",
       runtime_ready: true,
       origin: "managed_release",
       update_policy: "manual",
@@ -1351,7 +1351,7 @@ const release = {
   changelog_markdown:
     "## 1.0.1\n\n- Improve Codex session parsing compatibility.",
   breaking_change: false,
-  runtime_protocol: "stdio-ndjson-v1",
+  runtime_protocol: "embedded-js",
   record_kind: "session" as const,
   package_manifest_file: "conversation-adapter-package.json",
   adapter_manifest_file: "conversation-adapter.json",

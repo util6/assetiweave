@@ -32,7 +32,12 @@ fn builtin_adapters_root() -> PathBuf {
 
 /// Copy one repository adapter package into `target_dir`.
 pub fn copy_builtin_adapter(adapter_id: &str, target_dir: &Path) -> io::Result<()> {
-    copy_tree(&builtin_adapters_root().join(adapter_id), target_dir)
+    let root = builtin_adapters_root();
+    let driver_dir = root.join("drivers").join(adapter_id);
+    if driver_dir.is_dir() {
+        return copy_tree(&driver_dir, target_dir);
+    }
+    copy_tree(&root.join(adapter_id), target_dir)
 }
 
 /// Stage every historical built-in adapter under `managed_root` when missing.
@@ -40,11 +45,15 @@ pub fn copy_builtin_adapter(adapter_id: &str, target_dir: &Path) -> io::Result<(
 /// Existing files are left untouched so a test that edits an adapter keeps its
 /// revision across repeated bootstrap passes.
 pub fn materialize_builtin_adapter_fixtures(managed_root: &Path) -> io::Result<()> {
+    let root = builtin_adapters_root();
     for adapter_id in BUILTIN_ADAPTER_FIXTURES {
-        copy_missing_tree(
-            &builtin_adapters_root().join(adapter_id),
-            &managed_root.join(adapter_id),
-        )?;
+        let driver_dir = root.join("drivers").join(adapter_id);
+        let source = if driver_dir.is_dir() {
+            driver_dir
+        } else {
+            root.join(adapter_id)
+        };
+        copy_missing_tree(&source, &managed_root.join(adapter_id))?;
     }
     Ok(())
 }

@@ -70,7 +70,6 @@ impl Drop for TempHome {
 
 /// 写一个最小可注册的包目录：探测脚本用 shell，避免依赖 node 运行时。
 fn write_adapter_package(dir: &Path, adapter_id: &str) {
-    use std::os::unix::fs::PermissionsExt;
 
     fs::create_dir_all(dir).expect("create package dir");
     fs::write(
@@ -85,7 +84,7 @@ fn write_adapter_package(dir: &Path, adapter_id: &str) {
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "read_session"],
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
         ),
@@ -100,24 +99,16 @@ fn write_adapter_package(dir: &Path, adapter_id: &str) {
   "name": "Builtin Source Fixture",
   "version": "1.0.0",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }}"#
         ),
     )
     .expect("write adapter manifest");
-    let executable = dir.join("adapter.sh");
-    fs::write(
-        &executable,
-        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":1}}'\n",
-    )
-    .expect("write adapter script");
-    let mut permissions = fs::metadata(&executable)
-        .expect("adapter metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).expect("make adapter executable");
+    let executable = dir.join("driver.mjs");
+    fs::write(&executable, "export function probe() { return { revision: 1 }; }\n")
+        .expect("write adapter script");
 }
 
 async fn open_service(db_path: PathBuf) -> AppService {

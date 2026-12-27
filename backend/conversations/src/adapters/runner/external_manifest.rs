@@ -1,14 +1,9 @@
 use super::embedded_js::{run_embedded_js_driver, EmbeddedJsRequest};
-use super::external_process::{prepare_adapter_invocation, run_prepared_adapter};
 use super::external_reader::ExternalAdapterProgressListener;
 use crate::adapters::adapter_path::{
     validate_conversation_adapter_entry_path, ConversationAdapterEntryPathError,
 };
 use crate::adapters::runner::io_utils::{hash_bytes, hash_file, resolve_adapter_entry_path};
-use crate::adapters::runner::runtime_probe::list_adapter_runtime_statuses_with_settings;
-use crate::adapters::runner::runtime_requirements::{
-    adapter_runtime_requirements, validate_runtime_version_constraint,
-};
 use crate::adapters::runner::types::{
     ConversationAdapterManifest, ConversationAdapterPluginKind, ConversationAdapterRuntimeKind,
     ConversationAdapterRuntimeStatus, ExternalAdapterRunResult, ExternalAdapterValidationResult,
@@ -154,12 +149,47 @@ pub fn adapter_from_registration_preview(value: Value) -> InfraResult<Conversati
 }
 
 pub async fn list_conversation_adapter_runtime_statuses_with_settings(
-    adapters: &[ConversationAdapter],
+    _adapters: &[ConversationAdapter],
     _sources: &[ConversationStream],
-    settings: &Value,
+    _settings: &Value,
 ) -> InfraResult<Vec<ConversationAdapterRuntimeStatus>> {
-    let requirements = adapter_runtime_requirements(adapters);
-    Ok(list_adapter_runtime_statuses_with_settings(&requirements, settings).await)
+    Ok(vec![ConversationAdapterRuntimeStatus {
+        kind: ConversationAdapterRuntimeKind::EmbeddedJs,
+        program: "rquickjs".to_string(),
+        available: true,
+        version: Some(env!("CARGO_PKG_VERSION").to_string()),
+        required_version: None,
+        error: None,
+        hint: None,
+    }])
+}
+
+fn reject_retired_adapter_runtime_json(raw: &str, path: &std::path::Path) -> InfraResult<()> {
+    let Ok(value) = serde_json::from_str::<Value>(raw) else {
+        return Ok(());
+    };
+    if let Some(runtime_type) = value
+        .get("runtime")
+        .and_then(|runtime| runtime.get("type"))
+        .and_then(Value::as_str)
+    {
+        if matches!(runtime_type, "node" | "python" | "bash" | "executable") {
+            return Err(InfraError::Validation(format!(
+                "adapter manifest {} declares retired runtime type '{runtime_type}' (ADR-0030); only 'embedded_js' is supported — upgrade via the marketplace or `aiwc conversation adapter upgrade`",
+                path.display()
+            )));
+        }
+    } else if value
+        .get("command")
+        .and_then(Value::as_array)
+        .is_some_and(|command| !command.is_empty())
+    {
+        return Err(InfraError::Validation(format!(
+            "adapter manifest {} uses retired external command execution (ADR-0030); only 'embedded_js' is supported — upgrade via the marketplace or `aiwc conversation adapter upgrade`",
+            path.display()
+        )));
+    }
+    Ok(())
 }
 
 pub fn validate_external_adapter_manifest(
@@ -173,6 +203,7 @@ pub fn validate_external_adapter_manifest(
         )));
     }
     let manifest_text = fs::read_to_string(&path).map_err(InfraError::external)?;
+    reject_retired_adapter_runtime_json(&manifest_text, &path)?;
     let manifest: ConversationAdapterManifest =
         serde_json::from_str(&manifest_text).map_err(InfraError::external)?;
     validate_manifest_shape(&manifest)?;
@@ -250,6 +281,11 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
     }
     match manifest.runtime.as_ref() {
         Some(runtime) => {
+            if runtime.kind != ConversationAdapterRuntimeKind::EmbeddedJs {
+                return Err(InfraError::Validation(
+                    "only embedded_js adapter runtime is supported (ADR-0030)".to_string(),
+                ));
+            }
             if runtime.entry.trim().is_empty() {
                 return Err(InfraError::external(
                     "adapter runtime entry is required".to_string(),
@@ -265,16 +301,12 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
                     "adapter runtime version must not be empty".to_string(),
                 ));
             }
-            if let Some(version) = runtime.version.as_deref() {
-                validate_runtime_version_constraint(version)?;
-            }
         }
-        None if manifest.command.is_empty() || manifest.command[0].trim().is_empty() => {
-            return Err(InfraError::external(
-                "adapter command must include an executable".to_string(),
+        None => {
+            return Err(InfraError::Validation(
+                "adapter manifest must declare runtime.type = \"embedded_js\" (legacy external command execution is retired per ADR-0030)".to_string(),
             ));
         }
-        None => validate_adapter_entry_path("adapter command", &manifest.command[0])?,
     }
     validate_manifest_wraps(manifest)?;
     for capability in &manifest.capabilities {
@@ -357,13 +389,6 @@ pub fn validate_adapter_entry_path(field: &str, raw: &str) -> InfraResult<()> {
     })
 }
 
-pub(super) fn is_embedded_js_manifest(manifest: &ConversationAdapterManifest) -> bool {
-    manifest
-        .runtime
-        .as_ref()
-        .is_some_and(|runtime| runtime.kind == ConversationAdapterRuntimeKind::EmbeddedJs)
-}
-
 pub(super) async fn run_embedded_js_from_validation(
     validation: &ExternalAdapterValidationResult,
     method: &str,
@@ -401,21 +426,7 @@ pub async fn run_external_adapter_with_settings(
     method: &str,
     request: Value,
     timeout: Duration,
-    settings: &Value,
+    _settings: &Value,
 ) -> InfraResult<ExternalAdapterRunResult> {
-    if is_embedded_js_manifest(&validation.manifest) {
-        return run_embedded_js_from_validation(validation, method, request, timeout, None, None)
-            .await;
-    }
-    let invocation = prepare_adapter_invocation(validation, settings).await?;
-    run_prepared_adapter(
-        validation,
-        &invocation,
-        method,
-        request,
-        timeout,
-        None,
-        None,
-    )
-    .await
+    run_embedded_js_from_validation(validation, method, request, timeout, None, None).await
 }

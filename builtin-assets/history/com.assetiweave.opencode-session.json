@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "2.0.0",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.7.0, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.opencode-session-2.0.0-universal.zip",
+      "artifact_size": 110813,
+      "artifact_sha256": "882588317b3041d8c6e12014ab7801694bb64c2752d657fe06c49b361226b1fb",
+      "changelog_markdown": "## 2.0.0\n\n- Migrate OpenCode to pure-source embedded JS driver under ADR-0030 (zero node:* imports, zero vendored copies).\n- Support both legacy JSON-in-row tables (session-turns-json.mjs) and normalized SQLite tables (session-turns-sqlite.mjs).\n- Hook OMO routing and explicit final-answer convergence via driver beforeClean/afterClean hooks and integrate with shared wrappers/t3code.",
+      "breaking_change": true,
+      "runtime_protocol": "embedded-js",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/opencode"
+      }
+    },
+    {
       "version": "1.10.6",
       "channel": "stable",
       "released_at": "2026-12-27T00:00:00Z",

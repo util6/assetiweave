@@ -7,6 +7,22 @@
   "record_kind": "web",
   "releases": [
     {
+      "version": "0.7.0",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.7.0, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.qwen-web-0.7.0-universal.zip",
+      "artifact_size": 3078,
+      "artifact_sha256": "305f218158761ff7076dc3d7b3f2f51fb35517e5e73c18d7b17b5ef565399bc8",
+      "changelog_markdown": "## 0.7.0\n\n- Migrate Qwen Web to pure-source embedded JS driver under ADR-0030 (zero node:* imports, zero vendored copies).\n- Share web orchestration via standalone wrappers/web/ and cleaning/ pipeline.",
+      "breaking_change": true,
+      "runtime_protocol": "embedded-js",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/qwen-web"
+      }
+    },
+    {
       "version": "0.6.5",
       "channel": "stable",
       "released_at": "2026-12-27T00:00:00Z",

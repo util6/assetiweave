@@ -391,12 +391,12 @@ fn published_history(package_id: &str) -> CatalogV2History {
     .expect("parse published Catalog v2 history")
 }
 
-/// Every directory under `builtin-assets/adapters` that ships a package manifest
-/// is an installable adapter and must therefore be discovered from this listing.
+/// Every directory under `builtin-assets/adapters/drivers` that ships a package manifest
+/// is an installable driver adapter and must therefore be discovered from this listing.
 fn builtin_adapter_directories() -> Vec<(String, std::path::PathBuf)> {
-    let adapters_root = builtin_assets_path("adapters");
+    let adapters_root = builtin_assets_path("adapters/drivers");
     let mut directories = fs::read_dir(&adapters_root)
-        .expect("read builtin-assets/adapters")
+        .expect("read builtin-assets/adapters/drivers")
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
         .filter(|path| path.join("conversation-adapter-package.json").is_file())
         .collect::<Vec<_>>();
@@ -472,21 +472,24 @@ fn published_catalogs_cover_every_adapter_directory() {
 
     for item in &legacy.items {
         let adapter_id = item.adapter_id.as_deref().unwrap_or(item.id.as_str());
-        if !builtin_assets_path("adapters").join(adapter_id).is_dir() {
+        if !builtin_assets_path("adapters/drivers")
+            .join(adapter_id)
+            .is_dir()
+        {
             problems.push(format!(
-                "{}: Catalog v1 item has no builtin-assets/adapters/{adapter_id} directory",
+                "{}: Catalog v1 item has no builtin-assets/adapters/drivers/{adapter_id} directory",
                 item.id
             ));
         }
     }
     for package in &index.packages {
         let history = published_history(&package.package_id);
-        if !builtin_assets_path("adapters")
+        if !builtin_assets_path("adapters/drivers")
             .join(&history.adapter_id)
             .is_dir()
         {
             problems.push(format!(
-                "{}: Catalog v2 package has no builtin-assets/adapters/{} directory",
+                "{}: Catalog v2 package has no builtin-assets/adapters/drivers/{} directory",
                 package.package_id, history.adapter_id
             ));
         }
@@ -644,9 +647,9 @@ fn published_catalog_entries_match_adapter_manifests() {
             ));
             continue;
         };
-        if release.runtime_protocol != "stdio-ndjson-v1" {
+        if release.runtime_protocol != "embedded-js" {
             problems.push(format!(
-                "{package_id}: release {version} runtime_protocol {} is not stdio-ndjson-v1",
+                "{package_id}: release {version} runtime_protocol {} is not embedded-js",
                 release.runtime_protocol
             ));
         }
@@ -679,9 +682,9 @@ fn published_catalog_entries_match_adapter_manifests() {
             .and_then(|release| release["source"]["url"].as_str())
             .map(str::to_string)
             .unwrap_or_default();
-        if !source_url.ends_with(&format!("/builtin-assets/adapters/{adapter_id}")) {
+        if !source_url.ends_with(&format!("/builtin-assets/adapters/drivers/{adapter_id}")) {
             problems.push(format!(
-                "{package_id}: release {version} source url {source_url} does not point at builtin-assets/adapters/{adapter_id}"
+                "{package_id}: release {version} source url {source_url} does not point at builtin-assets/adapters/drivers/{adapter_id}"
             ));
         }
     }

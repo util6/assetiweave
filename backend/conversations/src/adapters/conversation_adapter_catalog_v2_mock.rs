@@ -267,7 +267,7 @@ pub fn sample_history(package_id: &str, adapter_id: &str, version: &str) -> Stri
             "artifact_size": 1024,
             "artifact_sha256": "a".repeat(64),
             "changelog_markdown": "## Sample",
-            "runtime_protocol": "stdio-ndjson-v1",
+            "runtime_protocol": "embedded-js",
             "source": { "type": "github", "url": format!("https://example.test/{adapter_id}") }
         }]
     })

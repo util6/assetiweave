@@ -16,8 +16,6 @@ fn stage_legacy_package_dir(
     adapter_id: &str,
     version: &str,
 ) -> String {
-    use std::os::unix::fs::PermissionsExt;
-
     fs::create_dir_all(root).expect("create package root");
     fs::write(
         root.join("conversation-adapter-package.json"),
@@ -31,7 +29,7 @@ fn stage_legacy_package_dir(
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "list_sessions", "read_session"],
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
         ),
@@ -46,18 +44,16 @@ fn stage_legacy_package_dir(
   "name": "Codex",
   "version": "{version}",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": ["probe", "list_sessions", "read_session"],
   "input_kinds": ["directory"]
 }}"#
         ),
     )
     .expect("write adapter manifest");
-    let executable = root.join("adapter.sh");
-    fs::write(&executable, "#!/bin/sh\necho '{}'\n").expect("write adapter script");
-    let mut permissions = fs::metadata(&executable).expect("metadata").permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).expect("chmod");
+    let executable = root.join("driver.mjs");
+    fs::write(&executable, "export function probe() { return {}; }\n")
+        .expect("write adapter script");
 
     hash_conversation_adapter_package_dir(root).expect("compute package hash")
 }
@@ -78,7 +74,7 @@ fn broken_legacy_package(install_dir: &Path, trusted_hash: &str) -> Conversation
             .join("conversation-adapter.json")
             .to_string_lossy()
             .to_string(),
-        runtime_protocol: "stdio-ndjson-v1".to_string(),
+        runtime_protocol: "embedded-js".to_string(),
         runtime_ready: false,
         origin: ConversationAdapterPackageOrigin::ManagedRelease,
         source_url: None,

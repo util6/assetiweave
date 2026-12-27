@@ -8,7 +8,7 @@ use asset_core::contracts::{AppError, AppResult};
 use serde::Serialize;
 use std::path::Path;
 
-use crate::adapters::runner::{PackageFileManifest, COMMON_RUNTIME_FILES};
+use crate::adapters::runner::PackageFileManifest;
 
 /// 摘要每个分类最多展示的条目数，超出部分只给计数。
 pub const PACKAGE_FILE_DIFF_SUMMARY_LIMIT: usize = 10;
@@ -121,8 +121,8 @@ fn format_byte_delta(previous: Option<u64>, next: Option<u64>) -> String {
     }
 }
 
-fn is_common_runtime_file(path: &str) -> bool {
-    COMMON_RUNTIME_FILES.contains(&path)
+fn is_common_runtime_file(_path: &str) -> bool {
+    false
 }
 
 /// 比对两份确定性清单。

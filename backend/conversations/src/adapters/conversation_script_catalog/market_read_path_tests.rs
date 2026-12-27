@@ -38,7 +38,6 @@ async fn open_service(root: &Path) -> AppService {
 
 /// 写一个可注册的适配器包目录。
 fn write_package_dir(dir: &Path, package_id: &str, adapter_id: &str, version: &str) {
-    use std::os::unix::fs::PermissionsExt;
 
     fs::create_dir_all(dir).expect("create package dir");
     fs::write(
@@ -53,7 +52,7 @@ fn write_package_dir(dir: &Path, package_id: &str, adapter_id: &str, version: &s
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "read_session"],
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
         ),
@@ -68,24 +67,16 @@ fn write_package_dir(dir: &Path, package_id: &str, adapter_id: &str, version: &s
   "name": "Market Read Path Fixture",
   "version": "{version}",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }}"#
         ),
     )
     .expect("write adapter manifest");
-    let executable = dir.join("adapter.sh");
-    fs::write(
-        &executable,
-        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":1}}'\n",
-    )
-    .expect("write adapter script");
-    let mut permissions = fs::metadata(&executable)
-        .expect("adapter metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).expect("make adapter executable");
+    let executable = dir.join("driver.mjs");
+    fs::write(&executable, "export function probe() { return { revision: 1 }; }\n")
+        .expect("write adapter script");
 }
 
 async fn register_local(service: &AppService, dir: &Path) {
@@ -117,7 +108,7 @@ fn write_legacy_catalog(path: &Path, package_id: &str, adapter_id: &str, version
             "manifest_file": "conversation-adapter.json",
             "source": {
                 "type": "github",
-                "url": format!("https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/{adapter_id}")
+                "url": format!("https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/{adapter_id}")
             }
         }]
     });

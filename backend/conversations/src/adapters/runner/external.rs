@@ -18,8 +18,6 @@ use std::time::Duration;
 
 pub use super::external_manifest::*;
 pub use super::external_parser::*;
-#[allow(unused_imports)]
-pub use super::external_process::*;
 pub use super::external_reader::*;
 #[allow(unused_imports)]
 pub use super::external_sanitize::*;

@@ -4,55 +4,55 @@
   "packages": [
     {
       "package_id": "com.assetiweave.codex-session",
-      "stable_version": "1.12.5",
+      "stable_version": "2.0.0",
       "beta_version": null,
       "history_url": "history/com.assetiweave.codex-session.json"
     },
     {
       "package_id": "com.assetiweave.opencode-session",
-      "stable_version": "1.10.6",
+      "stable_version": "2.0.0",
       "beta_version": null,
       "history_url": "history/com.assetiweave.opencode-session.json"
     },
     {
       "package_id": "com.assetiweave.claude-code-session",
-      "stable_version": "1.10.5",
+      "stable_version": "2.0.0",
       "beta_version": null,
       "history_url": "history/com.assetiweave.claude-code-session.json"
     },
     {
       "package_id": "com.assetiweave.zcode-session",
-      "stable_version": "0.11.5",
+      "stable_version": "0.12.0",
       "beta_version": null,
       "history_url": "history/com.assetiweave.zcode-session.json"
     },
     {
       "package_id": "com.assetiweave.chatgpt-web",
-      "stable_version": "0.6.5",
+      "stable_version": "0.7.0",
       "beta_version": null,
       "history_url": "history/com.assetiweave.chatgpt-web.json"
     },
     {
       "package_id": "com.assetiweave.qwen-web",
-      "stable_version": "0.6.5",
+      "stable_version": "0.7.0",
       "beta_version": null,
       "history_url": "history/com.assetiweave.qwen-web.json"
     },
     {
       "package_id": "com.assetiweave.gemini-web",
-      "stable_version": "0.6.5",
+      "stable_version": "0.7.0",
       "beta_version": null,
       "history_url": "history/com.assetiweave.gemini-web.json"
     },
     {
       "package_id": "com.assetiweave.antigravity-session",
-      "stable_version": "1.12.6",
+      "stable_version": "2.0.0",
       "beta_version": null,
       "history_url": "history/com.assetiweave.antigravity-session.json"
     },
     {
       "package_id": "com.assetiweave.codebuddy-session",
-      "stable_version": "1.11.5",
+      "stable_version": "2.0.0",
       "beta_version": null,
       "history_url": "history/com.assetiweave.codebuddy-session.json"
     }

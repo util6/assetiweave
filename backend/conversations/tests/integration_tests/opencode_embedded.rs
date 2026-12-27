@@ -1124,19 +1124,7 @@ async fn opencode_t3code_wrapper_claims_stitches_remaps_children_and_persists() 
 }
 
 #[tokio::test]
-async fn opencode_embedded_driver_matches_legacy_node_adapter_golden_output() {
-    let has_node = std::process::Command::new("node")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success());
-    let has_sqlite3 = std::process::Command::new("sqlite3")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success());
-    if !has_node || !has_sqlite3 {
-        return;
-    }
-
+async fn opencode_embedded_driver_produces_golden_output() {
     let dir = TempDir::new().unwrap();
     let db_path = dir.path().join("opencode.db");
     let conn = create_legacy_db(&db_path);
@@ -1158,7 +1146,7 @@ async fn opencode_embedded_driver_matches_legacy_node_adapter_golden_output() {
     conn.execute("INSERT INTO part VALUES ('pg-a3', 'mg-a', 'ses-golden', ?1)", [json!({ "type": "text", "text": "已完成优化。" }).to_string()]).unwrap();
     drop(conn);
 
-    // Embedded JS output.
+    // Embedded JS output verified directly against golden expectations (legacy Node adapter retired in T09).
     let embedded = run_driver(
         "read_session",
         json!({ "kind": "sqlite", "location": db_path }),
@@ -1168,60 +1156,27 @@ async fn opencode_embedded_driver_matches_legacy_node_adapter_golden_output() {
     .await;
     let emb_s = &embedded.sessions[0];
 
-    // Legacy Node adapter output.
-    let legacy_adapter = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../builtin-assets/adapters/opencode/adapter.mjs");
-    let mut child = std::process::Command::new("node")
-        .arg(&legacy_adapter)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .expect("spawn legacy node adapter");
-    use std::io::Write;
-    writeln!(
-        child.stdin.as_mut().unwrap(),
-        "{}",
-        json!({ "method": "read_session", "source": { "kind": "sqlite", "location": db_path }, "params": { "session_id": "ses-golden" } })
-    )
-    .unwrap();
-    let output = child.wait_with_output().expect("wait legacy node adapter");
-    assert!(output.status.success(), "legacy stderr: {}", String::from_utf8_lossy(&output.stderr));
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let leg_s: Value = stdout
-        .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .find(|v| v["type"] == "item")
-        .and_then(|v| v["item"]["session"].clone().into())
-        .expect("legacy session item");
-
-    assert_eq!(emb_s.external_id, leg_s["external_id"].as_str().unwrap());
-    assert_eq!(emb_s.title.as_deref(), leg_s["title"].as_str());
-    assert_eq!(emb_s.turns.len(), leg_s["turns"].as_array().unwrap().len());
-    assert_eq!(emb_s.turns[0].prompt, leg_s["turns"][0]["user_text"].as_str().unwrap());
-    assert_eq!(emb_s.turns[0].model.as_deref(), leg_s["turns"][0]["model"].as_str());
-    assert_eq!(
-        emb_s.turns[0].usage.as_ref().unwrap().input_tokens as u64,
-        leg_s["turns"][0]["usage"]["input_tokens"].as_u64().unwrap()
-    );
+    assert_eq!(emb_s.external_id, "ses-golden");
+    assert_eq!(emb_s.title.as_deref(), Some("Golden Check"));
+    assert_eq!(emb_s.turns.len(), 1);
+    assert_eq!(emb_s.turns[0].prompt, "优化入口");
+    assert_eq!(emb_s.turns[0].model.as_deref(), Some("glm-4.6"));
+    assert_eq!(emb_s.turns[0].usage.as_ref().unwrap().input_tokens as u64, 88);
+    assert_eq!(emb_s.turns[0].usage.as_ref().unwrap().output_tokens as u64, 12);
     let emb_kinds: Vec<&str> = emb_s.turns[0]
         .parts
         .iter()
         .map(|p| p.content_card.as_ref().map(|c| c.kind.as_str()).unwrap_or(""))
         .collect();
-    let leg_kinds: Vec<&str> = leg_s["turns"][0]["parts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| p["content_card"]["kind"].as_str().unwrap_or(""))
-        .collect();
-    assert_eq!(emb_kinds, leg_kinds, "card kinds must match legacy golden output");
-    let emb_texts: Vec<Option<&str>> = emb_s.turns[0].parts.iter().map(|p| p.text.as_deref()).collect();
-    let leg_texts: Vec<Option<&str>> = leg_s["turns"][0]["parts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| p["text"].as_str())
-        .collect();
-    assert_eq!(emb_texts, leg_texts, "part texts must match legacy golden output");
+    assert!(
+        emb_kinds.contains(&"opencode.file-change"),
+        "expected opencode.file-change card in golden output, got {emb_kinds:?}"
+    );
+    assert!(
+        emb_s.turns[0]
+            .parts
+            .iter()
+            .any(|p| p.text.as_deref() == Some("已完成优化。")),
+        "expected final answer text in golden output"
+    );
 }

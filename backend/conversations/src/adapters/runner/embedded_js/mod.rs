@@ -38,8 +38,9 @@ use tokio_util::sync::CancellationToken;
 #[allow(unused_imports)]
 pub use cleaning_runtime::{
     bundled_cleaning_core_content_digest, cleaning_core_content_digest, cleaning_runtime_dir,
-    compute_tree_sha256_digest, materialize_cleaning_runtime_scripts_at, CLEANING_PIPELINE_ENTRY,
-    CLEANING_PROJECTOR_ENTRY, CLEANING_REPROJECT_ENTRY,
+    compute_tree_sha256_digest, ensure_cleaning_runtime_scripts,
+    materialize_cleaning_runtime_scripts_at, CLEANING_PIPELINE_ENTRY, CLEANING_PROJECTOR_ENTRY,
+    CLEANING_REPROJECT_ENTRY, CLEANING_RUNTIME_DIR_NAME,
 };
 
 pub const DEFAULT_MEMORY_LIMIT_BYTES: usize = 128 * 1024 * 1024;
@@ -598,6 +599,17 @@ fn run_embedded_js_driver_blocking(
                 }
                 result
             }
+            "export_markdown" => {
+                let func: Function<'_> = namespace
+                    .get("exportMarkdown")
+                    .map_err(|err| map_runtime_error(&state, &ctx, err))?;
+                let js_source = value_bridge::json_to_js(&ctx, &request.source)
+                    .map_err(|err| map_runtime_error(&state, &ctx, err))?;
+                let js_params = value_bridge::json_to_js(&ctx, &request.params)
+                    .map_err(|err| map_runtime_error(&state, &ctx, err))?;
+                func.call((host, js_source, js_params, js_context))
+                    .map_err(|err| map_runtime_error(&state, &ctx, err))?
+            }
             other => {
                 return Err(InfraError::external(format!(
                     "unsupported embedded JS adapter method: {other}"
@@ -861,6 +873,7 @@ pub(in crate::adapters::runner::embedded_js) fn build_run_result(
     let mut sessions = Vec::new();
     let mut skipped_sessions = Vec::new();
     let mut legacy_cards_upgraded = 0usize;
+    let mut markdown_export = None;
     let mut item_count = 0usize;
 
     match method {
@@ -903,6 +916,28 @@ pub(in crate::adapters::runner::embedded_js) fn build_run_result(
                 }
             }
         }
+        "export_markdown" => {
+            if let Some(raw_export) = output
+                .get("markdown_export")
+                .or_else(|| output.get("export"))
+                .cloned()
+            {
+                let export: crate::adapters::runner::types::ExternalMarkdownExport =
+                    serde_json::from_value(raw_export).map_err(InfraError::external)?;
+                if export.content.is_empty() {
+                    return Err(InfraError::external(
+                        "markdown_export content is required".to_string(),
+                    ));
+                }
+                if export.relative_path.trim().is_empty() {
+                    return Err(InfraError::external(
+                        "markdown_export relative_path is required".to_string(),
+                    ));
+                }
+                item_count += 1;
+                markdown_export = Some(export);
+            }
+        }
         other => {
             return Err(InfraError::external(format!(
                 "unsupported embedded JS adapter method: {other}"
@@ -920,7 +955,7 @@ pub(in crate::adapters::runner::embedded_js) fn build_run_result(
         sessions,
         skipped_sessions,
         command_projections: Vec::new(),
-        markdown_export: None,
+        markdown_export,
         diagnostics: Vec::new(),
         warnings,
         stderr: String::new(),
