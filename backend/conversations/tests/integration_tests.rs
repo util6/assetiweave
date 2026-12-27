@@ -1080,3 +1080,6 @@ mod claude_code_and_codebuddy_embedded;
 
 #[path = "integration_tests/opencode_embedded.rs"]
 mod opencode_embedded;
+
+#[path = "integration_tests/antigravity_and_aionui_embedded.rs"]
+mod antigravity_and_aionui_embedded;

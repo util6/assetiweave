@@ -226,6 +226,41 @@ fn build_delegate_object<'js>(
     let source_clone = source_val.clone();
     let target_id = target_driver_id.to_string();
 
+    let host_for_desc = host.clone();
+    let driver_ns_for_desc = driver_ns.clone();
+    let target_id_for_desc = target_driver_id.to_string();
+    delegate.set(
+        "readNativeDescriptor",
+        Func::from(
+            move |ctx: Ctx<'js>,
+                  native_session_id: String,
+                  options: Opt<JsValue<'js>>|
+                  -> rquickjs::Result<JsValue<'js>> {
+                let trimmed = native_session_id.trim();
+                if trimmed.is_empty() {
+                    return Ok(JsValue::new_null(ctx));
+                }
+                let Ok(desc_fn) =
+                    driver_ns_for_desc.get::<_, Function<'js>>("readNativeDescriptor")
+                else {
+                    return Ok(JsValue::new_null(ctx));
+                };
+                let ref_obj = Object::new(ctx.clone())?;
+                ref_obj.set("nativeSessionId", trimmed)?;
+                ref_obj.set("driverId", target_id_for_desc.as_str())?;
+                if let Some(opts) = options.0 {
+                    if let Some(opts_obj) = opts.as_object() {
+                        for entry in opts_obj.props::<String, JsValue<'js>>() {
+                            let (k, v) = entry?;
+                            ref_obj.set(k.as_str(), v)?;
+                        }
+                    }
+                }
+                desc_fn.call((host_for_desc.clone(), ref_obj))
+            },
+        ),
+    )?;
+
     delegate.set(
         "readNativeSession",
         Func::from(
@@ -315,6 +350,16 @@ fn merge_driver_and_wrapper_outputs(
     mut warnings: Vec<String>,
 ) -> InfraResult<(ExternalAdapterRunResult, Vec<AttributedSession>)> {
     let mut base = build_run_result(method, driver_output, Some(driver_manifest), Vec::new())?;
+    let mut seen_descriptor_ids: HashSet<String> = base
+        .session_descriptors
+        .iter()
+        .map(|d| d.external_id.clone())
+        .collect();
+    let mut seen_session_ids: HashSet<String> = base
+        .sessions
+        .iter()
+        .map(|s| s.external_id.clone())
+        .collect();
     let mut attributed_sessions: Vec<AttributedSession> = base
         .sessions
         .iter()
@@ -330,9 +375,12 @@ fn merge_driver_and_wrapper_outputs(
             "list_sessions" => {
                 if let Some(descriptors) = output.get("descriptors").and_then(JsonValue::as_array) {
                     for descriptor in descriptors {
+                        let parsed = parse_adapter_session_descriptor_item(descriptor.clone())?;
+                        if !seen_descriptor_ids.insert(parsed.external_id.clone()) {
+                            continue;
+                        }
                         base.item_count += 1;
-                        base.session_descriptors
-                            .push(parse_adapter_session_descriptor_item(descriptor.clone())?);
+                        base.session_descriptors.push(parsed);
                     }
                 }
                 if output
@@ -353,9 +401,12 @@ fn merge_driver_and_wrapper_outputs(
                             &wrapper_id,
                             &mut warnings,
                         );
-                        base.item_count += 1;
                         let mut session: NormalizedConversationSession =
                             serde_json::from_value(patched).map_err(InfraError::external)?;
+                        if !seen_session_ids.insert(session.external_id.clone()) {
+                            continue;
+                        }
+                        base.item_count += 1;
                         base.legacy_cards_upgraded +=
                             validate_normalized_session(&mut session, Some(driver_manifest))?;
                         attributed_sessions.push(AttributedSession {
@@ -530,7 +581,10 @@ fn run_wrapped_embedded_js_blocking(
 
         // Phase 1: Collect claimed native IDs from every active wrapper.
         let mut claimed = BTreeSet::new();
+        let mut claims_by_wrapper: Vec<BTreeSet<String>> =
+            Vec::with_capacity(wrapper_namespaces.len());
         for (wrapper, w_ns) in &wrapper_namespaces {
+            let mut own = BTreeSet::new();
             if let Ok(collect_fn) = w_ns.get::<_, Function<'_>>("collectClaimedNativeIds") {
                 let raw_claimed: JsValue<'_> = collect_fn
                     .call((host.clone(), target_driver_id.as_str(), js_source.clone()))
@@ -541,6 +595,7 @@ fn run_wrapped_embedded_js_blocking(
                 if let Some(arr) = json_claimed.as_array() {
                     for item in arr {
                         if let Some(id) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                            own.insert(id.to_string());
                             claimed.insert(id.to_string());
                         }
                     }
@@ -551,6 +606,7 @@ fn run_wrapped_embedded_js_blocking(
                     )));
                 }
             }
+            claims_by_wrapper.push(own);
         }
 
         // Phase 2: Invoke the native driver with claimed native IDs for deduplication.
@@ -637,7 +693,18 @@ fn run_wrapped_embedded_js_blocking(
             build_delegate_object(&ctx, &host, &driver_ns, &js_source, &target_driver_id)
                 .map_err(|err| map_runtime_error(&state, &ctx, err))?;
 
-        for (wrapper, w_ns) in &wrapper_namespaces {
+        for (wrapper_idx, (wrapper, w_ns)) in wrapper_namespaces.iter().enumerate() {
+            let own_claimed_vec: Vec<String> = claims_by_wrapper[wrapper_idx]
+                .iter()
+                .cloned()
+                .collect();
+            let mut other_claimed = BTreeSet::new();
+            for (other_idx, other_set) in claims_by_wrapper.iter().enumerate() {
+                if other_idx != wrapper_idx {
+                    other_claimed.extend(other_set.iter().cloned());
+                }
+            }
+            let other_claimed_vec: Vec<String> = other_claimed.into_iter().collect();
             let wrapper_ctx = value_bridge::json_to_js(
                 &ctx,
                 &json!({
@@ -647,6 +714,8 @@ fn run_wrapped_embedded_js_blocking(
                     "wrapper_id": wrapper.manifest.id,
                     "manifest_dir": wrapper.manifest_dir.to_string_lossy(),
                     "claimed_native_ids": claimed_vec,
+                    "own_claimed_native_ids": own_claimed_vec,
+                    "other_claimed_native_ids": other_claimed_vec,
                 }),
             )
             .map_err(|err| map_runtime_error(&state, &ctx, err))?;
