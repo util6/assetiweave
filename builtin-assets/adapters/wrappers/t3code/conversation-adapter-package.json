@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "package_id": "com.assetiweave.wrapper.t3code",
+  "adapter_id": "t3code",
+  "kind": "wrapper",
+  "name": "T3 Code ADE Wrapper",
+  "version": "0.1.0",
+  "runtime_protocol": "embedded_js",
+  "adapter_manifest_file": "conversation-adapter.json",
+  "files": [
+    "conversation-adapter.json",
+    "wrapper.mjs",
+    "alignment.mjs",
+    "schema-db.mjs",
+    "instances.mjs",
+    "claim.mjs",
+    "thread-query.mjs"
+  ]
+}

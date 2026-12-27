@@ -26,7 +26,10 @@ pub async fn ensure_adapter_runtime_available(
     runtime: &ConversationAdapterRuntime,
     invocation: &AdapterCommandInvocation,
 ) -> InfraResult<()> {
-    if matches!(runtime.kind, ConversationAdapterRuntimeKind::Executable) {
+    if matches!(
+        runtime.kind,
+        ConversationAdapterRuntimeKind::Executable | ConversationAdapterRuntimeKind::EmbeddedJs
+    ) {
         return Ok(());
     }
 

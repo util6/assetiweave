@@ -14,6 +14,7 @@
 /// - v16：Prompt Skill 调用联系表（#534/#535/#536）与旧 Codex `codex.skill` 卡片清理/抢救，对齐 JS `PAYLOAD_POLICY_VERSION = 16`。
 pub const CONVERSATION_PAYLOAD_POLICY_VERSION: u32 = 16;
 pub mod content_digest;
+pub mod embedded_js;
 pub mod external;
 pub mod external_manifest;
 pub mod external_parser;
@@ -38,6 +39,16 @@ mod tests;
 pub mod types;
 
 pub use content_digest::adapter_runtime_content_hash;
+pub use embedded_js::wrapper_orchestrator::{
+    discover_active_wrappers_for_driver, ensure_not_wrapper_stream_id, run_wrapped_embedded_js,
+    ActiveWrapperPackage, AttributedSession, WrappedDriverRequest, WrappedRunResult,
+};
+pub use embedded_js::{
+    cleaning_core_content_digest, materialize_cleaning_runtime_scripts_at,
+    run_embedded_clean_sessions_at, run_embedded_command_projection,
+    run_embedded_command_projection_at, run_embedded_js_driver, run_embedded_reproject,
+    run_embedded_reproject_at, EmbeddedJsRequest,
+};
 pub use external::{
     adapter_from_registration_preview, export_external_adapter_markdown_with_settings,
     list_conversation_adapter_runtime_statuses_with_settings,
@@ -86,10 +97,10 @@ pub use readers::{
 };
 #[allow(unused_imports)]
 pub use types::{
-    ConversationAdapterManifest, ConversationAdapterRuntimeKind, ConversationAdapterRuntimeStatus,
-    ConversationCommandProjection, ConversationCommandProjectionParams,
-    ConversationCommandProjectionPart, ConversationSessionDescriptor, ExternalAdapterProgress,
-    ExternalAdapterRegisterParams, ExternalAdapterRunResult, ExternalAdapterScaffoldParams,
-    ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams, ExternalAdapterValidateParams,
-    ExternalAdapterValidationResult,
+    ConversationAdapterManifest, ConversationAdapterPluginKind, ConversationAdapterRuntimeKind,
+    ConversationAdapterRuntimeStatus, ConversationCommandProjection,
+    ConversationCommandProjectionParams, ConversationCommandProjectionPart,
+    ConversationSessionDescriptor, ExternalAdapterProgress, ExternalAdapterRegisterParams,
+    ExternalAdapterRunResult, ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult,
+    ExternalAdapterTryRunParams, ExternalAdapterValidateParams, ExternalAdapterValidationResult,
 };

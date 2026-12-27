@@ -135,17 +135,23 @@ pub use translation::{
 
 // Curated adapter runner exports
 pub use adapters::runner::{
-    adapter_runtime_content_hash, discover_managed_conversation_adapters_at,
-    ensure_reproject_runner_scripts, ensure_shell_command_projector,
-    project_external_adapter_command_parts_with_settings,
-    read_source_sessions_with_adapter_with_settings, validate_conversation_adapter_package_dir,
-    ConversationAdapterPackageInstallSource, ConversationAdapterPackageInstallSourceKind,
-    ConversationAdapterPackageInstallSpec, ConversationAdapterRuntimeKind,
+    adapter_runtime_content_hash, cleaning_core_content_digest,
+    discover_active_wrappers_for_driver, discover_managed_conversation_adapters_at,
+    ensure_not_wrapper_stream_id, ensure_reproject_runner_scripts, ensure_shell_command_projector,
+    materialize_cleaning_runtime_scripts_at, project_external_adapter_command_parts_with_settings,
+    read_source_sessions_with_adapter_with_settings, run_embedded_clean_sessions_at,
+    run_embedded_command_projection, run_embedded_command_projection_at, run_embedded_js_driver,
+    run_embedded_reproject, run_embedded_reproject_at, run_wrapped_embedded_js,
+    validate_conversation_adapter_package_dir, ActiveWrapperPackage, AttributedSession,
+    ConversationAdapterManifest, ConversationAdapterPackageInstallSource,
+    ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
+    ConversationAdapterPluginKind, ConversationAdapterRuntimeKind,
     ConversationAdapterRuntimeStatus, ConversationCommandProjection,
-    ConversationCommandProjectionParams, ConversationCommandProjectionPart,
+    ConversationCommandProjectionParams, ConversationCommandProjectionPart, EmbeddedJsRequest,
     ExternalAdapterProgressListener, ExternalAdapterRegisterParams, ExternalAdapterRunResult,
     ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams,
-    ExternalAdapterValidateParams, ExternalAdapterValidationResult,
+    ExternalAdapterValidateParams, ExternalAdapterValidationResult, WrappedDriverRequest,
+    WrappedRunResult,
 };
 
 // Curated model & domain type exports
@@ -219,7 +225,7 @@ pub use storage::conversation_repo::{
 
 pub use maintenance::conversation_skill_backfill::ConversationSkillBackfillSummary;
 pub use maintenance::migration_hook::ConversationsMigrationHook;
-pub use maintenance::reproject::LegacyReprojectionReport;
+pub use maintenance::reproject::{LegacyReprojectionReport, ReprojectStoredSessionPayload};
 pub use storage::skill_invocations::ConversationSkillInvocation;
 pub use storage::stream_id_os::host_os_usernames;
 pub use storage::three_tier::{

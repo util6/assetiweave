@@ -74,6 +74,9 @@ pub fn scaffold_external_adapter(
         card_kinds: Vec::new(),
         target_domains: Vec::new(),
         site_url: None,
+        kind: None,
+        wraps: Vec::new(),
+        raw_session_schema: None,
     };
     fs::write(
         &manifest_path,
@@ -197,6 +200,7 @@ fn scaffold_adapter_entrypoint_template(kind: &ConversationAdapterRuntimeKind) -
         ConversationAdapterRuntimeKind::Python => PYTHON_ADAPTER_STARTER,
         ConversationAdapterRuntimeKind::Bash => BASH_ADAPTER_STARTER,
         ConversationAdapterRuntimeKind::Executable => EXECUTABLE_ADAPTER_STARTER,
+        ConversationAdapterRuntimeKind::EmbeddedJs => NODE_ADAPTER_STARTER,
     }
 }
 
@@ -244,6 +248,7 @@ fn default_scaffold_runtime_entry(kind: &ConversationAdapterRuntimeKind) -> &'st
         ConversationAdapterRuntimeKind::Python => "adapter.py",
         ConversationAdapterRuntimeKind::Bash => "adapter.sh",
         ConversationAdapterRuntimeKind::Executable => "adapter-executable",
+        ConversationAdapterRuntimeKind::EmbeddedJs => "driver.mjs",
     }
 }
 
@@ -251,7 +256,9 @@ fn default_scaffold_runtime_version(kind: &ConversationAdapterRuntimeKind) -> Op
     match kind {
         ConversationAdapterRuntimeKind::Node => Some(">=20"),
         ConversationAdapterRuntimeKind::Python => Some(">=3.10"),
-        ConversationAdapterRuntimeKind::Bash | ConversationAdapterRuntimeKind::Executable => None,
+        ConversationAdapterRuntimeKind::Bash
+        | ConversationAdapterRuntimeKind::Executable
+        | ConversationAdapterRuntimeKind::EmbeddedJs => None,
     }
 }
 

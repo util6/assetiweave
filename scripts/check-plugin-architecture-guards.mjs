@@ -257,7 +257,7 @@ function isForbiddenEmbeddedPath(targetPath) {
   const idx = normalized.indexOf(adaptersMarker);
   if (idx >= 0) {
     const rest = normalized.slice(idx + adaptersMarker.length);
-    if (!rest.startsWith("common/")) {
+    if (!rest.startsWith("common/") && !rest.startsWith("cleaning/")) {
       return true;
     }
   }
@@ -379,10 +379,31 @@ function checkAdapterSdkIsolation(rootDir, violations) {
   const adaptersRoot = path.join(rootDir, "builtin-assets/adapters");
   if (!fs.existsSync(adaptersRoot)) return 0;
 
-  let fileCount = 0;
+  const wrappersRoot = path.resolve(adaptersRoot, "wrappers");
+  const packages = [];
   for (const entry of fs.readdirSync(adaptersRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name === "common") continue;
-    const adapterDir = path.resolve(adaptersRoot, entry.name);
+    if (!entry.isDirectory() || entry.name === "common" || entry.name === "cleaning") continue;
+    if (entry.name === "drivers" || entry.name === "wrappers") {
+      const layerRoot = path.resolve(adaptersRoot, entry.name);
+      for (const child of fs.readdirSync(layerRoot, { withFileTypes: true })) {
+        if (!child.isDirectory()) continue;
+        packages.push({
+          pkgDir: path.resolve(layerRoot, child.name),
+          allowWrapperImport: entry.name === "drivers",
+          wrappersRoot,
+        });
+      }
+      continue;
+    }
+    packages.push({
+      pkgDir: path.resolve(adaptersRoot, entry.name),
+      allowWrapperImport: false,
+      wrappersRoot,
+    });
+  }
+
+  let fileCount = 0;
+  for (const { pkgDir: adapterDir, allowWrapperImport, wrappersRoot: allowedWrappersRoot } of packages) {
     const jsFiles = walkJsFiles(adapterDir);
 
     for (const file of jsFiles) {
@@ -428,13 +449,29 @@ function checkAdapterSdkIsolation(rootDir, violations) {
           });
           continue;
         }
-        checkStaticSpecifier(literalMatch[1], file, adapterDir, rel, lineNumberAt(raw, match.index), violations);
+        checkStaticSpecifier(
+          literalMatch[1],
+          file,
+          adapterDir,
+          rel,
+          lineNumberAt(raw, match.index),
+          violations,
+          allowWrapperImport ? allowedWrappersRoot : null,
+        );
       }
 
       // 4. Static ESM import/export ... from "..."
       const staticEsmRe = /(?:^|\n)\s*(?:import|export)\s+(?:[^'"\n]*?\s+from\s+)?['"]([^'"]+)['"]/g;
       while ((match = staticEsmRe.exec(code)) !== null) {
-        checkStaticSpecifier(match[1], file, adapterDir, rel, lineNumberAt(raw, match.index), violations);
+        checkStaticSpecifier(
+          match[1],
+          file,
+          adapterDir,
+          rel,
+          lineNumberAt(raw, match.index),
+          violations,
+          allowWrapperImport ? allowedWrappersRoot : null,
+        );
       }
     }
   }
@@ -442,7 +479,15 @@ function checkAdapterSdkIsolation(rootDir, violations) {
   return fileCount;
 }
 
-function checkStaticSpecifier(specifier, file, adapterDir, rel, line, violations) {
+function checkStaticSpecifier(
+  specifier,
+  file,
+  adapterDir,
+  rel,
+  line,
+  violations,
+  allowedWrappersRoot = null,
+) {
   if (specifier.startsWith("node:")) return;
   if (specifier.startsWith("/")) {
     violations.push({
@@ -455,7 +500,10 @@ function checkStaticSpecifier(specifier, file, adapterDir, rel, line, violations
   }
   if (specifier.startsWith(".")) {
     const resolved = path.resolve(path.dirname(file), specifier);
-    if (resolved !== adapterDir && !resolved.startsWith(`${adapterDir}${path.sep}`)) {
+    const inOwnPackage = resolved === adapterDir || resolved.startsWith(`${adapterDir}${path.sep}`);
+    const inAllowedWrapper =
+      allowedWrappersRoot !== null && resolved.startsWith(`${allowedWrappersRoot}${path.sep}`);
+    if (!inOwnPackage && !inAllowedWrapper) {
       violations.push({
         rule: RULE_NO_OUT_OF_PACKAGE_SDK,
         file: rel,

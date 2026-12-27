@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": "t3code",
+  "name": "T3 Code ADE Wrapper",
+  "version": "0.1.0",
+  "protocol_version": 1,
+  "kind": "wrapper",
+  "raw_session_schema": 1,
+  "wraps": [
+    "codex",
+    "claude-code",
+    "antigravity",
+    "opencode",
+    "codebuddy"
+  ],
+  "runtime": {
+    "type": "embedded_js",
+    "entry": "wrapper.mjs"
+  },
+  "capabilities": [
+    "probe",
+    "list_sessions",
+    "read_session"
+  ],
+  "input_kinds": [
+    "sqlite",
+    "directory",
+    "file"
+  ],
+  "card_contract_version": 1,
+  "card_kinds": []
+}

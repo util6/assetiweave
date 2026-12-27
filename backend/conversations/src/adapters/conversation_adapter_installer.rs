@@ -293,11 +293,13 @@ pub fn validate_installed_package_for_spec(
             spec.id
         )));
     }
-    if validation.manifest.runtime.protocol
-        != crate::adapters::runner::ConversationAdapterPackageRuntimeProtocol::StdioNdjsonV1
-    {
+    if !matches!(
+        validation.manifest.runtime.protocol,
+        crate::adapters::runner::ConversationAdapterPackageRuntimeProtocol::StdioNdjsonV1
+            | crate::adapters::runner::ConversationAdapterPackageRuntimeProtocol::EmbeddedJs
+    ) {
         return Err(AppError::Validation(format!(
-            "conversation adapter package {} only supports stdio-ndjson-v1 in this release",
+            "conversation adapter package {} only supports stdio-ndjson-v1 or embedded-js in this release",
             spec.id
         )));
     }

@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "host": "zcode",
+  "wireRules": [
+    {
+      "match": { "ignored": true },
+      "plane": "harness",
+      "whenIdle": "Drop",
+      "whenUnanswered": "Drop",
+      "whenAnswered": "Drop"
+    },
+    {
+      "match": { "synthetic": true },
+      "plane": "agent_tool",
+      "whenIdle": "AttachToSession",
+      "whenUnanswered": "AbsorbIntoActiveTurn",
+      "whenAnswered": "AbsorbIntoActiveTurn"
+    }
+  ],
+  "envelopeTags": [
+    "system-reminder",
+    "t3_code_instructions",
+    "t3_code_orchestration_instructions",
+    "runtime_info",
+    "ADDITIONAL_METADATA",
+    "USER_SETTINGS_CHANGE",
+    "ide_opened_file",
+    "ide_selection"
+  ],
+  "systemTags": [
+    "system-reminder",
+    "system_message",
+    "task-notification",
+    "subagent_notification",
+    "context_summary",
+    "command-message",
+    "local-command-stdout",
+    "local-command-caveat",
+    "environment_context",
+    "user_instructions",
+    "recommended_plugins"
+  ],
+  "requestTags": ["user_request"],
+  "bracketMarkers": ["Request interrupted by user"]
+}
