@@ -12,7 +12,7 @@ use crate::model::ConversationAdapterPackageRecordKind;
 use uuid::Uuid;
 
 #[test]
-fn catalog_v2_rejects_mutable_or_invalid_release_identity() {
+fn adapter_catalog_rejects_mutable_or_invalid_release_identity() {
     assert!(validate_catalog_package_id("com.util6.codex-session").is_ok());
     assert!(validate_catalog_package_id("../codex").is_err());
     assert!(semver_is_newer("1.1.0", "1.0.9"));
@@ -27,32 +27,32 @@ fn catalog_source_precedence_is_explicit_url_then_source_dir_then_default() {
 
     // An explicit URL always wins over a source directory.
     assert_eq!(
-        resolve_catalog_v2_source(Some("https://example.test/index.json"), Some(&dir_text))
+        resolve_adapter_catalog_source(Some("https://example.test/index.json"), Some(&dir_text))
             .expect("explicit url"),
         "https://example.test/index.json"
     );
     // A source directory normalizes to the index document inside it, so relative
     // history URLs resolve against the directory rather than its parent.
     assert_eq!(
-        resolve_catalog_v2_source(None, Some(&dir_text)).expect("source dir"),
+        resolve_adapter_catalog_source(None, Some(&dir_text)).expect("source dir"),
         dir.join("index.json").to_string_lossy().to_string()
     );
     // Nothing supplied → the published registry.
     assert_eq!(
-        resolve_catalog_v2_source(None, None).expect("default"),
-        DEFAULT_CATALOG_V2_URL
+        resolve_adapter_catalog_source(None, None).expect("default"),
+        DEFAULT_CATALOG_URL
     );
     assert_eq!(
-        normalized_catalog_v2_url(None),
-        DEFAULT_CATALOG_V2_URL,
+        normalized_catalog_url(None),
+        DEFAULT_CATALOG_URL,
         "the default catalog must live in the plugins repository"
     );
     assert!(
-        DEFAULT_CATALOG_V2_URL.contains("assetiweave-plugins"),
+        DEFAULT_CATALOG_URL.contains("assetiweave-plugins"),
         "the core binary must not point at its own checked-in assets"
     );
     // A missing source directory is a user error, not a silent fallback.
-    let error = resolve_catalog_v2_source(None, Some(&format!("{dir_text}/missing")))
+    let error = resolve_adapter_catalog_source(None, Some(&format!("{dir_text}/missing")))
         .expect_err("missing source dir");
     assert!(error.to_string().contains("source directory was not found"));
 
@@ -66,20 +66,17 @@ fn catalog_chain_embeds_no_plugin_assets_and_uses_no_blocking_http() {
     // back the next time someone "fixes" an offline test.
     let sources = [
         (
-            "conversation_adapter_catalog_v2_fetch.rs",
-            include_str!("conversation_adapter_catalog_v2_fetch.rs"),
+            "adapter_catalog_fetch.rs",
+            include_str!("adapter_catalog_fetch.rs"),
+        ),
+        ("adapter_catalog.rs", include_str!("adapter_catalog.rs")),
+        (
+            "adapter_catalog_registry.rs",
+            include_str!("adapter_catalog_registry.rs"),
         ),
         (
-            "conversation_adapter_catalog_v2.rs",
-            include_str!("conversation_adapter_catalog_v2.rs"),
-        ),
-        (
-            "conversation_adapter_catalog_v2_registry.rs",
-            include_str!("conversation_adapter_catalog_v2_registry.rs"),
-        ),
-        (
-            "legacy_catalog.rs",
-            include_str!("conversation_script_catalog/legacy_catalog.rs"),
+            "local_catalog.rs",
+            include_str!("conversation_script_catalog/local_catalog.rs"),
         ),
     ];
     for (name, source) in sources {
@@ -97,14 +94,13 @@ fn catalog_chain_embeds_no_plugin_assets_and_uses_no_blocking_http() {
         );
     }
     assert!(
-        !include_str!("conversation_adapter_catalog_v2_fetch.rs")
-            .contains(concat!("bundled", "_catalog_document")),
+        !include_str!("adapter_catalog_fetch.rs").contains(concat!("bundled", "_catalog_document")),
         "the embedded catalog fallback must not return"
     );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn local_catalog_v2_refresh_caches_history_and_changelog() {
+async fn local_adapter_catalog_refresh_caches_history_and_changelog() {
     let root = std::env::temp_dir().join(format!("assetiweave-catalog-v2-{}", Uuid::new_v4()));
     fs::create_dir_all(&root).expect("create Catalog v2 test root");
     let service = AppService::open_with_db_path(root.join("app.db"))
@@ -156,7 +152,7 @@ async fn local_catalog_v2_refresh_caches_history_and_changelog() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn source_directory_drives_the_market_without_any_network() {
-    use conversation_adapter_catalog_v2_registry::mock::{sample_history, sample_index};
+    use adapter_catalog_registry::mock::{sample_history, sample_index};
 
     let root = std::env::temp_dir().join(format!("assetiweave-source-market-{}", Uuid::new_v4()));
     let source_dir = root.join("plugins");
@@ -213,7 +209,7 @@ async fn source_directory_drives_the_market_without_any_network() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn first_run_offline_reports_an_actionable_error_instead_of_a_catalog() {
-    use conversation_adapter_catalog_v2_registry::mock::unreachable_url;
+    use adapter_catalog_registry::mock::unreachable_url;
 
     let root = std::env::temp_dir().join(format!("assetiweave-offline-first-{}", Uuid::new_v4()));
     fs::create_dir_all(&root).expect("create offline test root");
@@ -250,9 +246,7 @@ async fn first_run_offline_reports_an_actionable_error_instead_of_a_catalog() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn remote_catalog_is_fetched_asynchronously_and_stays_browsable_offline() {
-    use conversation_adapter_catalog_v2_registry::mock::{
-        sample_history, sample_index, MockRegistry,
-    };
+    use adapter_catalog_registry::mock::{sample_history, sample_index, MockRegistry};
 
     let root = std::env::temp_dir().join(format!("assetiweave-catalog-remote-{}", Uuid::new_v4()));
     fs::create_dir_all(&root).expect("create remote catalog test root");
@@ -374,16 +368,16 @@ fn published_legacy_catalog() -> ConversationScriptCatalog {
         .expect("load published Catalog v1 from disk")
 }
 
-fn published_catalog_v2_index() -> (CatalogV2Index, std::path::PathBuf) {
+fn published_adapter_catalog_index() -> (AdapterCatalogIndex, std::path::PathBuf) {
     let path = builtin_assets_path("index.json");
-    let index: CatalogV2Index = serde_json::from_str(
+    let index: AdapterCatalogIndex = serde_json::from_str(
         &fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}")),
     )
     .expect("parse published Catalog v2 index");
     (index, path)
 }
 
-fn published_history(package_id: &str) -> CatalogV2History {
+fn published_history(package_id: &str) -> AdapterCatalogHistory {
     let path = builtin_assets_path(&format!("history/{package_id}.json"));
     serde_json::from_str(
         &fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}")),
@@ -432,7 +426,7 @@ fn published_catalogs_cover_every_adapter_directory() {
     let mut problems = Vec::new();
 
     let legacy = published_legacy_catalog();
-    let (index, _) = published_catalog_v2_index();
+    let (index, _) = published_adapter_catalog_index();
 
     for (adapter_id, directory) in builtin_adapter_directories() {
         let manifest = read_json(&directory.join("conversation-adapter-package.json"));
@@ -563,7 +557,7 @@ fn legacy_catalog_lists_every_adapter_directory_package() {
 fn published_catalog_entries_match_adapter_manifests() {
     let mut problems = Vec::new();
     let legacy = published_legacy_catalog();
-    let (index, _) = published_catalog_v2_index();
+    let (index, _) = published_adapter_catalog_index();
 
     for (adapter_id, directory) in builtin_adapter_directories() {
         let manifest = read_json(&directory.join("conversation-adapter-package.json"));

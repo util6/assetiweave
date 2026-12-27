@@ -15,7 +15,7 @@ use crate::params::{
 use chrono::Utc;
 use serde_json::Value;
 
-use crate::adapters::conversation_adapter_catalog_v2_registry::mock;
+use crate::adapters::adapter_catalog_registry::mock;
 use crate::model::InstallSourceKind;
 use plugin_manager::UpdateStatus;
 use std::fs;
@@ -38,7 +38,6 @@ async fn open_service(root: &Path) -> AppService {
 
 /// 写一个可注册的适配器包目录。
 fn write_package_dir(dir: &Path, package_id: &str, adapter_id: &str, version: &str) {
-
     fs::create_dir_all(dir).expect("create package dir");
     fs::write(
         dir.join("conversation-adapter-package.json"),
@@ -75,8 +74,11 @@ fn write_package_dir(dir: &Path, package_id: &str, adapter_id: &str, version: &s
     )
     .expect("write adapter manifest");
     let executable = dir.join("driver.mjs");
-    fs::write(&executable, "export function probe() { return { revision: 1 }; }\n")
-        .expect("write adapter script");
+    fs::write(
+        &executable,
+        "export function probe() { return { revision: 1 }; }\n",
+    )
+    .expect("write adapter script");
 }
 
 async fn register_local(service: &AppService, dir: &Path) {

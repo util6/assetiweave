@@ -31,7 +31,7 @@ pub use adapters::adapter_bootstrap::{
     migrate_legacy_dev_override_packages_on_startup, reconcile_app_conversation_adapters,
     seed_discovered_conversation_adapters,
 };
-pub use adapters::conversation_adapter_catalog_v2::ConversationAdapterPackageUpdateStatus;
+pub use adapters::adapter_catalog::ConversationAdapterPackageUpdateStatus;
 pub use adapters::conversation_adapter_installer::install_conversation_adapter_package_from_spec;
 pub use adapters::conversation_adapters::conversation_storage_error;
 pub use adapters::conversation_plugin_enablement::{

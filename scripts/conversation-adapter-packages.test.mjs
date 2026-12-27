@@ -63,7 +63,7 @@ test("Package guard: enforces mandatory guard for any new adapter id without all
   }
 });
 
-test("Package guard: enforces 500-line warning, 1000-line hard cap, explicit exemptions injection, and blocks external relative imports", () => {
+test("Package guard: removes 500-line warning, enforces 1000-line hard cap, explicit exemptions injection, and blocks external relative imports", () => {
   const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-fixture-"));
   try {
     const adapterDir = path.join(fixture, "adapters", "antigravity");
@@ -79,14 +79,14 @@ test("Package guard: enforces 500-line warning, 1000-line hard cap, explicit exe
       /payload-policy\.mjs has 1200 lines, exceeding hard limit \(1000\)/,
     );
 
-    // With explicit options.exemptions injection, exempted file is skipped while non-exempt 521-line helper warns
+    // 521-line helper produces NO warning under ADR-0030 (hard cap 1000 replaces 500-line warning)
     const warnings = [];
     const warnResult = assertGuardedAdapterArchitecture("antigravity", adapterDir, {
       warn: (msg) => warnings.push(msg),
       exemptions: new Set(["payload-policy.mjs"]),
     });
-    assert.equal(warnResult.warnings.length, 1);
-    assert.match(warnResult.warnings[0], /src\/helper\.mjs has 521 lines/);
+    assert.equal(warnResult.warnings.length, 0);
+    assert.equal(warnings.length, 0);
 
     // Exceeding 1,000 lines fails hard
     writeFileSync(path.join(adapterDir, "src", "helper.mjs"), "const x = 1;\n".repeat(1001));
@@ -96,6 +96,16 @@ test("Package guard: enforces 500-line warning, 1000-line hard cap, explicit exe
         exemptions: new Set(["payload-policy.mjs"]),
       }),
       /exceeding hard limit \(1000\)/,
+    );
+
+    // Pass-through non-entry barrel file fails hard
+    writeFileSync(path.join(adapterDir, "src", "helper.mjs"), 'export { shared } from "./other.mjs";\n');
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("antigravity", adapterDir, {
+        warn: () => {},
+        exemptions: new Set(["payload-policy.mjs"]),
+      }),
+      /pass-through barrel file/,
     );
 
     // Relative import escaping package boundary fails hard
@@ -226,7 +236,7 @@ test("Package guard: blocks package-boundary escape inside payload-policy/ subdi
     const adapterDir = path.join(fixture, "adapters", "antigravity");
     mkdirSync(path.join(adapterDir, "payload-policy"), { recursive: true });
 
-    writeFileSync(path.join(adapterDir, "adapter.mjs"), 'export * from "./payload-policy/bad.mjs";\n');
+    writeFileSync(path.join(adapterDir, "adapter.mjs"), 'import { ok } from "./payload-policy/bad.mjs";\nexport function run() { return ok; }\n');
     writeFileSync(
       path.join(adapterDir, "payload-policy", "bad.mjs"),
       'import { PAYLOAD_POLICY_VERSION } from "../../../common/payload-policy/diff-and-meta.mjs";\nexport { PAYLOAD_POLICY_VERSION };\n',

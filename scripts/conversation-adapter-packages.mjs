@@ -13,10 +13,25 @@ const driversRoot = path.join(adaptersRoot, "drivers");
 const indexPath = path.join(catalogRoot, "index.json");
 const legacyCatalogPath = path.join(catalogRoot, "catalog.json");
 const outputRoot = path.join(root, "target", "conversation-adapter-packages");
-const LINE_LIMIT_WARN = 500;
 const LINE_LIMIT_HARD = 1000;
 const TEMPORARY_LINE_LIMIT_EXEMPTIONS = {};
 const IGNORED_PACKAGE_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
+const ALLOWED_BARREL_ENTRY_FILENAMES = new Set([
+  "index.mjs",
+  "index.js",
+  "driver.mjs",
+  "wrapper.mjs",
+  "pipeline.mjs",
+  "reproject.mjs",
+  "shell-projector.mjs",
+]);
+const FORBIDDEN_UI_MANIFEST_FIELDS = new Set([
+  "renderer_script",
+  "ui_bundle",
+  "component",
+  "html",
+  "custom_renderer",
+]);
 const FORBIDDEN_LEGACY_ADAPTER_DIRS = [
   "common",
   "antigravity",
@@ -138,6 +153,10 @@ export function runCli(argv = process.argv) {
     const adapterManifest = readJson(adapterManifestPath);
     assert(packageManifest.package_id === history.package_id, `package manifest id mismatch: ${history.package_id}`);
     assert(adapterManifest.id === history.adapter_id, `adapter manifest id mismatch: ${history.package_id}`);
+    assert(adapterManifest.kind !== "wrapper", `wrapper manifest must live under wrappers/, not drivers/: ${history.adapter_id}`);
+    assert(adapterManifest.id !== "t3code" && packageManifest.adapter_id !== "t3code",
+      `ADE attribution red-line: driver manifest must never register adapter_id="t3code"`);
+    assertNoForbiddenUiFields(adapterManifest, `drivers/${history.adapter_id}/conversation-adapter.json`);
     cardKindEntries.push(...cardKindDeclarations(history.adapter_id, adapterManifest.card_kinds ?? []));
     assert(adapterManifest.version === packageManifest.version, `adapter/package version mismatch: ${history.package_id}`);
     assert(packageManifest.adapter_manifest === path.basename(adapterManifestPath), `adapter manifest path mismatch: ${history.package_id}`);
@@ -273,6 +292,9 @@ function validateWrappersLayer() {
     assert(manifest.kind === "wrapper", `wrapper manifest kind must be 'wrapper': ${wrapperId}`);
     assert(Array.isArray(manifest.wraps) && manifest.wraps.length > 0,
       `wrapper must declare non-empty wraps: ${wrapperId}`);
+    assert(!manifest.wraps.includes(wrapperId) && !manifest.wraps.includes("t3code"),
+      `wrapper wraps must not reference itself or ADE wrapper 't3code': ${wrapperId}`);
+    assertNoForbiddenUiFields(manifest, `wrappers/${wrapperId}/conversation-adapter.json`);
     assert(manifest.runtime?.type === "embedded_js", `wrapper runtime.type must be embedded_js: ${wrapperId}`);
     assert(pkg.runtime?.protocol === "embedded-js", `wrapper package runtime.protocol must be embedded-js: ${wrapperId}`);
     assertGuardedAdapterArchitecture(wrapperId, dir, { layer: "wrapper" });
@@ -441,8 +463,30 @@ function stripComments(sourceText) {
     .replace(/^\s*\/\/.*$/gm, "");
 }
 
+function assertNoForbiddenUiFields(manifest, label) {
+  for (const field of FORBIDDEN_UI_MANIFEST_FIELDS) {
+    assert(!(field in manifest), `renderer red-line: ${label} must not declare '${field}'`);
+  }
+}
+
+function stripExtensionRegexes(sourceText) {
+  return sourceText.replace(/\/[^/\n]*sqlite\|sqlite3\|db[^/\n]*\/[a-z]*/gi, "");
+}
+
+function isPassThroughBarrelFile(relativePath, sourceText) {
+  const base = path.posix.basename(relativePath);
+  if (ALLOWED_BARREL_ENTRY_FILENAMES.has(base)) return false;
+  const statements = stripComments(sourceText)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (statements.length === 0) return false;
+  return statements.every((line) =>
+    /^export\s+(?:\*|\{[^}]*\})\s+from\s+['"][^'"]+['"];?$/.test(line),
+  );
+}
+
 export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options = {}) {
-  const warn = options.warn ?? ((msg) => console.warn(msg));
   if (options.allowlist && !options.allowlist.has(adapterId)) {
     return { guarded: false, checkedFiles: 0, warnings: [] };
   }
@@ -464,15 +508,18 @@ export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options 
       if (lineCount > LINE_LIMIT_HARD) {
         throw new Error(`[${adapterId}] ${relative} has ${lineCount} lines, exceeding hard limit (${LINE_LIMIT_HARD})`);
       }
-      if (lineCount > LINE_LIMIT_WARN) {
-        const message = `[${adapterId}] warning: ${relative} has ${lineCount} lines (attention threshold ${LINE_LIMIT_WARN})`;
-        warnings.push(message);
-        warn(message);
-      }
     }
 
-    if (layer === "cleaning" && /\bhost\.(?:fs|sqlite|proto|http|exec)\b/.test(withoutComments)) {
+    if (isPassThroughBarrelFile(relative, text)) {
+      throw new Error(`[${adapterId}] ${relative} is a non-entry pass-through barrel file (only export ... from)`);
+    }
+
+    if (layer === "cleaning" && /\bhost\.(?:fs|sqlite|proto|http|exec|hash|path|progress|warn)\b/.test(withoutComments)) {
       throw new Error(`[${adapterId}] ${relative} must not access host I/O inside cleaning layer`);
+    }
+
+    if (/\bchild_process\b/.test(withoutComments)) {
+      throw new Error(`[${adapterId}] ${relative} references disallowed child_process in embedded JS runtime`);
     }
 
     for (const specifier of extractModuleSpecifiers(text)) {
@@ -502,6 +549,15 @@ export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options 
         throw new Error(`[${adapterId}] ${relative} resolves a module via process.env (external SDK lookup is not allowed): ${argument}`);
       }
       throw new Error(`[${adapterId}] ${relative} resolves a module dynamically, so it cannot be verified as in-package: ${argument}`);
+    }
+
+    if (/\bprocess\.env\b/.test(withoutComments)) {
+      throw new Error(`[${adapterId}] ${relative} accesses disallowed process.env in embedded JS runtime`);
+    }
+
+    const withoutExtRegexes = stripExtensionRegexes(withoutComments);
+    if (/\bsqlite3\b/.test(withoutExtRegexes)) {
+      throw new Error(`[${adapterId}] ${relative} references disallowed sqlite3 CLI/module in embedded JS runtime`);
     }
   }
 
