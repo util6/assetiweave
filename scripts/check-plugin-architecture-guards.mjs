@@ -257,7 +257,7 @@ function isForbiddenEmbeddedPath(targetPath) {
   const idx = normalized.indexOf(adaptersMarker);
   if (idx >= 0) {
     const rest = normalized.slice(idx + adaptersMarker.length);
-    if (!rest.startsWith("common/")) {
+    if (!rest.startsWith("common/") && !rest.startsWith("cleaning/")) {
       return true;
     }
   }

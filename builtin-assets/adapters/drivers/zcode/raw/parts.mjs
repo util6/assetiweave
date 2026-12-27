@@ -45,6 +45,7 @@ export function normalizedPart({
   command_label = null,
   source_execution_id = null,
   metadata_json = null,
+  tool_name = undefined,
   content_card = undefined,
 }) {
   return {
@@ -59,6 +60,7 @@ export function normalizedPart({
     command_label,
     source_execution_id,
     metadata_json,
+    ...(tool_name ? { tool_name } : {}),
     ...(content_card ? { content_card } : {}),
   };
 }
@@ -67,7 +69,16 @@ export function normalizeAssistantPart(data, sourceExecutionId = null) {
   const kind = String(data?.type || "text");
   if (data?.ignored === true) return [];
   if (data?.synthetic === true && kind === "text") {
-    return [];
+    const syntheticText = typeof data?.text === "string" ? data.text.trim() : "";
+    if (!syntheticText) return [];
+    return [
+      normalizedPart({
+        role: "system",
+        kind: "text",
+        text: syntheticText,
+        metadata_json: partMetadataJson({ synthetic: true, source: "wire" }),
+      }),
+    ];
   }
   if (IGNORED_PART_TYPES.has(kind)) return [];
   if (kind === "text") {
@@ -96,6 +107,17 @@ export function normalizeAssistantPart(data, sourceExecutionId = null) {
     const exitCode = nestedInt(data, ["exit_code", "exitCode", "code"]);
     const rawLabel = nestedString(data, ["title", "label", "tool", "tool_name", "toolName"]);
     const commandLabel = rawLabel?.trim() || null;
+    const rawToolName = nestedString(data, ["tool", "tool_name", "toolName"]);
+    const toolInput = (data?.state?.input && typeof data.state.input === "object" ? data.state.input : null)
+      ?? (data?.input && typeof data.input === "object" ? data.input : null)
+      ?? (data?.tool_input && typeof data.tool_input === "object" ? data.tool_input : null)
+      ?? null;
+    const rawStatus = String(status ?? "").trim().toLowerCase();
+    const isFailed = /^(error|failed|failure|cancelled|canceled|interrupted|timeout|timed_out)$/.test(rawStatus)
+      || (typeof exitCode === "number" && exitCode !== 0);
+    const ambientMeta = kind !== "tool-result" && !isFailed && rawToolName && toolInput
+      ? { tool_input: toolInput, ...(cwd ? { cwd } : {}) }
+      : {};
 
     const parts = [];
     if (command) {
@@ -105,6 +127,7 @@ export function normalizeAssistantPart(data, sourceExecutionId = null) {
           kind: "command",
           command,
           cwd,
+          tool_name: rawToolName || undefined,
           command_label: commandLabel,
           source_execution_id: sourceExecutionId,
           content_card: {
@@ -114,7 +137,7 @@ export function normalizeAssistantPart(data, sourceExecutionId = null) {
             renderer: "command",
           },
           metadata_json: partMetadataJson(
-            { type: "command", cwd, command_label: commandLabel },
+            { type: "command", cwd, command_label: commandLabel, ...ambientMeta },
             smallMetadata(data),
           ),
         }),
@@ -156,8 +179,10 @@ export function normalizeAssistantPart(data, sourceExecutionId = null) {
           role: "tool",
           kind: "tool",
           text,
+          cwd,
           status,
           exit_code: exitCode,
+          tool_name: rawToolName || undefined,
           command_label: commandLabel,
           source_execution_id: sourceExecutionId,
           content_card: {
@@ -173,6 +198,7 @@ export function normalizeAssistantPart(data, sourceExecutionId = null) {
               status,
               exit_code: exitCode,
               command_label: commandLabel,
+              ...ambientMeta,
             },
             smallMetadata(data),
           ),
@@ -184,7 +210,10 @@ export function normalizeAssistantPart(data, sourceExecutionId = null) {
         role: "tool",
         kind: "tool",
         text: String(data?.tool || data?.tool_name || data?.type || "tool"),
+        cwd,
+        tool_name: rawToolName || undefined,
         command_label: commandLabel,
+        source_execution_id: sourceExecutionId,
         content_card: {
           schema_version: 1,
           kind: "zcode.tool",
@@ -192,7 +221,7 @@ export function normalizeAssistantPart(data, sourceExecutionId = null) {
           renderer: "plain",
         },
         metadata_json: partMetadataJson(
-          { type: "tool", format: "plain", command_label: commandLabel },
+          { type: "tool", format: "plain", command_label: commandLabel, ...ambientMeta },
           smallMetadata(data),
         ),
       }),
@@ -232,7 +261,7 @@ export function normalizeAssistantPart(data, sourceExecutionId = null) {
           text,
           content_card: {
             schema_version: 1,
-            kind: "answer",
+            kind: "zcode.answer",
             semantic_role: "answer",
             renderer: "markdown",
           },
@@ -277,10 +306,18 @@ export function userWireFlags(parts) {
   return { ignored: allIgnored, synthetic };
 }
 
-export function userText(parts) {
+export function userSyntheticTexts(parts) {
+  return parts
+    .map((part) => part.data)
+    .filter((part) => part?.ignored !== true && part?.synthetic === true)
+    .filter((part) => part.type === "text" && typeof part.text === "string" && part.text.trim())
+    .map((part) => String(part.text).trim());
+}
+
+export function userText(parts, { includeSynthetic = false } = {}) {
   const texts = parts
     .map((part) => part.data)
-    .filter((part) => part?.ignored !== true && part?.synthetic !== true)
+    .filter((part) => part?.ignored !== true && (includeSynthetic || part?.synthetic !== true))
     .filter((part) => part.type === "text" && typeof part.text === "string" && part.text.trim())
     .map((part) => String(part.text).trim());
   return texts.join("\n\n");

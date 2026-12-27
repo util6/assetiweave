@@ -93,6 +93,28 @@ test("does not false-positive on legacy agent_market blocking HTTP", () => {
   });
 });
 
+test("allows host-owned cleaning/ fallback embedding while blocking drivers/ and wrappers/", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "backend/conversations/src/adapters/runner/embedded_js/cleaning_runtime.rs",
+      [
+        'const PIPE: &str = include_str!("../../../../../../builtin-assets/adapters/cleaning/pipeline.mjs");',
+        'const DRV: &str = include_str!("../../../../../../builtin-assets/adapters/drivers/zcode/driver.mjs");',
+        'const WRAP: &str = include_str!("../../../../../../builtin-assets/adapters/wrappers/t3code/wrapper.mjs");',
+      ].join("\n"),
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    assert.deepEqual(
+      violations.map((v) => [v.rule, v.line]),
+      [
+        [RULE_NO_EMBEDDED_PLUGIN_ASSETS, 2],
+        [RULE_NO_EMBEDDED_PLUGIN_ASSETS, 3],
+      ],
+    );
+  });
+});
+
 test("detects compile-time embedding of catalog JSON, SDK, and zcode adapter", () => {
   withFixtureRepo((root) => {
     writeTempFile(
