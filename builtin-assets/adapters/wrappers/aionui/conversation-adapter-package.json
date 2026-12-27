@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "package_id": "com.assetiweave.wrapper.aionui",
+  "adapter_id": "aionui",
+  "kind": "wrapper",
+  "name": "AionUI Overlay Wrapper",
+  "version": "0.1.0",
+  "runtime_protocol": "embedded_js",
+  "adapter_manifest_file": "conversation-adapter.json",
+  "files": [
+    "conversation-adapter.json",
+    "aionui-db.mjs",
+    "wrapper.mjs"
+  ]
+}

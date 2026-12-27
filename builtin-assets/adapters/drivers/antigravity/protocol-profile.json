@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "host": "antigravity",
+  "wireRules": [
+    {
+      "match": { "isSystemByWire": true },
+      "plane": "harness",
+      "whenIdle": "OpenSystemTurn",
+      "whenUnanswered": "AbsorbIntoActiveTurn",
+      "whenAnswered": "OpenSystemTurn"
+    }
+  ],
+  "envelopeTags": [
+    "t3_code_instructions",
+    "t3_code_orchestration_instructions",
+    "runtime_info",
+    "ADDITIONAL_METADATA",
+    "USER_SETTINGS_CHANGE",
+    "environment_context",
+    "system_information",
+    "system-reminder",
+    "CONTEXT_SUMMARY"
+  ],
+  "systemTags": [
+    "system_message",
+    "context_summary",
+    "environment_context",
+    "user_instructions",
+    "task-notification",
+    "subagent_notification",
+    "system-reminder",
+    "command-message",
+    "local-command-stdout",
+    "local-command-caveat"
+  ],
+  "requestTags": ["user_request"],
+  "bracketMarkers": ["Request interrupted by user"],
+  "tagDispositions": {
+    "task-notification": {
+      "plane": "agent_tool",
+      "whenIdle": "OpenSystemTurn",
+      "whenUnanswered": "AbsorbIntoActiveTurn",
+      "whenAnswered": "OpenSystemTurn"
+    },
+    "subagent_notification": {
+      "plane": "subagent",
+      "whenIdle": "OpenSystemTurn",
+      "whenUnanswered": "AbsorbIntoActiveTurn",
+      "whenAnswered": "OpenSystemTurn"
+    }
+  }
+}
