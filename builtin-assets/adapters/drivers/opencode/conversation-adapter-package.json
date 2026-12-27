@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "package_id": "com.assetiweave.opencode-session",
+  "adapter_id": "opencode",
+  "name": "OpenCode Session Parser",
+  "version": "2.0.0",
+  "min_core_version": "0.7.0",
+  "record_kind": "session",
+  "adapter_manifest": "conversation-adapter.json",
+  "capabilities": [
+    "probe",
+    "list_sessions",
+    "read_session"
+  ],
+  "runtime": {
+    "protocol": "embedded-js"
+  },
+  "changelog": [
+    {
+      "version": "2.0.0",
+      "date": "2026-12-27",
+      "notes": [
+        "Migrate OpenCode to pure-source embedded JS driver under ADR-0030 (zero node:* imports, zero vendored copies).",
+        "Support both legacy JSON-in-row tables (session-turns-json.mjs) and normalized SQLite tables (session-turns-sqlite.mjs).",
+        "Hook OMO routing and explicit final-answer convergence via driver beforeClean/afterClean hooks and integrate with shared wrappers/t3code."
+      ]
+    }
+  ]
+}
