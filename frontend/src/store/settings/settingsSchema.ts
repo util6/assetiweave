@@ -3,6 +3,7 @@ import { normalizeThemeId } from "../../theme/themes";
 import {
   defaultAiBusinessBindings,
   normalizeAiBusinessBindings,
+  type AiBusinessBinding,
   type AiBusinessBindings,
 } from "./aiBindings";
 import {
@@ -217,6 +218,7 @@ export const DEFAULT_CONVERSATION_CONTENT_CARD_COLORS: ConversationContentCardCo
 
 export interface AppSettings {
   aiBusinessBindings: AiBusinessBindings;
+  capabilityOverrides?: Record<string, AiBusinessBinding>;
   columnMinWidth: number;
   columnLayouts: Record<string, number[]>;
 
@@ -332,8 +334,12 @@ export function normalizeStoredSettings(value: unknown): AppSettings {
   const promptOptimization = normalizePromptOptimizationSettings(
     stored.promptOptimization,
   );
+  const capabilityOverrides = normalizeCapabilityOverrides(
+    stored.capabilityOverrides,
+  );
   return {
     aiBusinessBindings: normalizeAiBusinessBindings(stored),
+    ...(capabilityOverrides ? { capabilityOverrides } : {}),
     columnMinWidth: normalizeColumnMinWidth(stored.columnMinWidth),
     columnLayouts: normalizeColumnLayouts(stored.columnLayouts),
 
@@ -360,6 +366,30 @@ export function normalizeStoredSettings(value: unknown): AppSettings {
     conversations,
     webBridge: normalizeWebBridgeSettings(stored.webBridge),
   };
+}
+
+function normalizeCapabilityOverrides(
+  value: unknown,
+): Record<string, AiBusinessBinding> | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const normalized: Record<string, AiBusinessBinding> = {};
+  for (const [capabilityId, raw] of Object.entries(value)) {
+    const trimmedId = capabilityId.trim();
+    if (!trimmedId || !isRecord(raw)) continue;
+    const providerInstanceId =
+      typeof raw.providerInstanceId === "string"
+        ? raw.providerInstanceId.trim()
+        : "";
+    if (!providerInstanceId) continue;
+    const modelId =
+      typeof raw.modelId === "string" && raw.modelId.trim()
+        ? raw.modelId.trim()
+        : null;
+    normalized[trimmedId] = { providerInstanceId, modelId };
+  }
+  return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
 function normalizeWebBridgeSettings(value: unknown): WebBridgeSettings {

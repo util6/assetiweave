@@ -104,13 +104,25 @@ pub fn is_command_allowed(scope: &CliPolicyScope, argv: &[String]) -> bool {
         return false;
     }
     scope.allowed_commands.iter().any(|rule| {
-        !rule.prefix.is_empty()
-            && argv.len() >= rule.prefix.len()
-            && rule
+        if rule.prefix.is_empty()
+            || argv.len() < rule.prefix.len()
+            || !rule
                 .prefix
                 .iter()
                 .zip(argv.iter())
                 .all(|(expected, actual)| !expected.is_empty() && expected == actual)
+        {
+            return false;
+        }
+        // `aiwc conversation list` triggers an implicit writable sync unless `--no-sync` is passed.
+        if rule.action == CliCommandAction::Read
+            && argv.first().map(String::as_str) == Some("conversation")
+            && matches!(argv.get(1).map(String::as_str), Some("list" | "ls"))
+            && !argv.iter().any(|arg| arg == "--no-sync")
+        {
+            return false;
+        }
+        true
     })
 }
 
@@ -502,34 +514,37 @@ fn split_strict_shell_tokens(command: &str) -> AppResult<Vec<String>> {
     Ok(tokens)
 }
 
-fn is_allowed_aiwc_binary_token(token: &str) -> bool {
+fn is_allowed_aiwc_binary_token(token: &str, expected_aiwc_bin: Option<&Path>) -> bool {
     if token == "$AIWC_BIN" {
         return true;
     }
     if token.is_empty() || has_parent_dir_component(token) {
         return false;
     }
-    let file_name = Path::new(token)
-        .file_name()
-        .and_then(OsStr::to_str)
-        .unwrap_or(token)
-        .to_ascii_lowercase();
-    if SHELL_WRAPPERS.contains(&file_name.as_str()) {
+    let lowered = token.to_ascii_lowercase();
+    if SHELL_WRAPPERS.contains(&lowered.as_str()) {
         return false;
     }
-    matches!(file_name.as_str(), "aiwc" | "aiwc.exe")
+    if matches!(lowered.as_str(), "aiwc" | "aiwc.exe") {
+        return true;
+    }
+    expected_aiwc_bin.is_some_and(|expected| Path::new(token) == expected)
 }
 
-/// Strictly parses a shell command line into normalized `aiwc` subcommand argv (excluding binary).
+/// Strictly parses a shell command line into normalized `aiwc` subcommand argv (excluding binary),
+/// accepting only `$AIWC_BIN`, bare `aiwc`/`aiwc.exe`, or the exact `expected_aiwc_bin` path.
 ///
 /// Fails closed on chaining, pipes, redirection, command/variable expansion, shell wrappers,
-/// path traversal (`..`), and override flags (`--db`, `--db-path`, `--home`, `--config`).
-pub fn parse_and_validate_aiwc_shell_command(command: &str) -> AppResult<Vec<String>> {
+/// arbitrary executable paths, path traversal (`..`), and override flags.
+pub fn parse_and_validate_aiwc_shell_command_with_bin(
+    command: &str,
+    expected_aiwc_bin: Option<&Path>,
+) -> AppResult<Vec<String>> {
     let tokens = split_strict_shell_tokens(command)?;
     let Some((exe, rest)) = tokens.split_first() else {
         return Err(AppError::Validation("empty shell command".to_string()));
     };
-    if !is_allowed_aiwc_binary_token(exe) {
+    if !is_allowed_aiwc_binary_token(exe, expected_aiwc_bin) {
         return Err(AppError::Validation(format!(
             "executable '{exe}' is not permitted (only aiwc is allowed)"
         )));
@@ -540,6 +555,11 @@ pub fn parse_and_validate_aiwc_shell_command(command: &str) -> AppResult<Vec<Str
         ));
     }
     normalize_cli_argv_for_policy(rest)
+}
+
+/// Convenience wrapper for [`parse_and_validate_aiwc_shell_command_with_bin`] without an injected path.
+pub fn parse_and_validate_aiwc_shell_command(command: &str) -> AppResult<Vec<String>> {
+    parse_and_validate_aiwc_shell_command_with_bin(command, None)
 }
 
 /// Prepends `binary_path`'s parent directory to `existing_path` using cross-platform `split_paths`/`join_paths`.

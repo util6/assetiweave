@@ -82,7 +82,7 @@ impl CapabilityExecContext {
 }
 
 /// Prepared deterministic prompt & wire hints produced by a capability's `prepare` hook.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct PreparedDispatch {
     pub system_instruction: Option<String>,
     pub user_prompt: String,
@@ -90,6 +90,19 @@ pub struct PreparedDispatch {
     pub max_output_tokens: Option<u32>,
     /// Memory-only runtime environment variables (never persisted or printed in `Debug`).
     pub extra_env: BTreeMap<String, String>,
+}
+
+impl std::fmt::Debug for PreparedDispatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let extra_env_keys: Vec<&str> = self.extra_env.keys().map(String::as_str).collect();
+        f.debug_struct("PreparedDispatch")
+            .field("has_system_instruction", &self.system_instruction.is_some())
+            .field("user_prompt_len", &self.user_prompt.len())
+            .field("response_format", &self.response_format)
+            .field("max_output_tokens", &self.max_output_tokens)
+            .field("extra_env_keys", &extra_env_keys)
+            .finish()
+    }
 }
 
 impl PreparedDispatch {

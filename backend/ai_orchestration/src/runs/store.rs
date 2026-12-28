@@ -399,7 +399,7 @@ pub async fn insert_run_attempt_tx(
 pub async fn insert_run_gate_tx(
     conn: &mut SqliteConnection,
     input: &NewRunGateInput<'_>,
-) -> AppResult<CapabilityRunGateRecord> {
+) -> AppResult<(CapabilityRunGateRecord, bool)> {
     if let Some(existing) =
         sqlx::query("SELECT * FROM capability_run_gates WHERE idempotency_key = ?1")
             .bind(input.idempotency_key)
@@ -407,7 +407,7 @@ pub async fn insert_run_gate_tx(
             .await
             .map_err(db_err)?
     {
-        return decode_gate_row(&existing);
+        return decode_gate_row(&existing).map(|row| (row, false));
     }
 
     let id = format!("gate-{}", Uuid::new_v4().simple());
@@ -429,18 +429,21 @@ pub async fn insert_run_gate_tx(
     .await
     .map_err(db_err)?;
 
-    Ok(CapabilityRunGateRecord {
-        id,
-        run_id: input.run_id.to_string(),
-        task_id: input.task_id.map(ToOwned::to_owned),
-        gate_kind: input.gate_kind.to_string(),
-        status: GateStatus::Pending,
-        proposal_json: input.proposal_json.clone(),
-        decision_note: None,
-        idempotency_key: input.idempotency_key.to_string(),
-        decided_at: None,
-        created_at: now,
-    })
+    Ok((
+        CapabilityRunGateRecord {
+            id,
+            run_id: input.run_id.to_string(),
+            task_id: input.task_id.map(ToOwned::to_owned),
+            gate_kind: input.gate_kind.to_string(),
+            status: GateStatus::Pending,
+            proposal_json: input.proposal_json.clone(),
+            decision_note: None,
+            idempotency_key: input.idempotency_key.to_string(),
+            decided_at: None,
+            created_at: now,
+        },
+        true,
+    ))
 }
 
 pub async fn update_gate_decision_tx(
@@ -594,7 +597,40 @@ pub async fn create_run_gate(
     input: &NewRunGateInput<'_>,
 ) -> AppResult<CapabilityRunGateRecord> {
     let mut tx = begin_immediate(pool).await.map_err(db_err)?;
-    let gate = insert_run_gate_tx(&mut tx, input).await?;
+    let (gate, inserted) = insert_run_gate_tx(&mut tx, input).await?;
+    if inserted {
+        bump_state_revision_sqlx(&mut tx, StateDomain::Orchestration)
+            .await
+            .map_err(db_err)?;
+        tx.commit().await.map_err(db_err)?;
+    }
+    Ok(gate)
+}
+
+/// Atomically records the final attempt, creates a pending proposal gate, and moves the run to
+/// `AwaitingGate` inside ONE `BEGIN IMMEDIATE` transaction with ONE `StateDomain::Orchestration` bump.
+pub(crate) async fn finalize_proposal_gate(
+    pool: &SqlitePool,
+    attempt_input: &NewRunAttemptInput<'_>,
+    gate_input: &NewRunGateInput<'_>,
+    run_summary_json: &serde_json::Value,
+) -> AppResult<CapabilityRunGateRecord> {
+    let mut tx = begin_immediate(pool).await.map_err(db_err)?;
+    let _ = insert_run_attempt_tx(&mut tx, attempt_input).await?;
+    let (gate, _inserted) = insert_run_gate_tx(&mut tx, gate_input).await?;
+    let mut summary = run_summary_json.clone();
+    if let Some(obj) = summary.as_object_mut() {
+        obj.insert("gateId".to_string(), serde_json::json!(gate.id));
+    }
+    let _ = update_run_status_tx(
+        &mut tx,
+        gate_input.run_id,
+        RunStatus::AwaitingGate,
+        Some(&summary),
+        None,
+        None,
+    )
+    .await?;
     bump_state_revision_sqlx(&mut tx, StateDomain::Orchestration)
         .await
         .map_err(db_err)?;
@@ -647,7 +683,7 @@ pub async fn decide_gate(
     let mut tx = begin_immediate(pool).await.map_err(db_err)?;
     let outcome = update_gate_decision_tx(&mut tx, params).await?;
     if !outcome.idempotent_replay {
-        if outcome.gate.gate_kind == "topic_grouping_proposal" {
+        if outcome.gate.gate_kind == crate::capabilities::TOPIC_GROUPING_GATE_KIND {
             let next_run_status = match params.decision {
                 crate::runs::types::GateDecision::Approve => RunStatus::Succeeded,
                 crate::runs::types::GateDecision::Reject => RunStatus::Cancelled,

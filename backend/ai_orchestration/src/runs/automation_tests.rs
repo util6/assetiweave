@@ -31,6 +31,23 @@ async fn automation_crud_toggle_and_zero_cost_precheck_short_circuit() {
     .expect("create automation");
     assert!(!created.enabled);
 
+    // Disabled automation MUST short-circuit before running precheck or LLM.
+    let disabled_skip = trigger_automation(
+        &ctx,
+        &AutomationTriggerParams {
+            automation_id: created.id.clone(),
+            force: false,
+        },
+    )
+    .await
+    .expect("disabled automation skips cleanly");
+    assert!(!disabled_skip.triggered);
+    assert_eq!(
+        disabled_skip.skipped_reason.as_deref(),
+        Some("automation_disabled")
+    );
+    assert!(disabled_skip.automation.last_checked_at.is_none());
+
     let enabled = set_automation_enabled(pool, &created.id, true)
         .await
         .expect("enable");

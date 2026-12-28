@@ -85,17 +85,28 @@ pub async fn handle_memory(
                 }
                 OutputFormat::Table => {
                     println!(
-                        "dry_run={} projects={} sessions={} batches={}/{} failed={} commits={} watermarks={}",
+                        "dry_run={} projects={} sessions={} batches={}/{} failed={} cancelled={} commits={} watermarks={}",
                         output.dry_run,
                         output.projects_scanned,
                         output.sessions_discovered,
                         output.batches_succeeded,
                         output.batches_planned,
                         output.batches_failed,
+                        output.batches_cancelled,
                         output.commits_applied,
                         output.watermarks_advanced,
                     );
                 }
+            }
+            if output.batches_failed > 0 && output.batches_succeeded == 0 {
+                return Err(crate::error::CliError::new(
+                    "MEMORY_GENERATION_FAILED",
+                    format!(
+                        "memory generation failed for all {} batch(es)",
+                        output.batches_failed
+                    ),
+                )
+                .into());
             }
         }
         MemoryCommand::Status(st) => {

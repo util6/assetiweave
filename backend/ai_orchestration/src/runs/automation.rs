@@ -320,16 +320,86 @@ fn validate_precheck_kind(raw: &str) -> AppResult<()> {
 /// Zero-AI deterministic precheck evaluated before allocating any run or invoking any model.
 pub async fn evaluate_automation_precheck(
     ctx: &CapabilityExecContext,
-    precheck_kind: &str,
+    record: &CapabilityAutomationRecord,
 ) -> AppResult<bool> {
-    match precheck_kind.trim() {
-        "memory_unprocessed_sessions" => ctx.memory().has_pending_memory_work(Utc::now()).await,
+    match record.precheck_kind.trim() {
+        "memory_unprocessed_sessions" => {
+            let project_slug = record
+                .config_json
+                .get("projectSlug")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(memory::project_path_to_slug);
+            if let Some(target_slug) = project_slug {
+                let unprocessed = ctx
+                    .memory()
+                    .list_unprocessed_conversation_sessions(memory::UnprocessedSessionScanParams {
+                        list: conversations::ConversationSessionListParams {
+                            adapter_id: None,
+                            source_id: None,
+                            query: None,
+                            limit: None,
+                            offset: None,
+                            project_path: None,
+                            since: None,
+                            until: None,
+                            window: None,
+                            range: None,
+                            parent_session_id: None,
+                            order_asc: true,
+                            model_tag_ids: None,
+                            skill_ids: None,
+                        },
+                        limit: 200,
+                        offset: 0,
+                    })
+                    .await?;
+                Ok(unprocessed.iter().any(|item| {
+                    memory::project_path_to_slug(item.session.project_path.as_deref().unwrap_or(""))
+                        == target_slug
+                }))
+            } else {
+                ctx.memory().has_pending_memory_work(Utc::now()).await
+            }
+        }
         "topic_grouping_skill_invocations" => {
             let overview = ctx
                 .conversations()
                 .list_conversation_skill_invocation_overview(Default::default())
                 .await?;
-            Ok(overview.total_invoked_skills > 0)
+            if overview.total_invoked_skills == 0 {
+                return Ok(false);
+            }
+            if let Some(since) = record
+                .last_triggered_at
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let newer = ctx
+                    .conversations()
+                    .list_conversation_sessions(conversations::ConversationSessionListParams {
+                        adapter_id: None,
+                        source_id: None,
+                        query: None,
+                        limit: Some(1),
+                        offset: None,
+                        project_path: None,
+                        since: Some(since.to_string()),
+                        until: None,
+                        window: None,
+                        range: None,
+                        parent_session_id: None,
+                        order_asc: false,
+                        model_tag_ids: None,
+                        skill_ids: None,
+                    })
+                    .await?;
+                Ok(!newer.is_empty())
+            } else {
+                Ok(true)
+            }
         }
         "always" => Ok(true),
         other => Err(AppError::Validation(format!(
@@ -338,17 +408,26 @@ pub async fn evaluate_automation_precheck(
     }
 }
 
-/// Evaluates `precheck` and triggers the bound capability only when new data exists (or `force=true`).
+/// Evaluates `enabled` + `precheck` and triggers the bound capability only when eligible (or `force=true`).
 pub async fn trigger_automation(
     ctx: &CapabilityExecContext,
     params: &AutomationTriggerParams,
 ) -> AppResult<AutomationTriggerOutcome> {
     let pool = ctx.kernel().pool();
     let record = get_automation(pool, &params.automation_id).await?;
+    if !record.enabled && !params.force {
+        return Ok(AutomationTriggerOutcome {
+            automation: record,
+            triggered: false,
+            precheck_passed: false,
+            skipped_reason: Some("automation_disabled".to_string()),
+            run_id: None,
+        });
+    }
     let precheck_passed = if params.force {
         true
     } else {
-        evaluate_automation_precheck(ctx, &record.precheck_kind).await?
+        evaluate_automation_precheck(ctx, &record).await?
     };
 
     if !precheck_passed {

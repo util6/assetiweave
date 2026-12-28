@@ -13,14 +13,15 @@ use conversations::{ConversationSessionListParams, ConversationSkillInvocationOv
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::capabilities::{stop_reason_str, structured_output_mode_str};
 use crate::engine::{
     execute_single_shot, parse_json_payload, CapabilityContract, CapabilityExecContext,
     OutputContract, PreparedDispatch, RegisteredCapability, SingleShotCapability,
     VerificationOutcome,
 };
 use crate::runs::{
-    create_run, create_run_gate, record_run_attempt, transition_run, GateStatus,
-    NewRunAttemptInput, NewRunGateInput, NewRunInput, RunStatus, RunTriggerKind,
+    create_run, finalize_proposal_gate, transition_run, GateStatus, NewRunAttemptInput,
+    NewRunGateInput, NewRunInput, RunStatus, RunTriggerKind,
 };
 use crate::types::{CapabilityId, ExecutionShape};
 
@@ -280,49 +281,36 @@ impl TopicGroupingCapability {
             }
         };
 
-        let _ = record_run_attempt(
+        let attempt_input = NewRunAttemptInput {
+            run_id: &run.id,
+            task_id: None,
+            attempt_no: 1,
+            provider_instance_id: Some(meta.instance_id.as_str()),
+            model_id: meta.requested_model.as_deref(),
+            structured_output_mode: meta.structured_output_mode.map(structured_output_mode_str),
+            stop_reason: meta.stop_reason.map(stop_reason_str),
+            repair_count: i64::from(meta.repair_attempts),
+            elapsed_ms: Some(i64::try_from(meta.elapsed_ms).unwrap_or(i64::MAX)),
+            usage_json: meta
+                .usage
+                .as_ref()
+                .and_then(|u| serde_json::to_value(u).ok()),
+            error_code: None,
+            error_message: None,
+        };
+        let gate_idempotency_key = format!("topic-grouping:{}", run.id);
+        let gate_input = NewRunGateInput {
+            run_id: &run.id,
+            task_id: None,
+            gate_kind: TOPIC_GROUPING_GATE_KIND,
+            proposal_json: serde_json::json!({ "groups": groups }),
+            idempotency_key: &gate_idempotency_key,
+        };
+        let gate = finalize_proposal_gate(
             pool,
-            &NewRunAttemptInput {
-                run_id: &run.id,
-                task_id: None,
-                attempt_no: 1,
-                provider_instance_id: Some(meta.instance_id.as_str()),
-                model_id: meta.requested_model.as_deref(),
-                structured_output_mode: meta.structured_output_mode.map(|_| "prompt_json_fallback"),
-                stop_reason: meta.stop_reason.map(|_| "stop"),
-                repair_count: i64::from(meta.repair_attempts),
-                elapsed_ms: Some(i64::try_from(meta.elapsed_ms).unwrap_or(i64::MAX)),
-                usage_json: meta
-                    .usage
-                    .as_ref()
-                    .and_then(|u| serde_json::to_value(u).ok()),
-                error_code: None,
-                error_message: None,
-            },
-        )
-        .await?;
-
-        let gate = create_run_gate(
-            pool,
-            &NewRunGateInput {
-                run_id: &run.id,
-                task_id: None,
-                gate_kind: TOPIC_GROUPING_GATE_KIND,
-                proposal_json: serde_json::json!({ "groups": groups }),
-                idempotency_key: &format!("topic-grouping:{}", run.id),
-            },
-        )
-        .await?;
-        let _ = transition_run(
-            pool,
-            &run.id,
-            RunStatus::AwaitingGate,
-            Some(&serde_json::json!({
-                "gateId": gate.id,
-                "groupCount": groups.len(),
-            })),
-            None,
-            None,
+            &attempt_input,
+            &gate_input,
+            &serde_json::json!({ "groupCount": groups.len() }),
         )
         .await?;
 

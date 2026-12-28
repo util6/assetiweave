@@ -47,13 +47,25 @@ async fn channel_b_recall_works_without_mcp_and_rejects_fabricated_references() 
         vec![recall_candidate("inst-a")],
         vec![
             Ok(ok_resp(
-                r#"{"action":"call_cli","argv":["conversation","list"]}"#,
+                r#"{"action":"call_cli","argv":["conversation","list","--no-sync"]}"#,
             )),
             Ok(ok_resp(
                 r#"{"action":"final","payload":{"answer":"找到了关键结论。","sessionReferences":[],"contentReferences":[],"followUpSuggestions":["查看相关提交"]}}"#,
             )),
+            // First attempt cites a fabricated ID -> must trigger in-session repair-once!
             Ok(ok_resp(
                 r#"{"action":"final","payload":{"answer":"伪造引用","sessionReferences":[{"recordKind":"session","sessionId":"does-not-exist"}],"contentReferences":[],"followUpSuggestions":[]}}"#,
+            )),
+            // Repaired second attempt succeeds cleanly inside the same exploration run.
+            Ok(ok_resp(
+                r#"{"action":"final","payload":{"answer":"已修正引用。","sessionReferences":[],"contentReferences":[],"followUpSuggestions":[]}}"#,
+            )),
+            // Double fabricated attempt fails hard after exhausting repair-once.
+            Ok(ok_resp(
+                r#"{"action":"final","payload":{"answer":"仍伪造","sessionReferences":[{"recordKind":"session","sessionId":"does-not-exist"}],"contentReferences":[],"followUpSuggestions":[]}}"#,
+            )),
+            Ok(ok_resp(
+                r#"{"action":"final","payload":{"answer":"依旧伪造","sessionReferences":[{"recordKind":"session","sessionId":"still-missing"}],"contentReferences":[],"followUpSuggestions":[]}}"#,
             )),
         ],
     );
@@ -95,13 +107,31 @@ async fn channel_b_recall_works_without_mcp_and_rejects_fabricated_references() 
         .memory()
         .prepare_memory_recall_turn(MemoryRecallTurnSendParams {
             session_id: session.id.clone(),
-            query: "查一条不存在的记录".to_string(),
+            query: "查一条先伪造再修正的记录".to_string(),
         })
         .await
         .expect("prepare second turn");
-    let err = MemoryRecallCapability::new()
+    let repaired = MemoryRecallCapability::new()
         .run_session_turn(&ctx, &prepared_session_2, &turn_2)
         .await
-        .expect_err("fabricated session reference must fail");
+        .expect("fabricated reference triggers in-session repair-once and succeeds");
+    assert_eq!(repaired.answer, "已修正引用。");
+    ctx.memory()
+        .complete_memory_recall_turn(&session.id, &turn_2.id, &repaired)
+        .await
+        .expect("persist repaired turn");
+
+    let (prepared_session_3, turn_3) = ctx
+        .memory()
+        .prepare_memory_recall_turn(MemoryRecallTurnSendParams {
+            session_id: session.id.clone(),
+            query: "查一条持续伪造的记录".to_string(),
+        })
+        .await
+        .expect("prepare third turn");
+    let err = MemoryRecallCapability::new()
+        .run_session_turn(&ctx, &prepared_session_3, &turn_3)
+        .await
+        .expect_err("repeated fabricated session references must fail after repair budget");
     assert!(err.to_string().contains("invalid or out-of-scope"));
 }

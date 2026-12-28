@@ -152,7 +152,6 @@ where
             Ok(response) => response,
             Err(error) => {
                 // Transport, auth, quota, cancellation, timeout, and tool denial are never repaired.
-                let _ = is_repair_forbidden_error(&error);
                 break Err(AppError::Domain {
                     code: error.code().to_string(),
                     message: error.to_string(),

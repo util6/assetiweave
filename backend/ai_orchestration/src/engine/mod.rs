@@ -19,8 +19,8 @@ pub use executor::{
     resolve_capability_binding, resolve_slot_binding,
 };
 pub use exploration::{
-    execute_exploration, select_exploration_channel, ExplorationChannel, ExplorationResult,
-    ExplorationSpec, PolicyCliApprovalHook,
+    execute_exploration, execute_exploration_async, select_exploration_channel, ExplorationChannel,
+    ExplorationResult, ExplorationSpec, PolicyCliApprovalHook,
 };
 pub use json_extract::parse_json_payload;
 pub use markdown_protect::{

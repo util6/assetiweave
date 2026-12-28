@@ -36,6 +36,7 @@ impl AssetCoreExecutionBridge {
         thread_id: ThreadId,
         selection: &ModelSelection,
         ephemeral: bool,
+        is_followup_turn: bool,
         tracker: &mut TurnTracker,
         observer: Option<&dyn AgentExecutionObserver>,
     ) -> Result<TurnOutcome, AgentExecutionPortError> {
@@ -49,7 +50,7 @@ impl AssetCoreExecutionBridge {
             TurnId::parse(format!("turn-{}", uuid::Uuid::new_v4())).map_err(port_contract_error)?;
         let message_id = MessageId::parse(format!("msg-{}", uuid::Uuid::new_v4()))
             .map_err(port_contract_error)?;
-        let raw_user_input = render_turn_prompt(request);
+        let raw_user_input = render_turn_prompt(request, is_followup_turn);
         let packed = StandardPromptPacker.pack(&PromptPackInput {
             raw_user_input,
             interaction_mode: InteractionMode::Default,
@@ -171,21 +172,28 @@ impl AssetCoreExecutionBridge {
                                             | ApprovalDecision::AcceptAlways
                                         )) = decision
                                         {
-                                            let option_id = options
-                                                .iter()
-                                                .find(|opt| opt.decision == accepted)
-                                                .or_else(|| options.first())
-                                                .map(|opt| opt.option_id.clone());
-                                            let _ = session
-                                                .respond_runtime_request(RuntimeRequestResponse {
-                                                    request_id: request_id.clone(),
-                                                    decision: Some(accepted),
-                                                    option_id,
-                                                    feedback: None,
-                                                    answers: None,
-                                                })
-                                                .await;
-                                            continue;
+                                            let matched_option = if options.is_empty() {
+                                                Some(None)
+                                            } else {
+                                                options
+                                                    .iter()
+                                                    .find(|opt| opt.decision == accepted)
+                                                    .map(|opt| Some(opt.option_id.clone()))
+                                            };
+                                            if let Some(option_id) = matched_option {
+                                                let _ = session
+                                                    .respond_runtime_request(
+                                                        RuntimeRequestResponse {
+                                                            request_id: request_id.clone(),
+                                                            decision: Some(accepted),
+                                                            option_id,
+                                                            feedback: None,
+                                                            answers: None,
+                                                        },
+                                                    )
+                                                    .await;
+                                                continue;
+                                            }
                                         }
                                     }
                                     let message = format!(
@@ -280,23 +288,22 @@ impl AssetCoreExecutionBridge {
     }
 }
 
-fn render_turn_prompt(request: &AgentExecutionRequest) -> String {
+fn render_turn_prompt(request: &AgentExecutionRequest, is_followup_turn: bool) -> String {
     let Some(structured) = request.structured_input.as_ref() else {
         return request.prompt.clone();
     };
     let mut sections = Vec::new();
-    if let Some(system) = structured
-        .system_instruction
-        .as_deref()
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-    {
-        sections.push(system.to_string());
+    if !is_followup_turn {
+        if let Some(system) = structured
+            .system_instruction
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+        {
+            sections.push(system.to_string());
+        }
     }
-    let prompt_trimmed = request.prompt.trim();
-    if !prompt_trimmed.is_empty() {
-        sections.push(prompt_trimmed.to_string());
-    } else {
+    if !is_followup_turn && structured.messages.len() > 1 {
         for message in &structured.messages {
             let mut text = String::new();
             for part in &message.content {
@@ -305,7 +312,24 @@ fn render_turn_prompt(request: &AgentExecutionRequest) -> String {
                 }
             }
             if !text.trim().is_empty() {
-                sections.push(text);
+                sections.push(format!("[{:?}] {text}", message.role).to_lowercase());
+            }
+        }
+    } else {
+        let prompt_trimmed = request.prompt.trim();
+        if !prompt_trimmed.is_empty() {
+            sections.push(prompt_trimmed.to_string());
+        } else {
+            for message in &structured.messages {
+                let mut text = String::new();
+                for part in &message.content {
+                    if let agent_contracts::InferenceContentPart::Text { text: chunk } = part {
+                        text.push_str(chunk);
+                    }
+                }
+                if !text.trim().is_empty() {
+                    sections.push(text);
+                }
             }
         }
     }

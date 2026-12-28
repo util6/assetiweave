@@ -19,6 +19,7 @@ fn command_allowlist_matches_exact_subcommand_prefixes_and_enforces_expiry() {
         capability_id: "memory.cognition".to_string(),
         allowed_commands: vec![
             CliCommandRule::read(&["conversation", "outline"]),
+            CliCommandRule::read(&["conversation", "list"]),
             CliCommandRule::write(&["memory", "state", "set"]),
         ],
         max_output_bytes: DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES,
@@ -28,6 +29,18 @@ fn command_allowlist_matches_exact_subcommand_prefixes_and_enforces_expiry() {
     assert!(is_command_allowed(
         &scope,
         &args(&["conversation", "outline", "--session", "abc"])
+    ));
+    assert!(is_command_allowed(
+        &scope,
+        &args(&["conversation", "list", "--no-sync"])
+    ));
+    assert!(!is_command_allowed(
+        &scope,
+        &args(&["conversation", "list"])
+    ));
+    assert!(!is_command_allowed(
+        &scope,
+        &args(&["conversation", "list", "--limit", "5"])
     ));
     assert!(is_command_allowed(
         &scope,
@@ -109,17 +122,25 @@ fn shell_command_parser_accepts_safe_aiwc_and_blocks_red_team_payloads() {
         args(&["conversation", "outline", "sess 1"])
     );
     assert_eq!(
-        parse_and_validate_aiwc_shell_command("\"$AIWC_BIN\" conversation list --json")
+        parse_and_validate_aiwc_shell_command("\"$AIWC_BIN\" conversation list --no-sync --json")
             .expect("valid $AIWC_BIN"),
-        args(&["conversation", "list"])
+        args(&["conversation", "list", "--no-sync"])
     );
+    let injected_bin = Path::new("/opt/bin/aiwc");
     assert_eq!(
-        parse_and_validate_aiwc_shell_command(
-            "/opt/bin/aiwc -f json conversation search \"hello world\""
+        parse_and_validate_aiwc_shell_command_with_bin(
+            "/opt/bin/aiwc -f json conversation search --query \"hello world\"",
+            Some(injected_bin),
         )
-        .expect("valid abs path"),
-        args(&["conversation", "search", "hello world"])
+        .expect("valid exact injected path"),
+        args(&["conversation", "search", "--query", "hello world"])
     );
+    assert!(parse_and_validate_aiwc_shell_command_with_bin(
+        "/tmp/evil/aiwc conversation outline s1",
+        Some(injected_bin),
+    )
+    .is_err());
+    assert!(parse_and_validate_aiwc_shell_command("./aiwc conversation outline s1").is_err());
 
     for bad in [
         "",

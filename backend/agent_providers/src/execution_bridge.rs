@@ -51,8 +51,7 @@ const EXECUTION_PERMISSION_MODE: PermissionMode = PermissionMode::Supervised;
 pub struct AssetCoreExecutionBridge {
     service: Arc<ProviderService>,
     persistent: Arc<AsyncMutex<HashMap<String, Arc<AsyncMutex<PersistentEntry>>>>>,
-    scoped_ephemeral:
-        Arc<AsyncMutex<HashMap<String, Arc<AsyncMutex<scoped::ScopedEphemeralEntry>>>>>,
+    scoped_ephemeral: scoped::ScopedEphemeralMap,
     cache: RwLock<Vec<CachedTarget>>,
     cancelled: AtomicBool,
 }
@@ -408,6 +407,7 @@ impl AssetCoreExecutionBridge {
                 thread_id,
                 &selection,
                 true,
+                false,
                 &mut tracker,
                 observer.as_deref(),
             )
@@ -588,6 +588,7 @@ impl AssetCoreExecutionBridge {
                 &entry.binding,
                 entry.thread_id.clone(),
                 &selection,
+                false,
                 false,
                 &mut tracker,
                 observer.as_deref(),
@@ -934,9 +935,10 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
         self.cancelled.store(true, Ordering::Release);
         let persistent = Arc::clone(&self.persistent);
         let scoped_ephemeral = Arc::clone(&self.scoped_ephemeral);
+        let service = Arc::clone(&self.service);
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move {
-                Self::teardown_all_scoped_in(scoped_ephemeral).await;
+                Self::teardown_all_scoped_in(scoped_ephemeral, service).await;
                 let entries: Vec<_> = {
                     let mut map = persistent.lock().await;
                     map.drain().map(|(_, entry)| entry).collect()

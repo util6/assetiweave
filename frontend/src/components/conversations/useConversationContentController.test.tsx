@@ -222,4 +222,49 @@ describe("useConversationContentController", () => {
       ),
     );
   });
+
+  it("clears translating state cleanly when large persisted translation omits inline text", async () => {
+    let currentTask = task();
+    const onTranslationError = vi.fn();
+    const controller: ConversationTranslationTaskController = {
+      cancelTask: vi.fn(async () => currentTask),
+      startTranslation: vi.fn(async () => currentTask),
+      tasks: [],
+    };
+    const translationAvailabilityChecker = vi.fn(async () => ({
+      available: true,
+      agent_id: "opencode",
+      installed: true,
+      error: null,
+      version: "1",
+    }));
+    const { result, rerender } = renderHook(() =>
+      useConversationContentController({
+        blocks: [block],
+        onTranslationError,
+        recordKind: "session",
+        t,
+        translationAvailabilityChecker,
+        translationSettings: settings,
+        translationTaskController: controller,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(result.current.translationAvailability).toBe("available"),
+    );
+    await act(async () => result.current.translateBlock(block));
+    currentTask = task({
+      result: { translated_text: "", persisted: true },
+      state: "succeeded",
+      revision: 2,
+    });
+    controller.tasks = [currentTask];
+    rerender();
+
+    await waitFor(() =>
+      expect(result.current.isTranslating(block.id)).toBe(false),
+    );
+    expect(onTranslationError).not.toHaveBeenCalled();
+  });
 });

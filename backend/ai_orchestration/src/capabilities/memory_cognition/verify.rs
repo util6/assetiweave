@@ -1,6 +1,6 @@
 //! Deterministic verifier enforcing topic hygiene, batch scope, and full session coverage.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use memory::NodeStatus;
 use serde::Deserialize;
@@ -51,6 +51,8 @@ pub(super) struct BatchOutputDraft {
 pub(super) fn verify_batch_output(
     raw_text: &str,
     allowed_sessions: &HashSet<String>,
+    batch_turn_counts: &HashMap<String, u32>,
+    existing_node_ids: &HashSet<String>,
 ) -> VerificationOutcome<BatchOutputDraft> {
     let draft = match parse_json_payload::<BatchOutputDraft>(raw_text) {
         Ok(parsed) => parsed,
@@ -62,7 +64,8 @@ pub(super) fn verify_batch_output(
     };
 
     let mut diagnostics = Vec::new();
-    let mut covered = HashSet::new();
+    let mut committed_sessions = HashSet::new();
+    let mut skipped_sessions = HashSet::new();
 
     for (idx, commit) in draft.commits.iter().enumerate() {
         let sid = commit.session_id.trim();
@@ -71,7 +74,28 @@ pub(super) fn verify_batch_output(
                 "commits[{idx}].session_id '{sid}' is outside the current batch"
             ));
         } else {
-            covered.insert(sid.to_string());
+            committed_sessions.insert(sid.to_string());
+            if let Some(turn_idx) = commit.turn_index {
+                let max_turns = batch_turn_counts.get(sid).copied().unwrap_or(0);
+                if turn_idx == 0 || (max_turns > 0 && turn_idx > max_turns) {
+                    diagnostics.push(format!(
+                        "commits[{idx}].turn_index {turn_idx} is out of bounds for session '{sid}' (1..={max_turns})"
+                    ));
+                }
+            }
+        }
+
+        if let Some(parent_id) = commit
+            .parent_node_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if !existing_node_ids.contains(parent_id) {
+                diagnostics.push(format!(
+                    "commits[{idx}].parent_node_id '{parent_id}' does not exist in project memory state"
+                ));
+            }
         }
 
         let topic = commit.topic_id.trim();
@@ -112,7 +136,12 @@ pub(super) fn verify_batch_output(
                 "skipped_sessions[{idx}].session_id '{sid}' is outside the current batch"
             ));
         } else {
-            covered.insert(sid.to_string());
+            if committed_sessions.contains(sid) {
+                diagnostics.push(format!(
+                    "session '{sid}' appears in both commits and skipped_sessions"
+                ));
+            }
+            skipped_sessions.insert(sid.to_string());
         }
         if skipped.reason.trim().is_empty() {
             diagnostics.push(format!("skipped_sessions[{idx}].reason must not be empty"));
@@ -120,7 +149,7 @@ pub(super) fn verify_batch_output(
     }
 
     for missing in allowed_sessions {
-        if !covered.contains(missing) {
+        if !committed_sessions.contains(missing) && !skipped_sessions.contains(missing) {
             diagnostics.push(format!(
                 "session '{missing}' is missing from both commits and skipped_sessions"
             ));

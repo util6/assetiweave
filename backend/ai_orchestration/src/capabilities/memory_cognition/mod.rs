@@ -7,13 +7,12 @@ mod verify;
 use std::collections::BTreeMap;
 
 use agent_contracts::AiBusinessSlot;
-use asset_core::contracts::{
-    AppError, AppResult, CliCommandRule, DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES,
-};
+use asset_core::contracts::{AppError, AppResult, DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES};
 use async_trait::async_trait;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::capabilities::{read_only_memory_tools, stop_reason_str, structured_output_mode_str};
 use crate::engine::{
     execute_exploration, resolve_capability_binding, CapabilityContract, CapabilityExecContext,
     ExplorationSpec, OutputContract, RegisteredCapability,
@@ -60,22 +59,10 @@ pub struct MemoryCognitionOutput {
     pub batches_planned: usize,
     pub batches_succeeded: usize,
     pub batches_failed: usize,
+    pub batches_cancelled: usize,
     pub commits_applied: usize,
     pub watermarks_advanced: usize,
     pub previews: Vec<MemoryCognitionBatchPreview>,
-}
-
-pub(crate) fn read_only_memory_cognition_tools() -> Vec<CliCommandRule> {
-    vec![
-        CliCommandRule::read(&["conversation", "list"]),
-        CliCommandRule::read(&["conversation", "outline"]),
-        CliCommandRule::read(&["conversation", "card", "get"]),
-        CliCommandRule::read(&["conversation", "block", "get"]),
-        CliCommandRule::read(&["conversation", "search"]),
-        CliCommandRule::read(&["memory", "state", "get"]),
-        CliCommandRule::read(&["memory", "recent", "get"]),
-        CliCommandRule::read(&["memory", "project", "get"]),
-    ]
 }
 
 fn memory_cognition_contract() -> CapabilityContract {
@@ -86,7 +73,7 @@ fn memory_cognition_contract() -> CapabilityContract {
         description: "Incrementally distills unprocessed conversations into project topic trees with L1->L2/L3 read-only drill-down and strict batch verification".to_string(),
         shape: ExecutionShape::BoundedAgentic,
         default_slot: AiBusinessSlot::MemoryCognition,
-        tools: read_only_memory_cognition_tools(),
+        tools: read_only_memory_tools(),
         requires_run_ledger: true,
         output_contract: OutputContract::json_schema(
             "memory_cognition_output",
@@ -126,6 +113,23 @@ impl MemoryCognitionCapability {
         input: MemoryCognitionInput,
     ) -> AppResult<MemoryCognitionOutput> {
         let batches = prepare::plan_batches(ctx, &input).await?;
+        self.run_with_batches(ctx, input, batches).await
+    }
+
+    pub(crate) async fn plan_batches_for_pipeline(
+        &self,
+        ctx: &CapabilityExecContext,
+        input: &MemoryCognitionInput,
+    ) -> AppResult<Vec<prepare::PlannedBatch>> {
+        prepare::plan_batches(ctx, input).await
+    }
+
+    pub(crate) async fn run_with_batches(
+        &self,
+        ctx: &CapabilityExecContext,
+        input: MemoryCognitionInput,
+        batches: Vec<prepare::PlannedBatch>,
+    ) -> AppResult<MemoryCognitionOutput> {
         let projects_scanned = batches
             .iter()
             .map(|b| b.project_slug.as_str())
@@ -150,6 +154,7 @@ impl MemoryCognitionCapability {
                 batches_planned: batches.len(),
                 batches_succeeded: 0,
                 batches_failed: 0,
+                batches_cancelled: 0,
                 commits_applied: 0,
                 watermarks_advanced: 0,
                 previews,
@@ -165,6 +170,7 @@ impl MemoryCognitionCapability {
                 batches_planned: 0,
                 batches_succeeded: 0,
                 batches_failed: 0,
+                batches_cancelled: 0,
                 commits_applied: 0,
                 watermarks_advanced: 0,
                 previews: Vec::new(),
@@ -246,6 +252,7 @@ impl MemoryCognitionCapability {
 
         let mut batches_succeeded = 0usize;
         let mut batches_failed = 0usize;
+        let mut batches_cancelled = 0usize;
         let mut commits_applied = 0usize;
         let mut watermarks_advanced = 0usize;
         let mut last_error: Option<(String, String)> = None;
@@ -264,8 +271,7 @@ impl MemoryCognitionCapability {
                     Some("cancelled before batch execution"),
                 )
                 .await;
-                last_error = Some(("cancelled".to_string(), "run cancelled".to_string()));
-                batches_failed += 1;
+                batches_cancelled += 1;
                 continue;
             }
 
@@ -282,8 +288,15 @@ impl MemoryCognitionCapability {
                 DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES,
             );
             let allowed_sessions = batch.session_id_set();
+            let batch_turn_counts = batch.session_turn_counts();
+            let existing_node_ids = batch.existing_node_ids.clone();
             let exploration = execute_exploration(ctx, &self.contract, spec, |raw_text| {
-                verify::verify_batch_output(raw_text, &allowed_sessions)
+                verify::verify_batch_output(
+                    raw_text,
+                    &allowed_sessions,
+                    &batch_turn_counts,
+                    &existing_node_ids,
+                )
             })
             .await;
 
@@ -300,8 +313,8 @@ impl MemoryCognitionCapability {
                             structured_output_mode: res
                                 .meta
                                 .structured_output_mode
-                                .map(|_| "prompt_json_fallback"),
-                            stop_reason: res.meta.stop_reason.map(|_| "stop"),
+                                .map(structured_output_mode_str),
+                            stop_reason: res.meta.stop_reason.map(stop_reason_str),
                             repair_count: i64::from(res.meta.repair_attempts),
                             elapsed_ms: Some(
                                 i64::try_from(res.meta.elapsed_ms).unwrap_or(i64::MAX),
@@ -365,7 +378,7 @@ impl MemoryCognitionCapability {
                             model_id: binding.model.as_deref(),
                             structured_output_mode: None,
                             stop_reason: None,
-                            repair_count: 1,
+                            repair_count: 0,
                             elapsed_ms: None,
                             usage_json: None,
                             error_code: Some(&code),
@@ -395,16 +408,18 @@ impl MemoryCognitionCapability {
             "batchesPlanned": batches.len(),
             "batchesSucceeded": batches_succeeded,
             "batchesFailed": batches_failed,
+            "batchesCancelled": batches_cancelled,
             "commitsApplied": commits_applied,
             "watermarksAdvanced": watermarks_advanced,
         });
-        let final_status = if ctx.cancellation().is_cancelled() {
-            RunStatus::Cancelled
-        } else if batches_failed > 0 {
-            RunStatus::Failed
-        } else {
-            RunStatus::Succeeded
-        };
+        let final_status =
+            if ctx.cancellation().is_cancelled() || batches_cancelled > 0 && batches_failed == 0 {
+                RunStatus::Cancelled
+            } else if batches_failed > 0 {
+                RunStatus::Failed
+            } else {
+                RunStatus::Succeeded
+            };
         let (err_code, err_msg) = match &last_error {
             Some((c, m)) if batches_failed > 0 => (Some(c.as_str()), Some(m.as_str())),
             _ => (None, None),
@@ -427,6 +442,7 @@ impl MemoryCognitionCapability {
             batches_planned: batches.len(),
             batches_succeeded,
             batches_failed,
+            batches_cancelled,
             commits_applied,
             watermarks_advanced,
             previews,

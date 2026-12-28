@@ -227,25 +227,33 @@ impl AiOrchestrationService {
                 });
                 let ctx = service.build_exec_context(execution_cancel);
                 let outcome = async {
-                    {
+                    let capability = MemoryCognitionCapability::new();
+                    let batches = {
                         let _stage = cx.enter_stage(stages::MEMORY_COGNITION_PREPARE);
                         if cx.is_cancelled() {
                             return Err(InfraError::external("cancelled".to_string()));
                         }
-                    }
+                        capability
+                            .plan_batches_for_pipeline(&ctx, &input)
+                            .await
+                            .map_err(|err| InfraError::external(err.to_string()))?
+                    };
                     let result = {
                         let _stage = cx.enter_stage(stages::MEMORY_COGNITION_EXPLORE);
-                        MemoryCognitionCapability::new()
-                            .run(&ctx, input)
+                        if cx.is_cancelled() {
+                            return Err(InfraError::external("cancelled".to_string()));
+                        }
+                        capability
+                            .run_with_batches(&ctx, input, batches)
                             .await
                             .map_err(|err| InfraError::external(err.to_string()))?
                     };
                     {
                         let _stage = cx.enter_stage(stages::MEMORY_COGNITION_COMMIT);
-                        if result.batches_failed > 0 && result.batches_succeeded == 0 {
+                        if result.batches_failed > 0 {
                             return Err(InfraError::external(format!(
-                                "memory.cognition failed for {} batch(es)",
-                                result.batches_failed
+                                "memory.cognition failed for {} of {} batch(es)",
+                                result.batches_failed, result.batches_planned
                             )));
                         }
                     }
@@ -405,8 +413,14 @@ impl AiOrchestrationService {
                         }
                     }
 
+                    // Keep `snapshot.result` well under ADR-0017's 64 KiB cap once persisted to SQLite.
+                    let inline_text = if persisted && translated_text.len() > 32 * 1024 {
+                        String::new()
+                    } else {
+                        translated_text
+                    };
                     Ok(TaskOutput::new(CardTranslationOutput {
-                        translated_text,
+                        translated_text: inline_text,
                         persisted,
                     }))
                 }
@@ -572,7 +586,7 @@ impl AiOrchestrationService {
         let snapshot = self
             .kernel
             .task_runtime()
-            .get_for_tenant("default", &params.task_id)
+            .get(&params.task_id)
             .ok_or_else(|| {
                 AppError::NotFound(format!("Memory task not found: {}", params.task_id))
             })?;
@@ -609,18 +623,22 @@ impl AiOrchestrationService {
         let new_snapshot = self
             .kernel
             .task_runtime()
-            .get_for_tenant("default", &format!("memory-recall:{job_id}"))
+            .get(&format!("memory-recall:{job_id}"))
             .ok_or_else(|| AppError::NotFound("Retried Memory task was pruned".to_string()))?;
         memory::memory_task_view(new_snapshot)
     }
 
     pub async fn schedule_memory_recall_turn(&self, turn_id: &str) -> AppResult<()> {
+        let initial_turn = self
+            .memory
+            .load_memory_recall_turn(turn_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("Recall turn not found: {turn_id}")))?;
         let service = self.clone();
         let turn_id_for_task = turn_id.to_string();
         let task_id = format!("memory-recall:{turn_id}");
         let mut spec = TaskSpec::new(TaskKind::Memory, Some(task_id))
-            .with_tenant_id("default")
-            .with_conflict_key(format!("memory-recall-session:{turn_id}"));
+            .with_conflict_key(format!("memory-recall-session:{}", initial_turn.session_id));
         spec.detail = serde_json::json!({
             "domain": "memory_recall",
             "job_id": turn_id,

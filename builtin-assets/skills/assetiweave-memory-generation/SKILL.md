@@ -39,9 +39,11 @@ aiwc ai runs show <run_id> --format json
 2. 按只读命令逐级取证并读取既有主题树：
 
    ```bash
-   aiwc conversation list --unprocessed --limit 50 --format json
+   aiwc conversation list --no-sync --unprocessed --limit 50 --format json
    aiwc conversation outline <session_id> --layer outline --format json
-   aiwc conversation card get <session_id> --format json
+   aiwc conversation outline <session_id> --layer detail --format json
+   aiwc conversation card get <card_id> --format json
+   aiwc conversation search --query <query> --format json
    aiwc memory state get --project <project_slug> --format json
    ```
 

@@ -34,6 +34,53 @@ pub(super) struct ScopedEphemeralEntry {
     pub(super) workspace: Option<ExecutionWorkspace>,
     pub(super) _leases: Vec<SessionLease>,
     pub(super) last_tracker: TurnTracker,
+    pub(super) turn_count: usize,
+}
+
+pub(super) type ScopedEphemeralSlot = Arc<AsyncMutex<Option<ScopedEphemeralEntry>>>;
+pub(super) type ScopedEphemeralMap =
+    Arc<AsyncMutex<std::collections::HashMap<String, ScopedEphemeralSlot>>>;
+
+async fn teardown_scoped_entry(
+    mut entry: ScopedEphemeralEntry,
+    service: &crate::service::ProviderService,
+    observer: Option<&dyn AgentExecutionObserver>,
+) -> Result<AgentExecutionCleanup, AgentExecutionPortError> {
+    let mut final_cleanup = teardown_session(
+        entry.session.as_ref(),
+        &entry.binding,
+        &entry.last_tracker,
+        observer,
+    )
+    .await;
+    if let Some(native_id) = final_cleanup.native_session_id.clone() {
+        service.emit_probe_session(ProbeSessionReceipt {
+            driver: entry.driver.clone(),
+            instance_id: entry.instance_id.clone(),
+            native_session_id: native_id,
+            origin: "internal_execution".to_string(),
+            execution_purpose: Some(entry.purpose.as_str().to_string()),
+            session_deleted: final_cleanup.session_deleted == Some(true),
+            created_at: chrono::Utc::now(),
+        });
+    }
+    if let Some(workspace) = entry.workspace.take() {
+        match workspace.cleanup().await {
+            Ok(()) => {
+                final_cleanup.workspace_removed = true;
+            }
+            Err(error) => {
+                if let Some(obs) = observer {
+                    obs.on_cleanup(final_cleanup);
+                }
+                return Err(error);
+            }
+        }
+    }
+    if let Some(obs) = observer {
+        obs.on_cleanup(final_cleanup.clone());
+    }
+    Ok(final_cleanup)
 }
 
 impl AssetCoreExecutionBridge {
@@ -75,81 +122,105 @@ impl AssetCoreExecutionBridge {
             }
         }
 
-        let entry_handle = {
+        // Acquire the global map lock strictly for the slot lookup/insertion, never across I/O.
+        let slot: ScopedEphemeralSlot = {
             let mut map = self.scoped_ephemeral.lock().await;
-            if let Some(existing) = map.get(&scope_key).cloned() {
-                existing
-            } else {
-                let leases = self.acquire_instance_leases(&record);
-                let thread_id = thread_id_for(&scope_key)?;
-                let workspace = self.resolve_workspace(&record).await?;
-                let session = match self
-                    .open_session(
-                        &record,
-                        &selection,
-                        thread_id.clone(),
-                        workspace.cwd(),
-                        &request.mode,
-                        &request.extra_env,
-                        observer.as_deref(),
-                    )
-                    .await
-                {
-                    Ok(session) => session,
-                    Err(err) => {
-                        let cleanup = workspace.cleanup().await;
-                        return finish_with_cleanup(Err(err), cleanup);
-                    }
-                };
-                let binding = match self
-                    .ensure_thread(session.as_ref(), thread_id.clone(), &selection, None)
-                    .await
-                {
-                    Ok(binding) => binding,
-                    Err(err) => {
-                        let tracker = TurnTracker::default();
-                        let cleanup = teardown_session(
-                            session.as_ref(),
-                            &ProviderThreadBinding {
-                                driver: record.config.driver.clone(),
-                                instance_id: record.config.instance_id.clone(),
-                                provider_thread_id: agent_contracts::ProviderThreadId::parse(
-                                    format!("unbound-{}", uuid::Uuid::new_v4()),
-                                )
-                                .expect("valid fallback thread id"),
-                                native_thread_id: None,
-                                native_storage_root: None,
-                            },
-                            &tracker,
-                            observer.as_deref(),
-                        )
-                        .await;
-                        if let Some(obs) = observer.as_deref() {
-                            obs.on_cleanup(cleanup);
-                        }
-                        let ws_cleanup = workspace.cleanup().await;
-                        return finish_with_cleanup(Err(err), ws_cleanup);
-                    }
-                };
-                let handle = Arc::new(AsyncMutex::new(ScopedEphemeralEntry {
-                    instance_id: record.config.instance_id.clone(),
-                    driver: record.config.driver.clone(),
-                    purpose: request.purpose,
-                    session,
-                    binding,
-                    thread_id,
-                    workspace: Some(workspace),
-                    _leases: leases,
-                    last_tracker: TurnTracker::default(),
-                }));
-                map.insert(scope_key.clone(), Arc::clone(&handle));
-                handle
-            }
+            map.entry(scope_key.clone())
+                .or_insert_with(|| Arc::new(AsyncMutex::new(None)))
+                .clone()
         };
 
-        let mut entry = entry_handle.lock().await;
+        let mut slot_guard = slot.lock().await;
+        if slot_guard.is_none() {
+            let leases = self.acquire_instance_leases(&record);
+            let thread_id = match thread_id_for(&scope_key) {
+                Ok(id) => id,
+                Err(err) => {
+                    drop(slot_guard);
+                    self.remove_slot_if_same(&scope_key, &slot).await;
+                    return Err(err);
+                }
+            };
+            let workspace = match self.resolve_workspace(&record).await {
+                Ok(ws) => ws,
+                Err(err) => {
+                    drop(slot_guard);
+                    self.remove_slot_if_same(&scope_key, &slot).await;
+                    return Err(err);
+                }
+            };
+            let session = match self
+                .open_session(
+                    &record,
+                    &selection,
+                    thread_id.clone(),
+                    workspace.cwd(),
+                    &request.mode,
+                    &request.extra_env,
+                    observer.as_deref(),
+                )
+                .await
+            {
+                Ok(session) => session,
+                Err(err) => {
+                    let cleanup = workspace.cleanup().await;
+                    drop(slot_guard);
+                    self.remove_slot_if_same(&scope_key, &slot).await;
+                    return finish_with_cleanup(Err(err), cleanup);
+                }
+            };
+            let binding = match self
+                .ensure_thread(session.as_ref(), thread_id.clone(), &selection, None)
+                .await
+            {
+                Ok(binding) => binding,
+                Err(err) => {
+                    let tracker = TurnTracker::default();
+                    let cleanup = teardown_session(
+                        session.as_ref(),
+                        &ProviderThreadBinding {
+                            driver: record.config.driver.clone(),
+                            instance_id: record.config.instance_id.clone(),
+                            provider_thread_id: agent_contracts::ProviderThreadId::parse(format!(
+                                "unbound-{}",
+                                uuid::Uuid::new_v4()
+                            ))
+                            .expect("valid fallback thread id"),
+                            native_thread_id: None,
+                            native_storage_root: None,
+                        },
+                        &tracker,
+                        observer.as_deref(),
+                    )
+                    .await;
+                    if let Some(obs) = observer.as_deref() {
+                        obs.on_cleanup(cleanup);
+                    }
+                    let ws_cleanup = workspace.cleanup().await;
+                    drop(slot_guard);
+                    self.remove_slot_if_same(&scope_key, &slot).await;
+                    return finish_with_cleanup(Err(err), ws_cleanup);
+                }
+            };
+            *slot_guard = Some(ScopedEphemeralEntry {
+                instance_id: record.config.instance_id.clone(),
+                driver: record.config.driver.clone(),
+                purpose: request.purpose,
+                session,
+                binding,
+                thread_id,
+                workspace: Some(workspace),
+                _leases: leases,
+                last_tracker: TurnTracker::default(),
+                turn_count: 0,
+            });
+        }
+
+        let entry = slot_guard
+            .as_mut()
+            .expect("slot initialized immediately above");
         if entry.instance_id != record.config.instance_id {
-            drop(entry);
+            drop(slot_guard);
             let _ = self
                 .teardown_scoped_ephemeral(&scope_key, observer.as_deref())
                 .await;
@@ -160,6 +231,7 @@ impl AssetCoreExecutionBridge {
             });
         }
 
+        let is_followup_turn = entry.turn_count > 0;
         let mut tracker = TurnTracker::default();
         let outcome = self
             .drive_turn(
@@ -169,12 +241,16 @@ impl AssetCoreExecutionBridge {
                 entry.thread_id.clone(),
                 &selection,
                 true,
+                is_followup_turn,
                 &mut tracker,
                 observer.as_deref(),
             )
             .await;
         entry.last_tracker = tracker;
-        drop(entry);
+        if outcome.is_ok() {
+            entry.turn_count += 1;
+        }
+        drop(slot_guard);
 
         match outcome {
             Ok(outcome) => Ok(AgentExecutionResponse {
@@ -195,14 +271,21 @@ impl AssetCoreExecutionBridge {
                 let teardown = self
                     .teardown_scoped_ephemeral(&scope_key, observer.as_deref())
                     .await;
-                match teardown {
-                    Ok(_) => Err(err),
-                    Err(cleanup_err) => {
-                        tracing::warn!(%cleanup_err, "scoped_ephemeral cleanup failed after error");
-                        Err(err)
-                    }
+                if let Err(cleanup_err) = teardown {
+                    tracing::warn!(%cleanup_err, "scoped_ephemeral cleanup failed after error");
                 }
+                Err(err)
             }
+        }
+    }
+
+    async fn remove_slot_if_same(&self, scope_key: &str, expected: &ScopedEphemeralSlot) {
+        let mut map = self.scoped_ephemeral.lock().await;
+        if map
+            .get(scope_key)
+            .is_some_and(|existing| Arc::ptr_eq(existing, expected))
+        {
+            map.remove(scope_key);
         }
     }
 
@@ -215,46 +298,16 @@ impl AssetCoreExecutionBridge {
             let mut map = self.scoped_ephemeral.lock().await;
             map.remove(scope_key)
         };
-        let Some(entry_handle) = removed else {
+        let Some(slot) = removed else {
             return Ok(None);
         };
-        let mut entry = entry_handle.lock().await;
-        let cleanup = teardown_session(
-            entry.session.as_ref(),
-            &entry.binding,
-            &entry.last_tracker,
-            observer,
-        )
-        .await;
-        if let Some(native_id) = cleanup.native_session_id.clone() {
-            self.service.emit_probe_session(ProbeSessionReceipt {
-                driver: entry.driver.clone(),
-                instance_id: entry.instance_id.clone(),
-                native_session_id: native_id,
-                origin: "internal_execution".to_string(),
-                execution_purpose: Some(entry.purpose.as_str().to_string()),
-                session_deleted: cleanup.session_deleted == Some(true),
-                created_at: chrono::Utc::now(),
-            });
-        }
-        let mut final_cleanup = cleanup;
-        if let Some(workspace) = entry.workspace.take() {
-            match workspace.cleanup().await {
-                Ok(()) => {
-                    final_cleanup.workspace_removed = true;
-                }
-                Err(error) => {
-                    if let Some(obs) = observer {
-                        obs.on_cleanup(final_cleanup);
-                    }
-                    return Err(error);
-                }
-            }
-        }
-        if let Some(obs) = observer {
-            obs.on_cleanup(final_cleanup.clone());
-        }
-        Ok(Some(final_cleanup))
+        let entry = slot.lock().await.take();
+        let Some(entry) = entry else {
+            return Ok(None);
+        };
+        teardown_scoped_entry(entry, &self.service, observer)
+            .await
+            .map(Some)
     }
 
     pub(super) fn spawn_drop_scoped_ephemeral(&self, scope_key: &str) {
@@ -267,28 +320,15 @@ impl AssetCoreExecutionBridge {
                     let mut guard = map.lock().await;
                     guard.remove(&key)
                 };
-                if let Some(entry_handle) = removed {
-                    let mut entry = entry_handle.lock().await;
-                    let cleanup = teardown_session(
-                        entry.session.as_ref(),
-                        &entry.binding,
-                        &entry.last_tracker,
-                        None,
-                    )
-                    .await;
-                    if let Some(native_id) = cleanup.native_session_id {
-                        service.emit_probe_session(ProbeSessionReceipt {
-                            driver: entry.driver.clone(),
-                            instance_id: entry.instance_id.clone(),
-                            native_session_id: native_id,
-                            origin: "internal_execution".to_string(),
-                            execution_purpose: Some(entry.purpose.as_str().to_string()),
-                            session_deleted: cleanup.session_deleted == Some(true),
-                            created_at: chrono::Utc::now(),
-                        });
-                    }
-                    if let Some(workspace) = entry.workspace.take() {
-                        let _ = workspace.cleanup().await;
+                if let Some(slot) = removed {
+                    let entry = slot.lock().await.take();
+                    if let Some(entry) = entry {
+                        if let Err(error) = teardown_scoped_entry(entry, &service, None).await {
+                            tracing::warn!(
+                                error = %error,
+                                "failed to clean scoped_ephemeral scratch workspace on drop"
+                            );
+                        }
                     }
                 }
             });
@@ -296,25 +336,17 @@ impl AssetCoreExecutionBridge {
     }
 
     pub(super) async fn teardown_all_scoped_in(
-        scoped_ephemeral: Arc<
-            AsyncMutex<std::collections::HashMap<String, Arc<AsyncMutex<ScopedEphemeralEntry>>>>,
-        >,
+        scoped_ephemeral: Arc<AsyncMutex<std::collections::HashMap<String, ScopedEphemeralSlot>>>,
+        service: Arc<crate::service::ProviderService>,
     ) {
-        let entries: Vec<_> = {
+        let slots: Vec<_> = {
             let mut map = scoped_ephemeral.lock().await;
-            map.drain().map(|(_, entry)| entry).collect()
+            map.drain().map(|(_, slot)| slot).collect()
         };
-        for entry_handle in entries {
-            let mut entry = entry_handle.lock().await;
-            let _ = teardown_session(
-                entry.session.as_ref(),
-                &entry.binding,
-                &entry.last_tracker,
-                None,
-            )
-            .await;
-            if let Some(workspace) = entry.workspace.take() {
-                if let Err(error) = workspace.cleanup().await {
+        for slot in slots {
+            let entry = slot.lock().await.take();
+            if let Some(entry) = entry {
+                if let Err(error) = teardown_scoped_entry(entry, &service, None).await {
                     tracing::warn!(
                         error = %error,
                         "failed to clean scoped_ephemeral scratch workspace on shutdown"

@@ -112,6 +112,33 @@ describe("settingsSchema", () => {
     });
   });
 
+  it("preserves explicit capabilityOverrides when normalizing stored settings", () => {
+    const settings = normalizeStoredSettings({
+      capabilityOverrides: {
+        "session.title": {
+          providerInstanceId: "inst-fast",
+          modelId: "gpt-4o-mini",
+        },
+        "context.handoff": {
+          providerInstanceId: "inst-deep",
+          modelId: null,
+        },
+        "invalid.entry": { providerInstanceId: "" },
+      },
+    });
+
+    expect(settings.capabilityOverrides).toEqual({
+      "session.title": {
+        providerInstanceId: "inst-fast",
+        modelId: "gpt-4o-mini",
+      },
+      "context.handoff": {
+        providerInstanceId: "inst-deep",
+        modelId: null,
+      },
+    });
+  });
+
   it("drops invalid conversation runtime override paths", () => {
     const settings = normalizeStoredSettings({
       conversationRuntimeOverrides: {

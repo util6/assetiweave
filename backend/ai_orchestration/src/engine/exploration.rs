@@ -19,8 +19,8 @@ use agent_contracts::{
     ScopedEphemeralGuard,
 };
 use asset_core::contracts::{
-    build_path_with_binary_dir, parse_and_validate_aiwc_shell_command, AppError, AppResult,
-    CliCommandRule, CliPolicyScope, AIWC_BIN_ENV, AIWC_POLICY_TOKEN_ENV,
+    build_path_with_binary_dir, parse_and_validate_aiwc_shell_command_with_bin, AppError,
+    AppResult, CliCommandRule, CliPolicyScope, AIWC_BIN_ENV, AIWC_POLICY_TOKEN_ENV,
 };
 use asset_core::host::load_or_create_cli_policy_key;
 use async_trait::async_trait;
@@ -28,9 +28,7 @@ use async_trait::async_trait;
 use crate::cli_policy::{execute_in_process_cli, CliPolicyRegistry};
 use crate::engine::capability::{CapabilityExecContext, VerificationOutcome};
 use crate::engine::contract::CapabilityContract;
-use crate::engine::executor::{
-    is_repair_forbidden_error, is_repair_forbidden_response, resolve_capability_binding,
-};
+use crate::engine::executor::{is_repair_forbidden_response, resolve_capability_binding};
 use crate::engine::json_extract::parse_json_payload;
 use crate::engine::permission::{DefaultFollowAccountPolicy, PermissionPolicy, PermissionVerdict};
 use crate::types::{CapabilityId, OrchestrationExecutionMeta};
@@ -114,6 +112,7 @@ pub struct ExplorationResult<T> {
 pub struct PolicyCliApprovalHook {
     capability_id: CapabilityId,
     token: String,
+    aiwc_bin: Option<PathBuf>,
     registry: Arc<CliPolicyRegistry>,
     permission_policy: Arc<dyn PermissionPolicy>,
 }
@@ -128,9 +127,15 @@ impl PolicyCliApprovalHook {
         Self {
             capability_id,
             token,
+            aiwc_bin: None,
             registry,
             permission_policy,
         }
+    }
+
+    pub fn with_aiwc_bin(mut self, aiwc_bin: PathBuf) -> Self {
+        self.aiwc_bin = Some(aiwc_bin);
+        self
     }
 }
 
@@ -168,7 +173,9 @@ impl AgentExecutionApprovalHook for PolicyCliApprovalHook {
         else {
             return Some(ApprovalDecision::Decline);
         };
-        let Ok(argv) = parse_and_validate_aiwc_shell_command(&raw_cmd) else {
+        let Ok(argv) =
+            parse_and_validate_aiwc_shell_command_with_bin(&raw_cmd, self.aiwc_bin.as_deref())
+        else {
             return Some(ApprovalDecision::Decline);
         };
         if !self.registry.verify(&self.token, &argv) {
@@ -208,14 +215,19 @@ fn resolve_default_aiwc_bin() -> Option<PathBuf> {
     None
 }
 
-// Explicit host env boundary: augments child PATH with the resolved `aiwc` binary directory.
+// Explicit host env boundary: augments child PATH and pins `ASSETIWEAVE_HOME` so the child `aiwc`
+// reads the same host-local `.runtime/cli-policy.key`.
 #[allow(clippy::disallowed_methods)]
-fn build_channel_a_env(token: &str, aiwc_bin: &Path) -> BTreeMap<String, String> {
+fn build_channel_a_env(token: &str, aiwc_bin: &Path, home_dir: &Path) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
     env.insert(AIWC_POLICY_TOKEN_ENV.to_string(), token.to_string());
     env.insert(
         AIWC_BIN_ENV.to_string(),
         aiwc_bin.to_string_lossy().to_string(),
+    );
+    env.insert(
+        "ASSETIWEAVE_HOME".to_string(),
+        home_dir.to_string_lossy().to_string(),
     );
     if let Some(updated_path) =
         build_path_with_binary_dir(aiwc_bin, std::env::var_os("PATH").as_deref())
@@ -283,7 +295,7 @@ fn map_port_error(error: agent_contracts::AgentExecutionPortError) -> AppError {
     }
 }
 
-/// Runs a bounded exploration loop over Channel A or Channel B based strictly on provider capabilities.
+/// Runs a bounded exploration loop over Channel A or Channel B with a synchronous verifier.
 pub async fn execute_exploration<T, V>(
     ctx: &CapabilityExecContext,
     contract: &CapabilityContract,
@@ -292,6 +304,25 @@ pub async fn execute_exploration<T, V>(
 ) -> AppResult<ExplorationResult<T>>
 where
     V: FnMut(&str) -> VerificationOutcome<T>,
+{
+    execute_exploration_async(ctx, contract, spec, |raw| {
+        let outcome = verify(raw);
+        async move { outcome }
+    })
+    .await
+}
+
+/// Runs a bounded exploration loop over Channel A or Channel B with an async verifier
+/// so DB-backed truth checks stay inside the in-session repair-once loop.
+pub async fn execute_exploration_async<T, V, Fut>(
+    ctx: &CapabilityExecContext,
+    contract: &CapabilityContract,
+    spec: ExplorationSpec,
+    mut verify: V,
+) -> AppResult<ExplorationResult<T>>
+where
+    V: FnMut(&str) -> Fut,
+    Fut: std::future::Future<Output = VerificationOutcome<T>>,
 {
     let started = Instant::now();
     let binding = resolve_capability_binding(ctx.kernel(), contract).await?;
@@ -368,7 +399,7 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn run_channel_a<T, V>(
+async fn run_channel_a<T, V, Fut>(
     ctx: &CapabilityExecContext,
     contract: &CapabilityContract,
     binding: &asset_core::contracts::agents::ResolvedAiBinding,
@@ -380,17 +411,22 @@ async fn run_channel_a<T, V>(
     verify: &mut V,
 ) -> AppResult<ExplorationResult<T>>
 where
-    V: FnMut(&str) -> VerificationOutcome<T>,
+    V: FnMut(&str) -> Fut,
+    Fut: std::future::Future<Output = VerificationOutcome<T>>,
 {
-    let key = load_or_create_cli_policy_key(&ctx.kernel().config().home_dir)?;
+    let home_dir = &ctx.kernel().config().home_dir;
+    let key = load_or_create_cli_policy_key(home_dir)?;
     let token = ctx.cli_policies().issue_sealed(scope, &key)?;
-    let extra_env = build_channel_a_env(&token, aiwc_bin);
-    let approval_hook: Arc<dyn AgentExecutionApprovalHook> = Arc::new(PolicyCliApprovalHook::new(
-        spec.capability_id.clone(),
-        token.clone(),
-        Arc::clone(ctx.cli_policies()),
-        Arc::new(DefaultFollowAccountPolicy),
-    ));
+    let extra_env = build_channel_a_env(&token, aiwc_bin, home_dir);
+    let approval_hook: Arc<dyn AgentExecutionApprovalHook> = Arc::new(
+        PolicyCliApprovalHook::new(
+            spec.capability_id.clone(),
+            token.clone(),
+            Arc::clone(ctx.cli_policies()),
+            Arc::new(DefaultFollowAccountPolicy),
+        )
+        .with_aiwc_bin(aiwc_bin.to_path_buf()),
+    );
 
     let port = ctx.kernel().agent_execution_port();
     let mut messages = vec![InferenceMessage::user_text(&spec.initial_prompt)];
@@ -426,7 +462,6 @@ where
         let response = match port.execute(request).await {
             Ok(resp) => resp,
             Err(err) => {
-                let _ = is_repair_forbidden_error(&err);
                 break Err(map_port_error(err));
             }
         };
@@ -434,7 +469,7 @@ where
             break Err(truncated_error(contract));
         }
 
-        match verify(&response.text) {
+        match verify(&response.text).await {
             VerificationOutcome::Valid(output) => {
                 break Ok(ExplorationResult {
                     output,
@@ -465,7 +500,7 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn run_channel_b<T, V>(
+async fn run_channel_b<T, V, Fut>(
     ctx: &CapabilityExecContext,
     contract: &CapabilityContract,
     binding: &asset_core::contracts::agents::ResolvedAiBinding,
@@ -476,7 +511,8 @@ async fn run_channel_b<T, V>(
     verify: &mut V,
 ) -> AppResult<ExplorationResult<T>>
 where
-    V: FnMut(&str) -> VerificationOutcome<T>,
+    V: FnMut(&str) -> Fut,
+    Fut: std::future::Future<Output = VerificationOutcome<T>>,
 {
     let port = ctx.kernel().agent_execution_port();
     let protocol_hint = format!(
@@ -530,7 +566,6 @@ where
         let response = match port.execute(request).await {
             Ok(resp) => resp,
             Err(err) => {
-                let _ = is_repair_forbidden_error(&err);
                 return Err(map_port_error(err));
             }
         };
@@ -560,7 +595,7 @@ where
                 messages.push(InferenceMessage::user_text(&next_prompt));
                 current_prompt = next_prompt;
             }
-            ProxyTurnDirective::Final { text } => match verify(&text) {
+            ProxyTurnDirective::Final { text } => match verify(&text).await {
                 VerificationOutcome::Valid(output) => {
                     return Ok(ExplorationResult {
                         output,

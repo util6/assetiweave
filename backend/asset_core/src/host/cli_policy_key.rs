@@ -41,6 +41,11 @@ pub fn load_or_create_cli_policy_key(home_dir: &Path) -> InfraResult<[u8; KEY_LE
     }
 
     let dir = home_dir.join(KEY_DIR);
+    let final_path = cli_policy_key_path(home_dir);
+    crate::runtime::config::ensure_test_filesystem_mutation_isolated(
+        &final_path,
+        "create cli policy key",
+    )?;
     fs::create_dir_all(&dir).map_err(|err| {
         InfraError::external(format!("failed to create runtime key directory: {err}"))
     })?;
@@ -49,7 +54,6 @@ pub fn load_or_create_cli_policy_key(home_dir: &Path) -> InfraResult<[u8; KEY_LE
     key[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
     key[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
 
-    let final_path = cli_policy_key_path(home_dir);
     let tmp_path = dir.join(format!("{KEY_FILE}.tmp.{}", uuid::Uuid::new_v4().simple()));
     {
         let mut opts = fs::OpenOptions::new();
@@ -83,20 +87,44 @@ pub fn load_or_create_cli_policy_key(home_dir: &Path) -> InfraResult<[u8; KEY_LE
         })?;
     }
 
-    // Re-check right before rename so concurrent writers keep a single key when possible.
-    if final_path.exists() {
-        let _ = fs::remove_file(&tmp_path);
-        return load_cli_policy_key(home_dir)?.ok_or_else(|| {
-            InfraError::external("cli policy key vanished during concurrent init".to_string())
-        });
+    // Atomically publish without clobbering a concurrent initializer's key.
+    #[cfg(unix)]
+    {
+        match fs::hard_link(&tmp_path, &final_path) {
+            Ok(()) => {
+                let _ = fs::remove_file(&tmp_path);
+                Ok(key)
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                let _ = fs::remove_file(&tmp_path);
+                load_cli_policy_key(home_dir)?.ok_or_else(|| {
+                    InfraError::external(
+                        "cli policy key vanished during concurrent init".to_string(),
+                    )
+                })
+            }
+            Err(err) => {
+                let _ = fs::remove_file(&tmp_path);
+                Err(InfraError::external(format!(
+                    "failed to persist cli policy key: {err}"
+                )))
+            }
+        }
     }
-
-    fs::rename(&tmp_path, &final_path).map_err(|err| {
-        let _ = fs::remove_file(&tmp_path);
-        InfraError::external(format!("failed to persist cli policy key: {err}"))
-    })?;
-
-    Ok(key)
+    #[cfg(not(unix))]
+    {
+        if final_path.exists() {
+            let _ = fs::remove_file(&tmp_path);
+            return load_cli_policy_key(home_dir)?.ok_or_else(|| {
+                InfraError::external("cli policy key vanished during concurrent init".to_string())
+            });
+        }
+        fs::rename(&tmp_path, &final_path).map_err(|err| {
+            let _ = fs::remove_file(&tmp_path);
+            InfraError::external(format!("failed to persist cli policy key: {err}"))
+        })?;
+        Ok(key)
+    }
 }
 
 #[cfg(test)]

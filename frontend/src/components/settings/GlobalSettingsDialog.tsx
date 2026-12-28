@@ -135,7 +135,6 @@ import {
   resolveFontFamilyCss,
   TRANSLATION_CUSTOM_INSTRUCTIONS_MAX_LENGTH,
   TRANSLATION_TARGET_LANGUAGE_MAX_LENGTH,
-  type ConversationTranslationProvider,
   type ConversationRuntimeOverrideSettings,
   type FontFallbackKind,
   type FontFamilyPresetId,
@@ -2015,35 +2014,8 @@ export function GlobalSettingsDialog({
                   label={t("settings.agentCapabilities.label")}
                 >
                   <AiBindingSummaryCard
-                    externalNotice={
-                      settings.conversationTranslation.provider === "cli"
-                        ? null
-                        : t("settings.conversation.translationNonAiNotice")
-                    }
                     onOpenBindings={openAiBusinessBindings}
                     slotId="translation.card"
-                  />
-                </SettingRow>
-                <SettingRow
-                  icon={<Languages size={18} />}
-                  label={t("settings.conversation.translationProvider")}
-                >
-                  <SegmentedControl
-                    label={t("settings.conversation.translationProvider")}
-                    onChange={(value) =>
-                      updateConversationTranslation({
-                        provider: value as ConversationTranslationProvider,
-                      })
-                    }
-                    options={[
-                      {
-                        label: t(
-                          "settings.conversation.translationProvider.cli",
-                        ),
-                        value: "cli",
-                      },
-                    ]}
-                    value={settings.conversationTranslation.provider}
                   />
                 </SettingRow>
                 <SettingRow

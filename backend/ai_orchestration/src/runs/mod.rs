@@ -11,6 +11,7 @@ pub use automation::{
     AutomationToggleParams, AutomationTriggerOutcome, AutomationTriggerParams,
     CapabilityAutomationRecord, CreateAutomationParams,
 };
+pub(crate) use store::finalize_proposal_gate;
 pub use store::{
     cancel_run, create_run, create_run_gate, create_run_task, decide_gate, get_run_detail,
     list_gates, list_runs, record_run_attempt, transition_run, transition_run_task,

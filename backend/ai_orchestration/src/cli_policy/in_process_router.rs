@@ -3,10 +3,12 @@
 //! Enforces `CliPolicyScope` strictly before touching any domain service and truncates
 //! oversized JSON payloads on a valid UTF-8 character boundary.
 
-use asset_core::contracts::{is_command_allowed_at, AppError, AppResult, CliPolicyScope};
+use asset_core::contracts::{
+    is_command_allowed_at, normalize_cli_argv_for_policy, AppError, AppResult, CliPolicyScope,
+};
 use conversations::{
-    ConversationBlockGetParams, ConversationSearchParams, ConversationSessionListParams,
-    ConversationSessionOutlineParams, ConversationTurnListParams,
+    find_layer, ConversationCardGetParams, ConversationOutlineDetailLevel,
+    ConversationSearchParams, ConversationSessionListParams,
 };
 use memory::{MemoryProjectGetParams, MemoryRecentQueryParams};
 use serde::{Deserialize, Serialize};
@@ -72,7 +74,12 @@ fn find_flag_value(args: &[String], names: &[&str]) -> Option<String> {
     None
 }
 
-fn first_positional(args: &[String], valued_flags: &[&str]) -> Option<String> {
+fn has_flag(args: &[String], name: &str) -> bool {
+    args.iter().any(|arg| arg == name)
+}
+
+fn collect_positionals(args: &[String], valued_flags: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
     let mut idx = 0;
     while idx < args.len() {
         let arg = &args[idx];
@@ -84,9 +91,14 @@ fn first_positional(args: &[String], valued_flags: &[&str]) -> Option<String> {
             idx += 1;
             continue;
         }
-        return Some(arg.clone());
+        out.push(arg.clone());
+        idx += 1;
     }
-    None
+    out
+}
+
+fn first_positional(args: &[String], valued_flags: &[&str]) -> Option<String> {
+    collect_positionals(args, valued_flags).into_iter().next()
 }
 
 fn parse_usize_flag(args: &[String], name: &str) -> AppResult<Option<usize>> {
@@ -127,16 +139,22 @@ pub(crate) async fn execute_in_process_cli_at(
     argv: &[String],
     now_unix_secs: i64,
 ) -> AppResult<InProcessCliResult> {
-    if !is_command_allowed_at(scope, argv, now_unix_secs) {
+    let normalized =
+        normalize_cli_argv_for_policy(argv).map_err(|err| policy_denied(err.to_string()))?;
+    if !is_command_allowed_at(scope, &normalized, now_unix_secs) {
         return Err(policy_denied(format!(
             "command '{}' is not allowed by capability '{}' policy scope",
-            argv.join(" "),
+            normalized.join(" "),
             scope.capability_id
         )));
     }
 
-    let payload = dispatch_read_only_command(ctx, argv).await?;
-    let json = serde_json::to_string(&payload)
+    let payload = dispatch_read_only_command(ctx, &normalized).await?;
+    let envelope = serde_json::json!({
+        "ok": true,
+        "data": payload,
+    });
+    let json = serde_json::to_string(&envelope)
         .map_err(|err| AppError::External(format!("failed to serialize proxy result: {err}")))?;
     let cap = scope
         .max_output_bytes
@@ -177,55 +195,51 @@ async fn dispatch_read_only_command(
         }
         ["conversation", "outline", ..] => {
             let tail = &argv[2..];
-            let id = require_arg(
-                tail,
-                &["--session", "--id"],
-                &["--session", "--id"],
-                "session id",
-            )?;
+            let layer = find_flag_value(tail, &["--layer"]);
+            if let Some(ref layer_id) = layer {
+                if find_layer(layer_id).is_none() {
+                    return Err(AppError::Validation(format!(
+                        "unknown conversation outline layer '{layer_id}'"
+                    )));
+                }
+            }
+            let detail_level = if has_flag(tail, "--prompts") {
+                ConversationOutlineDetailLevel::Prompts
+            } else if has_flag(tail, "--full") {
+                ConversationOutlineDetailLevel::Full
+            } else {
+                ConversationOutlineDetailLevel::Default
+            };
+            let mut ids = collect_positionals(tail, &["--layer", "--session", "--id"]);
+            if ids.is_empty() {
+                if let Some(id) = find_flag_value(tail, &["--session", "--id"]) {
+                    ids.push(id);
+                }
+            }
+            if ids.is_empty() {
+                return Err(AppError::Validation(
+                    "missing required argument: session/turn/card id".to_string(),
+                ));
+            }
             let outline = ctx
                 .conversations()
-                .get_conversation_session_outline(ConversationSessionOutlineParams::new(id))
+                .get_conversation_outlines_with_layer(&ids, detail_level, layer)
                 .await?;
             to_value(outline)
         }
         ["conversation", "card", "get", ..] => {
             let tail = &argv[3..];
-            let session_id = require_arg(
+            let card_id = require_arg(
                 tail,
-                &["--session", "--session-id"],
-                &["--session", "--session-id", "--turn", "--limit"],
-                "session id",
+                &["--id", "--card-id"],
+                &["--id", "--card-id"],
+                "card id",
             )?;
-            let turn_filter = parse_usize_flag(tail, "--turn")?;
-            let limit = parse_usize_flag(tail, "--limit")?;
-            let mut turns = ctx
+            let card = ctx
                 .conversations()
-                .list_conversation_turns(ConversationTurnListParams {
-                    session_id,
-                    query: None,
-                    limit,
-                    offset: None,
-                })
+                .get_conversation_card(ConversationCardGetParams { card_id })
                 .await?;
-            if let Some(target_idx) = turn_filter {
-                turns.retain(|detail| detail.turn.turn_index as usize == target_idx);
-            }
-            to_value(turns)
-        }
-        ["conversation", "block", "get", ..] => {
-            let tail = &argv[3..];
-            let block_id = require_arg(
-                tail,
-                &["--id", "--block-id"],
-                &["--id", "--block-id"],
-                "block id",
-            )?;
-            let detail = ctx
-                .conversations()
-                .get_conversation_block(ConversationBlockGetParams { block_id })
-                .await?;
-            to_value(detail)
+            to_value(card)
         }
         ["conversation", "search", ..] => {
             let tail = &argv[2..];

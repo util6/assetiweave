@@ -124,18 +124,28 @@ async fn seed_unprocessed_session(
 #[test]
 fn verifier_rejects_general_topic_out_of_batch_session_and_missing_coverage() {
     let allowed = HashSet::from(["s1".to_string(), "s2".to_string()]);
+    let turn_counts =
+        std::collections::HashMap::from([("s1".to_string(), 2u32), ("s2".to_string(), 3u32)]);
+    let existing_nodes = HashSet::from(["node-existing".to_string()]);
     let bad = r#"{
         "commits": [
-            { "session_id": "s1", "topic_id": "general", "status": "completed", "summary": "bad" },
+            { "session_id": "s1", "topic_id": "general", "status": "completed", "turn_index": 9, "parent_node_id": "ghost-node", "summary": "bad" },
             { "session_id": "foreign-id", "topic_id": "sqlite", "status": "completed", "summary": "x" }
         ],
-        "skipped_sessions": []
+        "skipped_sessions": [
+            { "session_id": "s1", "reason": "overlap" }
+        ]
     }"#;
-    match verify_batch_output(bad, &allowed) {
+    match verify_batch_output(bad, &allowed, &turn_counts, &existing_nodes) {
         VerificationOutcome::NeedsRepair { diagnostics } => {
             assert!(diagnostics.iter().any(|d| d.contains("general")));
             assert!(diagnostics.iter().any(|d| d.contains("foreign-id")));
             assert!(diagnostics.iter().any(|d| d.contains("s2")));
+            assert!(diagnostics.iter().any(|d| d.contains("turn_index")));
+            assert!(diagnostics.iter().any(|d| d.contains("ghost-node")));
+            assert!(diagnostics
+                .iter()
+                .any(|d| d.contains("both commits and skipped_sessions")));
         }
         VerificationOutcome::Valid(_) => panic!("must reject invalid batch output"),
     }

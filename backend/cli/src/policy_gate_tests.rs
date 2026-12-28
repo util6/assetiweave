@@ -60,16 +60,25 @@ fn valid_sealed_token_allows_normalized_allowlisted_commands_only() {
 
     let db_override = enforce_policy_token(
         Some(&token),
-        &args(&["--db", "/tmp/evil.db", "conversation", "list"]),
+        &args(&["--db", "/tmp/evil.db", "conversation", "list", "--no-sync"]),
         dir.path(),
         900,
     )
     .expect_err("db override");
     assert_eq!(db_override.code, "POLICY_DENIED");
 
-    let expired = enforce_policy_token(
+    let sync_denied = enforce_policy_token(
         Some(&token),
         &args(&["conversation", "list"]),
+        dir.path(),
+        900,
+    )
+    .expect_err("list without --no-sync denied");
+    assert_eq!(sync_denied.code, "POLICY_DENIED");
+
+    let expired = enforce_policy_token(
+        Some(&token),
+        &args(&["conversation", "list", "--no-sync"]),
         dir.path(),
         1_001,
     )

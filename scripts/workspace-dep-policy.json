@@ -93,7 +93,6 @@
       "agent_contracts",
       "agent_engine",
       "agent_providers",
-      "ai_orchestration",
       "asset_core",
       "asset_service",
       "workspace-hack"
@@ -102,7 +101,6 @@
       "agent_contracts",
       "agent_engine",
       "agent_providers",
-      "ai_orchestration",
       "asset_core",
       "asset_service",
       "plugin_manager",

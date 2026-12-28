@@ -14,6 +14,7 @@ import {
 } from "../../services/cardTranslation";
 import {
   cancelPublicTask,
+  getPublicTask,
   subscribeTaskUpdated,
 } from "../../services/taskCenterService";
 import { isActiveTaskState, type TaskView } from "../../types/taskCenter";
@@ -169,6 +170,33 @@ export function useConversationContentController({
     };
   }, [enabled, translationTaskController]);
 
+  // Safety poll while silent tasks are active so fast terminal transitions that complete
+  // before `subscribeTaskUpdated` finishes attaching never hang in `translatingBlockIds`.
+  useEffect(() => {
+    if (!enabled || translationTaskController) return;
+    const pendingTaskIds = Object.values(translationTaskByBlockId);
+    if (pendingTaskIds.length === 0) return;
+    let cancelled = false;
+    const poll = () => {
+      for (const taskId of pendingTaskIds) {
+        void getPublicTask(taskId)
+          .then((snapshot) => {
+            if (cancelled || !snapshot) return;
+            setLiveTaskById((current) => ({
+              ...current,
+              [snapshot.id]: snapshot,
+            }));
+          })
+          .catch(() => undefined);
+      }
+    };
+    const timer = window.setInterval(poll, 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [enabled, translationTaskByBlockId, translationTaskController]);
+
   const controllerTasks = translationTaskController?.tasks;
   const findTask = useCallback(
     (taskId: string): TaskView | undefined => {
@@ -207,6 +235,18 @@ export function useConversationContentController({
         continue;
       }
       const translatedText = extractTranslatedTextFromTask(task);
+      const persistedWithoutInlineText =
+        task.state === "succeeded" &&
+        (!translatedText || translatedText.length === 0) &&
+        Boolean(
+          task.result &&
+          typeof task.result === "object" &&
+          (task.result as Record<string, unknown>).persisted === true,
+        );
+      if (persistedWithoutInlineText) {
+        // Large translations (>32 KiB) were persisted atomically in SQLite; skip inline error.
+        continue;
+      }
       if (task.state === "failed" || translatedText === null) {
         const message =
           task.state === "failed"

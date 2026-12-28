@@ -125,7 +125,8 @@ async fn channel_a_hook_enforces_allowlist_red_team_rules_and_revocation() {
         token.clone(),
         Arc::clone(&registry),
         Arc::new(DefaultFollowAccountPolicy),
-    );
+    )
+    .with_aiwc_bin(PathBuf::from("/opt/assetiweave/aiwc"));
 
     assert_eq!(
         hook.decide_approval(&approval_event(
@@ -241,6 +242,7 @@ async fn channel_a_injects_sealed_env_and_revokes_token_after_run() {
         captured[0].extra_env.get(AIWC_BIN_ENV).map(String::as_str),
         Some("/opt/assetiweave/aiwc")
     );
+    assert!(captured[0].extra_env.contains_key("ASSETIWEAVE_HOME"));
     assert!(captured[0].extra_env.contains_key("PATH"));
     // Token must be revoked once exploration finishes.
     assert!(ctx.cli_policies().scope_for(&token).is_none());
@@ -260,7 +262,7 @@ async fn channel_b_routes_call_cli_feeds_policy_denied_and_repairs_once() {
         vec![candidate_with_caps("inst-a", DriverKind::DirectHttp, caps)],
         vec![
             Ok(ok_resp(
-                r#"{"action":"call_cli","argv":["conversation","list"]}"#,
+                r#"{"action":"call_cli","argv":["conversation","list","--no-sync"]}"#,
             )),
             Ok(ok_resp(
                 r#"{"action":"call_cli","argv":["memory","commit"]}"#,

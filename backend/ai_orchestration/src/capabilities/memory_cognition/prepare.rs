@@ -1,6 +1,6 @@
 //! Batch preparation and L1->L2/L3 read-only prompt construction for `memory.cognition`.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use asset_core::contracts::AppResult;
 use conversations::ConversationSessionListParams;
@@ -13,11 +13,11 @@ const MAX_SCAN_SESSIONS: usize = 500;
 
 pub(super) const MEMORY_COGNITION_SYSTEM_PROMPT: &str = "\
 You are AssetIWeave's bounded memory cognition engine.
-Use ONLY the allowlisted read-only CLI commands to drill down progressively from L1 outlines to L2/L3 cards/blocks when needed:
-- conversation outline <session_id>
-- conversation card get <session_id> [--turn N]
-- conversation block get <block_id>
-- conversation search <query>
+Use ONLY the allowlisted read-only CLI commands to drill down progressively from L1 outlines to L2/L3 details and exact cards when needed:
+- conversation list --no-sync [--project <path>] [--limit <n>]
+- conversation outline <session_id> --layer outline|process|detail
+- conversation card get <card_id>
+- conversation search --query <query> [--limit <n>]
 - memory state get --project <slug>
 Never attempt write commands or shell chaining.
 
@@ -51,17 +51,25 @@ pub(super) struct PlannedSession {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct PlannedBatch {
+pub(crate) struct PlannedBatch {
     pub(super) ordinal: usize,
     pub(super) batch_key: String,
     pub(super) project_slug: String,
     pub(super) existing_topics_summary: String,
+    pub(super) existing_node_ids: HashSet<String>,
     pub(super) sessions: Vec<PlannedSession>,
 }
 
 impl PlannedBatch {
     pub(super) fn session_id_set(&self) -> HashSet<String> {
         self.sessions.iter().map(|s| s.session_id.clone()).collect()
+    }
+
+    pub(super) fn session_turn_counts(&self) -> HashMap<String, u32> {
+        self.sessions
+            .iter()
+            .map(|s| (s.session_id.clone(), s.turn_count))
+            .collect()
     }
 
     pub(super) fn find_session(&self, session_id: &str) -> Option<&PlannedSession> {
@@ -134,7 +142,8 @@ pub(super) async fn plan_batches(
     let mut batches = Vec::new();
     let mut ordinal = 0usize;
     for (project_slug, sessions) in grouped {
-        let existing_topics_summary = load_existing_topics_summary(ctx, &project_slug).await;
+        let (existing_topics_summary, existing_node_ids) =
+            load_existing_topics_summary(ctx, &project_slug).await;
         for chunk in sessions.chunks(batch_size) {
             let batch_key = format!("batch-{ordinal}-{project_slug}");
             batches.push(PlannedBatch {
@@ -142,6 +151,7 @@ pub(super) async fn plan_batches(
                 batch_key,
                 project_slug: project_slug.clone(),
                 existing_topics_summary: existing_topics_summary.clone(),
+                existing_node_ids: existing_node_ids.clone(),
                 sessions: chunk.to_vec(),
             });
             ordinal += 1;
@@ -150,14 +160,18 @@ pub(super) async fn plan_batches(
     Ok(batches)
 }
 
-async fn load_existing_topics_summary(ctx: &CapabilityExecContext, project_slug: &str) -> String {
+async fn load_existing_topics_summary(
+    ctx: &CapabilityExecContext,
+    project_slug: &str,
+) -> (String, HashSet<String>) {
     let Ok(Some(state)) = ctx.memory().get_project_memory_state(project_slug).await else {
-        return "None yet.".to_string();
+        return ("None yet.".to_string(), HashSet::new());
     };
     if state.topic_trees.is_empty() {
-        return "None yet.".to_string();
+        return ("None yet.".to_string(), HashSet::new());
     }
     let mut lines = Vec::new();
+    let mut node_ids = HashSet::new();
     for tree in state.topic_trees.values() {
         lines.push(format!(
             "- {} ({}): {} nodes",
@@ -165,9 +179,12 @@ async fn load_existing_topics_summary(ctx: &CapabilityExecContext, project_slug:
             tree.topic_name,
             tree.nodes.len()
         ));
+        for node_id in tree.nodes.keys() {
+            node_ids.insert(node_id.clone());
+        }
     }
     lines.sort();
-    lines.join("\n")
+    (lines.join("\n"), node_ids)
 }
 
 pub(super) fn build_batch_prompt(batch: &PlannedBatch) -> String {

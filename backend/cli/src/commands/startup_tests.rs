@@ -258,6 +258,54 @@ fn readonly_and_flag_branches_route_accurately() {
     assert_eq!(parse_intent(&["skill", "list"]), StartupIntent::READ_ONLY);
     assert_eq!(parse_intent(&["skill", "mounts"]), StartupIntent::READ_ONLY);
     assert_eq!(
+        parse_intent(&["ai", "capability", "list"]),
+        StartupIntent::STATIC
+    );
+    assert_eq!(
+        parse_intent(&["ai", "capability", "schema", "session.title"]),
+        StartupIntent::STATIC
+    );
+    assert_eq!(
+        parse_intent(&["ai", "capability", "run", "session.title"]),
+        StartupIntent::WRITABLE_WITH_CONTROL_PLANE
+    );
+    assert_eq!(
+        parse_intent(&["ai", "run", "external.inference"]),
+        StartupIntent::WRITABLE_WITH_CONTROL_PLANE
+    );
+    assert_eq!(
+        parse_intent(&["ai", "runs", "list"]),
+        StartupIntent::READ_ONLY
+    );
+    assert_eq!(
+        parse_intent(&["ai", "runs", "show", "run-1"]),
+        StartupIntent::READ_ONLY
+    );
+    assert_eq!(
+        parse_intent(&["ai", "runs", "cancel", "run-1"]),
+        StartupIntent::WRITABLE
+    );
+    assert_eq!(
+        parse_intent(&["ai", "gate", "list"]),
+        StartupIntent::READ_ONLY
+    );
+    assert_eq!(
+        parse_intent(&["ai", "gate", "approve", "gate-1"]),
+        StartupIntent::WRITABLE
+    );
+    assert_eq!(
+        parse_intent(&["ai", "automation", "list"]),
+        StartupIntent::READ_ONLY
+    );
+    assert_eq!(
+        parse_intent(&["ai", "automation", "enable", "auto-1"]),
+        StartupIntent::WRITABLE
+    );
+    assert_eq!(
+        parse_intent(&["ai", "automation", "trigger", "auto-1"]),
+        StartupIntent::WRITABLE_WITH_CONTROL_PLANE
+    );
+    assert_eq!(
         parse_intent(&["skill", "mounts", "--refresh"]),
         StartupIntent::WRITABLE
     );

@@ -4,9 +4,7 @@
 //! followed by strict DB-backed reference existence verification within the session scope.
 
 use agent_contracts::AiBusinessSlot;
-use asset_core::contracts::{
-    AppError, AppResult, CliCommandRule, DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES,
-};
+use asset_core::contracts::{AppError, AppResult, DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES};
 use async_trait::async_trait;
 use memory::{
     build_recall_prompt, MemoryRecallSession, MemoryRecallStructuredOutput, MemoryRecallTurn,
@@ -15,9 +13,10 @@ use memory::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::capabilities::read_only_memory_tools;
 use crate::engine::{
-    execute_exploration, parse_json_payload, CapabilityContract, CapabilityExecContext,
-    ExplorationSpec, OutputContract, RegisteredCapability, VerificationOutcome,
+    execute_exploration_async, CapabilityContract, CapabilityExecContext, ExplorationSpec,
+    OutputContract, RegisteredCapability, VerificationOutcome,
 };
 use crate::types::{CapabilityId, ExecutionShape};
 
@@ -38,19 +37,6 @@ pub struct MemoryRecallOutput {
     pub output: MemoryRecallStructuredOutput,
 }
 
-pub(crate) fn read_only_memory_recall_tools() -> Vec<CliCommandRule> {
-    vec![
-        CliCommandRule::read(&["conversation", "list"]),
-        CliCommandRule::read(&["conversation", "outline"]),
-        CliCommandRule::read(&["conversation", "card", "get"]),
-        CliCommandRule::read(&["conversation", "block", "get"]),
-        CliCommandRule::read(&["conversation", "search"]),
-        CliCommandRule::read(&["memory", "state", "get"]),
-        CliCommandRule::read(&["memory", "recent", "get"]),
-        CliCommandRule::read(&["memory", "project", "get"]),
-    ]
-}
-
 fn memory_recall_contract() -> CapabilityContract {
     CapabilityContract {
         id: CapabilityId::parse(MEMORY_RECALL_CAPABILITY_ID)
@@ -59,7 +45,7 @@ fn memory_recall_contract() -> CapabilityContract {
         description: "Multi-turn deep recall powered by read-only aiwc CLI exploration and deterministic reference verification (zero MCP)".to_string(),
         shape: ExecutionShape::InteractiveSession,
         default_slot: AiBusinessSlot::MemoryRecall,
-        tools: read_only_memory_recall_tools(),
+        tools: read_only_memory_tools(),
         requires_run_ledger: false,
         output_contract: OutputContract::json_schema(
             "memory_recall_output",
@@ -93,7 +79,7 @@ impl MemoryRecallCapability {
         &self.contract
     }
 
-    /// Executes one persistent Recall session turn and validates every reference against SQLite.
+    /// Executes one persistent Recall session turn with in-session DB-backed reference verification.
     pub async fn run_session_turn(
         &self,
         ctx: &CapabilityExecContext,
@@ -109,34 +95,23 @@ impl MemoryRecallCapability {
             self.contract.tools.clone(),
             DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES,
         );
-        let exploration =
-            execute_exploration(ctx, &self.contract, spec, verify_recall_shape).await?;
-        // Async DB-backed truth check: every cited session/turn/block must exist inside `session.scope`.
-        ctx.memory()
-            .validate_memory_recall_output(&session.scope, &exploration.output)
-            .await
-    }
-}
-
-fn verify_recall_shape(raw_text: &str) -> VerificationOutcome<String> {
-    let parsed = match parse_json_payload::<MemoryRecallStructuredOutput>(raw_text) {
-        Ok(value) => value,
-        Err(err) => {
-            return VerificationOutcome::NeedsRepair {
-                diagnostics: vec![format!("invalid MemoryRecallStructuredOutput JSON: {err}")],
-            };
-        }
-    };
-    if parsed.answer.trim().is_empty() {
-        return VerificationOutcome::NeedsRepair {
-            diagnostics: vec!["Recall answer must not be empty".to_string()],
-        };
-    }
-    match serde_json::to_string(&parsed) {
-        Ok(json) => VerificationOutcome::Valid(json),
-        Err(err) => VerificationOutcome::NeedsRepair {
-            diagnostics: vec![format!("failed to normalize recall JSON: {err}")],
-        },
+        let memory = ctx.memory().clone();
+        let scope = session.scope.clone();
+        let exploration = execute_exploration_async(ctx, &self.contract, spec, move |raw_text| {
+            let memory = memory.clone();
+            let scope = scope.clone();
+            let raw = raw_text.to_string();
+            async move {
+                match memory.validate_memory_recall_output(&scope, &raw).await {
+                    Ok(valid) => VerificationOutcome::Valid(valid),
+                    Err(err) => VerificationOutcome::NeedsRepair {
+                        diagnostics: vec![err.to_string()],
+                    },
+                }
+            }
+        })
+        .await?;
+        Ok(exploration.output)
     }
 }
 

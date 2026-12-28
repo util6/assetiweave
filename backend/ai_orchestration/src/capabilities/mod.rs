@@ -10,7 +10,42 @@ mod translation;
 
 use std::sync::Arc;
 
+use agent_contracts::{InferenceStopReason, StructuredOutputMode};
+use asset_core::contracts::CliCommandRule;
+
 use crate::engine::CapabilityRegistry;
+
+/// Shared read-only `aiwc` allowlist used by `memory.cognition` and `memory.recall`.
+pub(crate) fn read_only_memory_tools() -> Vec<CliCommandRule> {
+    vec![
+        CliCommandRule::read(&["conversation", "list"]),
+        CliCommandRule::read(&["conversation", "outline"]),
+        CliCommandRule::read(&["conversation", "card", "get"]),
+        CliCommandRule::read(&["conversation", "search"]),
+        CliCommandRule::read(&["memory", "state", "get"]),
+        CliCommandRule::read(&["memory", "recent", "get"]),
+        CliCommandRule::read(&["memory", "project", "get"]),
+    ]
+}
+
+pub(crate) fn structured_output_mode_str(mode: StructuredOutputMode) -> &'static str {
+    match mode {
+        StructuredOutputMode::PlainText => "plain_text",
+        StructuredOutputMode::PromptJsonFallback => "prompt_json_fallback",
+        StructuredOutputMode::NativeJsonObject => "native_json_object",
+        StructuredOutputMode::NativeJsonSchema => "native_json_schema",
+    }
+}
+
+pub(crate) fn stop_reason_str(reason: InferenceStopReason) -> &'static str {
+    match reason {
+        InferenceStopReason::Stop => "stop",
+        InferenceStopReason::Length => "length",
+        InferenceStopReason::ToolCalls => "tool_calls",
+        InferenceStopReason::ContentFilter => "content_filter",
+        InferenceStopReason::Other => "other",
+    }
+}
 
 pub use context_handoff::{
     ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput,
