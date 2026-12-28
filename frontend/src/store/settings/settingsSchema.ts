@@ -226,6 +226,7 @@ export interface AppSettings {
   conversationTranslation: ConversationTranslationSettings;
   dataBackup: DataBackupSettings;
   density: InterfaceDensity;
+  iconRegistry?: Record<string, unknown>;
   locale: AppLocale | null;
   memory: MemorySettings;
   promptOptimization: PromptOptimizationSettings;
@@ -349,6 +350,9 @@ export function normalizeStoredSettings(value: unknown): AppSettings {
     ),
     conversationTranslation,
     density: stored.density === "compact" ? "compact" : defaultSettings.density,
+    ...(isRecord(stored.iconRegistry)
+      ? { iconRegistry: stored.iconRegistry }
+      : {}),
     locale: normalizeAppLocale(stored.locale),
     memory: normalizeMemorySettings(stored.memory),
     promptOptimization,
