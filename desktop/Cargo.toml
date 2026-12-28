@@ -31,12 +31,14 @@ semver = { workspace = true }
 signal-hook = "0.3"
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 sqlx = { workspace = true, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-process = "2"
 tauri-plugin-updater = "2.10.0"
+tempfile = { workspace = true }
 tokio = { workspace = true, features = ["io-std", "io-util", "macros", "process", "rt", "rt-multi-thread", "sync", "time"] }
 tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4", "serde"] }
@@ -47,12 +49,18 @@ objc2 = { version = "0.6.4", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSImage", "NSResponder"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["alloc", "NSData"] }
 
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Environment",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 [dev-dependencies]
 # Desktop tests share the asset_core SQLite template cache (#441 review).
 asset_core = { path = "../backend/asset_core", features = ["test-support"] }
 asset_service = { path = "../backend/asset_service", features = ["test-support"] }
-sha2 = { workspace = true }
-tempfile = { workspace = true }
 zip = { workspace = true, features = ["deflate"] }
 
 [lints]

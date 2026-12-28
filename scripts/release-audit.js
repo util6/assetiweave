@@ -144,8 +144,8 @@ requireIncludes("package scripts", JSON.stringify(packageJSON.scripts), "bundle:
 requireIncludes("Tauri beforeBuildCommand", tauriConfig.build.beforeBuildCommand, "pnpm bundle:cli");
 requireIncludes("Tauri bundle resources", JSON.stringify(tauriConfig.bundle.resources), "bundled-cli/cli");
 requireIncludes("CLI build", read("scripts/build-cli.js"), "aiwc");
-requireIncludes("CLI installer", read("desktop/src/adapters/cli_tools.rs"), "CLI_ALIAS");
-requireIncludes("CLI installer", read("desktop/src/adapters/cli_tools.rs"), '"aiwc"');
+requireIncludes("CLI installer", read("desktop/src/adapters/cli_tools/mod.rs"), "CLI_ALIAS");
+requireIncludes("CLI installer", read("desktop/src/adapters/cli_tools/mod.rs"), '"aiwc"');
 requireNotIncludes("release workflow", releaseWorkflow, "macOS app archive");
 requireNotIncludes("release workflow", releaseWorkflow, ".app.zip");
 requireNotIncludes("release workflow", releaseWorkflow, " libfuse2 rpm");

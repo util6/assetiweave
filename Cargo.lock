@@ -450,6 +450,8 @@ dependencies = [
  "tracing",
  "uuid",
  "which",
+ "windows 0.62.2",
+ "winreg",
  "zip",
 ]
 
