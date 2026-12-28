@@ -187,6 +187,7 @@ export const conversationsEn = {
   "conversation.webAccounts.site.chatgpt-web": "ChatGPT",
   "conversation.webAccounts.site.gemini-web": "Gemini",
   "conversation.webAccounts.site.qwen-web": "Qwen",
+  "conversation.webAccounts.site.doubao-web": "Doubao",
   "conversation.webAccounts.action.testSuccess": "Connection test passed.",
   "conversation.webAccounts.action.testFailed": "Connection test failed.",
   "conversation.webAccounts.action.syncStarted":
@@ -782,15 +783,19 @@ export const conversationsEn = {
   "conversation.skillInvocations.metricSkills": "Invoked skills",
   "conversation.skillInvocations.metricTurns": "Total turn calls",
   "conversation.skillInvocations.metricRemapping": "Needs remapping",
-  "conversation.skillInvocations.searchPlaceholder": "Search skill name, slug, or source",
+  "conversation.skillInvocations.searchPlaceholder":
+    "Search skill name, slug, or source",
   "conversation.skillInvocations.filterAll": "All",
   "conversation.skillInvocations.filterInvoked": "Invoked",
   "conversation.skillInvocations.filterUnused": "Unused",
   "conversation.skillInvocations.filterRemapping": "Needs remapping",
   "conversation.skillInvocations.emptySkills": "No matching tracked skills.",
-  "conversation.skillInvocations.emptyRemapping": "No local paths need remapping.",
-  "conversation.skillInvocations.emptyHits": "No matching visible sessions for this entry.",
-  "conversation.skillInvocations.selectPrompt": "Select a skill or remapping entry on the left.",
+  "conversation.skillInvocations.emptyRemapping":
+    "No local paths need remapping.",
+  "conversation.skillInvocations.emptyHits":
+    "No matching visible sessions for this entry.",
+  "conversation.skillInvocations.selectPrompt":
+    "Select a skill or remapping entry on the left.",
   "conversation.skillInvocations.turnCount": "{{count}} calls",
   "conversation.skillInvocations.unused": "Unused",
   "conversation.skillInvocations.ambiguousCount": "{{count}} ambiguous turns",
@@ -798,12 +803,16 @@ export const conversationsEn = {
   "conversation.skillInvocations.mentionCount": "{{count}} mentions",
   "conversation.skillInvocations.turnBadge": "Turn #{{index}}",
   "conversation.skillInvocations.jumpToTurn": "Jump to turn",
-  "conversation.skillInvocations.remappingSection": "Local paths needing remapping",
-  "conversation.skillInvocations.sessionSearchPlaceholder": "Filter hit sessions or projects",
+  "conversation.skillInvocations.remappingSection":
+    "Local paths needing remapping",
+  "conversation.skillInvocations.sessionSearchPlaceholder":
+    "Filter hit sessions or projects",
   "conversation.skillInvocations.skillsColumnTitle": "Tracked Skills",
   "conversation.skillInvocations.sessionsColumnTitle": "Matched Sessions",
-  "conversation.skillInvocations.loadingSessions": "Loading matched sessions...",
-  "conversation.skillInvocations.totalSessions": "{{loaded}} / {{total}} sessions",
+  "conversation.skillInvocations.loadingSessions":
+    "Loading matched sessions...",
+  "conversation.skillInvocations.totalSessions":
+    "{{loaded}} / {{total}} sessions",
   "conversation.skillInvocations.backfillAction": "Backfill history",
   "conversation.skillInvocations.backfillErrorToast":
     "Failed to start historical backfill: {{message}}",

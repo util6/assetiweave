@@ -24,6 +24,7 @@ describe("appIdentity", () => {
     expect(normalizeAppKind("work_buddy")).toBe("workbuddy");
     expect(normalizeAppKind("chatgpt-web")).toBe("chatgpt");
     expect(normalizeAppKind("qwen-web")).toBe("qwen");
+    expect(normalizeAppKind("doubao-web")).toBe("doubao");
   });
 
   it("keeps unknown identities as their normalized key instead of dropping them", () => {
@@ -35,6 +36,7 @@ describe("appIdentity", () => {
     expect(resolveAppDisplayName("claude-code")).toBe("Claude Code");
     expect(resolveAppDisplayName("gemini-web")).toBe("Gemini");
     expect(resolveAppDisplayName("chatgpt-web")).toBe("ChatGPT");
+    expect(resolveAppDisplayName("doubao-web")).toBe("Doubao");
     expect(resolveAppDisplayName("ChatGPT Web")).toBe("ChatGPT Web");
     expect(resolveAppDisplayName("Some Custom App")).toBe("Some Custom App");
     expect(resolveAppDisplayName(null)).toBe("");
@@ -44,6 +46,7 @@ describe("appIdentity", () => {
     expect(resolveAppAccentColor("claude-code")).toBe("#d97757");
     expect(resolveAppAccentColor("chatgpt-web")).toBe("#10a37f");
     expect(resolveAppAccentColor("qwen")).toBe("#615ced");
+    expect(resolveAppAccentColor("doubao-web")).toBe("#3370ff");
     expect(resolveAppAccentColor("custom")).toBe("#8c909f");
     expect(resolveAppAccentColor("mystery-app")).toBe("#8c909f");
   });
@@ -69,11 +72,14 @@ describe("appIdentity", () => {
     );
     expect(defaultAppProfileIds).not.toContain("chatgpt");
     expect(defaultAppProfileIds).not.toContain("qwen");
+    expect(defaultAppProfileIds).not.toContain("doubao");
   });
 
   it("exposes the full brand catalog including web-only brands", () => {
     const ids = appIdentityCatalog.map((identity) => identity.id);
-    expect(ids).toEqual(expect.arrayContaining(["chatgpt", "qwen", "claude"]));
+    expect(ids).toEqual(
+      expect.arrayContaining(["chatgpt", "qwen", "doubao", "claude"]),
+    );
     expect(appIdentityCatalog.find((i) => i.id === "chatgpt")).toMatchObject({
       displayName: "ChatGPT",
       accentColor: "#10a37f",

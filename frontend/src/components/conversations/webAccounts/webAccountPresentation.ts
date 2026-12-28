@@ -11,6 +11,7 @@ export const WEB_ACCOUNT_SITES = [
   "chatgpt-web",
   "gemini-web",
   "qwen-web",
+  "doubao-web",
 ] as const;
 
 export type WebAccountSiteId = (typeof WEB_ACCOUNT_SITES)[number];
@@ -74,7 +75,8 @@ export function groupWebAccountsBySite(
       const leftIndex = siteOrder.indexOf(left);
       const rightIndex = siteOrder.indexOf(right);
       const leftRank = leftIndex === -1 ? Number.MAX_SAFE_INTEGER : leftIndex;
-      const rightRank = rightIndex === -1 ? Number.MAX_SAFE_INTEGER : rightIndex;
+      const rightRank =
+        rightIndex === -1 ? Number.MAX_SAFE_INTEGER : rightIndex;
       if (leftRank !== rightRank) {
         return leftRank - rightRank;
       }

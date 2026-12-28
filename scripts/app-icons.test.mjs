@@ -38,7 +38,7 @@ function registry(apps) {
 }
 
 test("the checked-in app brand registry is valid", async () => {
-  assert.equal(await checkAppRegistry(), 15);
+  assert.equal(await checkAppRegistry(), 16);
 });
 
 test("the bundled AssetIWeave app icon files are present", async () => {

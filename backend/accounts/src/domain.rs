@@ -214,7 +214,7 @@ impl Account {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WebSyncAccountConfig {
     pub account_id: String,
-    /// 站点标识，如 `chatgpt-web` / `gemini-web` / `qwen-web`，同时也是网页适配器 ID。
+    /// 站点标识，如 `chatgpt-web` / `gemini-web` / `qwen-web` / `doubao-web`，同时也是网页适配器 ID。
     pub site_id: String,
     pub browser_engine: Option<WebBrowserEngine>,
     /// 锁定浏览器二进制路径（便携锚点形态）。
@@ -355,6 +355,7 @@ pub fn provider_for_site_id(site_id: &str) -> String {
         ("bard", "google"),
         ("claude", "claude"),
         ("qwen", "qwen"),
+        ("doubao", "doubao"),
         ("codex", "codex"),
         ("antigravity", "antigravity"),
     ];

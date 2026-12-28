@@ -2,12 +2,13 @@
   "schema_version": 1,
   "id": "web",
   "name": "Web Companion Wrapper",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "protocol_version": 1,
   "kind": "wrapper",
   "raw_session_schema": 1,
   "wraps": [
     "chatgpt-web",
+    "doubao-web",
     "gemini-web",
     "qwen-web"
   ],

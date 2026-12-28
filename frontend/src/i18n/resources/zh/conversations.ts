@@ -176,6 +176,7 @@ export const conversationsZh = {
   "conversation.webAccounts.site.chatgpt-web": "ChatGPT",
   "conversation.webAccounts.site.gemini-web": "Gemini",
   "conversation.webAccounts.site.qwen-web": "通义千问",
+  "conversation.webAccounts.site.doubao-web": "豆包",
   "conversation.webAccounts.action.testSuccess": "连接测试通过。",
   "conversation.webAccounts.action.testFailed": "连接测试未通过。",
   "conversation.webAccounts.action.syncStarted": "已开始同步该账号。",
@@ -741,15 +742,18 @@ export const conversationsZh = {
   "conversation.skillInvocations.metricSkills": "已调用 Skill",
   "conversation.skillInvocations.metricTurns": "累计调用轮次",
   "conversation.skillInvocations.metricRemapping": "待重映射路径",
-  "conversation.skillInvocations.searchPlaceholder": "搜索 Skill 名称、slug 或来源",
+  "conversation.skillInvocations.searchPlaceholder":
+    "搜索 Skill 名称、slug 或来源",
   "conversation.skillInvocations.filterAll": "全部",
   "conversation.skillInvocations.filterInvoked": "已调用",
   "conversation.skillInvocations.filterUnused": "未调用",
   "conversation.skillInvocations.filterRemapping": "待重映射",
   "conversation.skillInvocations.emptySkills": "没有匹配的受管 Skill。",
-  "conversation.skillInvocations.emptyRemapping": "当前没有待重映射的本地路径。",
+  "conversation.skillInvocations.emptyRemapping":
+    "当前没有待重映射的本地路径。",
   "conversation.skillInvocations.emptyHits": "该条目暂无命中的可见主会话。",
-  "conversation.skillInvocations.selectPrompt": "请在左侧选择一个 Skill 或待重映射路径。",
+  "conversation.skillInvocations.selectPrompt":
+    "请在左侧选择一个 Skill 或待重映射路径。",
   "conversation.skillInvocations.turnCount": "{{count}} 次调用",
   "conversation.skillInvocations.unused": "未调用",
   "conversation.skillInvocations.ambiguousCount": "含 {{count}} 轮多源待确认",
@@ -758,11 +762,13 @@ export const conversationsZh = {
   "conversation.skillInvocations.turnBadge": "Turn #{{index}}",
   "conversation.skillInvocations.jumpToTurn": "跳转到该轮次",
   "conversation.skillInvocations.remappingSection": "待重映射的本地路径",
-  "conversation.skillInvocations.sessionSearchPlaceholder": "筛选命中会话标题或项目",
+  "conversation.skillInvocations.sessionSearchPlaceholder":
+    "筛选命中会话标题或项目",
   "conversation.skillInvocations.skillsColumnTitle": "受管 Skill",
   "conversation.skillInvocations.sessionsColumnTitle": "命中会话",
   "conversation.skillInvocations.loadingSessions": "正在加载命中会话...",
-  "conversation.skillInvocations.totalSessions": "{{loaded}} / {{total}} 个会话",
+  "conversation.skillInvocations.totalSessions":
+    "{{loaded}} / {{total}} 个会话",
   "conversation.skillInvocations.backfillAction": "全量回扫历史会话",
   "conversation.skillInvocations.backfillErrorToast":
     "启动历史回扫失败：{{message}}",
@@ -770,7 +776,8 @@ export const conversationsZh = {
   "conversation.skillRemap.description":
     "将这台设备缺失的跨机本地路径指向本机已启用的受管 Skill。映射仅保存在当前设备，绝不参与跨电脑合并。",
   "conversation.skillRemap.rawPathLabel": "原始本地路径",
-  "conversation.skillRemap.searchPlaceholder": "搜索本机受管 Skill 名称或来源...",
+  "conversation.skillRemap.searchPlaceholder":
+    "搜索本机受管 Skill 名称或来源...",
   "conversation.skillRemap.emptySkills": "没有匹配的受管 Skill。",
   "conversation.skillRemap.save": "保存映射",
   "conversation.skillRemap.clear": "清除映射",

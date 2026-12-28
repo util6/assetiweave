@@ -1869,10 +1869,10 @@ function conversationSearchScope(
         (params.semantic_roles?.length ?? 0) > 0),
     include_answers:
       params.include_answers ??
-      (params.include_cards ??
-        (params.content_types.length === 0 ||
-          (params.card_kinds?.length ?? 0) > 0 ||
-          (params.semantic_roles?.length ?? 0) > 0)),
+      params.include_cards ??
+      (params.content_types.length === 0 ||
+        (params.card_kinds?.length ?? 0) > 0 ||
+        (params.semantic_roles?.length ?? 0) > 0),
     since: params.since ?? null,
     until: params.until ?? null,
     timeline: params.timeline,
@@ -2087,6 +2087,22 @@ const fallbackAdapters: ConversationAdapter[] = [
     created_at: now,
     updated_at: now,
   },
+  {
+    id: "doubao-web",
+    name: "Doubao Web",
+    kind: "external",
+    version: "0.7.0",
+    enabled: true,
+    manifest_path:
+      "~/.assetiweave/conversation-adapters/market/doubao-web/conversation-adapter.json",
+    executable_path:
+      "~/.assetiweave/conversation-adapters/market/doubao-web/driver.mjs",
+    trust_state: "trusted",
+    capabilities: ["probe", "list_sessions", "read_session", "web_records"],
+    input_kinds: ["directory", "file"],
+    created_at: now,
+    updated_at: now,
+  },
 ];
 
 function fallbackConversationScriptCatalogEntries(): ConversationScriptCatalogEntry[] {
@@ -2249,6 +2265,24 @@ function fallbackConversationScriptCatalogEntries(): ConversationScriptCatalogEn
         url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/gemini-web",
       },
     },
+    {
+      id: "doubao-web",
+      name: "Doubao Web Harvester",
+      version: repositoryCatalogVersion("doubao-web", "0.7.0"),
+      record_kind: "web",
+      provider: "doubao",
+      adapter_id: "doubao-web",
+      description:
+        "Collects Doubao web conversations and exposes normalized web records through the adapter protocol.",
+      repository_url: "https://github.com/util6/assetiweave",
+      tags: ["web", "doubao", "embedded-js", "browser-cookie-auth"],
+      expected_package_hash: "",
+      expected_content_hash: "",
+      source: {
+        type: "github",
+        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/doubao-web",
+      },
+    },
   ];
 
   return items.map((item) => {
@@ -2313,7 +2347,10 @@ function fallbackUpdateStatus(
   versionState: { update_available: boolean; ahead_of_release: boolean },
 ): ConversationUpdateStatus {
   if (versionState.ahead_of_release) {
-    return { state: "aheadOfRemote", local: installedVersion ?? catalogVersion };
+    return {
+      state: "aheadOfRemote",
+      local: installedVersion ?? catalogVersion,
+    };
   }
   if (versionState.update_available) {
     return { state: "updateAvailable", latest: catalogVersion };

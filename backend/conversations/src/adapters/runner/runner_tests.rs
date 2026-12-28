@@ -478,6 +478,7 @@ fn official_adapter_manifests_use_embedded_js_runtime_without_legacy_command() {
         "../../builtin-assets/adapters/drivers/codebuddy/conversation-adapter.json",
         "../../builtin-assets/adapters/drivers/zcode/conversation-adapter.json",
         "../../builtin-assets/adapters/drivers/chatgpt-web/conversation-adapter.json",
+        "../../builtin-assets/adapters/drivers/doubao-web/conversation-adapter.json",
         "../../builtin-assets/adapters/drivers/gemini-web/conversation-adapter.json",
         "../../builtin-assets/adapters/drivers/qwen-web/conversation-adapter.json",
     ] {
@@ -506,6 +507,7 @@ fn first_party_adapter_manifests_declare_namespaced_card_contracts() {
         "../../builtin-assets/adapters/drivers/claude-code/conversation-adapter.json",
         "../../builtin-assets/adapters/drivers/codebuddy/conversation-adapter.json",
         "../../builtin-assets/adapters/drivers/chatgpt-web/conversation-adapter.json",
+        "../../builtin-assets/adapters/drivers/doubao-web/conversation-adapter.json",
         "../../builtin-assets/adapters/drivers/gemini-web/conversation-adapter.json",
         "../../builtin-assets/adapters/drivers/qwen-web/conversation-adapter.json",
         "../../builtin-assets/adapters/drivers/zcode/conversation-adapter.json",
