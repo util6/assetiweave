@@ -4,8 +4,8 @@ use agent_contracts::{AiBusinessSlot, AiWorkloadClass};
 use anyhow::Result;
 use asset_service::ai_orchestration::{
     AutomationListParams, AutomationToggleParams, AutomationTriggerParams, CapabilityRunParams,
-    CapabilitySchemaParams, GateDecideParams, GateDecision, GateListParams, GateStatus,
-    RunIdParams, RunListParams, RunStatus,
+    GateDecideParams, GateDecision, GateListParams, GateStatus, RunIdParams, RunListParams,
+    RunStatus,
 };
 
 use crate::args::ai::{
@@ -112,36 +112,47 @@ fn resolve_capability_input(
     })
 }
 
-pub async fn handle_ai(args: AiArgs, service: &CliService, format: OutputFormat) -> Result<()> {
+pub async fn handle_ai(
+    args: AiArgs,
+    service: Option<&CliService>,
+    format: OutputFormat,
+) -> Result<()> {
     match args.command {
-        AiCommand::Run(run_args) => {
-            let slot = parse_stateless_slot(&run_args.slot)?;
-            let mut stdin = std::io::stdin().lock();
-            let prompt = resolve_prompt(run_args.input, &mut stdin)?;
-            let response = service.app_service().run_ai_slot(slot, prompt).await?;
-            match format {
-                OutputFormat::Table => {
-                    println!("{}", response.text);
-                }
-                OutputFormat::Json => {
-                    let payload = serde_json::json!({
-                        "slot": slot.as_str(),
-                        "text": response.text,
-                        "elapsedMs": response.elapsed_ms,
-                        "usage": response.usage,
-                    });
-                    println!("{}", serde_json::to_string_pretty(&payload)?);
-                }
-            }
-            Ok(())
-        }
         AiCommand::Capability(cap_args) => {
             handle_capability(cap_args.command, service, format).await
         }
-        AiCommand::Runs(runs_args) => handle_runs(runs_args.command, service, format).await,
-        AiCommand::Gate(gate_args) => handle_gate(gate_args.command, service, format).await,
-        AiCommand::Automation(auto_args) => {
-            handle_automation(auto_args.command, service, format).await
+        command => {
+            let service =
+                service.expect("service must be bootstrapped for database-backed ai command");
+            match command {
+                AiCommand::Run(run_args) => {
+                    let slot = parse_stateless_slot(&run_args.slot)?;
+                    let mut stdin = std::io::stdin().lock();
+                    let prompt = resolve_prompt(run_args.input, &mut stdin)?;
+                    let response = service.app_service().run_ai_slot(slot, prompt).await?;
+                    match format {
+                        OutputFormat::Table => {
+                            println!("{}", response.text);
+                        }
+                        OutputFormat::Json => {
+                            let payload = serde_json::json!({
+                                "slot": slot.as_str(),
+                                "text": response.text,
+                                "elapsedMs": response.elapsed_ms,
+                                "usage": response.usage,
+                            });
+                            println!("{}", serde_json::to_string_pretty(&payload)?);
+                        }
+                    }
+                    Ok(())
+                }
+                AiCommand::Capability(_) => unreachable!(),
+                AiCommand::Runs(runs_args) => handle_runs(runs_args.command, service, format).await,
+                AiCommand::Gate(gate_args) => handle_gate(gate_args.command, service, format).await,
+                AiCommand::Automation(auto_args) => {
+                    handle_automation(auto_args.command, service, format).await
+                }
+            }
         }
     }
 }
@@ -422,13 +433,12 @@ async fn handle_automation(
 
 async fn handle_capability(
     command: AiCapabilityCommand,
-    service: &CliService,
+    service: Option<&CliService>,
     format: OutputFormat,
 ) -> Result<()> {
-    let orch = service.app_service().ai_orchestration();
     match command {
         AiCapabilityCommand::List => {
-            let summaries = orch.list_capabilities();
+            let summaries = asset_service::ai_orchestration::list_builtin_capabilities();
             match format {
                 OutputFormat::Json => {
                     println!("{}", serde_json::to_string_pretty(&summaries)?);
@@ -458,7 +468,8 @@ async fn handle_capability(
             Ok(())
         }
         AiCapabilityCommand::Schema { capability_id } => {
-            let schema = orch.get_capability_schema(CapabilitySchemaParams { capability_id })?;
+            let schema =
+                asset_service::ai_orchestration::get_builtin_capability_schema(&capability_id)?;
             match format {
                 OutputFormat::Json => {
                     println!("{}", serde_json::to_string_pretty(&schema)?);
@@ -484,6 +495,9 @@ async fn handle_capability(
             capability_id,
             input,
         } => {
+            let service =
+                service.expect("service must be bootstrapped for database-backed ai command");
+            let orch = service.app_service().ai_orchestration();
             let mut stdin = std::io::stdin().lock();
             let parsed_input = resolve_capability_input(input, &mut stdin)?;
             let output = orch

@@ -99,3 +99,56 @@ fn readonly_cli_commands_succeed_under_external_write_lock_without_control_plane
         "read-only commands must not create control_plane.sqlite"
     );
 }
+
+#[test]
+fn static_ai_capability_commands_succeed_without_database_or_panic() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let home = tmp.path().join("fresh-home");
+    let db_path = home.join("app.db");
+    let cp_path = home.join("control_plane.sqlite");
+
+    let list_assert = Command::cargo_bin("aiwc")
+        .expect("aiwc binary")
+        .env("HOME", tmp.path())
+        .env("ASSETIWEAVE_HOME", &home)
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args(["ai", "capability", "list", "--format", "json"])
+        .assert()
+        .success();
+    let list_out = String::from_utf8(list_assert.get_output().stdout.clone()).expect("utf8");
+    let list_json: Value = serde_json::from_str(&list_out).expect("list json");
+    let list_items = list_json.as_array().expect("capability list array");
+    assert!(
+        list_items.iter().any(|item| item["id"] == "memory.cognition"),
+        "expected memory.cognition in static capability list: {list_out}"
+    );
+
+    let schema_assert = Command::cargo_bin("aiwc")
+        .expect("aiwc binary")
+        .env("HOME", tmp.path())
+        .env("ASSETIWEAVE_HOME", &home)
+        .env("ASSETIWEAVE_DB_PATH", &db_path)
+        .args([
+            "ai",
+            "capability",
+            "schema",
+            "memory.cognition",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let schema_out = String::from_utf8(schema_assert.get_output().stdout.clone()).expect("utf8");
+    let schema_json: Value = serde_json::from_str(&schema_out).expect("schema json");
+    assert_eq!(schema_json["capabilityId"], "memory.cognition");
+    assert_eq!(schema_json["inputSchema"]["type"], "object");
+
+    assert!(
+        !db_path.exists(),
+        "static ai capability commands must not create app.db"
+    );
+    assert!(
+        !cp_path.exists(),
+        "static ai capability commands must not create control_plane.sqlite"
+    );
+}
