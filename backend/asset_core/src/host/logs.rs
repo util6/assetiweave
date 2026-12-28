@@ -171,6 +171,8 @@ fn get_log_dir() -> Result<PathBuf, LogAccessError> {
         .map_err(|error| LogAccessError::RuntimeConfig(error.to_string()))?
         .log_dir
         .clone();
+    crate::runtime::config::ensure_test_filesystem_mutation_isolated(&log_dir, "create_log_dir")
+        .map_err(|error| LogAccessError::RuntimeConfig(error.to_string()))?;
     fs::create_dir_all(&log_dir).map_err(|source| LogAccessError::Io {
         action: "创建日志目录",
         path: Some(log_dir.clone()),
@@ -389,6 +391,13 @@ fn write_fatal_panic_log(paths: &[PathBuf], message: &str) -> Result<(), LogAcce
             errors.push(format!("日志路径没有父目录: {}", path.display()));
             continue;
         };
+        if let Err(error) = crate::runtime::config::ensure_test_filesystem_mutation_isolated(
+            path,
+            "write_fatal_panic_log",
+        ) {
+            errors.push(error.to_string());
+            continue;
+        }
         if let Err(error) = fs::create_dir_all(parent) {
             errors.push(format!("创建日志目录 {} 失败: {error}", parent.display()));
             continue;

@@ -21,6 +21,10 @@ pub fn app_db_path() -> InfraResult<PathBuf> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
+        crate::runtime::config::ensure_test_filesystem_mutation_isolated(
+            parent,
+            "create_app_db_dir",
+        )?;
         fs::create_dir_all(parent)?;
     }
     crate::runtime::storage_migration::migrate_legacy_storage_if_needed(&path)?;
@@ -33,6 +37,10 @@ pub fn ensure_app_library_dirs() -> InfraResult<()> {
 }
 
 pub fn ensure_app_library_dirs_at(home: &Path) -> InfraResult<()> {
+    crate::runtime::config::ensure_test_filesystem_mutation_isolated(
+        home,
+        "ensure_app_library_dirs",
+    )?;
     fs::create_dir_all(home.join("skills"))?;
     fs::create_dir_all(home.join("library").join("database-backups"))?;
     Ok(())

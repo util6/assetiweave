@@ -186,6 +186,10 @@ fn find_windows_drive_path(text: &str) -> Option<usize> {
 }
 
 pub fn init_logging(config: &RuntimeConfig) -> InfraResult<LoggingGuard> {
+    crate::runtime::config::ensure_test_filesystem_mutation_isolated(
+        &config.log_dir,
+        "init_logging",
+    )?;
     fs::create_dir_all(&config.log_dir).map_err(InfraError::Io)?;
     let file_appender = tracing_appender::rolling::daily(&config.log_dir, "app.log");
     let (writer, worker) = NonBlockingBuilder::default()
