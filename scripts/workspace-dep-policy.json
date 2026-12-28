@@ -65,10 +65,20 @@
       "conversations",
       "workspace-hack"
     ],
+    "ai_orchestration": [
+      "agent_contracts",
+      "asset_core",
+      "conversation_search",
+      "conversations",
+      "memory",
+      "skills",
+      "workspace-hack"
+    ],
     "asset_service": [
       "accounts",
       "agent_contracts",
       "agent_engine",
+      "ai_orchestration",
       "asset_core",
       "brand_icons",
       "conversations",
@@ -83,6 +93,7 @@
       "agent_contracts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_core",
       "asset_service",
       "workspace-hack"
@@ -91,6 +102,7 @@
       "agent_contracts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_core",
       "asset_service",
       "plugin_manager",
@@ -110,6 +122,7 @@
       "accounts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "axum",
       "base64",
       "brand_icons",
@@ -133,6 +146,7 @@
     "agent_engine": [
       "accounts",
       "agent_providers",
+      "ai_orchestration",
       "asset_core",
       "asset_service",
       "brand_icons",
@@ -147,6 +161,7 @@
       "accounts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "axum",
       "base64",
@@ -167,6 +182,7 @@
       "accounts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "axum",
       "base64",
@@ -185,6 +201,7 @@
     ],
     "accounts": [
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "axum",
       "base64",
@@ -207,6 +224,7 @@
       "accounts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "axum",
       "base64",
@@ -225,6 +243,7 @@
       "accounts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "axum",
       "base64",
@@ -243,6 +262,7 @@
       "accounts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "axum",
       "base64",
@@ -261,6 +281,7 @@
     "web_bridge": [
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "brand_icons",
       "conversation_search",
@@ -275,8 +296,21 @@
       "tantivy-jieba",
       "zstd"
     ],
+    "ai_orchestration": [
+      "accounts",
+      "agent_engine",
+      "agent_providers",
+      "asset_service",
+      "axum",
+      "brand_icons",
+      "plugin_manager",
+      "tantivy",
+      "tantivy-jieba",
+      "web_bridge"
+    ],
     "assetiweave": [
       "accounts",
+      "ai_orchestration",
       "axum",
       "base64",
       "brand_icons",
@@ -295,6 +329,7 @@
     ],
     "cli": [
       "accounts",
+      "ai_orchestration",
       "axum",
       "base64",
       "brand_icons",

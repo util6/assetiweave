@@ -17,6 +17,7 @@ crate-type = ["rlib"]
 test-support = ["conversations/test-support", "skills/test-support"]
 
 [dependencies]
+ai_orchestration = { path = "../ai_orchestration" }
 asset_core = { path = "../asset_core" }
 accounts = { path = "../accounts" }
 brand_icons = { path = "../brand_icons" }

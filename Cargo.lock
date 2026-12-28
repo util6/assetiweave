@@ -207,6 +207,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "ai_orchestration"
+version = "0.7.0"
+dependencies = [
+ "agent_contracts",
+ "asset_core",
+ "async-trait",
+ "chrono",
+ "conversation_search",
+ "conversations",
+ "memory",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "skills",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+ "workspace-hack",
+]
+
+[[package]]
 name = "alloc-no-stdlib"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -364,6 +387,7 @@ dependencies = [
  "agent_contracts",
  "agent_engine",
  "agent_providers",
+ "ai_orchestration",
  "arc-swap",
  "asset_core",
  "async-trait",

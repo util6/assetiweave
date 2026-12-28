@@ -41,6 +41,7 @@ const DEFAULT_CRATE_ROOTS = [
   { prefix: "backend/conversation_search/", crate: "conversation_search" },
   { prefix: "backend/memory/", crate: "memory" },
   { prefix: "backend/web_bridge/", crate: "web_bridge" },
+  { prefix: "backend/ai_orchestration/", crate: "ai_orchestration" },
   { prefix: "backend/asset_service/", crate: "asset_service" },
   { prefix: "backend/cli/", crate: "cli" },
   { prefix: "desktop/", crate: "assetiweave" },
@@ -61,6 +62,7 @@ const PREFERRED_WORKSPACE_CRATE_ORDER = [
   "conversation_search",
   "memory",
   "web_bridge",
+  "ai_orchestration",
   "asset_service",
   "cli",
   "assetiweave",
@@ -650,6 +652,7 @@ const RUST_DOMAIN_RULES = [
       /^backend\/agent_engine\/src\/infrastructure\/agent_execution\//,
       /^backend\/agent_engine\//,
       /^backend\/agent_providers\//,
+      /^backend\/ai_orchestration\//,
       /^desktop\/src\/adapters\/tauri\/commands\/agents\//,
       /^desktop\/src\/adapters\/engine\/registry\/agents\.rs$/,
     ],
@@ -671,7 +674,7 @@ const CRATE_DOMAIN_TEST_CLAUSES = {
     conversations: "test(/(::|^)(conversations|conversation_|search|web_record|adapter)/)",
     memory: "test(/(::|^)(memory|adversarial_memory)/)",
     accounts: "test(/(::|^)(accounts|account_credentials)/)",
-    agents: "test(/(::|^)(agents|agent_execution)/)",
+    agents: "test(/(::|^)(agents|agent_execution|ai_orchestration)/)",
   },
   cli: {
     skills:

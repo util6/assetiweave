@@ -1,4 +1,5 @@
 use crate::accounts::AccountsService;
+use crate::ai_orchestration::AiOrchestrationService;
 use crate::brand_icons::BrandIconsService;
 use crate::conversation_search::ConversationSearchService;
 use crate::conversations::ConversationsService;
@@ -25,6 +26,7 @@ pub struct AppService {
     pub conversations: ConversationsService,
     pub memory: MemoryService,
     pub web_bridge: WebBridgeService,
+    pub ai_orchestration: AiOrchestrationService,
 }
 
 impl AppService {
@@ -62,6 +64,10 @@ impl AppService {
 
     pub fn web_bridge(&self) -> &WebBridgeService {
         &self.web_bridge
+    }
+
+    pub fn ai_orchestration(&self) -> &AiOrchestrationService {
+        &self.ai_orchestration
     }
 
     pub fn start_session_memory_coordinator(&self) {

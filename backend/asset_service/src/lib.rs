@@ -19,6 +19,20 @@ mod task_retry;
 mod tasks_public;
 pub mod workbench;
 
+/// Unified internal AI orchestration vertical slice (ADR-0031).
+pub mod ai_orchestration {
+    pub use ::ai_orchestration::{
+        execute_single_shot, is_repair_forbidden_error, is_repair_forbidden_response,
+        resolve_slot_binding, AiOrchestrationRuntime, AiOrchestrationService, ApprovalHandler,
+        CapabilityContract, CapabilityExecContext, CapabilityId, CapabilityRegistry,
+        CapabilityRunParams, CapabilitySchemaParams, CapabilitySchemaView, CapabilitySummaryView,
+        CliPolicyRegistry, DefaultFollowAccountPolicy, DenyAllApprovalHandler, ExecutionShape,
+        OrchestrationExecutionMeta, OutputContract, PermissionPolicy, PermissionVerdict,
+        PreparedDispatch, RegisteredCapability, SingleShotCapability, VerificationOutcome,
+        AI_BINDING_NEEDS_REPAIR_CODE,
+    };
+}
+
 /// Local web bridge vertical slice (ADR-0029 / T13).
 pub mod web_bridge {
     pub use ::web_bridge::{

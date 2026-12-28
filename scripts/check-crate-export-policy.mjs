@@ -36,12 +36,14 @@ export const SLICE_CRATES = [
   "conversation_search",
   "memory",
   "web_bridge",
+  "ai_orchestration",
 ];
 
 export const ALLOWED_ASSET_SERVICE_PUB_MODS = new Set([
   "agents",
   "workbench",
   "web_bridge",
+  "ai_orchestration",
   "kernel",
   "memory",
   "brand_icons",

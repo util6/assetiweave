@@ -1,3 +1,4 @@
+use crate::ai_orchestration::AiOrchestrationRuntime;
 use crate::conversations::{ConversationAdapter, ConversationSearchResult, ConversationsRuntime};
 use crate::memory::MemoryRuntime;
 use crate::skills::{SkillsRuntime, TargetCatalog};
@@ -32,7 +33,7 @@ pub enum RuntimeRole {
     Cli,
 }
 
-/// 强类型宿主运行时容器：持有零业务 `KernelRuntime` 与 5 个业务切片 `*Runtime`。
+/// 强类型宿主运行时容器：持有零业务 `KernelRuntime` 与 6 个业务切片 `*Runtime`。
 pub struct AppHost {
     kernel: Arc<KernelRuntime>,
     skills: Arc<SkillsRuntime>,
@@ -40,11 +41,13 @@ pub struct AppHost {
     memory: Arc<MemoryRuntime>,
     web_bridge: Arc<WebBridgeRuntime>,
     agents: Arc<AgentsRuntime>,
+    ai_orchestration: Arc<AiOrchestrationRuntime>,
 }
 
 static PROCESS_RUNTIME: OnceLock<Arc<AppHost>> = OnceLock::new();
 
 impl AppHost {
+    #[allow(clippy::too_many_arguments)]
     pub fn from_parts(
         kernel: Arc<KernelRuntime>,
         skills: Arc<SkillsRuntime>,
@@ -52,6 +55,7 @@ impl AppHost {
         memory: Arc<MemoryRuntime>,
         web_bridge: Arc<WebBridgeRuntime>,
         agents: Arc<AgentsRuntime>,
+        ai_orchestration: Arc<AiOrchestrationRuntime>,
     ) -> Arc<Self> {
         Arc::new(Self {
             kernel,
@@ -60,6 +64,7 @@ impl AppHost {
             memory,
             web_bridge,
             agents,
+            ai_orchestration,
         })
     }
 
@@ -85,6 +90,10 @@ impl AppHost {
 
     pub fn agents(&self) -> &Arc<AgentsRuntime> {
         &self.agents
+    }
+
+    pub fn ai_orchestration(&self) -> &Arc<AiOrchestrationRuntime> {
+        &self.ai_orchestration
     }
 
     pub async fn bootstrap(
@@ -177,6 +186,7 @@ impl AppHost {
             MemoryRuntime::new(),
             WebBridgeRuntime::new(),
             AgentsRuntime::new(),
+            AiOrchestrationRuntime::new(),
         ))
     }
 
@@ -242,6 +252,7 @@ impl AppHost {
             MemoryRuntime::new(),
             WebBridgeRuntime::new(),
             AgentsRuntime::new(),
+            AiOrchestrationRuntime::new(),
         )
     }
 
