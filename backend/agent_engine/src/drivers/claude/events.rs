@@ -298,6 +298,9 @@ impl ClaudeEventMapper {
             });
         }
 
+        let command = (tool_name == "Bash")
+            .then(|| string(&input, "command"))
+            .flatten();
         Some(ClaudeServerRequest {
             event: ProviderEvent::ApprovalRequested {
                 thread_id: self.thread_id.clone(),
@@ -306,6 +309,9 @@ impl ClaudeEventMapper {
                 kind: approval_kind(&tool_name, &input),
                 prompt: description_for_tool(&tool_name, &input),
                 reason: None,
+                tool_name: Some(tool_name.clone()),
+                command,
+                raw_input: Some(input.clone()),
                 options: approval_options(),
             },
             pending: ClaudePendingRequest::Approval {

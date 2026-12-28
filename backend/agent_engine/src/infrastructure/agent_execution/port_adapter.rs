@@ -90,6 +90,8 @@ pub async fn execute_bound_via_port(
             recall_session_id: scope.recall_session_id,
             database_path: scope.database_path,
         }),
+        extra_env: Default::default(),
+        approval_hook: None,
         cancellation: port_cancel,
         observer,
     };

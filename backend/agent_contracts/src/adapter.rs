@@ -126,9 +126,12 @@ pub struct OpenSessionRequest {
 }
 
 impl OpenSessionRequest {
-    /// Returns true when the caller asked for a traceless single-turn session.
+    /// Returns true when the caller asked for a traceless session (`OneShot` or `ScopedEphemeral`).
     pub fn is_ephemeral(&self) -> bool {
-        matches!(self.execution_mode, Some(AgentExecutionMode::OneShot))
+        matches!(
+            self.execution_mode,
+            Some(AgentExecutionMode::OneShot | AgentExecutionMode::ScopedEphemeral { .. })
+        )
     }
 }
 

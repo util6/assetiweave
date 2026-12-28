@@ -51,6 +51,7 @@ const EXECUTION_PERMISSION_MODE: PermissionMode = PermissionMode::Supervised;
 pub struct AssetCoreExecutionBridge {
     service: Arc<ProviderService>,
     persistent: Arc<AsyncMutex<HashMap<String, Arc<AsyncMutex<PersistentEntry>>>>>,
+    scoped_ephemeral: Arc<AsyncMutex<HashMap<String, Arc<AsyncMutex<scoped::ScopedEphemeralEntry>>>>>,
     cache: RwLock<Vec<CachedTarget>>,
     cancelled: AtomicBool,
 }
@@ -99,6 +100,7 @@ impl AssetCoreExecutionBridge {
         Self {
             service,
             persistent: Arc::new(AsyncMutex::new(HashMap::new())),
+            scoped_ephemeral: Arc::new(AsyncMutex::new(HashMap::new())),
             cache: RwLock::new(Vec::new()),
             cancelled: AtomicBool::new(false),
         }
@@ -211,6 +213,7 @@ impl AssetCoreExecutionBridge {
             .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn open_session(
         &self,
         record: &ProviderInstanceRecord,
@@ -218,6 +221,7 @@ impl AssetCoreExecutionBridge {
         thread_id: ThreadId,
         cwd: &Path,
         execution_mode: &AgentExecutionMode,
+        extra_env: &BTreeMap<String, String>,
         observer: Option<&dyn AgentExecutionObserver>,
     ) -> Result<Box<dyn ProviderSession>, AgentExecutionPortError> {
         let adapter: Arc<dyn ProviderAdapter> = self
@@ -227,11 +231,21 @@ impl AssetCoreExecutionBridge {
             .ok_or_else(|| AgentExecutionPortError::AgentNotFound {
                 target: record.config.instance_id.to_string(),
             })?;
-        let effective_config = self
+        let mut effective_config = self
             .service
             .effective_instance_config(record)
             .await
             .map_err(port_error)?;
+        // Memory-only injection: never persisted to control_plane.sqlite.
+        for (name, value) in extra_env {
+            effective_config.env_overrides.retain(|var| var.name != *name);
+            effective_config.env_overrides.push(agent_contracts::ProviderEnvVar {
+                name: name.clone(),
+                value: value.clone(),
+                sensitive: true,
+                secret_ref: None,
+            });
+        }
         notify_phase(observer, AgentExecutionPhase::Spawning);
         let request = OpenSessionRequest {
             thread_id,
@@ -248,10 +262,9 @@ impl AssetCoreExecutionBridge {
             interaction_mode: InteractionMode::Default,
             model_selection: Some(selection.clone()),
             resume_native_thread_id: None,
-            // Only a single-turn execution is ephemeral. A persistent execution keeps today's
-            // behaviour (`None`), because its native state must survive for cross-turn resume.
             execution_mode: match execution_mode {
                 AgentExecutionMode::OneShot => Some(AgentExecutionMode::OneShot),
+                AgentExecutionMode::ScopedEphemeral { .. } => Some(execution_mode.clone()),
                 AgentExecutionMode::Persistent { .. } => None,
             },
         };
@@ -374,6 +387,7 @@ impl AssetCoreExecutionBridge {
                 thread_id.clone(),
                 cwd,
                 &request.mode,
+                &request.extra_env,
                 observer.as_deref(),
             )
             .await?;
@@ -447,6 +461,7 @@ impl AssetCoreExecutionBridge {
                         thread_id.clone(),
                         workspace.cwd(),
                         &request.mode,
+                        &request.extra_env,
                         observer.as_deref(),
                     )
                     .await?;
@@ -498,6 +513,7 @@ impl AssetCoreExecutionBridge {
                     entry.thread_id.clone(),
                     workspace.cwd(),
                     &request.mode,
+                    &request.extra_env,
                     observer.as_deref(),
                 )
                 .await?;
@@ -719,6 +735,10 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
         );
         let response = match &request.mode {
             AgentExecutionMode::OneShot => self.run_one_shot(&request, record, observer).await,
+            AgentExecutionMode::ScopedEphemeral { scope_key } => {
+                self.run_scoped_ephemeral(&request, record, scope_key.clone(), observer)
+                    .await
+            }
             AgentExecutionMode::Persistent {
                 context_key,
                 replay,
@@ -894,11 +914,24 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
         self.binding_candidates().await
     }
 
+    async fn close_scoped_ephemeral(
+        &self,
+        scope_key: &str,
+    ) -> Result<Option<AgentExecutionCleanup>, AgentExecutionPortError> {
+        self.teardown_scoped_ephemeral(scope_key, None).await
+    }
+
+    fn drop_scoped_ephemeral(&self, scope_key: &str) {
+        self.spawn_drop_scoped_ephemeral(scope_key);
+    }
+
     fn cancel_all(&self) {
         self.cancelled.store(true, Ordering::Release);
         let persistent = Arc::clone(&self.persistent);
+        let scoped_ephemeral = Arc::clone(&self.scoped_ephemeral);
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move {
+                Self::teardown_all_scoped_in(scoped_ephemeral).await;
                 let entries: Vec<_> = {
                     let mut map = persistent.lock().await;
                     map.drain().map(|(_, entry)| entry).collect()
@@ -943,6 +976,10 @@ mod gate;
 // Stateless inference dispatch lives in a sibling file to keep this module under size limits.
 #[path = "execution_bridge_inference.rs"]
 mod inference;
+
+// Task-scoped traceless multi-turn lifecycle lives in a sibling file (ADR-0031).
+#[path = "execution_bridge_scoped.rs"]
+mod scoped;
 
 #[cfg(test)]
 #[path = "execution_bridge_tests.rs"]

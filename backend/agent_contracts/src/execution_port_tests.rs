@@ -39,10 +39,39 @@ fn execution_request_validation_enforces_recall_and_prompt_invariants() {
         structured_input: None,
         limits: AgentExecutionLimits::default(),
         recall_tools: None,
+        extra_env: BTreeMap::new(),
+        approval_hook: None,
         cancellation: ExecutionCancellation::new(),
         observer: None,
     };
     assert!(base.validate().is_ok());
+
+    let mut env_secret = base.clone();
+    env_secret
+        .extra_env
+        .insert("AIWC_POLICY_TOKEN".to_string(), "tok-super-secret".to_string());
+    assert!(env_secret.validate().is_ok());
+    let debug = format!("{env_secret:?}");
+    assert!(!debug.contains("tok-super-secret"));
+    assert!(debug.contains("AIWC_POLICY_TOKEN"));
+
+    let mut bad_env = base.clone();
+    bad_env
+        .extra_env
+        .insert("BAD KEY".to_string(), "x".to_string());
+    assert!(matches!(
+        bad_env.validate(),
+        Err(AgentExecutionPortError::InvalidRequest { .. })
+    ));
+
+    let mut empty_scope = base.clone();
+    empty_scope.mode = AgentExecutionMode::ScopedEphemeral {
+        scope_key: "   ".to_string(),
+    };
+    assert!(matches!(
+        empty_scope.validate(),
+        Err(AgentExecutionPortError::InvalidRequest { .. })
+    ));
 
     let recall_missing_tools = AgentExecutionRequest {
         purpose: AgentExecutionPurpose::Recall,

@@ -228,6 +228,8 @@ impl ProviderService {
                 text_bytes: VERIFY_MAX_TEXT_BYTES,
             },
             recall_tools: None,
+            extra_env: Default::default(),
+            approval_hook: None,
             cancellation,
             observer: Some(observer_dyn),
         };

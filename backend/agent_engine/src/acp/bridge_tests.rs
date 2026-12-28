@@ -87,7 +87,12 @@ async fn permission_request_round_trips_selected_option() {
     let (bridge, mut events) = bridge();
     let request = RequestPermissionRequest::new(
         SessionId::new("session-1"),
-        ToolCallUpdate::new("tool-1", ToolCallUpdateFields::new().title("Run tests")),
+        ToolCallUpdate::new(
+            "tool-1",
+            ToolCallUpdateFields::new()
+                .title("Run tests")
+                .raw_input(serde_json::json!({ "command": "aiwc conversation outline" })),
+        ),
         vec![
             PermissionOption::new("allow-once", "Allow", PermissionOptionKind::AllowOnce),
             PermissionOption::new("reject", "Reject", PermissionOptionKind::RejectOnce),
@@ -104,10 +109,22 @@ async fn permission_request_round_trips_selected_option() {
     let request_id = match event {
         ProviderEvent::ApprovalRequested {
             request_id,
+            tool_name,
+            command,
+            raw_input,
             options,
             ..
         } => {
             assert_eq!(options.len(), 2);
+            assert_eq!(tool_name.as_deref(), Some("Run tests"));
+            assert_eq!(command.as_deref(), Some("aiwc conversation outline"));
+            assert_eq!(
+                raw_input
+                    .as_ref()
+                    .and_then(|v| v.get("command"))
+                    .and_then(serde_json::Value::as_str),
+                Some("aiwc conversation outline")
+            );
             request_id
         }
         other => panic!("unexpected event: {other:?}"),

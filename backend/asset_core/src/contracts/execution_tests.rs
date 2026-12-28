@@ -36,6 +36,8 @@ async fn unconfigured_execution_port_reports_unavailable_and_empty_targets() {
             structured_input: None,
             limits: Default::default(),
             recall_tools: None,
+            extra_env: Default::default(),
+            approval_hook: None,
             cancellation: ExecutionCancellation::new(),
             observer: None,
         })

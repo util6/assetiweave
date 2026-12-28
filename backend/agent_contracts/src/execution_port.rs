@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     fmt,
     future::Future,
     pin::Pin,
@@ -16,11 +17,11 @@ use thiserror::Error;
 
 use crate::{
     error::ProviderError,
-    events::{ProviderEvent, TurnUsage},
+    events::{ApprovalDecision, ProviderEvent, TurnUsage},
     extensions::StorageLayout,
     ids::{DriverKind, FailoverPoolId, ProviderInstanceId},
     inference::{InferenceInput, InferenceStopReason, StructuredOutputMode},
-    provider::{ModelDescriptor, ProviderCapabilities, UsageWindowKind},
+    provider::{is_valid_env_var_name, ModelDescriptor, ProviderCapabilities, UsageWindowKind},
 };
 
 /// Upper bound on prompt size accepted by [`AgentExecutionRequest::validate`].
@@ -167,6 +168,11 @@ impl AgentExecutionTarget {
 pub enum AgentExecutionMode {
     #[default]
     OneShot,
+    /// Task-scoped traceless multi-turn session: reuses one ephemeral ACP session
+    /// across turns inside a single task/batch, then tears it down unconditionally.
+    ScopedEphemeral {
+        scope_key: String,
+    },
     Persistent {
         context_key: String,
         #[serde(default)]
@@ -174,6 +180,15 @@ pub enum AgentExecutionMode {
         #[serde(default)]
         restore_only: bool,
     },
+}
+
+/// Optional runtime hook allowing controlled exploratory tasks to decide approvals.
+///
+/// When absent on ephemeral executions (`OneShot` / `ScopedEphemeral`), the bridge keeps
+/// the strict fail-closed no-tool lock.
+#[async_trait]
+pub trait AgentExecutionApprovalHook: Send + Sync {
+    async fn decide_approval(&self, event: &ProviderEvent) -> Option<ApprovalDecision>;
 }
 
 /// Read-only Recall MCP scope forwarded to Recall executions.
@@ -334,6 +349,11 @@ pub struct AgentExecutionRequest {
     pub structured_input: Option<InferenceInput>,
     pub limits: AgentExecutionLimits,
     pub recall_tools: Option<AgentRecallToolScope>,
+    /// Runtime-only environment variables injected in memory for subprocess spawn (never persisted
+    /// or printed in `Debug`). Used by controlled `aiwc` policy-token injection.
+    pub extra_env: BTreeMap<String, String>,
+    /// Optional approval hook for controlled exploratory executions.
+    pub approval_hook: Option<Arc<dyn AgentExecutionApprovalHook>>,
     pub cancellation: ExecutionCancellation,
     pub observer: Option<Arc<dyn AgentExecutionObserver>>,
 }
@@ -349,6 +369,15 @@ impl AgentExecutionRequest {
         }
         let restore_only = match &self.mode {
             AgentExecutionMode::OneShot => false,
+            AgentExecutionMode::ScopedEphemeral { scope_key } => {
+                if scope_key.trim().is_empty() {
+                    return Err(AgentExecutionPortError::InvalidRequest {
+                        message: "scoped_ephemeral execution requires a non-empty scope key"
+                            .to_string(),
+                    });
+                }
+                false
+            }
             AgentExecutionMode::Persistent {
                 context_key,
                 replay,
@@ -368,6 +397,18 @@ impl AgentExecutionRequest {
                 *restore_only
             }
         };
+        for (name, value) in &self.extra_env {
+            if !is_valid_env_var_name(name) {
+                return Err(AgentExecutionPortError::InvalidRequest {
+                    message: format!("extra_env key '{name}' is not a valid env identifier"),
+                });
+            }
+            if value.contains('\0') {
+                return Err(AgentExecutionPortError::InvalidRequest {
+                    message: format!("extra_env value for '{name}' contains NUL"),
+                });
+            }
+        }
         if matches!(self.purpose, AgentExecutionPurpose::Recall) && self.recall_tools.is_none() {
             return Err(AgentExecutionPortError::RecallToolsUnavailable {
                 message: "Recall execution requires read-only Recall tools".to_string(),
@@ -418,6 +459,8 @@ impl fmt::Debug for AgentExecutionRequest {
             .field("structured_input", &self.structured_input)
             .field("limits", &self.limits)
             .field("recall_tools", &self.recall_tools)
+            .field("extra_env_keys", &self.extra_env.keys().collect::<Vec<_>>())
+            .field("has_approval_hook", &self.approval_hook.is_some())
             .field("cancellation", &self.cancellation)
             .finish()
     }
@@ -749,8 +792,63 @@ pub trait AgentExecutionPort: Send + Sync {
         Vec::new()
     }
 
+    /// Explicitly closes and tears down a task-scoped ephemeral session created under `scope_key`.
+    async fn close_scoped_ephemeral(
+        &self,
+        _scope_key: &str,
+    ) -> Result<Option<AgentExecutionCleanup>, AgentExecutionPortError> {
+        Ok(None)
+    }
+
+    /// Best-effort synchronous teardown trigger used by [`ScopedEphemeralGuard::drop`].
+    fn drop_scoped_ephemeral(&self, _scope_key: &str) {}
+
     /// Signals cancellation for all in-flight executions on shutdown.
     fn cancel_all(&self) {}
+}
+
+/// Zero-Tokio RAII lease ensuring a [`AgentExecutionMode::ScopedEphemeral`] session is always
+/// torn down on success, error, or early drop.
+pub struct ScopedEphemeralGuard {
+    port: Arc<dyn AgentExecutionPort>,
+    scope_key: String,
+    closed: AtomicBool,
+}
+
+impl ScopedEphemeralGuard {
+    pub fn new(port: Arc<dyn AgentExecutionPort>, scope_key: impl Into<String>) -> Self {
+        Self {
+            port,
+            scope_key: scope_key.into(),
+            closed: AtomicBool::new(false),
+        }
+    }
+
+    pub fn scope_key(&self) -> &str {
+        &self.scope_key
+    }
+
+    pub fn mode(&self) -> AgentExecutionMode {
+        AgentExecutionMode::ScopedEphemeral {
+            scope_key: self.scope_key.clone(),
+        }
+    }
+
+    /// Explicitly awaits full session teardown and scratch-workspace cleanup.
+    pub async fn close(self) -> Result<Option<AgentExecutionCleanup>, AgentExecutionPortError> {
+        if self.closed.swap(true, Ordering::AcqRel) {
+            return Ok(None);
+        }
+        self.port.close_scoped_ephemeral(&self.scope_key).await
+    }
+}
+
+impl Drop for ScopedEphemeralGuard {
+    fn drop(&mut self) {
+        if !self.closed.swap(true, Ordering::AcqRel) {
+            self.port.drop_scoped_ephemeral(&self.scope_key);
+        }
+    }
 }
 
 #[cfg(test)]

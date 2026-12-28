@@ -85,6 +85,7 @@ impl AssetCoreExecutionBridge {
             bool,
         )> = None;
         let mut interactive_failure: Option<String> = None;
+        let no_tool_lock = ephemeral && request.approval_hook.is_none();
         let deadline = tokio::time::sleep(Duration::from_millis(
             request.limits.total_timeout_ms.max(1),
         ));
@@ -142,13 +143,12 @@ impl AssetCoreExecutionBridge {
                                     terminal = Some((status, error, thread_reusable));
                                     tracker.settled = true;
                                 }
-                                // Safety lock ②: a stateless one-shot task must never produce a
-                                // tool side effect. The first tool event is cut off on the spot
-                                // rather than after the turn finishes, so nothing can complete.
+                                // Safety lock ②: a stateless ephemeral task without an explicit
+                                // approval hook must never produce a tool side effect.
                                 ProviderEvent::ToolCallStarted { .. }
                                 | ProviderEvent::ToolCallOutputDelta { .. }
                                 | ProviderEvent::ToolCallCompleted { .. }
-                                    if ephemeral =>
+                                    if no_tool_lock =>
                                 {
                                     interrupt_if_possible(session, binding, provider_turn_id.as_ref()).await;
                                     return Err(AgentExecutionPortError::ExecutionFailed {
@@ -157,17 +157,43 @@ impl AssetCoreExecutionBridge {
                                         retryable: false,
                                     });
                                 }
-                                ProviderEvent::ApprovalRequested {
-                                    request_id,
+                                ref approval_event @ ProviderEvent::ApprovalRequested {
+                                    ref request_id,
                                     kind,
+                                    ref options,
                                     ..
                                 } => {
+                                    if let Some(hook) = request.approval_hook.as_ref().filter(|_| !no_tool_lock) {
+                                        let decision = hook.decide_approval(approval_event).await;
+                                        if let Some(accepted @ (
+                                            ApprovalDecision::Accept
+                                            | ApprovalDecision::AcceptForSession
+                                            | ApprovalDecision::AcceptAlways
+                                        )) = decision
+                                        {
+                                            let option_id = options
+                                                .iter()
+                                                .find(|opt| opt.decision == accepted)
+                                                .or_else(|| options.first())
+                                                .map(|opt| opt.option_id.clone());
+                                            let _ = session
+                                                .respond_runtime_request(RuntimeRequestResponse {
+                                                    request_id: request_id.clone(),
+                                                    decision: Some(accepted),
+                                                    option_id,
+                                                    feedback: None,
+                                                    answers: None,
+                                                })
+                                                .await;
+                                            continue;
+                                        }
+                                    }
                                     let message = format!(
                                         "provider requested interactive approval: {kind:?}"
                                     );
                                     let _ = session
                                         .respond_runtime_request(RuntimeRequestResponse {
-                                            request_id,
+                                            request_id: request_id.clone(),
                                             decision: Some(ApprovalDecision::Decline),
                                             option_id: None,
                                             feedback: Some(message.clone()),

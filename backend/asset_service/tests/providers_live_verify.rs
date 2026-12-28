@@ -911,6 +911,8 @@ async fn gating_phase(
         structured_input: None,
         limits: AgentExecutionLimits::default(),
         recall_tools: None,
+        extra_env: Default::default(),
+        approval_hook: None,
         cancellation: ExecutionCancellation::new(),
         observer: None,
     };

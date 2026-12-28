@@ -164,6 +164,8 @@ impl MemoryService {
                 recall_session_id: session.id.clone(),
                 database_path: self.kernel.db_path().to_string_lossy().into_owned(),
             }),
+            extra_env: Default::default(),
+            approval_hook: None,
             cancellation,
             observer: Some(memory_session.observer()),
         };

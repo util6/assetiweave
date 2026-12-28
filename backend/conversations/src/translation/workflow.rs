@@ -118,6 +118,8 @@ async fn execute_agent_translation(
         structured_input: None,
         limits,
         recall_tools: None,
+        extra_env: Default::default(),
+        approval_hook: None,
         cancellation: ExecutionCancellation::new(),
         observer: None,
     };
