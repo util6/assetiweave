@@ -68,6 +68,36 @@ pub async fn handle_memory(
                 }
             }
         },
+        MemoryCommand::Generate(g) => {
+            let output = service
+                .app_service()
+                .ai_orchestration()
+                .run_memory_cognition(asset_service::ai_orchestration::MemoryCognitionInput {
+                    project_slug: g.project,
+                    max_sessions_per_batch: None,
+                    dry_run: g.dry_run,
+                    trigger_kind: Some(asset_service::ai_orchestration::RunTriggerKind::Cli),
+                })
+                .await?;
+            match format {
+                OutputFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&output)?);
+                }
+                OutputFormat::Table => {
+                    println!(
+                        "dry_run={} projects={} sessions={} batches={}/{} failed={} commits={} watermarks={}",
+                        output.dry_run,
+                        output.projects_scanned,
+                        output.sessions_discovered,
+                        output.batches_succeeded,
+                        output.batches_planned,
+                        output.batches_failed,
+                        output.commits_applied,
+                        output.watermarks_advanced,
+                    );
+                }
+            }
+        }
         MemoryCommand::Status(st) => {
             handle_status(st, service, format).await?;
         }

@@ -314,7 +314,7 @@ impl MemoryService {
 
         let (mut project_state, slug) = if let Some(raw_slug) = project_slug {
             let slug = if raw_slug.contains('/') || raw_slug.contains('\\') {
-                crate::workflows::memory_workflow_recent_project::project_path_to_slug(raw_slug)
+                crate::model::slug::project_path_to_slug(raw_slug)
             } else {
                 raw_slug.to_string()
             };

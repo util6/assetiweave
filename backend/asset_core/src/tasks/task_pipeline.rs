@@ -27,6 +27,9 @@ pub mod stages {
     pub const RECENT_SNAPSHOT: &str = "recent_snapshot";
     pub const GLOBAL_CONSOLIDATION: &str = "global_consolidation";
     pub const MARKDOWN_PROJECTION: &str = "markdown_projection";
+    pub const MEMORY_COGNITION_PREPARE: &str = "memory.cognition.prepare";
+    pub const MEMORY_COGNITION_EXPLORE: &str = "memory.cognition.explore";
+    pub const MEMORY_COGNITION_COMMIT: &str = "memory.cognition.commit";
     pub const AGENT_DOWNLOAD: &str = "download";
     pub const AGENT_INSTALL: &str = "install";
     pub const AGENT_VERIFY: &str = "verify";

@@ -70,10 +70,6 @@ impl AppService {
         &self.ai_orchestration
     }
 
-    pub fn start_session_memory_coordinator(&self) {
-        crate::memory::start_session_memory_coordinator(self.memory.clone());
-    }
-
     pub async fn start_local_web_bridge(&self) {
         crate::web_bridge::start_local_web_bridge(Arc::new(self.web_bridge.clone())).await;
     }

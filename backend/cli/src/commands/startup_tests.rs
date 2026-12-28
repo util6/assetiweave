@@ -136,6 +136,7 @@ fn clap_tree_leaf_inventory_matches_exhaustive_routing_table() {
             "--dry-run",
         ],
         &["conversation", "data", "merge", "/tmp/peer.db", "--dry-run"],
+        &["memory", "generate", "--dry-run"],
         &["provider", "install", "mock-acp", "--dry-run"],
         &["provider", "upgrade", "mock-acp", "--dry-run"],
         &["provider", "uninstall", "mock-acp", "--dry-run"],

@@ -21,6 +21,7 @@ use skills::SkillsService;
 use crate::capabilities::{
     persist_translation, CardTranslationCapability, CardTranslationInput, CardTranslationOutput,
     ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput,
+    MemoryCognitionCapability, MemoryCognitionInput, MemoryCognitionOutput,
     PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
     SessionTitleCapability, SessionTitleInput, SessionTitleOutput,
 };
@@ -177,6 +178,137 @@ impl AiOrchestrationService {
     ) -> AppResult<ContextHandoffOutput> {
         let ctx = self.build_exec_context(ExecutionCancellation::new());
         ContextHandoffCapability::new().run(&ctx, input).await
+    }
+
+    /// Runs `memory.cognition` through the bounded dual-channel exploration engine (ADR-0031 T09).
+    pub async fn run_memory_cognition(
+        &self,
+        input: MemoryCognitionInput,
+    ) -> AppResult<MemoryCognitionOutput> {
+        let ctx = self.build_exec_context(ExecutionCancellation::new());
+        MemoryCognitionCapability::new().run(&ctx, input).await
+    }
+
+    /// Schedules a 3-stage ADR-0017 `TaskPipeline` for `memory.cognition`.
+    pub fn start_memory_cognition_task(
+        &self,
+        input: MemoryCognitionInput,
+    ) -> AppResult<TaskView> {
+        let pipeline = PipelineDescriptor::builder()
+            .stage(stages::MEMORY_COGNITION_PREPARE, "扫描未处理会话")
+            .stage(stages::MEMORY_COGNITION_EXPLORE, "探索并验证记忆演进")
+            .stage(stages::MEMORY_COGNITION_COMMIT, "提交主题树与水位")
+            .build();
+        let mut spec = TaskSpec::new(TaskKind::Memory, None)
+            .with_title("更新项目记忆树")
+            .with_category("memory/cognition")
+            .with_pipeline(pipeline);
+        spec.capabilities = Some(TaskCapabilities {
+            cancellable: true,
+            retryable: false,
+            clearable: true,
+        });
+
+        let service = self.clone();
+        let handle = self.kernel.spawn_pipeline_task(spec, move |cx| async move {
+            let execution_cancel = ExecutionCancellation::new();
+            let cancel_token = cx.cancellation().clone();
+            let exec_cancel_for_watch = execution_cancel.clone();
+            let watcher = tokio::spawn(async move {
+                cancel_token.cancelled().await;
+                exec_cancel_for_watch.cancel();
+            });
+            let ctx = service.build_exec_context(execution_cancel);
+            let outcome = async {
+                {
+                    let _stage = cx.enter_stage(stages::MEMORY_COGNITION_PREPARE);
+                    if cx.is_cancelled() {
+                        return Err(InfraError::external("cancelled".to_string()));
+                    }
+                }
+                let result = {
+                    let _stage = cx.enter_stage(stages::MEMORY_COGNITION_EXPLORE);
+                    MemoryCognitionCapability::new()
+                        .run(&ctx, input)
+                        .await
+                        .map_err(|err| InfraError::external(err.to_string()))?
+                };
+                {
+                    let _stage = cx.enter_stage(stages::MEMORY_COGNITION_COMMIT);
+                    if result.batches_failed > 0 && result.batches_succeeded == 0 {
+                        return Err(InfraError::external(format!(
+                            "memory.cognition failed for {} batch(es)",
+                            result.batches_failed
+                        )));
+                    }
+                }
+                Ok(TaskOutput::new(result))
+            }
+            .await;
+            watcher.abort();
+            outcome
+        })?;
+
+        let snapshot = self
+            .kernel
+            .task_runtime()
+            .get(&handle.task_id)
+            .ok_or_else(|| {
+                AppError::External("spawned memory cognition task missing from runtime".to_string())
+            })?;
+        Ok(TaskView::from_snapshot(&snapshot))
+    }
+
+    /// Rebuilds memory scope via pure re-projection (`ProjectionRepair`) or `memory.cognition`.
+    pub async fn rebuild_memory_scope(
+        &self,
+        params: memory::MemoryScopeRebuildParams,
+    ) -> AppResult<memory::MemoryRebuildResult> {
+        let settings = BackendSettings::from_value(&self.kernel.app_settings_value())?;
+        if !settings.is_memory_generation_enabled() {
+            return Ok(memory::MemoryRebuildResult {
+                accepted: false,
+                scheduled_task_ids: Vec::new(),
+                target_watermark: None,
+                reused: false,
+            });
+        }
+        let narrow_scope = params.scope.app_id.is_some()
+            || params.scope.source_id.is_some()
+            || params.scope.session_id.is_some();
+        if narrow_scope {
+            return Err(AppError::Validation(
+                "Memory rebuild does not support app/source/session scopes".to_string(),
+            ));
+        }
+
+        if matches!(params.reason, Some(memory::MemoryRebuildReason::ProjectionRepair)) {
+            let storage = self.memory.memory_storage();
+            let _ = self.memory.reproject_memory_views(&storage).await?;
+            return Ok(memory::MemoryRebuildResult {
+                accepted: true,
+                scheduled_task_ids: Vec::new(),
+                target_watermark: None,
+                reused: false,
+            });
+        }
+
+        let project_slug = params
+            .project_path
+            .or(params.scope.project_path)
+            .map(|p| memory::project_path_to_slug(&p));
+        let task = self.start_memory_cognition_task(MemoryCognitionInput {
+            project_slug,
+            max_sessions_per_batch: None,
+            dry_run: false,
+            trigger_kind: Some(crate::runs::RunTriggerKind::Manual),
+        })?;
+        Ok(memory::MemoryRebuildResult {
+            accepted: true,
+            scheduled_task_ids: vec![task.id],
+            target_watermark: None,
+            reused: false,
+        })
     }
 
     /// Runs `translation.card` directly (optionally committing to `*_translations`).

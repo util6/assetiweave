@@ -229,6 +229,7 @@ fn classify_memory(cmd: &MemoryCommand) -> StartupIntent {
                 StartupIntent::WRITABLE
             }
         },
+        MemoryCommand::Generate(_) => StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
         MemoryCommand::Commit(_) | MemoryCommand::Status(_) => StartupIntent::WRITABLE,
     }
 }

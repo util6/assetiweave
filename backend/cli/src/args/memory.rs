@@ -20,6 +20,9 @@ pub enum MemoryCommand {
     #[command(about = "Inspect strong-typed memory state")]
     State(MemoryStateArgs),
 
+    #[command(about = "Run incremental memory cognition to distill unprocessed conversations")]
+    Generate(MemoryGenerateArgs),
+
     #[command(about = "Commit topic evolution to project memory")]
     Commit(Box<MemoryCommitArgs>),
 
@@ -75,6 +78,19 @@ pub struct MemoryProjectGetArgs {
 
     #[arg(long, help = "use current working directory as project scope")]
     pub current_project: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct MemoryGenerateArgs {
+    #[arg(long, help = "optional project slug or path filter")]
+    pub project: Option<String>,
+
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "preview planned batches without invoking the model or advancing watermarks"
+    )]
+    pub dry_run: bool,
 }
 
 #[derive(Args, Debug)]

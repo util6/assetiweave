@@ -48,6 +48,7 @@ impl AgentExecutionPort for FakeRecallPort {
             cooldown_until: None,
             capabilities: agent_contracts::ProviderCapabilities {
                 supports_text_generation: true,
+                supports_agent_session: true,
                 supports_ephemeral_session: true,
                 supports_native_resume: true,
                 supports_mcp_tools: true,
@@ -376,6 +377,7 @@ impl AgentExecutionPort for BlockingRecallPort {
             cooldown_until: None,
             capabilities: agent_contracts::ProviderCapabilities {
                 supports_text_generation: true,
+                supports_agent_session: true,
                 supports_ephemeral_session: true,
                 supports_native_resume: true,
                 supports_mcp_tools: true,

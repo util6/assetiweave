@@ -23,8 +23,7 @@ impl MemoryService {
         project_path: &str,
     ) -> AppResult<Option<crate::model::L2ProjectMemoryView>> {
         let storage = self.memory_storage();
-        let slug =
-            crate::workflows::memory_workflow_recent_project::project_path_to_slug(project_path);
+        let slug = crate::model::slug::project_path_to_slug(project_path);
         // 先按累计真源加载一次（自动收敛未折叠锚点的历史 slug 并刷新 Markdown 投影），
         // 避免旧 slug 状态存在、规范 slug 的 Markdown 尚未生成时投影滞后。
         let _ = self.get_project_memory_state(&slug).await?;

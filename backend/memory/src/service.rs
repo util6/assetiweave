@@ -1,6 +1,6 @@
 use crate::runtime::MemoryRuntime;
 use crate::storage::storage::MemoryStorage;
-use crate::workflows::memory_workflow_recent_project::legacy_project_slug_prefix;
+use crate::model::slug::legacy_project_slug_prefix;
 use agent_contracts::{AgentExecutionPort, AiBusinessSlot};
 use asset_core::contracts::agents::{resolve_binding, MemoryAgentSessionPort, ResolvedAiBinding};
 use asset_core::contracts::generation_skill::GenerationSkillLibraryPort;
@@ -89,6 +89,7 @@ impl MemoryReferencePort for MemoryReferenceStore {
 #[derive(Clone)]
 pub struct MemoryService {
     pub(crate) kernel: Arc<KernelRuntime>,
+    #[allow(dead_code)]
     pub(crate) memory: Arc<MemoryRuntime>,
     pub(crate) agent_sessions: Arc<dyn MemoryAgentSessionPort>,
     pub(crate) source_roots: Arc<dyn SourceRootLookupPort>,

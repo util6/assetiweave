@@ -40,7 +40,7 @@ impl MemoryService {
         // 2. Project Memory (projects/<slug>.md)
         let proj_slug = project_path
             .as_deref()
-            .map(crate::workflows::memory_workflow_recent_project::project_path_to_slug);
+            .map(crate::model::slug::project_path_to_slug);
         if let (Some(proj), Some(slug)) = (project_path.as_deref(), proj_slug.as_ref()) {
             let rel_path = format!("projects/{}.md", slug);
             if let Ok(Some(proj_content)) = storage.read_markdown(&rel_path) {

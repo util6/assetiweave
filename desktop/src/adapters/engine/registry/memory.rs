@@ -54,7 +54,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::memory::MemoryScopeRebuildParams,
-        ServiceAsync => |service, params| service.memory().rebuild_memory_scope(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().rebuild_memory_scope(params).await,
         &[
             param!("scope", "Legacy optional Memory scope"),
             param!("target", "Rebuild target: recent, project, global, or all"),
@@ -245,7 +245,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::memory::MemoryScopeRebuildParams,
-        ServiceAsync => |service, params| service.memory().rebuild_memory_scope(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().rebuild_memory_scope(params).await,
         &[
             param!("scope", "Legacy optional Memory scope"),
             param!("target", "Rebuild target: recent, project, global, or all"),

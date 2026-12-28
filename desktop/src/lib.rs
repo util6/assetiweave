@@ -278,7 +278,6 @@ pub fn run() {
             }
         });
     }
-    AppService::from_runtime(&runtime).start_session_memory_coordinator();
     {
         let refresh_runtime = runtime.clone();
         tauri::async_runtime::spawn(async move {

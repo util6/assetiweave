@@ -1,6 +1,7 @@
 //! Capability registrations populated progressively across Waves 2–4 (T04–T11).
 
 mod context_handoff;
+mod memory_cognition;
 mod prompt_optimization;
 mod session_title;
 mod translation;
@@ -12,6 +13,10 @@ use crate::engine::CapabilityRegistry;
 pub use context_handoff::{
     ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput,
     CONTEXT_HANDOFF_CAPABILITY_ID,
+};
+pub use memory_cognition::{
+    MemoryCognitionBatchPreview, MemoryCognitionCapability, MemoryCognitionInput,
+    MemoryCognitionOutput, MEMORY_COGNITION_CAPABILITY_ID, MEMORY_COGNITION_GUIDANCE_VERSION,
 };
 pub use prompt_optimization::{
     PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
@@ -32,6 +37,9 @@ pub(crate) fn build_default_registry() -> CapabilityRegistry {
     registry
         .register(Arc::new(ContextHandoffCapability::new()))
         .expect("register context.handoff");
+    registry
+        .register(Arc::new(MemoryCognitionCapability::new()))
+        .expect("register memory.cognition");
     registry
         .register(Arc::new(PromptOptimizationCapability::new()))
         .expect("register prompt.optimization");

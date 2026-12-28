@@ -1,10 +1,11 @@
+//! Pure unprocessed-session discovery query (moved from legacy `memory_pipeline_query.rs`).
+
 use asset_core::contracts::AppResult;
-
 use chrono::{DateTime, Utc};
-
-use crate::service::MemoryService;
 use conversations::{ConversationSessionListItem, ConversationSessionListParams};
 use std::collections::HashMap;
+
+use crate::service::MemoryService;
 
 /// 单页拉取条数：未处理过滤必须在分页之前完成，因此内部按页扫描。
 const UNPROCESSED_SCAN_PAGE_SIZE: usize = 200;
@@ -23,8 +24,7 @@ pub struct UnprocessedSessionScanParams {
 }
 
 impl MemoryService {
-    /// 检查当前租户是否存在待处理的 Memory 任务或事实。
-    /// 脱钩旧 SQLite 水位表与 48h 窗口，只要存在未处理轮次的会话即返回 true。
+    /// 检查当前是否存在待处理的 Memory 会话（只要存在未处理轮次的会话即返回 true）。
     pub async fn has_pending_memory_work(&self, _now: DateTime<Utc>) -> AppResult<bool> {
         let sessions = self
             .list_unprocessed_conversation_sessions(UnprocessedSessionScanParams {

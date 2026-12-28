@@ -1,7 +1,4 @@
-use crate::params::{
-    MemoryRebuildReason, MemoryRebuildTarget, MemoryTaskGetParams, MemoryTaskListParams,
-    MemoryTaskRetryParams,
-};
+use crate::params::{MemoryTaskGetParams, MemoryTaskListParams, MemoryTaskRetryParams};
 use asset_core::contracts::{AppError, AppResult};
 use serde_json::Value;
 
@@ -80,21 +77,10 @@ impl MemoryService {
             })?;
         let tenant_id = "default".to_string();
         if domain == "memory_pipeline" || params.task_id.starts_with("memory-pipeline:") {
-            let _ = self.kernel.task_runtime().remove_terminal(&params.task_id);
-            let _ = self
-                .start_memory_pipeline(
-                    crate::workflows::memory_pipeline::MemoryPipelineParams::rebuild(
-                        MemoryRebuildTarget::All,
-                        None,
-                        Some(MemoryRebuildReason::Manual),
-                    ),
-                )
-                .await?;
-            return self
-                .get_memory_task_view(MemoryTaskGetParams {
-                    task_id: params.task_id,
-                })?
-                .ok_or_else(|| AppError::NotFound("Retried Memory task was pruned".to_string()));
+            return Err(AppError::Validation(
+                "legacy memory_pipeline tasks are retired; trigger a new memory cognition run"
+                    .to_string(),
+            ));
         }
         if domain == "memory_recall" {
             let job_id = snapshot

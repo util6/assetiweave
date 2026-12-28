@@ -1,10 +1,3 @@
 pub mod activity_watchdog;
 pub mod global_memory_context;
-pub mod memory_pipeline;
-pub mod memory_pipeline_query;
 pub mod memory_rebuild;
-pub mod memory_workflow_global;
-pub mod memory_workflow_recent_project;
-pub mod reasoning_loop;
-pub mod session_branch_workflow;
-pub mod session_coordinator;

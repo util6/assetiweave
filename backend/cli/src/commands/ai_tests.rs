@@ -131,6 +131,7 @@ fn default_registry_exposes_all_four_wave2_capabilities_with_schemas() {
         ids,
         vec![
             "context.handoff",
+            "memory.cognition",
             "prompt.optimization",
             "session.title",
             "translation.card"
