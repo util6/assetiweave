@@ -19,6 +19,8 @@ pub enum AiCommand {
     Runs(AiRunsArgs),
     #[command(about = "Inspect and decide AI orchestration approval gates")]
     Gate(AiGateArgs),
+    #[command(about = "Inspect, toggle, and trigger AI capability automations")]
+    Automation(AiAutomationArgs),
 }
 
 #[derive(Args, Debug)]
@@ -131,5 +133,39 @@ pub enum AiGateCommand {
         gate_id: String,
         #[arg(long, help = "Optional rejection note")]
         note: Option<String>,
+    },
+}
+
+#[derive(Args, Debug)]
+pub struct AiAutomationArgs {
+    #[command(subcommand)]
+    pub command: AiAutomationCommand,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AiAutomationCommand {
+    #[command(about = "List configured AI capability automations")]
+    List {
+        #[arg(long, help = "Filter automations by capability identifier")]
+        capability: Option<String>,
+        #[arg(long, help = "Only list enabled automations")]
+        enabled_only: bool,
+    },
+    #[command(about = "Enable a capability automation")]
+    Enable {
+        #[arg(help = "Capability automation identifier")]
+        automation_id: String,
+    },
+    #[command(about = "Disable a capability automation")]
+    Disable {
+        #[arg(help = "Capability automation identifier")]
+        automation_id: String,
+    },
+    #[command(about = "Evaluate precheck and trigger a capability automation")]
+    Trigger {
+        #[arg(help = "Capability automation identifier")]
+        automation_id: String,
+        #[arg(long, help = "Bypass deterministic precheck and run immediately")]
+        force: bool,
     },
 }

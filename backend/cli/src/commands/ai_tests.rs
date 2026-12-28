@@ -131,6 +131,7 @@ fn default_registry_exposes_all_four_wave2_capabilities_with_schemas() {
         ids,
         vec![
             "context.handoff",
+            "conversation.topic_grouping",
             "memory.cognition",
             "memory.recall",
             "prompt.optimization",
@@ -261,4 +262,72 @@ fn parses_ai_runs_and_gate_subcommands() {
     assert!(parse_run_status(Some("bogus".to_string())).is_err());
     assert!(parse_gate_status(Some("pending".to_string())).expect("valid").is_some());
     assert!(parse_gate_status(Some("bogus".to_string())).is_err());
+}
+
+#[test]
+fn parses_ai_automation_subcommands() {
+    let list = CliArgs::try_parse_from([
+        "aiwc",
+        "ai",
+        "automation",
+        "list",
+        "--capability",
+        "conversation.topic_grouping",
+        "--enabled-only",
+    ])
+    .expect("automation list");
+    assert!(matches!(
+        list.command,
+        Some(crate::args::Commands::Ai(AiArgs {
+            command: AiCommand::Automation(crate::args::ai::AiAutomationArgs {
+                command: AiAutomationCommand::List {
+                    ref capability,
+                    enabled_only: true,
+                }
+            })
+        })) if capability.as_deref() == Some("conversation.topic_grouping")
+    ));
+
+    let enable =
+        CliArgs::try_parse_from(["aiwc", "ai", "automation", "enable", "auto-1"]).expect("enable");
+    assert!(matches!(
+        enable.command,
+        Some(crate::args::Commands::Ai(AiArgs {
+            command: AiCommand::Automation(crate::args::ai::AiAutomationArgs {
+                command: AiAutomationCommand::Enable { ref automation_id }
+            })
+        })) if automation_id == "auto-1"
+    ));
+
+    let disable = CliArgs::try_parse_from(["aiwc", "ai", "automation", "disable", "auto-1"])
+        .expect("disable");
+    assert!(matches!(
+        disable.command,
+        Some(crate::args::Commands::Ai(AiArgs {
+            command: AiCommand::Automation(crate::args::ai::AiAutomationArgs {
+                command: AiAutomationCommand::Disable { ref automation_id }
+            })
+        })) if automation_id == "auto-1"
+    ));
+
+    let trigger = CliArgs::try_parse_from([
+        "aiwc",
+        "ai",
+        "automation",
+        "trigger",
+        "auto-1",
+        "--force",
+    ])
+    .expect("trigger");
+    assert!(matches!(
+        trigger.command,
+        Some(crate::args::Commands::Ai(AiArgs {
+            command: AiCommand::Automation(crate::args::ai::AiAutomationArgs {
+                command: AiAutomationCommand::Trigger {
+                    ref automation_id,
+                    force: true,
+                }
+            })
+        })) if automation_id == "auto-1"
+    ));
 }

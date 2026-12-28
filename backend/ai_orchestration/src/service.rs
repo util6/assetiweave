@@ -23,17 +23,22 @@ use crate::capabilities::{
     ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput,
     MemoryCognitionCapability, MemoryCognitionInput, MemoryCognitionOutput, MemoryRecallCapability,
     PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
-    SessionTitleCapability, SessionTitleInput, SessionTitleOutput,
+    SessionTitleCapability, SessionTitleInput, SessionTitleOutput, TopicGroupingCapability,
+    TopicGroupingInput, TopicGroupingOutput,
 };
 use crate::cli_policy::CliPolicyRegistry;
 use crate::engine::{protect_markdown, resolve_slot_binding, CapabilityExecContext, CapabilityRegistry};
 use crate::params::{CapabilityRunParams, CapabilitySchemaParams};
 use crate::runs::{
-    cancel_run as store_cancel_run, decide_gate as store_decide_gate,
-    get_run_detail as store_get_run_detail, list_gates as store_list_gates,
-    list_runs as store_list_runs, CapabilityRunDetail, CapabilityRunGateRecord,
-    CapabilityRunRecord, GateDecideParams, GateDecisionOutcome, GateListParams, RunIdParams,
-    RunListParams,
+    cancel_run as store_cancel_run, create_automation as store_create_automation,
+    decide_gate as store_decide_gate, get_run_detail as store_get_run_detail,
+    list_automations as store_list_automations, list_gates as store_list_gates,
+    list_runs as store_list_runs, set_automation_enabled as store_set_automation_enabled,
+    trigger_automation as store_trigger_automation, AutomationListParams,
+    AutomationToggleParams, AutomationTriggerOutcome, AutomationTriggerParams,
+    CapabilityAutomationRecord, CapabilityRunDetail, CapabilityRunGateRecord,
+    CapabilityRunRecord, CreateAutomationParams, GateDecideParams, GateDecisionOutcome,
+    GateListParams, RunIdParams, RunListParams,
 };
 use crate::runtime::AiOrchestrationRuntime;
 use crate::types::{CapabilityId, CapabilitySchemaView, CapabilitySummaryView};
@@ -465,6 +470,49 @@ impl AiOrchestrationService {
     /// Approves or rejects a pending orchestration gate idempotently.
     pub async fn decide_gate(&self, params: GateDecideParams) -> AppResult<GateDecisionOutcome> {
         store_decide_gate(self.kernel.pool(), &params).await
+    }
+
+    /// Runs `conversation.topic_grouping` and records a pending proposal gate (ADR-0031 T11).
+    pub async fn run_topic_grouping(
+        &self,
+        input: TopicGroupingInput,
+    ) -> AppResult<TopicGroupingOutput> {
+        let ctx = self.build_exec_context(ExecutionCancellation::new());
+        TopicGroupingCapability::new().run(&ctx, input).await
+    }
+
+    /// Lists configured capability automations.
+    pub async fn list_automations(
+        &self,
+        params: AutomationListParams,
+    ) -> AppResult<Vec<CapabilityAutomationRecord>> {
+        store_list_automations(self.kernel.read_pool(), &params).await
+    }
+
+    /// Creates a durable capability automation row.
+    pub async fn create_automation(
+        &self,
+        params: CreateAutomationParams,
+    ) -> AppResult<CapabilityAutomationRecord> {
+        store_create_automation(self.kernel.pool(), &params).await
+    }
+
+    /// Enables or disables a capability automation.
+    pub async fn set_automation_enabled(
+        &self,
+        params: AutomationToggleParams,
+    ) -> AppResult<CapabilityAutomationRecord> {
+        store_set_automation_enabled(self.kernel.pool(), &params.automation_id, params.enabled)
+            .await
+    }
+
+    /// Runs deterministic zero-AI `precheck` and triggers the automation only if new data exists (or `force=true`).
+    pub async fn trigger_automation(
+        &self,
+        params: AutomationTriggerParams,
+    ) -> AppResult<AutomationTriggerOutcome> {
+        let ctx = self.build_exec_context(ExecutionCancellation::new());
+        store_trigger_automation(&ctx, &params).await
     }
 
     // ---- Deep Memory Recall (ADR-0031 T10: zero MCP, dual-channel aiwc CLI) ----

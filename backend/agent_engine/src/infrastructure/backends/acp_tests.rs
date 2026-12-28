@@ -5,7 +5,6 @@ use crate::infrastructure::agent_execution::{
     session_events::{
         SessionEvent, SessionEventApplyResult, SessionEventDelivery, SessionEventKind,
         SessionEventProjection, SessionItemKind, SessionItemState, SessionProcessingState,
-        SessionToolState,
     },
     types::{
         AgentSessionMode, AiExecutionCancellation, AiExecutionLimits, AiExecutionPhase,

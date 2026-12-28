@@ -647,6 +647,21 @@ pub async fn decide_gate(
     let mut tx = begin_immediate(pool).await.map_err(db_err)?;
     let outcome = update_gate_decision_tx(&mut tx, params).await?;
     if !outcome.idempotent_replay {
+        if outcome.gate.gate_kind == "topic_grouping_proposal" {
+            let next_run_status = match params.decision {
+                crate::runs::types::GateDecision::Approve => RunStatus::Succeeded,
+                crate::runs::types::GateDecision::Reject => RunStatus::Cancelled,
+            };
+            let _ = update_run_status_tx(
+                &mut tx,
+                &outcome.gate.run_id,
+                next_run_status,
+                None,
+                None,
+                None,
+            )
+            .await?;
+        }
         bump_state_revision_sqlx(&mut tx, StateDomain::Orchestration)
             .await
             .map_err(db_err)?;

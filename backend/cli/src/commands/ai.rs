@@ -3,11 +3,14 @@ use std::io::Read;
 use agent_contracts::{AiBusinessSlot, AiWorkloadClass};
 use anyhow::Result;
 use asset_service::ai_orchestration::{
-    CapabilityRunParams, CapabilitySchemaParams, GateDecideParams, GateDecision, GateListParams,
-    GateStatus, RunIdParams, RunListParams, RunStatus,
+    AutomationListParams, AutomationToggleParams, AutomationTriggerParams, CapabilityRunParams,
+    CapabilitySchemaParams, GateDecideParams, GateDecision, GateListParams, GateStatus,
+    RunIdParams, RunListParams, RunStatus,
 };
 
-use crate::args::ai::{AiArgs, AiCapabilityCommand, AiCommand, AiGateCommand, AiRunsCommand};
+use crate::args::ai::{
+    AiArgs, AiAutomationCommand, AiCapabilityCommand, AiCommand, AiGateCommand, AiRunsCommand,
+};
 use crate::args::OutputFormat;
 use crate::error::CliError;
 use crate::service::CliService;
@@ -135,6 +138,9 @@ pub async fn handle_ai(args: AiArgs, service: &CliService, format: OutputFormat)
         AiCommand::Capability(cap_args) => handle_capability(cap_args.command, service, format).await,
         AiCommand::Runs(runs_args) => handle_runs(runs_args.command, service, format).await,
         AiCommand::Gate(gate_args) => handle_gate(gate_args.command, service, format).await,
+        AiCommand::Automation(auto_args) => {
+            handle_automation(auto_args.command, service, format).await
+        }
     }
 }
 
@@ -309,6 +315,100 @@ async fn handle_gate(
                         outcome.gate.id,
                         outcome.gate.status.as_str(),
                         outcome.idempotent_replay
+                    );
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+async fn handle_automation(
+    command: AiAutomationCommand,
+    service: &CliService,
+    format: OutputFormat,
+) -> Result<()> {
+    let orch = service.app_service().ai_orchestration();
+    match command {
+        AiAutomationCommand::List {
+            capability,
+            enabled_only,
+        } => {
+            let items = orch
+                .list_automations(AutomationListParams {
+                    capability_id: capability,
+                    enabled_only,
+                })
+                .await?;
+            match format {
+                OutputFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&items)?);
+                }
+                OutputFormat::Table => {
+                    for item in items {
+                        println!(
+                            "{}\t{}\tenabled={}\tprecheck={}\tlast_run={}",
+                            item.id,
+                            item.capability_id,
+                            item.enabled,
+                            item.precheck_kind,
+                            item.last_run_id.as_deref().unwrap_or("-")
+                        );
+                    }
+                }
+            }
+            Ok(())
+        }
+        AiAutomationCommand::Enable { automation_id } => {
+            let item = orch
+                .set_automation_enabled(AutomationToggleParams {
+                    automation_id,
+                    enabled: true,
+                })
+                .await?;
+            match format {
+                OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&item)?),
+                OutputFormat::Table => {
+                    println!("{}\t{}\tenabled={}", item.id, item.capability_id, item.enabled);
+                }
+            }
+            Ok(())
+        }
+        AiAutomationCommand::Disable { automation_id } => {
+            let item = orch
+                .set_automation_enabled(AutomationToggleParams {
+                    automation_id,
+                    enabled: false,
+                })
+                .await?;
+            match format {
+                OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&item)?),
+                OutputFormat::Table => {
+                    println!("{}\t{}\tenabled={}", item.id, item.capability_id, item.enabled);
+                }
+            }
+            Ok(())
+        }
+        AiAutomationCommand::Trigger {
+            automation_id,
+            force,
+        } => {
+            let outcome = orch
+                .trigger_automation(AutomationTriggerParams {
+                    automation_id,
+                    force,
+                })
+                .await?;
+            match format {
+                OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&outcome)?),
+                OutputFormat::Table => {
+                    println!(
+                        "{}\ttriggered={}\tprecheck={}\trun_id={}\treason={}",
+                        outcome.automation.id,
+                        outcome.triggered,
+                        outcome.precheck_passed,
+                        outcome.run_id.as_deref().unwrap_or("-"),
+                        outcome.skipped_reason.as_deref().unwrap_or("-")
                     );
                 }
             }

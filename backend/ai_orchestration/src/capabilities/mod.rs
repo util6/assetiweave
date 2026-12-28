@@ -5,6 +5,7 @@ mod memory_cognition;
 mod memory_recall;
 mod prompt_optimization;
 mod session_title;
+mod topic_grouping;
 mod translation;
 
 use std::sync::Arc;
@@ -30,6 +31,11 @@ pub use prompt_optimization::{
 pub use session_title::{
     SessionTitleCapability, SessionTitleInput, SessionTitleOutput, SESSION_TITLE_CAPABILITY_ID,
 };
+pub use topic_grouping::{
+    TopicGroupProposal, TopicGroupingCapability, TopicGroupingInput, TopicGroupingOutput,
+    CONVERSATION_TOPIC_GROUPING_CAPABILITY_ID, CONVERSATION_TOPIC_GROUPING_GUIDANCE_VERSION,
+    TOPIC_GROUPING_GATE_KIND,
+};
 pub(crate) use translation::persist_translation;
 pub use translation::{
     CardTranslationCapability, CardTranslationInput, CardTranslationOutput,
@@ -42,6 +48,9 @@ pub(crate) fn build_default_registry() -> CapabilityRegistry {
     registry
         .register(Arc::new(ContextHandoffCapability::new()))
         .expect("register context.handoff");
+    registry
+        .register(Arc::new(TopicGroupingCapability::new()))
+        .expect("register conversation.topic_grouping");
     registry
         .register(Arc::new(MemoryCognitionCapability::new()))
         .expect("register memory.cognition");

@@ -20,10 +20,13 @@ pub use capabilities::{
     MemoryCognitionBatchPreview, MemoryCognitionCapability, MemoryCognitionInput,
     MemoryCognitionOutput, MemoryRecallCapability, MemoryRecallInput, MemoryRecallOutput,
     PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
-    SessionTitleCapability, SessionTitleInput, SessionTitleOutput, CARD_TRANSLATION_CAPABILITY_ID,
-    CONTEXT_HANDOFF_CAPABILITY_ID, MEMORY_COGNITION_CAPABILITY_ID,
-    MEMORY_COGNITION_GUIDANCE_VERSION, MEMORY_RECALL_CAPABILITY_ID, MEMORY_RECALL_GUIDANCE_VERSION,
-    PROMPT_OPTIMIZATION_CAPABILITY_ID, SESSION_TITLE_CAPABILITY_ID,
+    SessionTitleCapability, SessionTitleInput, SessionTitleOutput, TopicGroupProposal,
+    TopicGroupingCapability, TopicGroupingInput, TopicGroupingOutput,
+    CARD_TRANSLATION_CAPABILITY_ID, CONTEXT_HANDOFF_CAPABILITY_ID,
+    CONVERSATION_TOPIC_GROUPING_CAPABILITY_ID, CONVERSATION_TOPIC_GROUPING_GUIDANCE_VERSION,
+    MEMORY_COGNITION_CAPABILITY_ID, MEMORY_COGNITION_GUIDANCE_VERSION, MEMORY_RECALL_CAPABILITY_ID,
+    MEMORY_RECALL_GUIDANCE_VERSION, PROMPT_OPTIMIZATION_CAPABILITY_ID, SESSION_TITLE_CAPABILITY_ID,
+    TOPIC_GROUPING_GATE_KIND,
 };
 pub use cli_policy::{
     execute_in_process_cli, CliPolicyRegistry, InProcessCliResult,
@@ -42,12 +45,16 @@ pub use engine::{
 };
 pub use params::{CapabilityRunParams, CapabilitySchemaParams};
 pub use runs::{
-    cancel_run, create_run, create_run_gate, create_run_task, decide_gate, get_run_detail,
-    list_gates, list_runs, record_run_attempt, transition_run, transition_run_task,
+    cancel_run, create_automation, create_run, create_run_gate, create_run_task, decide_gate,
+    evaluate_automation_precheck, get_automation, get_run_detail, list_automations, list_gates,
+    list_runs, record_automation_check, record_run_attempt, set_automation_enabled, transition_run,
+    transition_run_task, trigger_automation, AutomationListParams, AutomationToggleParams,
+    AutomationTriggerOutcome, AutomationTriggerParams, CapabilityAutomationRecord,
     CapabilityRunAttemptRecord, CapabilityRunDetail, CapabilityRunGateRecord, CapabilityRunRecord,
-    CapabilityRunTaskRecord, GateDecideParams, GateDecision, GateDecisionOutcome, GateListParams,
-    GateStatus, NewRunAttemptInput, NewRunGateInput, NewRunInput, NewRunTaskInput, RunIdParams,
-    RunListParams, RunStatus, RunTaskStatus, RunTriggerKind,
+    CapabilityRunTaskRecord, CreateAutomationParams, GateDecideParams, GateDecision,
+    GateDecisionOutcome, GateListParams, GateStatus, NewRunAttemptInput, NewRunGateInput,
+    NewRunInput, NewRunTaskInput, RunIdParams, RunListParams, RunStatus, RunTaskStatus,
+    RunTriggerKind,
 };
 pub use runtime::AiOrchestrationRuntime;
 pub use service::AiOrchestrationService;
