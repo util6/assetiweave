@@ -14,9 +14,10 @@ use agent_contracts::{
     AgentExecutionCleanup, AgentExecutionErrorView, AgentExecutionMode, AgentExecutionObserver,
     AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest,
     AgentExecutionResponse, AgentExecutionTarget, AgentTargetSummary, DriverKind,
-    EnsureThreadRequest, InstanceModelPreferences, ModelDescriptor, ModelSelection,
-    OpenSessionRequest, PermissionMode, ProbeSessionReceipt, ProviderAdapter, ProviderInstanceId,
-    ProviderSession, ProviderSessionId, ProviderThreadBinding, ThreadId, TurnUsage,
+    EnsureThreadRequest, InferenceResponseFormat, InferenceStopReason, InstanceModelPreferences,
+    ModelDescriptor, ModelSelection, OpenSessionRequest, PermissionMode, ProbeSessionReceipt,
+    ProviderAdapter, ProviderInstanceId, ProviderSession, ProviderSessionId, ProviderThreadBinding,
+    StructuredOutputMode, ThreadId, TurnUsage,
 };
 use async_trait::async_trait;
 use tokio::sync::Mutex as AsyncMutex;
@@ -324,6 +325,7 @@ impl AssetCoreExecutionBridge {
                         adapter.as_ref(),
                         effective_config,
                         &record,
+                        &declared,
                         request,
                         selection,
                         thread_id,
@@ -416,6 +418,8 @@ impl AssetCoreExecutionBridge {
             elapsed_ms: elapsed_ms(started),
             replay_text: None,
             usage: outcome.usage,
+            stop_reason: Some(InferenceStopReason::Stop),
+            structured_output_mode: Some(turn_structured_output_mode(request)),
         })
     }
 
@@ -550,6 +554,8 @@ impl AssetCoreExecutionBridge {
                 elapsed_ms: elapsed_ms(started),
                 replay_text,
                 usage: None,
+                stop_reason: None,
+                structured_output_mode: None,
             });
         }
 
@@ -592,6 +598,8 @@ impl AssetCoreExecutionBridge {
             elapsed_ms: elapsed_ms(started),
             replay_text,
             usage: outcome.usage,
+            stop_reason: Some(InferenceStopReason::Stop),
+            structured_output_mode: Some(turn_structured_output_mode(request)),
         })
     }
 
@@ -664,6 +672,19 @@ impl AssetCoreExecutionBridge {
 struct TurnOutcome {
     text: String,
     usage: Option<TurnUsage>,
+}
+
+fn turn_structured_output_mode(request: &AgentExecutionRequest) -> StructuredOutputMode {
+    match request
+        .structured_input
+        .as_ref()
+        .and_then(|input| input.response_format.as_ref())
+    {
+        Some(InferenceResponseFormat::JsonObject | InferenceResponseFormat::JsonSchema { .. }) => {
+            StructuredOutputMode::PromptJsonFallback
+        }
+        None | Some(InferenceResponseFormat::Text) => StructuredOutputMode::PlainText,
+    }
 }
 
 #[async_trait]

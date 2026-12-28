@@ -82,6 +82,8 @@ impl AgentExecutionPort for FakeRecallPort {
             elapsed_ms: 1,
             replay_text: None,
             usage: None,
+            stop_reason: None,
+            structured_output_mode: None,
         })
     }
 

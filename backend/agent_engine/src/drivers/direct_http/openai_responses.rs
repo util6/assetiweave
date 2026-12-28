@@ -22,7 +22,7 @@ use super::{
 /// Builds the JSON request body for `/responses`.
 pub fn build_responses_body(request: &InferenceRequest, stream: bool) -> Value {
     let mut input: Vec<Value> = Vec::new();
-    for msg in &request.messages {
+    for msg in &request.input.messages {
         input.extend(encode_input_items(msg));
     }
 
@@ -33,6 +33,7 @@ pub fn build_responses_body(request: &InferenceRequest, stream: bool) -> Value {
     });
     let map = body.as_object_mut().expect("json object");
     if let Some(system) = request
+        .input
         .system_instruction
         .as_deref()
         .map(str::trim)
@@ -40,14 +41,15 @@ pub fn build_responses_body(request: &InferenceRequest, stream: bool) -> Value {
     {
         map.insert("instructions".to_string(), json!(system));
     }
-    if let Some(max_tokens) = request.max_output_tokens {
+    if let Some(max_tokens) = request.input.max_output_tokens {
         map.insert("max_output_tokens".to_string(), json!(max_tokens));
     }
-    if let Some(temp) = request.temperature {
+    if let Some(temp) = request.input.temperature {
         map.insert("temperature".to_string(), json!(temp));
     }
-    if !request.tools.is_empty() {
+    if !request.input.tools.is_empty() {
         let tools: Vec<Value> = request
+            .input
             .tools
             .iter()
             .map(|tool| {
@@ -64,7 +66,7 @@ pub fn build_responses_body(request: &InferenceRequest, stream: bool) -> Value {
             .collect();
         map.insert("tools".to_string(), Value::Array(tools));
     }
-    if let Some(format) = request.response_format.as_ref() {
+    if let Some(format) = request.input.response_format.as_ref() {
         let fmt = match format {
             InferenceResponseFormat::Text => json!({ "type": "text" }),
             InferenceResponseFormat::JsonObject => json!({ "type": "json_object" }),

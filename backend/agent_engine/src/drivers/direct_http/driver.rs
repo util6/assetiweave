@@ -49,6 +49,10 @@ impl DirectHttpDriver {
         ProviderCapabilities {
             supports_text_generation: true,
             supports_stateless_inference: true,
+            supports_native_system_instruction: true,
+            // Conservative default: third-party OpenAI-compatible gateways often reject
+            // strict `json_schema` with HTTP 400 until confirmed per-instance/per-model.
+            supports_native_structured_output: false,
             supports_ephemeral_session: true,
             supports_streaming: true,
             supports_turn_token_usage: true,

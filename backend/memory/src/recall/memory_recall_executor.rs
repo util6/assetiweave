@@ -158,6 +158,7 @@ impl MemoryService {
                 restore_only: false,
             },
             prompt,
+            structured_input: None,
             limits: AgentExecutionLimits::default(),
             recall_tools: Some(AgentRecallToolScope {
                 recall_session_id: session.id.clone(),

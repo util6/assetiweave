@@ -161,6 +161,8 @@ pub fn capabilities(usage_query: bool) -> ProviderCapabilities {
         supports_steering_by_restart: false,
         supports_text_generation: false,
         supports_stateless_inference: false,
+        supports_native_system_instruction: false,
+        supports_native_structured_output: false,
         supports_mcp_tools: true,
         // Overwritten from the real `initialize` handshake when an active probe runs; the
         // declarative value stays false because nothing has been observed yet.
@@ -332,6 +334,8 @@ pub fn models_from_session(
             is_legacy: false,
             supports_text_generation: false,
             context_window: None,
+            structured_json_schema: None,
+            temperature: None,
             option_descriptors: descriptors,
         });
     }

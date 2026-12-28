@@ -115,6 +115,7 @@ async fn execute_agent_translation(
         purpose,
         mode: AgentExecutionMode::OneShot,
         prompt: prompt.trim().to_string(),
+        structured_input: None,
         limits,
         recall_tools: None,
         cancellation: ExecutionCancellation::new(),

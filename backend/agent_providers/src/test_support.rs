@@ -788,6 +788,7 @@ pub fn execution_request(
         purpose: agent_contracts::AgentExecutionPurpose::Translation,
         mode: agent_contracts::AgentExecutionMode::OneShot,
         prompt: prompt.to_string(),
+        structured_input: None,
         limits: agent_contracts::AgentExecutionLimits::default(),
         recall_tools: None,
         cancellation: agent_contracts::ExecutionCancellation::new(),

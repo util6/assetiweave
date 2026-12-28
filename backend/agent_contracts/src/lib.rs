@@ -72,9 +72,10 @@ pub use ids::{
     TurnId,
 };
 pub use inference::{
-    InferenceContentPart, InferenceEvent, InferenceEventStream, InferenceMessage, InferenceRequest,
-    InferenceResponse, InferenceResponseFormat, InferenceRole, InferenceStopReason,
-    InferenceToolCall, InferenceToolDefinition, InferenceWireApi,
+    InferenceContentPart, InferenceEvent, InferenceEventStream, InferenceInput, InferenceMessage,
+    InferenceRequest, InferenceResponse, InferenceResponseFormat, InferenceRole,
+    InferenceStopReason, InferenceToolCall, InferenceToolDefinition, InferenceWireApi,
+    StructuredOutputMode,
 };
 pub use managed_stream_port::{
     ManagedConversationStream, ManagedConversationStreamPort, ManagedConversationStreamPortError,

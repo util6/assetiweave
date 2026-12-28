@@ -199,7 +199,21 @@ fn capability_identifiers_are_stable_and_unique() {
             capability.as_str()
         );
     }
+    assert_eq!(Capability::ALL.len(), 17);
     assert_eq!(seen.len(), Capability::ALL.len());
+    assert!(seen.contains("native_system_instruction"));
+    assert!(seen.contains("structured_json_output"));
+}
+
+#[test]
+fn native_system_and_structured_output_capabilities_map_to_contract_fields() {
+    let caps = ProviderCapabilities {
+        supports_native_system_instruction: true,
+        supports_native_structured_output: false,
+        ..ProviderCapabilities::default()
+    };
+    assert!(Capability::NativeSystemInstruction.is_supported_by(&caps));
+    assert!(!Capability::StructuredJsonOutput.is_supported_by(&caps));
 }
 
 #[test]

@@ -19,6 +19,7 @@ use crate::{
     events::{ProviderEvent, TurnUsage},
     extensions::StorageLayout,
     ids::{DriverKind, FailoverPoolId, ProviderInstanceId},
+    inference::{InferenceInput, InferenceStopReason, StructuredOutputMode},
     provider::{ModelDescriptor, ProviderCapabilities, UsageWindowKind},
 };
 
@@ -329,6 +330,8 @@ pub struct AgentExecutionRequest {
     pub purpose: AgentExecutionPurpose,
     pub mode: AgentExecutionMode,
     pub prompt: String,
+    /// Optional structured inference payload shared with [`crate::inference::InferenceRequest`].
+    pub structured_input: Option<InferenceInput>,
     pub limits: AgentExecutionLimits,
     pub recall_tools: Option<AgentRecallToolScope>,
     pub cancellation: ExecutionCancellation,
@@ -377,7 +380,11 @@ impl AgentExecutionRequest {
         }
         if !restore_only {
             let trimmed = self.prompt.trim();
-            if trimmed.is_empty() {
+            let has_structured_messages = self
+                .structured_input
+                .as_ref()
+                .is_some_and(|input| !input.messages.is_empty());
+            if trimmed.is_empty() && !has_structured_messages {
                 return Err(AgentExecutionPortError::InvalidRequest {
                     message: "AI prompt is empty".to_string(),
                 });
@@ -408,6 +415,7 @@ impl fmt::Debug for AgentExecutionRequest {
             .field("purpose", &self.purpose)
             .field("mode", &self.mode)
             .field("prompt", &"<redacted>")
+            .field("structured_input", &self.structured_input)
             .field("limits", &self.limits)
             .field("recall_tools", &self.recall_tools)
             .field("cancellation", &self.cancellation)
@@ -431,6 +439,10 @@ pub struct AgentExecutionResponse {
     pub replay_text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<TurnUsage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<InferenceStopReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured_output_mode: Option<StructuredOutputMode>,
 }
 
 impl fmt::Debug for AgentExecutionResponse {
@@ -441,6 +453,8 @@ impl fmt::Debug for AgentExecutionResponse {
             .field("resolved_agent_id", &self.resolved_agent_id)
             .field("protocol", &self.protocol)
             .field("elapsed_ms", &self.elapsed_ms)
+            .field("stop_reason", &self.stop_reason)
+            .field("structured_output_mode", &self.structured_output_mode)
             .finish()
     }
 }

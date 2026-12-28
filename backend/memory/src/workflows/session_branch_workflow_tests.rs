@@ -112,6 +112,8 @@ impl AgentExecutionPort for MockBranchAgentRuntime {
                 elapsed_ms: 1,
                 replay_text: None,
                 usage: None,
+                stop_reason: None,
+                structured_output_mode: None,
             }),
             Err(err) => Err(AgentExecutionPortError::ExecutionFailed {
                 code: "mock_error".to_string(),

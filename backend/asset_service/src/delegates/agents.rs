@@ -157,6 +157,7 @@ impl AppService {
             purpose: slot.purpose(),
             mode: agent_contracts::AgentExecutionMode::OneShot,
             prompt,
+            structured_input: None,
             limits: agent_contracts::AgentExecutionLimits::default(),
             recall_tools: None,
             cancellation: agent_contracts::ExecutionCancellation::new(),

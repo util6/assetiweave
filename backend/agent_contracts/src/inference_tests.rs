@@ -71,12 +71,14 @@ fn inference_request_debug_redacts_prompt_content() {
     let req = InferenceRequest {
         instance_config: cfg,
         model: "gpt-4o-mini".to_string(),
-        system_instruction: Some("super secret system".to_string()),
-        messages: vec![InferenceMessage::user_text("super secret user")],
-        tools: Vec::new(),
-        response_format: Some(InferenceResponseFormat::JsonObject),
-        max_output_tokens: Some(128),
-        temperature: Some(0.0),
+        input: InferenceInput {
+            system_instruction: Some("super secret system".to_string()),
+            messages: vec![InferenceMessage::user_text("super secret user")],
+            tools: Vec::new(),
+            response_format: Some(InferenceResponseFormat::JsonObject),
+            max_output_tokens: Some(128),
+            temperature: Some(0.0),
+        },
         timeout_ms: 10_000,
         cancellation: ExecutionCancellation::new(),
     };
@@ -84,4 +86,35 @@ fn inference_request_debug_redacts_prompt_content() {
     assert!(!debug.contains("super secret"));
     assert!(debug.contains("gpt-4o-mini"));
     assert!(debug.contains("message_count: 1"));
+}
+
+#[test]
+fn inference_input_defaults_temperature_to_none_and_structured_output_mode_roundtrips() {
+    let input = InferenceInput::default();
+    assert_eq!(input.temperature, None);
+    assert!(input.system_instruction.is_none());
+    assert!(input.messages.is_empty());
+
+    let user = InferenceInput::with_system_and_user("sys secret", "usr secret");
+    assert_eq!(user.temperature, None);
+    let debug = format!("{user:?}");
+    assert!(!debug.contains("secret"));
+    assert!(debug.contains("has_system_instruction: true"));
+    assert!(debug.contains("message_count: 1"));
+
+    for mode in [
+        StructuredOutputMode::PlainText,
+        StructuredOutputMode::PromptJsonFallback,
+        StructuredOutputMode::NativeJsonObject,
+        StructuredOutputMode::NativeJsonSchema,
+    ] {
+        let encoded = serde_json::to_value(mode).expect("serialize mode");
+        let decoded: StructuredOutputMode =
+            serde_json::from_value(encoded).expect("deserialize mode");
+        assert_eq!(decoded, mode);
+    }
+    assert_eq!(
+        StructuredOutputMode::default(),
+        StructuredOutputMode::PlainText
+    );
 }

@@ -143,6 +143,17 @@ fn capability_truth_defaults_to_unprobed_and_absorbs_legacy_rows() {
     assert!(!decoded.capabilities.supports_image_input);
     assert!(!decoded.capabilities.supports_audio_input);
     assert!(!decoded.capabilities.supports_embedded_context);
+    assert!(!decoded.capabilities.supports_native_system_instruction);
+    assert!(!decoded.capabilities.supports_native_structured_output);
+
+    let legacy_model = serde_json::json!({
+        "slug": "gpt-4o-mini",
+        "name": "GPT-4o Mini"
+    });
+    let model: ModelDescriptor =
+        serde_json::from_value(legacy_model).expect("legacy model must deserialize");
+    assert_eq!(model.structured_json_schema, None);
+    assert_eq!(model.temperature, None);
 }
 
 #[test]

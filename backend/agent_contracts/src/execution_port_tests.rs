@@ -36,6 +36,7 @@ fn execution_request_validation_enforces_recall_and_prompt_invariants() {
         purpose: AgentExecutionPurpose::Translation,
         mode: AgentExecutionMode::OneShot,
         prompt: "Translate this".to_string(),
+        structured_input: None,
         limits: AgentExecutionLimits::default(),
         recall_tools: None,
         cancellation: ExecutionCancellation::new(),
@@ -59,12 +60,19 @@ fn execution_request_validation_enforces_recall_and_prompt_invariants() {
 
     let empty_prompt = AgentExecutionRequest {
         prompt: "   ".to_string(),
-        ..base
+        ..base.clone()
     };
     assert!(matches!(
         empty_prompt.validate(),
         Err(AgentExecutionPortError::InvalidRequest { .. })
     ));
+
+    let structured_only = AgentExecutionRequest {
+        prompt: "   ".to_string(),
+        structured_input: Some(InferenceInput::user_text("Structured hello")),
+        ..base
+    };
+    assert!(structured_only.validate().is_ok());
 }
 
 #[test]

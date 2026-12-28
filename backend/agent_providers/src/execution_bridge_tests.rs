@@ -910,3 +910,162 @@ async fn stateless_inference_adapter_executes_without_opening_session_and_reject
         AgentExecutionPortError::UnsupportedCapability { .. }
     ));
 }
+
+#[tokio::test]
+async fn stateless_inference_forwards_structured_input_strips_unconfirmed_json_schema_and_propagates_length()
+{
+    struct CapturingInferenceFake {
+        captured: std::sync::Mutex<Vec<agent_contracts::InferenceRequest>>,
+        supports_native_structured_output: bool,
+        model_structured_override: Option<bool>,
+        model_temperature_override: Option<bool>,
+        stop_reason: agent_contracts::InferenceStopReason,
+    }
+
+    #[async_trait::async_trait]
+    impl agent_contracts::ProviderAdapter for CapturingInferenceFake {
+        fn driver_kind(&self) -> DriverKind {
+            DriverKind::DirectHttp
+        }
+
+        async fn capabilities(
+            &self,
+            _config: &agent_contracts::ProviderInstanceConfig,
+        ) -> Result<agent_contracts::ProviderCapabilities, agent_contracts::ProviderError> {
+            Ok(agent_contracts::ProviderCapabilities {
+                supports_text_generation: true,
+                supports_stateless_inference: true,
+                supports_native_system_instruction: true,
+                supports_native_structured_output: self.supports_native_structured_output,
+                supports_ephemeral_session: true,
+                supports_streaming: true,
+                probe_state: agent_contracts::CapabilityProbeState::Confirmed,
+                ..agent_contracts::ProviderCapabilities::default()
+            })
+        }
+
+        async fn probe_status(
+            &self,
+            config: &agent_contracts::ProviderInstanceConfig,
+            _mode: agent_contracts::ProbeMode,
+        ) -> Result<agent_contracts::ProviderStatusSnapshot, agent_contracts::ProviderError>
+        {
+            let mut model = crate::test_support::model("o3-mini");
+            model.structured_json_schema = self.model_structured_override;
+            model.temperature = self.model_temperature_override;
+            Ok(agent_contracts::ProviderStatusSnapshot {
+                instance_id: config.instance_id.clone(),
+                driver: DriverKind::DirectHttp,
+                display_name: config.display_name.clone(),
+                enabled: true,
+                installed: true,
+                available: true,
+                state: agent_contracts::ProviderHealthState::Ready,
+                auth_status: agent_contracts::ProviderAuthStatus::Authenticated,
+                account_identifier: None,
+                version: Some("openai_chat".to_string()),
+                probed_version: Some("openai_chat".to_string()),
+                probed_config_fingerprint: None,
+                capabilities: self.capabilities(config).await?,
+                models: vec![model],
+                models_retained: false,
+                usage_limits: None,
+                checked_at: chrono::Utc::now(),
+                error_code: None,
+                message: None,
+                retryable: None,
+                cooldown_until: None,
+                model_verifications: Default::default(),
+                last_probe_session: None,
+            })
+        }
+
+        async fn discover_models(
+            &self,
+            _config: &agent_contracts::ProviderInstanceConfig,
+        ) -> Result<Vec<agent_contracts::ModelDescriptor>, agent_contracts::ProviderError> {
+            Ok(vec![crate::test_support::model("o3-mini")])
+        }
+
+        async fn run_inference(
+            &self,
+            request: agent_contracts::InferenceRequest,
+        ) -> Result<agent_contracts::InferenceResponse, agent_contracts::ProviderError> {
+            self.captured.lock().expect("lock").push(request);
+            Ok(agent_contracts::InferenceResponse {
+                text: "{\"ok\":true}".to_string(),
+                stop_reason: self.stop_reason,
+                model: Some("o3-mini".to_string()),
+                ..agent_contracts::InferenceResponse::default()
+            })
+        }
+    }
+
+    let adapter = Arc::new(CapturingInferenceFake {
+        captured: std::sync::Mutex::new(Vec::new()),
+        supports_native_structured_output: false,
+        model_structured_override: None,
+        model_temperature_override: Some(false),
+        stop_reason: agent_contracts::InferenceStopReason::Length,
+    });
+    let ts = TestService::new().await;
+    ts.service.register_adapter(adapter.clone());
+    let record = ts
+        .create_instance("openai-strict", DriverKind::DirectHttp)
+        .await;
+    ts.service
+        .probe_active(&record.config.instance_id)
+        .await
+        .expect("probe");
+    let bridge = Arc::new(ts.service.clone()).execution_bridge();
+
+    let mut req = execution_request(
+        AgentExecutionTarget::for_instance(record.config.instance_id.clone()),
+        "",
+    );
+    req.structured_input = Some(agent_contracts::InferenceInput {
+        system_instruction: Some("Return strict JSON.".to_string()),
+        messages: vec![agent_contracts::InferenceMessage::user_text("classify")],
+        tools: vec![agent_contracts::InferenceToolDefinition {
+            name: "noop".to_string(),
+            description: None,
+            parameters_schema: serde_json::json!({ "type": "object" }),
+        }],
+        response_format: Some(agent_contracts::InferenceResponseFormat::JsonSchema {
+            name: "verdict".to_string(),
+            schema: serde_json::json!({ "type": "object" }),
+            strict: true,
+        }),
+        max_output_tokens: Some(256),
+        temperature: Some(0.5),
+    });
+
+    let resp = bridge.execute(req).await.expect("execute");
+    assert_eq!(
+        resp.stop_reason,
+        Some(agent_contracts::InferenceStopReason::Length)
+    );
+    assert_eq!(
+        resp.structured_output_mode,
+        Some(agent_contracts::StructuredOutputMode::PromptJsonFallback)
+    );
+
+    let captured = adapter.captured.lock().expect("lock");
+    assert_eq!(captured.len(), 1);
+    let sent = &captured[0];
+    assert_eq!(
+        sent.input.system_instruction.as_deref(),
+        Some("Return strict JSON.")
+    );
+    assert_eq!(sent.input.messages.len(), 1);
+    assert_eq!(sent.input.tools.len(), 1);
+    assert_eq!(sent.input.max_output_tokens, Some(256));
+    assert!(
+        sent.input.response_format.is_none(),
+        "unconfirmed json_schema must not be sent on wire"
+    );
+    assert_eq!(
+        sent.input.temperature, None,
+        "model temperature=false must drop temperature"
+    );
+}

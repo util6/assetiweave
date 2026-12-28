@@ -77,6 +77,7 @@ pub async fn execute_bound_via_port(
         purpose: map_ai_purpose(request.purpose),
         mode,
         prompt: request.prompt,
+        structured_input: None,
         limits: AgentExecutionLimits {
             total_timeout_ms: request
                 .limits

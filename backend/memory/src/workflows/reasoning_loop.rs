@@ -456,6 +456,7 @@ async fn execute_prompt_with_single_retry(
             purpose: AgentExecutionPurpose::MemoryGeneration,
             mode: AgentExecutionMode::OneShot,
             prompt: current_prompt.clone(),
+            structured_input: None,
             limits: AgentExecutionLimits::default(),
             recall_tools: None,
             cancellation: ExecutionCancellation::new(),
