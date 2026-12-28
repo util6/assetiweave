@@ -18,9 +18,9 @@
 | --- | --- | --- |
 | `skills` | `backend/skills/`（能力纵切 `catalog/`、`mounting/`、`defaults/`、`scanner/` 及根级 `service.rs`）、CLI `skill/source/profile/mount_state`、desktop `catalog/mounting`、`builtin-assets/{skills,targets}/` | `skills` |
 | `conversations` | `backend/conversations/`（能力纵切 `model/`、`storage/`、`sync/`、`records/`、`pricing/`、`search/`、`adapters/`、`maintenance/`、`translation/` 及根级 `service.rs`）、`backend/conversation_search/`（独立 Tantivy 检索纵切）、`backend/asset_service/tests/integration_tests/conversation_*`、CLI `conversation/adapter_*`、desktop `conversations`、`builtin-assets/adapters/` | `conversations`, `memory` |
-| `memory` | `backend/memory/`（能力纵切 `model/`、`storage/`、`recent/`、`recall/`、`workflows/` 及根级 `service.rs`）、`backend/asset_service/tests/integration_tests/adversarial_memory_*`、CLI `memory`、desktop `memory`、`memory_recall_mcp*` | `memory` |
+| `memory` | `backend/memory/`（能力纵切 `model/`、`storage/`、`recent/`、`recall/`、`workflows/` 及根级 `service.rs`）、`backend/asset_service/tests/integration_tests/adversarial_memory_*`、CLI `memory`、desktop `memory` | `memory` |
 | `accounts` | `backend/accounts/`、CLI `account/provider`、desktop `accounts/providers` | `accounts`, `agents` |
-| `agents` | `backend/asset_service/src/agents/`、`backend/agent_engine/`、`backend/agent_providers/`、desktop `agents` | `agents` |
+| `agents` | `backend/asset_service/src/agents/`、`backend/agent_engine/`、`backend/agent_providers/`、`backend/ai_orchestration/`、CLI `ai/policy_gate/startup`、desktop `agents` | `agents`, `memory` |
 | `shared` | `backend/asset_core/`（`contracts/`、`db/`、`runtime/`、`tasks/`、`events/`、`extensions/`、`host/`、`maintenance/`、`migrations/`）及未映射路径 | fail-open：升级为受影响 crate 全量 |
 
 ## 3. 本地命令语义收口与防逃逸

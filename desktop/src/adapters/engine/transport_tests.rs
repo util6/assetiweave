@@ -1364,114 +1364,37 @@ fn extract_frontend_invoke_methods(content: &str) -> BTreeSet<String> {
     methods
 }
 
+const SURFACE_MATRIX_EXEMPTIONS_RAW: &str =
+    include_str!("../../../../scripts/surface-matrix-exemptions.txt");
+
+// Legacy engine-registered methods excluded from the strict Tauri-handler 1:1 diff.
+const ENGINE_ONLY_LEGACY_METHODS: &[&str] = &[
+    "apply_skill_group_mount",
+    "apply_skill_group_exclusive_mount",
+    "scan_sources",
+    "scan_skill_sources",
+];
+
+fn parse_surface_matrix_exemptions(raw: &'static str) -> BTreeSet<&'static str> {
+    raw.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect()
+}
+
 fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
-    BTreeSet::from([
-        "agent_session_get",
-        "cancel_conversation_sync",
-        "cancel_app_close_prompt",
-        "complete_app_close",
-        "copy_prompt_card_to_clipboard",
-        "get_cli_tools_status",
-        "get_conversation_adapter_package_task",
-        "get_conversation_search_index_task",
-        "get_conversation_content_search_task_result",
-        "get_conversation_script_install_task",
-        "get_conversation_sync_task",
-        "get_conversation_usage_dashboard",
-        "get_model_pricing_status",
-        "get_model_pricing_catalog",
-        "update_model_pricing_catalog",
-        "get_model_pricing_sync_task",
-        "set_model_pricing_exchange_rate",
-        "save_model_price_entry",
-        "rebind_model_pricing_alias",
-        "clear_model_custom_price",
-        "fill_missing_custom_prices_from_api",
-        "set_model_pricing_ignored",
-        "get_model_pricing_catalog_source",
-        "set_model_pricing_catalog_source",
-        "reset_model_pricing_catalog_source",
-        "list_model_tags",
-        "list_conversation_skill_invocation_overview",
-        "list_conversation_skill_invocation_sessions",
-        "upsert_model_tag",
-        "delete_model_tag",
-        "reorder_model_tags",
-        "set_model_tags",
-        "get_conversation_data_maintenance_task",
-        "start_conversation_skill_backfill",
-        "get_skill_backup_task",
-        "get_skill_invocation_stats",
-        "list_skill_local_path_remappings",
-        "save_skill_local_path_remapping",
-        "delete_skill_local_path_remapping",
-        "install_cli_tools",
-        "list_provider_instances",
-        "list_provider_statuses",
-        "list_provider_runtimes",
-        "list_provider_models",
-        "check_provider_runtime",
-        "check_provider_runtimes",
-        "verify_provider_instance_model",
-        "list_account_usage_sources",
-        "refresh_account_usage_sources",
-        "refresh_account_usage_source",
-        "set_provider_instance_enabled",
-        "set_driver_default_instance",
-        "create_provider_instance",
-        "create_direct_http_instance",
-        "update_provider_instance",
-        "delete_provider_instance",
-        "update_provider_instance_models",
-        "update_provider_instance_runtime_params",
-        "update_provider_instance_env_vars",
-        "update_provider_instance_model_preferences",
-        "register_custom_provider_runtime",
-        "list_account_import_adapters",
-        "preview_account_import",
-        "apply_account_import",
-        "list_gateway_templates",
-        "create_gateway_instance",
-        "start_official_oauth_login",
-        "get_acp_market_catalog",
-        "refresh_acp_market_catalog",
-        "check_acp_market_updates",
-        "get_acp_market_registry_source",
-        "set_acp_market_registry_source",
-        "reset_acp_market_registry_source",
-        "install_acp_market_runtime",
-        "upgrade_acp_market_runtime",
-        "uninstall_provider_runtime",
-        "list_conversation_sync_tasks",
-        "list_conversation_data_maintenance_tasks",
-        "list_source_assets",
-        "set_app_window_icon",
-        "start_card_translation",
-        "start_conversation_content_search_task",
-        "start_source_scan",
-        "get_source_scan_task",
-        "list_source_scan_tasks",
-        "cancel_source_scan",
-        "cancel_git_source_pull",
-        "get_git_source_pull_task",
-        "list_git_source_pull_tasks",
-        "start_git_source_pull",
-        "cancel_conversation_data_maintenance",
-        "start_batch_mount",
-        "get_batch_mount_task",
-        "list_batch_mount_tasks",
-        "cancel_batch_mount",
-        "start_skill_acquire",
-        "get_skill_acquire_task",
-        "list_skill_acquire_tasks",
-        "cancel_skill_acquire_task",
-        "apply_skill_group_mount",
-        "apply_skill_group_exclusive_mount",
-        "duplicate_memory_generation_skill",
-        "reset_memory_generation_skill_to_default",
-        "scan_sources",
-        "scan_skill_sources",
-    ])
+    let mut set = parse_surface_matrix_exemptions(SURFACE_MATRIX_EXEMPTIONS_RAW);
+    set.extend(ENGINE_ONLY_LEGACY_METHODS.iter().copied());
+    set
+}
+
+#[test]
+fn surface_matrix_exemptions_parser_ignores_comments_and_unlisted_commands() {
+    let parsed = parse_surface_matrix_exemptions(
+        "# comment line\n\n  foo_command  \nbar_command\n",
+    );
+    assert_eq!(parsed, BTreeSet::from(["foo_command", "bar_command"]));
+    assert!(!parsed.contains("unlisted_command"));
 }
 
 fn extract_tauri_handler_methods(content: &str) -> BTreeSet<String> {

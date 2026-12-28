@@ -545,9 +545,9 @@ test("Rust domain classification, coupling expansion, and nextest filter buildin
 
   assert.deepEqual(expandCoupledRustDomains(["skills"]), ["skills"]);
   assert.deepEqual(expandCoupledRustDomains(["conversations"]), ["conversations", "memory"]);
-  assert.deepEqual(expandCoupledRustDomains(["accounts"]), ["accounts", "agents"]);
+  assert.deepEqual(expandCoupledRustDomains(["accounts"]), ["memory", "accounts", "agents"]);
   assert.deepEqual(expandCoupledRustDomains(["memory"]), ["memory"]);
-  assert.deepEqual(expandCoupledRustDomains(["agents"]), ["agents"]);
+  assert.deepEqual(expandCoupledRustDomains(["agents"]), ["memory", "agents"]);
 
   const convImpact = analyzeImpact([
     "backend/conversations/src/sync/conversation_storage.rs",
@@ -571,7 +571,23 @@ test("Rust domain classification, coupling expansion, and nextest filter buildin
   const accountsImpact = analyzeImpact(["backend/accounts/src/service.rs"]);
   assert.equal(accountsImpact.rust_domain_full, false);
   assert.deepEqual(accountsImpact.rust_domains, ["accounts"]);
-  assert.deepEqual(accountsImpact.rust_coupled_domains, ["accounts", "agents"]);
+  assert.deepEqual(accountsImpact.rust_coupled_domains, ["memory", "accounts", "agents"]);
+
+  const aiOrchImpact = analyzeImpact(["backend/ai_orchestration/src/service.rs"]);
+  assert.equal(aiOrchImpact.rust_domain_full, false);
+  assert.deepEqual(aiOrchImpact.rust_domains, ["agents"]);
+  assert.deepEqual(aiOrchImpact.rust_coupled_domains, ["memory", "agents"]);
+  assert.match(aiOrchImpact.rust_nextest_filter ?? "", /ai\|policy_gate\|startup/);
+
+  const existingCheckGuard = analyzeImpact(["scripts/check-no-async-blocking-fs.mjs"]);
+  assert.equal(existingCheckGuard.is_full, false);
+  assert.equal(existingCheckGuard.run_guards, true);
+  assert.equal(existingCheckGuard.run_rust, false);
+
+  const newCheckGuard = analyzeImpact(["scripts/check-new-guard.mjs"]);
+  assert.equal(newCheckGuard.is_full, false);
+  assert.equal(newCheckGuard.run_guards, true);
+  assert.equal(newCheckGuard.run_rust, false);
 
   const sharedImpact = analyzeImpact([
     "backend/conversations/src/sync/conversation_storage.rs",

@@ -593,7 +593,7 @@ export const RUST_DOMAIN_COUPLING = {
   conversations: ["conversations", "memory"],
   memory: ["memory"],
   accounts: ["accounts", "agents"],
-  agents: ["agents"],
+  agents: ["agents", "memory"],
 };
 
 const RUST_DOMAIN_RULES = [
@@ -652,6 +652,10 @@ const RUST_DOMAIN_RULES = [
       /^backend\/agent_engine\//,
       /^backend\/agent_providers\//,
       /^backend\/ai_orchestration\//,
+      /^backend\/cli\/src\/(?:args|commands|service)\/ai(?:\.rs|\/)/,
+      /^backend\/cli\/src\/policy_gate/,
+      /^backend\/cli\/src\/commands\/startup/,
+      /^backend\/cli\/tests\/cli_tests\/ai_/,
       /^desktop\/src\/adapters\/tauri\/commands\/agents\//,
       /^desktop\/src\/adapters\/engine\/registry\/agents\.rs$/,
     ],
@@ -681,14 +685,14 @@ const CRATE_DOMAIN_TEST_CLAUSES = {
     conversations: "test(/(::|^)(conversation|adapter_)/)",
     memory: "test(/(::|^)(memory|adversarial_cli_m2|readonly_startup_cli_tests)/)",
     accounts: "test(/(::|^)(account|provider)/)",
-    agents: "test(/(::|^)(agent)/)",
+    agents: "test(/(::|^)(agent|ai|policy_gate|startup)/)",
   },
   assetiweave: {
     skills: "test(/(::|^)(catalog|mounting|skill|git_source_pull)/)",
     conversations: "test(/(::|^)(conversation)/)",
     memory: "test(/(::|^)(memory)/)",
     accounts: "test(/(::|^)(account|provider)/)",
-    agents: "test(/(::|^)(agent)/)",
+    agents: "test(/(::|^)(agent|orchestration)/)",
   },
 };
 
@@ -827,6 +831,10 @@ function classifySinglePath(rawPath) {
 
   if (RUST_GUARD_FILES.has(filePath)) {
     return { path: filePath, category: "rust-guards", rule: "backend-boundary-guards" };
+  }
+
+  if (/^scripts\/check-[A-Za-z0-9_-]+(?:\.test)?\.mjs$/.test(filePath)) {
+    return { path: filePath, category: "guards", rule: "guard-script-auto" };
   }
 
   if (CLI_SCRIPT_FILES.has(filePath)) {

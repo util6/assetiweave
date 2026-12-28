@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "ADR-0029 / #501 工作区直接依赖策略终态基线：基于 `cargo metadata --no-deps` 校验。keys 为 Cargo package 名（desktop 目录的 package 名为 assetiweave）。锁死纯内核 asset_core、7 个纵切业务切片 crate（含 conversation_search）、agent_engine 以及宿主 desktop/cli 的直接依赖边界；cli 生产依赖另禁 sqlx（dev-dependencies 中的测试直连 SQLite 允许）。",
+  "description": "ADR-0029 / #501 工作区直接依赖策略终态基线：基于 `cargo metadata --no-deps` 校验。keys 为 Cargo package 名（desktop 目录的 package 名为 assetiweave）。锁死纯内核 asset_core、8 个纵切业务切片 crate（含 conversation_search、ai_orchestration）、agent_engine 以及宿主 desktop/cli 的直接依赖边界；cli 生产依赖另禁 sqlx（dev-dependencies 中的测试直连 SQLite 允许）。",
   "reservedCrateNames": [
     "core",
     "std",
@@ -68,7 +68,6 @@
     "ai_orchestration": [
       "agent_contracts",
       "asset_core",
-      "conversation_search",
       "conversations",
       "memory",
       "skills",

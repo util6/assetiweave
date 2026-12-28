@@ -16,6 +16,11 @@
 | `agent.connection.check` | `check_agent_connection` | — | `check_agent_connection` | `read` | `false` |
 | `agent.models.list` | `list_agent_models` | — | `list_agent_models` | `read` | `false` |
 | `agent.models.probe.cancel` | `cancel_agent_model_probe` | — | `cancel_agent_model_probe` | `write` | `false` |
+| `ai.gate.decide` | `ai.gate.decide`<br>`decide_orchestration_gate` | — | `decide_orchestration_gate` | `write` | `false` |
+| `ai.gate.list` | `ai.gate.list`<br>`list_orchestration_gates` | — | `list_orchestration_gates` | `read` | `false` |
+| `ai.runs.cancel` | `ai.runs.cancel`<br>`cancel_orchestration_run` | — | `cancel_orchestration_run` | `write` | `false` |
+| `ai.runs.get` | `ai.runs.get`<br>`get_orchestration_run` | — | `get_orchestration_run` | `read` | `false` |
+| `ai.runs.list` | `ai.runs.list`<br>`list_orchestration_runs` | — | `list_orchestration_runs` | `read` | `false` |
 | `apply_skill_group_exclusive_mount` | `apply_skill_group_exclusive_mount` | — | — | `high-risk-write` | `true` |
 | `apply_skill_group_mount` | `apply_skill_group_mount` | — | — | `high-risk-write` | `true` |
 | `asset.list` | `asset.list`<br>`list_assets` | `aiwc asset list` | `list_assets` | `read` | `false` |

@@ -15,7 +15,6 @@ crate-type = ["rlib"]
 [dependencies]
 agent_contracts = { path = "../agent_contracts" }
 asset_core = { path = "../asset_core" }
-conversation_search = { path = "../conversation_search" }
 conversations = { path = "../conversations" }
 memory = { path = "../memory" }
 skills = { path = "../skills" }

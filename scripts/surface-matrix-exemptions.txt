@@ -113,3 +113,11 @@ refresh_account_usage_sources
 list_gateway_templates
 create_gateway_instance
 start_official_oauth_login
+# Desktop-only skill invocation & local path remapping commands (#536/#538/#539/#540)
+delete_skill_local_path_remapping
+get_skill_invocation_stats
+list_conversation_skill_invocation_overview
+list_conversation_skill_invocation_sessions
+list_skill_local_path_remappings
+save_skill_local_path_remapping
+start_conversation_skill_backfill

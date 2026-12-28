@@ -13,7 +13,6 @@ use asset_core::tasks::task_view::TaskView;
 use asset_core::tasks::{
     stages, PipelineDescriptor, TaskCapabilities, TaskKind, TaskOutput, TaskSpec,
 };
-use conversation_search::ConversationSearchService;
 use conversations::{
     ActionAvailability, ConversationTranslationModelsResult, ConversationsService,
 };
@@ -53,7 +52,6 @@ pub struct AiOrchestrationService {
     runtime: Arc<AiOrchestrationRuntime>,
     skills: SkillsService,
     conversations: ConversationsService,
-    conversation_search: ConversationSearchService,
     memory: MemoryService,
 }
 
@@ -63,7 +61,6 @@ impl AiOrchestrationService {
         runtime: Arc<AiOrchestrationRuntime>,
         skills: SkillsService,
         conversations: ConversationsService,
-        conversation_search: ConversationSearchService,
         memory: MemoryService,
     ) -> Self {
         Self {
@@ -71,7 +68,6 @@ impl AiOrchestrationService {
             runtime,
             skills,
             conversations,
-            conversation_search,
             memory,
         }
     }
@@ -445,7 +441,6 @@ impl AiOrchestrationService {
             Arc::clone(&self.kernel),
             self.skills.clone(),
             self.conversations.clone(),
-            self.conversation_search.clone(),
             self.memory.clone(),
             Arc::clone(self.runtime.cli_policies()),
             cancellation,

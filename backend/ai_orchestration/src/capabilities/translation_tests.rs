@@ -105,7 +105,6 @@ async fn start_card_translation_task_uses_silent_three_stage_pipeline() {
         AiOrchestrationRuntime::new(),
         ctx.skills().clone(),
         ctx.conversations().clone(),
-        ctx.conversation_search().clone(),
         ctx.memory().clone(),
     );
 

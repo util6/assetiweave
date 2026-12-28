@@ -7,7 +7,6 @@ use agent_contracts::{ExecutionCancellation, InferenceResponseFormat};
 use asset_core::contracts::AppResult;
 use asset_core::runtime::KernelRuntime;
 use async_trait::async_trait;
-use conversation_search::ConversationSearchService;
 use conversations::ConversationsService;
 use memory::MemoryService;
 use skills::SkillsService;
@@ -25,7 +24,6 @@ pub struct CapabilityExecContext {
     kernel: Arc<KernelRuntime>,
     skills: SkillsService,
     conversations: ConversationsService,
-    conversation_search: ConversationSearchService,
     memory: MemoryService,
     cli_policies: Arc<CliPolicyRegistry>,
     cancellation: ExecutionCancellation,
@@ -36,7 +34,6 @@ impl CapabilityExecContext {
         kernel: Arc<KernelRuntime>,
         skills: SkillsService,
         conversations: ConversationsService,
-        conversation_search: ConversationSearchService,
         memory: MemoryService,
         cli_policies: Arc<CliPolicyRegistry>,
         cancellation: ExecutionCancellation,
@@ -45,7 +42,6 @@ impl CapabilityExecContext {
             kernel,
             skills,
             conversations,
-            conversation_search,
             memory,
             cli_policies,
             cancellation,
@@ -62,10 +58,6 @@ impl CapabilityExecContext {
 
     pub fn conversations(&self) -> &ConversationsService {
         &self.conversations
-    }
-
-    pub fn conversation_search(&self) -> &ConversationSearchService {
-        &self.conversation_search
     }
 
     pub fn memory(&self) -> &MemoryService {

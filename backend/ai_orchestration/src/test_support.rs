@@ -18,7 +18,6 @@ use asset_core::runtime::app_settings::canonicalize_settings;
 use asset_core::runtime::{KernelRuntime, RuntimeConfig};
 use asset_core::tasks::TaskRuntime;
 use async_trait::async_trait;
-use conversation_search::ConversationSearchService;
 use conversations::{ConversationsRuntime, ConversationsService};
 use memory::{MemoryReferenceStore, MemoryRuntime, MemoryService};
 use skills::{SkillsGenerationLibrary, SkillsRuntime, SkillsService, SkillsSourceRootLookup};
@@ -155,7 +154,6 @@ pub(crate) async fn test_ctx(
         Arc::new(NoopConversationSearchPort),
         Arc::new(NoopTrackedSkillCatalogPort),
     );
-    let search = ConversationSearchService::new(Arc::clone(&kernel));
     let memory = MemoryService::new(
         Arc::clone(&kernel),
         MemoryRuntime::new(),
@@ -168,7 +166,6 @@ pub(crate) async fn test_ctx(
         kernel,
         skills,
         conversations,
-        search,
         memory,
         Arc::new(CliPolicyRegistry::new()),
         ExecutionCancellation::new(),

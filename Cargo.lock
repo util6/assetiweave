@@ -214,7 +214,6 @@ dependencies = [
  "asset_core",
  "async-trait",
  "chrono",
- "conversation_search",
  "conversations",
  "memory",
  "schemars 1.2.1",

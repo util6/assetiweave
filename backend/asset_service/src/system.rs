@@ -96,7 +96,6 @@ impl AppService {
             Arc::clone(runtime.ai_orchestration()),
             skills.clone(),
             conversations.clone(),
-            conversation_search.clone(),
             memory.clone(),
         );
         Self {
