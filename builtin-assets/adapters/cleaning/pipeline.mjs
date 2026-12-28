@@ -2,32 +2,74 @@
  * @file AssetIWeave shared 8-step pure cleaning pipeline.
  * Zero host I/O, zero node:* imports, zero single-host branches.
  */
-import * as pass01 from "./passes/01-turn-continuation.mjs";
-import * as pass02 from "./passes/02-prune-empty-turns.mjs";
-import * as pass03 from "./passes/03-terminal-text.mjs";
-import * as pass04 from "./passes/04-execution-and-diff.mjs";
-import * as pass05 from "./passes/05-ambient-and-reasoning.mjs";
-import * as pass06 from "./passes/06-skill-mentions.mjs";
-import * as pass07 from "./passes/07-text-budget.mjs";
-import * as pass08 from "./passes/08-subagent-indices.mjs";
+import { turnContinuationPass } from "./passes/turn-continuation.mjs";
+import { pruneEmptyTurnsPass } from "./passes/prune-empty-turns.mjs";
+import { terminalTextPass } from "./passes/terminal-text.mjs";
+import { executionAndDiffPass } from "./passes/execution-and-diff.mjs";
+import { ambientAndReasoningPass } from "./passes/ambient-and-reasoning.mjs";
+import { skillMentionsPass } from "./passes/skill-mentions.mjs";
+import { textBudgetPass } from "./passes/text-budget.mjs";
+import { subagentIndicesPass } from "./passes/subagent-indices.mjs";
 import { loadContinuationPolicy, appendPolicyFingerprint } from "./shared/continuation-policy.mjs";
 import { parseMetadata } from "./shared/meta-and-diff.mjs";
+import { turnHasAnswer } from "./shared/part-predicates.mjs";
 import {
   buildAbsorbedProtocolPart,
   createProtocolRuntime,
   loadProtocolProfile,
 } from "./protocol-frames/index.mjs";
 
+/**
+ * Validate declarative Pipes-and-Filters ordering invariants:
+ * unique non-empty ids, valid `run` functions, and every `after` dependency
+ * executed strictly earlier in `steps`.
+ */
+export function validatePipelineOrder(steps) {
+  if (!Array.isArray(steps) || steps.length === 0) {
+    throw new Error("cleaning pipeline steps must be a non-empty array");
+  }
+  const seen = new Set();
+  for (let i = 0; i < steps.length; i += 1) {
+    const step = steps[i];
+    if (!step || typeof step !== "object" || typeof step.id !== "string" || !step.id.trim()) {
+      throw new Error(`cleaning pipeline step at index ${i} must declare a non-empty string id`);
+    }
+    if (seen.has(step.id)) {
+      throw new Error(`duplicate cleaning pipeline step id: ${step.id}`);
+    }
+    if (typeof step.run !== "function") {
+      throw new Error(`cleaning pipeline step ${step.id} must export a run function`);
+    }
+    if (!Array.isArray(step.after)) {
+      throw new Error(`cleaning pipeline step ${step.id} must declare an after array`);
+    }
+    for (const dep of step.after) {
+      if (typeof dep !== "string" || !dep.trim()) {
+        throw new Error(`cleaning pipeline step ${step.id} has invalid after dependency: ${String(dep)}`);
+      }
+      if (!seen.has(dep)) {
+        throw new Error(
+          `cleaning pipeline order violation: step "${step.id}" requires "${dep}" to run earlier`,
+        );
+      }
+    }
+    seen.add(step.id);
+  }
+  return steps;
+}
+
 export const PIPELINE_STEPS = Object.freeze([
-  { name: "01-turn-continuation", run: pass01.run },
-  { name: "02-prune-empty-turns", run: pass02.run },
-  { name: "03-terminal-text", run: pass03.run },
-  { name: "04-execution-and-diff", run: pass04.run },
-  { name: "05-ambient-and-reasoning", run: pass05.run },
-  { name: "06-skill-mentions", run: pass06.run },
-  { name: "07-text-budget", run: pass07.run },
-  { name: "08-subagent-indices", run: pass08.run },
+  turnContinuationPass,
+  pruneEmptyTurnsPass,
+  terminalTextPass,
+  executionAndDiffPass,
+  ambientAndReasoningPass,
+  skillMentionsPass,
+  textBudgetPass,
+  subagentIndicesPass,
 ]);
+
+validatePipelineOrder(PIPELINE_STEPS);
 
 function applyProtocolFramesToSession(session, adapterPrefix, runtime) {
   if (!session || typeof session !== "object" || !Array.isArray(session.turns)) return session;
@@ -58,7 +100,7 @@ function applyProtocolFramesToSession(session, adapterPrefix, runtime) {
 
     const fsmState = !current
       ? "idle"
-      : (pass01.turnHasAnswer(current) ? "active_answered" : "active_unanswered");
+      : (turnHasAnswer(current) ? "active_answered" : "active_unanswered");
     const classification = runtime.classifyPromptText(prompt, wire, fsmState);
     if (classification.dropped) continue;
 

@@ -2,7 +2,7 @@
  * @file Codex-specific `update_plan` checklist convergence hook (ADR-0030 Scene 2).
  * Invoked exclusively from `driver.mjs:beforeClean(session)`.
  */
-import { parseJsonValue } from "./raw/json-text.mjs";
+import { parseJsonValue } from "./rollout/json-text.mjs";
 
 function normalizedTitleSet(titles) {
   const set = new Set();

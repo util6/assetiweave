@@ -84,9 +84,10 @@ pub use readers::{
 };
 #[allow(unused_imports)]
 pub use readers::{
-    read_source_sessions_incrementally_with_adapter_with_settings,
+    read_source_sessions_incrementally_with_adapter_with_settings, read_source_sessions_streaming,
     read_source_sessions_with_adapter_with_settings, read_source_sessions_with_control,
     read_source_sessions_with_progress_listener, ConversationSourceReadResult,
+    ConversationSourceReadSummary,
 };
 #[allow(unused_imports)]
 pub use types::{

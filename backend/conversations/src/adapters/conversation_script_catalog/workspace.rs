@@ -127,6 +127,7 @@ impl ConversationsService {
             enforce_directory_name: developer,
             // 升级是「让受管工作区跟上源」的动作，源不在受管目录时需原子归位。
             sync_managed_workspace: true,
+            probe_shared_runtime_root: developer.then(|| source_root.clone()),
             ..WorkspacePromotionOptions::default()
         };
         let mut prepared = Vec::with_capacity(package_dirs.len());
@@ -304,6 +305,7 @@ impl ConversationsService {
                 .and_then(clean_non_empty_string),
             strict_version_gate: true,
             sync_managed_workspace: false,
+            probe_shared_runtime_root: None,
         };
         if !params.dry_run {
             sync_referenced_sibling_wrappers(

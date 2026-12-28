@@ -72,6 +72,28 @@ aiwc conversation adapter disable <adapter-id>
 
 ---
 
+### 纵切目录结构规范（禁止横切分层目录）
+
+- **`drivers/<agent>/`**：对齐 Rust 纵切规范，**严禁**再建 `domain/`、`lib/`、`raw/`、`store/`、`infra/`、`service/` 等技术分层目录。
+  - 根目录固定显式并列：`conversation-adapter.json`、`conversation-adapter-package.json`、`driver.mjs`（唯一入口）、`usage.mjs`（Token / 模型 / 费用抽取）；
+  - 可扩展外壳绑定统一放入 `bindings/<wrapper>.mjs`（如 `bindings/t3code.mjs`，未来可平滑扩展 `bindings/orca.mjs`），并从 `driver.mjs` 导出 `export const bindings = Object.freeze({ t3code: ... });`；
+  - 其余模块按业务能力语义平铺或开语义文件夹（如 `sources/`、`storage/`、`rollout/`、`cards/`）。
+- **`cleaning/passes/`**：采用 Pipes & Filters 契约，**严禁**使用 `01-`..`08-` 数字前缀命名或 Pass 间互相 `import`。每个 Pass 导出 `{ id, after, run }`，跨步共享工具放入 `cleaning/shared/`，执行顺序由 `cleaning/pipeline.mjs` 的 `PIPELINE_STEPS` + `validatePipelineOrder(PIPELINE_STEPS)` 机器强制校验。
+
+### `read_roots` 沙箱权限与宿主探测规则
+
+- 插件清单（`driver` 与 `wrapper` 通用）通过 `read_roots` 显式声明所需只读根目录，**必须以 `~/` 开头**（禁止 bare `~`、绝对路径、`..` 与敏感路径如 `~/.ssh`、钥匙串）。
+- 多账号外壳配置（如 `~/.t3/userdata/settings.json` 中的 `providerInstances`）由宿主通用扫描并授予只读访问，未来接入新外壳无需改 Rust 白名单。
+- 遇到沙箱拒绝（`escapes allowed roots`）时必须通过 `host.warn(...)` 去重上报，**禁止静默吞掉**；推断项目根路径时优先使用 `host.path.findGitRoot(dir)`（仅检测 `.git` 存在性，不触发无关目录警告）。
+
+### QuickJS 128 MiB 性能铁律（全适配器通用）
+
+- **流式回调早停**：`host.fs.forEachJsonlLine` 与 `host.sqlite.forEachRow` 的回调里必须用 `return;` 跳过当前项、用 **`return false;` 提前终止**（严禁在回调内写 `continue;`）。
+- **禁止循环逐字符拼接字符串**：QuickJS 无 V8 Rope 字符串，循环内 `str += ch` 会退化为 $O(N^2)$；一律记录区间并 `slice` 入数组后 `join("")`。
+- **禁止假流式全量攒数组**：`forEachJsonlLine` / `forEachRow` 内应边读边折叠成轮次对象，禁止先把整文件所有行 `push` 进大数组再二次遍历。
+- **`.zst` 与大 JSON/BLOB 保护**：`host.fs.forEachJsonlLine` 原生流式解压 `.jsonl.zst`（无 64 MiB 整文件封顶）；严禁 `SELECT` 多 MB 原始 JSON 列（如 OpenCode `summary.diffs`）或全表拉取无过滤 BLOB——必须在 SQL 层按列/类型/`LENGTH(...)` 过滤并在 `forEachRow` 里做安全预算守卫。
+- **温热运行时索引缓存**：单次同步复用同一 QuickJS `Runtime`，模块级索引/Schema/DB 标题缓存务必以 `(path, size, mtimeMs)` 作为键，避免每条会话重复扫盘或重复跑 `PRAGMA table_info`。
+
 ## `host.*` 注入 API 参考
 
 所有驱动和外壳入口导出函数均由 Rust 注入 `host` 参数：
@@ -79,20 +101,23 @@ aiwc conversation adapter disable <adapter-id>
 | 方法 | 说明 |
 | --- | --- |
 | `host.sqlite.query(dbPath, sql, params?)` | 只读 SQLite 查询（仅允许 `SELECT`/`WITH`/`EXPLAIN` 与白名单 `PRAGMA`），原生返回 BLOB 为 `Uint8Array` |
+| `host.sqlite.forEachRow(dbPath, sql, params?, (row, idx) => bool)` | 逐行流式只读 SQLite 查询（连接池复用、`prepare_cached`、返回 `false` 早停，内置字节阈值 GC） |
 | `host.fs.exists(path)` | 判断允许目录内路径是否存在 |
 | `host.fs.stat(path)` | 返回 `{ exists, isFile, isDir, size, mtimeMs }` 或 `null` |
 | `host.fs.listDir(dirPath)` | 返回排序后的 `[{ name, path, isFile, isDir, size }]` |
 | `host.fs.readText(filePath)` | 有界读取 UTF-8 文本 |
 | `host.fs.readBytes(filePath)` | 有界读取原始字节（`Uint8Array`） |
 | `host.fs.readStable(filePath, maxAttempts?)` | 一致性读取文本，返回 `{ sha256, size, mtimeMs, text }` |
-| `host.fs.forEachJsonlLine(filePath, (line, lineNum) => {})` | 流式按行读取大 JSONL 文件（内置定期 GC） |
+| `host.fs.forEachJsonlLine(filePath, (line, lineNum) => bool)` | 流式按行读取 `.jsonl` / `.jsonl.zst`（原生边解压边逐行输出 UTF-8，无 64 MiB 封顶，返回 `false` 早停） |
 | `host.fs.streamJsonArrayItems(filePath, (item, idx) => bool, arrayKey?)` | 流式读取大 JSON 数组元素，回调返回 `false` 可提前终止 |
 | `host.fs.decompressZstd(pathOrUint8Array)` | 原生 Zstd 解压，返回 `Uint8Array` |
 | `host.proto.decode(uint8Array)` | 通用 Protobuf wire-format 拆包，返回 `{ [fieldNum]: [{ type, val?, bytes? }] }` |
+| `host.utf8.decode(uint8Array)` | 原生 UTF-8 解码（替代低效纯 JS 逐字节解码） |
 | `host.sha256(strOrUint8Array)` | 计算 SHA-256 十六进制摘要 |
 | `host.path.normalize(raw)` | 词法路径规范化 |
 | `host.path.toPortable(raw)` | 归一化为可移植存储路径（`~` 锚点） |
 | `host.path.expandHome(raw)` | 展开 `~/` 前缀 |
+| `host.path.findGitRoot(dir)` | 受控向上探测 `.git` 根路径（仅检查 `.git` 存在性，不读取目录内容） |
 | `host.path.isInternalExecutionPath(raw)` | 检测是否为内部执行/探针临时路径 |
 | `host.progress({ stage, operation, path, current, total, worker })` | 上报后台任务进度 |
 | `host.warn(message)` | 记录结构化警告 |

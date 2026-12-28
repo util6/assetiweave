@@ -180,7 +180,42 @@ pub(super) fn attach_host_utils<'js>(
             raw.as_deref().is_some_and(is_internal_execution_path)
         }),
     )?;
+    path_obj.set(
+        "findGitRoot",
+        Func::from(|start_dir: String| -> Option<String> { find_git_root(&start_dir) }),
+    )?;
     host.set("path", path_obj)?;
 
+    let utf8_obj = Object::new(ctx.clone())?;
+    utf8_obj.set(
+        "decode",
+        Func::from(|ctx: Ctx<'js>, input: JsValue<'js>| -> JsResult<String> {
+            let bytes = js_value_to_bytes(&ctx, input)?;
+            Ok(String::from_utf8_lossy(&bytes).into_owned())
+        }),
+    )?;
+    host.set("utf8", utf8_obj)?;
+
     Ok(())
+}
+
+/// Walk upward up to 64 levels checking only whether `.git` exists (never reads file contents).
+fn find_git_root(raw: &str) -> Option<String> {
+    if raw.trim().is_empty() || raw.contains('\0') {
+        return None;
+    }
+    let expanded = expand_home_only(raw);
+    let mut current = PathBuf::from(&expanded);
+    if !current.is_absolute() {
+        return None;
+    }
+    for _ in 0..64 {
+        if current.join(".git").exists() {
+            return Some(current.to_string_lossy().replace('\\', "/"));
+        }
+        if !current.pop() {
+            break;
+        }
+    }
+    None
 }

@@ -1264,3 +1264,158 @@ fn discover_workspace_dirs_skips_reserved_managed_entries() {
 
     let _ = fs::remove_dir_all(root);
 }
+
+#[tokio::test]
+async fn developer_upgrade_probes_with_repo_wrappers_and_leaves_managed_clean_on_failure() {
+    let root = std::env::temp_dir().join(format!("aiw-dev-upgrade-order-{}", Uuid::new_v4()));
+    let repo_adapters = root.join("repo/builtin-assets/adapters");
+    let cleaning_dir = repo_adapters.join("cleaning");
+    let wrapper_dir = repo_adapters.join("wrappers/shared-lib");
+    let ok_driver = repo_adapters.join("drivers/demo-ok");
+    let fail_driver = repo_adapters.join("drivers/demo-fail");
+    let db_path = root.join("app.db");
+
+    fs::create_dir_all(&cleaning_dir).unwrap();
+    fs::create_dir_all(&wrapper_dir).unwrap();
+    fs::create_dir_all(&ok_driver).unwrap();
+    fs::create_dir_all(&fail_driver).unwrap();
+
+    // Minimal cleaning core
+    crate::adapters::runner::embedded_js::cleaning_runtime::materialize_cleaning_runtime_scripts_at(
+        &cleaning_dir,
+    )
+    .unwrap();
+
+    // Minimal wrapper lib imported via `../../wrappers/shared-lib/wrapper.mjs`
+    fs::write(
+        wrapper_dir.join("conversation-adapter.json"),
+        r#"{
+  "schema_version": 1,
+  "id": "shared-lib",
+  "name": "Shared Lib",
+  "version": "0.1.0",
+  "protocol_version": 1,
+  "kind": "wrapper",
+  "wraps": ["demo-ok", "demo-fail"],
+  "runtime": { "type": "embedded_js", "entry": "wrapper.mjs" },
+  "capabilities": ["probe"],
+  "input_kinds": ["directory"]
+}"#,
+    )
+    .unwrap();
+    fs::write(
+        wrapper_dir.join("wrapper.mjs"),
+        "export function helper() { return { ok: true }; }\n",
+    )
+    .unwrap();
+
+    let pkg_json = |id: &str| {
+        format!(
+            r#"{{
+  "schema_version": 1,
+  "package_id": "com.example.{id}",
+  "adapter_id": "{id}",
+  "name": "{id}",
+  "version": "1.0.0",
+  "min_core_version": "0.1.0",
+  "record_kind": "session",
+  "adapter_manifest": "conversation-adapter.json",
+  "capabilities": ["probe", "read_session"],
+  "runtime": {{ "protocol": "embedded-js" }},
+  "changelog": []
+}}"#
+        )
+    };
+    let manifest_json = |id: &str| {
+        format!(
+            r#"{{
+  "schema_version": 1,
+  "id": "{id}",
+  "name": "{id}",
+  "version": "1.0.0",
+  "protocol_version": 1,
+  "kind": "driver",
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
+  "capabilities": ["probe", "read_session"],
+  "input_kinds": ["directory"]
+}}"#
+        )
+    };
+    fs::write(
+        ok_driver.join("conversation-adapter-package.json"),
+        pkg_json("demo-ok"),
+    )
+    .unwrap();
+    fs::write(
+        ok_driver.join("conversation-adapter.json"),
+        manifest_json("demo-ok"),
+    )
+    .unwrap();
+    fs::write(
+        ok_driver.join("driver.mjs"),
+        "import { helper } from '../../wrappers/shared-lib/wrapper.mjs';\nexport function probe() { return helper(); }\nexport function readSession() { return { sessions: [] }; }\n",
+    )
+    .unwrap();
+
+    let service = AppService::open_with_db_path(db_path).await.unwrap();
+    let managed_root = service.kernel.config().conversation_adapter_dir();
+    assert!(!managed_root.join("wrappers").exists());
+
+    // 1. Add a failing sibling package; stage A must abort before syncing `cleaning/` or `wrappers/`.
+    fs::write(
+        fail_driver.join("conversation-adapter-package.json"),
+        pkg_json("demo-fail"),
+    )
+    .unwrap();
+    fs::write(
+        fail_driver.join("conversation-adapter.json"),
+        manifest_json("demo-fail"),
+    )
+    .unwrap();
+    fs::write(
+        fail_driver.join("driver.mjs"),
+        "export function probe() { throw new Error('intentional probe boom'); }\nexport function readSession() { return { sessions: [] }; }\n",
+    )
+    .unwrap();
+
+    let err = service
+        .conversations()
+        .upgrade_conversation_adapter_workspace(
+            crate::params::ConversationAdapterWorkspaceUpgradeParams {
+                developer: true,
+                source_dir: Some(root.join("repo").to_string_lossy().to_string()),
+                package_dir: None,
+                dry_run: false,
+                yes: true,
+            },
+        )
+        .await
+        .expect_err("failing package must abort upgrade");
+    assert!(err.to_string().contains("intentional probe boom"), "{err}");
+    assert!(!managed_root.join("wrappers/shared-lib").exists());
+    assert!(!managed_root.join("cleaning/pipeline.mjs").exists());
+
+    // 2. Remove failing package; empty managed home must succeed probing via repo `wrappers/`.
+    fs::remove_dir_all(&fail_driver).unwrap();
+    let ok = service
+        .conversations()
+        .upgrade_conversation_adapter_workspace(
+            crate::params::ConversationAdapterWorkspaceUpgradeParams {
+                developer: true,
+                source_dir: Some(root.join("repo").to_string_lossy().to_string()),
+                package_dir: None,
+                dry_run: false,
+                yes: true,
+            },
+        )
+        .await
+        .expect("developer upgrade must pass on empty home");
+    assert_eq!(ok["developer_synced"], true);
+    assert!(managed_root
+        .join("wrappers/shared-lib/wrapper.mjs")
+        .is_file());
+    assert!(managed_root.join("cleaning/pipeline.mjs").is_file());
+
+    drop(service);
+    let _ = fs::remove_dir_all(root);
+}

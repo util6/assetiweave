@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-27T00:00:00Z",
+  "updated_at": "2026-12-28T00:00:00Z",
   "items": [
     {
       "id": "com.assetiweave.codex-session",
@@ -16,8 +16,8 @@
         "codex",
         "embedded-js"
       ],
-      "expected_package_hash": "71149bb76f74baa9718c3a18e726a55af9248f077ea90eaaa508b30cd7f2eebd",
-      "expected_content_hash": "0e1d6441133d3813032c3e13fef78b7d9dae3b2bb6df78dd6ff4a25ccbc6db51",
+      "expected_package_hash": "ccf7738252f47b905460a07293772241401300fff31af972ca30f3633bb53a0e",
+      "expected_content_hash": "86b69f9164c61eb1174d0367fc8c44381b98949f1389de6a766d3748ebeb0461",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/codex"
@@ -38,8 +38,8 @@
         "sqlite",
         "embedded-js"
       ],
-      "expected_package_hash": "6bf0772675af5d2e5d96b43c4e7d348299014db74a847170c3044f9b7b196113",
-      "expected_content_hash": "6811ee0356d90d29cbd0883e8d7d39a758bc54b7b27336b8ae6002a1725f9d16",
+      "expected_package_hash": "3e87c29477321d72c8ddc1ceb3e1eae9f1dd2e79cdb054f86600e7be205ca610",
+      "expected_content_hash": "57a2e69d2993e3c2883ae3d2ffc0ae4f883f6c0d6697b69bb8e8a3a1262d7f82",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/opencode"
@@ -59,8 +59,8 @@
         "claude-code",
         "embedded-js"
       ],
-      "expected_package_hash": "a93dc86415e799342b01122512a03a42cd132c099b20d6f0875edeaf99490c56",
-      "expected_content_hash": "f897a9ff0c441aa9be2e499cdeb81fbe7fdc03263164124be0a37666dbfac0c4",
+      "expected_package_hash": "f5287be0870bdb1eefe73a41a1da9f09bf0aeb31565f353df613c022e94b118a",
+      "expected_content_hash": "34fffd1a51d9c1cd41a53bddeb08edc776b04c0606cd59e7fd44872ef9dc3756",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/claude-code"
@@ -81,8 +81,8 @@
         "sqlite",
         "embedded-js"
       ],
-      "expected_package_hash": "b9a12ce4be0c75f1cf5dfbdc4a557a93d0cc60232e6f9972390e6c49f2f60ccb",
-      "expected_content_hash": "911036a3155549506ca6c742f7037d040615bf3b1e4449d324cfbfc3598cdfcc",
+      "expected_package_hash": "659c2435298a13f804e30bfd3f3bf848a3a5670b7d9b6160a70979fa9b3e0981",
+      "expected_content_hash": "47ba441b4d5cc6708a019848716b8d9d1aa504fcc7222e770628bce604b91c96",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/zcode"
@@ -168,8 +168,8 @@
         "antigravity",
         "embedded-js"
       ],
-      "expected_package_hash": "04f3f4170db94ebbf9fd9f17c93e46ecfe0ee717a2c317f47237fff942a6e1e0",
-      "expected_content_hash": "6e4eb29f41b632c5fe102b511bccd9ebc8caeae578cc9a63def056f0ec6fde59",
+      "expected_package_hash": "f0d2e5a796fafee3de4f66b187337467a10abbe517695b0a6e7021bcfa3e86f6",
+      "expected_content_hash": "f50f2bfcc4450aaa86cefbb34f2e623ff0e311fec3fed9e8e561be60b3e7038b",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/antigravity"
@@ -190,8 +190,8 @@
         "workbuddy",
         "embedded-js"
       ],
-      "expected_package_hash": "4b1f5a618623dcabbc2ddc416bca888e199230b6ae85f679d640b5527debc8fd",
-      "expected_content_hash": "8711a540bcda60ad217493ec7a5350cac4572bfab74097b3ecc2d785376f36d5",
+      "expected_package_hash": "5cda8b2dd01228ee4e981f4a4bf91cd76296c196bcbd9ef5c5df57623633a9cb",
+      "expected_content_hash": "4f4df2844eaa1e03139919e6355b70139fb13303e4d26267e9c1867c9896b139",
       "source": {
         "type": "github",
         "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/codebuddy"

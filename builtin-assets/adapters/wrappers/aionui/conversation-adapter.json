@@ -23,6 +23,11 @@
     "directory",
     "sqlite"
   ],
+  "read_roots": [
+    "~/.aionui",
+    "~/Library/Application Support/AionUi",
+    "~/.local/share/AionUi"
+  ],
   "card_contract_version": 1,
   "card_kinds": []
 }

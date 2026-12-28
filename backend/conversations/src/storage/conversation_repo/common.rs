@@ -56,6 +56,26 @@ pub(crate) fn builtin_sources(now: &str) -> Vec<ConversationStream> {
             created_at: now.to_string(),
             updated_at: now.to_string(),
         },
+        ConversationStream {
+            id: "antigravity-live".to_string(),
+            adapter_id: "antigravity".to_string(),
+            name: "Antigravity local sessions".to_string(),
+            kind: ConversationSourceKind::Live,
+            location: "~/.gemini/antigravity-ide/brain".to_string(),
+            config_json: None,
+            created_at: now.to_string(),
+            updated_at: now.to_string(),
+        },
+        ConversationStream {
+            id: "zcode-live".to_string(),
+            adapter_id: "zcode".to_string(),
+            name: "ZCode local sessions".to_string(),
+            kind: ConversationSourceKind::Sqlite,
+            location: "~/.zcode/cli/db/db.sqlite".to_string(),
+            config_json: None,
+            created_at: now.to_string(),
+            updated_at: now.to_string(),
+        },
     ]
 }
 

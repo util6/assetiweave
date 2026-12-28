@@ -463,3 +463,99 @@ test("Card declarations: codex retires legacy skill cards in favor of shared ski
   const codexCards = readInventory("codex").card_kinds.filter((kind) => kind.semantic_role === "skill");
   assert.deepEqual(codexCards.map((kind) => kind.id), []);
 });
+
+test("codebuddy: isInternalExecutionDirName prunes slugified internal dirs without hiding repo dir", async () => {
+  const { isInternalExecutionDirName } = await import(
+    "../builtin-assets/adapters/drivers/codebuddy/messages.mjs"
+  );
+  assert.equal(
+    isInternalExecutionDirName("Users-util6-.assetiweave-agent-runs-execution-00037f14-9ac0-408a-942c-3df6b28056e3"),
+    true,
+  );
+  assert.equal(
+    isInternalExecutionDirName("Users-util6-Library-Application Support-AssetIWeave-agent-executions-execution-00344921-229e-4e33-a7d7-3e68db6ec002"),
+    true,
+  );
+  assert.equal(
+    isInternalExecutionDirName("Users-util6-.assetiweave-cache-probe-80008-1"),
+    true,
+  );
+  assert.equal(isInternalExecutionDirName("Users-util6-code-space-assetiweave"), false);
+  assert.equal(isInternalExecutionDirName("Users-util6-Documents-blog-article"), false);
+});
+
+test("cleaning: terminal text fast paths and continuation policy cache preserve exact semantics", async () => {
+  const {
+    cleanText,
+    normalizeExecutionResultText,
+    normalizeTerminalText,
+    stripExecutionEnvelope,
+  } = await import("../builtin-assets/adapters/cleaning/shared/meta-and-diff.mjs");
+  const { loadContinuationPolicy } = await import(
+    "../builtin-assets/adapters/cleaning/shared/continuation-policy.mjs"
+  );
+
+  assert.equal(cleanText("  hello  \r\nworld\t  \n"), "hello\nworld");
+  assert.equal(cleanText("\u001B[32mok\u001B[0m  \r\n\u001B]0;title\u0007done  "), "ok\ndone");
+  assert.equal(normalizeTerminalText("prog\r100%  \r\n\r\n\r\n\r\nend\u0000"), "100%\n\nend");
+  assert.equal(stripExecutionEnvelope("Wall time: 0.1s\nOutput:\n\nplain body"), "plain body");
+  assert.equal(stripExecutionEnvelope("no envelope\nline 2"), "no envelope\nline 2");
+  assert.equal(
+    normalizeExecutionResultText('Wall time: 1s\nOutput:\n\n{"stdout":"hi\\n","stderr":"err"}'),
+    "hi\n\nerr",
+  );
+  assert.equal(
+    normalizeExecutionResultText("Process exited with code 0\nOutput:\n\nline1\n\n\nline2  "),
+    "line1\n\nline2",
+  );
+
+  const defaultA = loadContinuationPolicy({});
+  const defaultB = loadContinuationPolicy({});
+  assert.equal(defaultA, defaultB);
+  assert.equal(defaultA.source.overrideApplied, false);
+
+  const overrideA = loadContinuationPolicy({ continuationRulesOverride: { max_prompt_chars: 24 } });
+  const overrideB = loadContinuationPolicy({ continuationRulesOverride: { max_prompt_chars: 24 } });
+  const overrideC = loadContinuationPolicy({ continuationRulesOverride: { max_prompt_chars: 32 } });
+  assert.equal(overrideA, overrideB);
+  assert.equal(overrideA.source.overrideApplied, true);
+  assert.equal(overrideA.rules.max_prompt_chars, 24);
+  assert.notEqual(overrideA.policyHash, defaultA.policyHash);
+  assert.notEqual(overrideA.policyHash, overrideC.policyHash);
+  assert.equal(overrideC.rules.max_prompt_chars, 32);
+});
+
+test("codex: fast-skip regex ignores dropped noise lines while preserving live events and skills", async () => {
+  const { createRolloutTurnParser } = await import(
+    "../builtin-assets/adapters/drivers/codex/rollout/turns.mjs"
+  );
+  const host = { sha256: () => "0".repeat(64), warn: () => {} };
+  const parser = createRolloutTurnParser(host);
+  const lines = [
+    JSON.stringify({ ordinal: 0, type: "session_meta", payload: { cwd: "/repo", model: "gpt-5" } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:01Z", ordinal: 1, type: "event_msg", payload: { type: "user_message", id: "u1", message: "run checks" } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:02Z", ordinal: 2, type: "compacted", payload: { message: "noise" } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:03Z", ordinal: 3, type: "world_state", payload: { full: true } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:04Z", ordinal: 4, type: "token_usage_record", payload: { total: 10 } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:05Z", ordinal: 5, type: "event_msg", payload: { type: "item_completed", item: { type: "ignored" } } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:06Z", ordinal: 6, type: "response_item", payload: { type: "reasoning", summary: [] } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:07Z", ordinal: 7, type: "event_msg", payload: { type: "token_count", info: { last_token_usage: { input_tokens: 12, output_tokens: 5 } } } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:08Z", ordinal: 8, type: "response_item", payload: { type: "function_call", name: "exec_command", call_id: "c1", arguments: JSON.stringify({ cmd: "echo ok" }) } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:09Z", ordinal: 9, type: "response_item", payload: { type: "function_call_output", call_id: "c1", output: "ok" } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:10Z", ordinal: 10, type: "response_item", payload: { type: "function_call", name: "apply_patch", call_id: "p1", input: "*** Begin Patch\n*** Update File: a.txt\n@@\n-old\n+new\n*** End Patch" } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:11Z", ordinal: 11, type: "event_msg", payload: { type: "patch_apply_end", call_id: "p1", success: true, changes: { "a.txt": { type: "update", unified_diff: "@@ -1 +1 @@\n-old\n+new" } } } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:12Z", ordinal: 12, type: "response_item", payload: { type: "function_call", name: "exec_command", call_id: "s1", arguments: JSON.stringify({ cmd: "cat /repo/SKILL.md" }) } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:13Z", ordinal: 13, type: "response_item", payload: { type: "function_call_output", call_id: "s1", output: "---\nname: demo\ndescription: test\n---\nbody" } }),
+    JSON.stringify({ timestamp: "2026-07-06T00:00:14Z", ordinal: 14, type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "done" }] } }),
+  ];
+  for (const line of lines) parser.pushLine(line);
+  const { turns, projectPath } = parser.finish();
+  assert.equal(projectPath, "/repo");
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].usage.input_tokens, 12);
+  assert.equal(turns[0].usage.output_tokens, 5);
+  assert.ok(turns[0].parts.some((p) => p.source_execution_id === "c1" && p.kind === "command" && p.command === "echo ok"));
+  assert.ok(turns[0].parts.some((p) => p.source_execution_id === "c1" && p.text === "ok"));
+  assert.ok(turns[0].parts.some((p) => p.source_execution_id === "p1" && p.kind === "command" && p.command_label === "Edit"));
+  assert.ok(turns[0].parts.some((p) => p.role === "assistant" && p.text === "done"));
+});

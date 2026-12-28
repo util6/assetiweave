@@ -5,7 +5,7 @@
  * computes authoritative UTF-16 `[char_start, char_end]` offsets without legacy
  * `codex.skill` card splitting.
  */
-import { parseJsonValue, xmlTagValue } from "./raw/json-text.mjs";
+import { parseJsonValue, xmlTagValue } from "./rollout/json-text.mjs";
 
 const SKILL_SLUG_BODY = "[A-Za-z0-9][A-Za-z0-9_-]{0,126}[A-Za-z0-9]";
 const SKILL_SLUG_PATTERN = new RegExp(`^${SKILL_SLUG_BODY}$`);

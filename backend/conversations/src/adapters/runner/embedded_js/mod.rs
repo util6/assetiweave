@@ -1,12 +1,16 @@
+mod cleaning_exec;
 pub mod cleaning_runtime;
 mod host_fs;
 mod host_proto;
 mod host_sqlite;
 mod host_util;
+pub mod read_roots;
 mod sandbox_loader;
 pub mod self_test;
+pub mod sync_session;
 mod value_bridge;
 pub mod wrapper_orchestrator;
+pub mod wrappers_runtime;
 
 #[cfg(test)]
 #[path = "embedded_js_tests.rs"]
@@ -17,15 +21,13 @@ use crate::adapters::runner::external_parser::{
     validate_normalized_session,
 };
 use crate::adapters::runner::external_reader::ExternalAdapterProgressListener;
-use crate::adapters::runner::types::{
-    ConversationAdapterManifest, ConversationCommandProjection, ConversationCommandProjectionPart,
-    ExternalAdapterRunResult,
-};
-use crate::maintenance::reproject::ReprojectStoredSessionPayload;
+use crate::adapters::runner::types::{ConversationAdapterManifest, ExternalAdapterRunResult};
 use crate::model::NormalizedConversationSession;
 use asset_core::contracts::{InfraError, InfraResult};
-use rquickjs::{Array, Context, Ctx, Function, Module, Object, Runtime, Value as JsValue};
-use sandbox_loader::{discover_matching_wrapper_roots, SandboxModuleLoader, SandboxModuleResolver};
+use rquickjs::{Context, Ctx, Function, Module, Object, Runtime, Value as JsValue};
+use sandbox_loader::{
+    discover_matching_wrapper_roots_with_override, SandboxModuleLoader, SandboxModuleResolver,
+};
 use serde_json::{json, Value as JsonValue};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,6 +35,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
+pub(in crate::adapters::runner::embedded_js) use cleaning_exec::{
+    chain_cleaning_pipeline, maybe_append_descriptor_policy_fingerprints,
+};
+pub use cleaning_exec::{
+    run_embedded_clean_sessions_at, run_embedded_command_projection,
+    run_embedded_command_projection_at, run_embedded_reproject, run_embedded_reproject_at,
+};
 #[allow(unused_imports)]
 pub use cleaning_runtime::{
     bundled_cleaning_core_content_digest, cleaning_core_content_digest, cleaning_runtime_dir,
@@ -60,6 +69,7 @@ pub struct EmbeddedJsRequest {
     pub allowed_roots: Vec<PathBuf>,
     pub wrapper_roots: Vec<PathBuf>,
     pub cleaning_dir: Option<PathBuf>,
+    pub wrappers_dir: Option<PathBuf>,
     pub continuation_rules_override: Option<JsonValue>,
 }
 
@@ -73,27 +83,57 @@ impl EmbeddedJsRequest {
         manifest: Option<ConversationAdapterManifest>,
         timeout: Duration,
     ) -> Self {
-        let mut allowed_roots = vec![manifest_dir.clone()];
-        let wrapper_roots = discover_matching_wrapper_roots(
+        Self::for_driver_with_shared_root(
+            manifest_dir,
+            entry,
+            method,
+            source,
+            params,
+            manifest,
+            timeout,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn for_driver_with_shared_root(
+        manifest_dir: PathBuf,
+        entry: String,
+        method: String,
+        source: JsonValue,
+        params: JsonValue,
+        manifest: Option<ConversationAdapterManifest>,
+        timeout: Duration,
+        shared_runtime_root: Option<&Path>,
+    ) -> Self {
+        let cleaning_dir = shared_runtime_root.map(|root| root.join(CLEANING_RUNTIME_DIR_NAME));
+        let wrappers_dir =
+            shared_runtime_root.map(|root| root.join(wrappers_runtime::WRAPPERS_RUNTIME_DIR_NAME));
+        let wrapper_roots = discover_matching_wrapper_roots_with_override(
             &manifest_dir,
             manifest.as_ref().map(|m| m.id.as_str()),
+            wrappers_dir.as_deref(),
         );
-        for wroot in &wrapper_roots {
-            if !allowed_roots.contains(wroot) {
-                allowed_roots.push(wroot.clone());
-            }
-        }
-        if let Some(location) = source.get("location").and_then(JsonValue::as_str) {
-            if let Ok(expanded) = asset_core::host::path_utils::expand_path(location) {
-                if expanded.is_file() {
-                    if let Some(parent) = expanded.parent() {
-                        allowed_roots.push(parent.to_path_buf());
-                    }
-                } else {
-                    allowed_roots.push(expanded);
-                }
-            }
-        }
+        let wrapper_manifests: Vec<(PathBuf, Option<ConversationAdapterManifest>)> = wrapper_roots
+            .iter()
+            .map(|dir| {
+                let loaded = fs::read_to_string(dir.join("conversation-adapter.json"))
+                    .ok()
+                    .and_then(|raw| serde_json::from_str::<ConversationAdapterManifest>(&raw).ok());
+                (dir.clone(), loaded)
+            })
+            .collect();
+        let wrapper_refs: Vec<(PathBuf, Option<&ConversationAdapterManifest>)> = wrapper_manifests
+            .iter()
+            .map(|(dir, m)| (dir.clone(), m.as_ref()))
+            .collect();
+        let allowed_roots = read_roots::resolve_allowed_read_roots(
+            &manifest_dir,
+            manifest.as_ref(),
+            &wrapper_refs,
+            &source,
+            &[],
+        );
         Self {
             manifest_dir,
             entry,
@@ -106,7 +146,8 @@ impl EmbeddedJsRequest {
             max_stack_size_bytes: DEFAULT_MAX_STACK_SIZE_BYTES,
             allowed_roots,
             wrapper_roots,
-            cleaning_dir: None,
+            cleaning_dir,
+            wrappers_dir,
             continuation_rules_override: None,
         }
     }
@@ -123,93 +164,6 @@ pub async fn run_embedded_js_driver(
     })
     .await
     .map_err(|err| InfraError::external(format!("embedded JS task join error: {err}")))?
-}
-
-/// Run `cleaning/reproject.mjs` in-process inside a pure QuickJS sandbox (zero `host` injected).
-pub async fn run_embedded_reproject(
-    sessions: &[ReprojectStoredSessionPayload],
-    cancellation: Option<&CancellationToken>,
-) -> InfraResult<Vec<ReprojectStoredSessionPayload>> {
-    run_embedded_reproject_at(sessions, None, cancellation).await
-}
-
-/// Variant of [`run_embedded_reproject`] accepting an explicit `cleaning/` root (for hermetic tests).
-pub async fn run_embedded_reproject_at(
-    sessions: &[ReprojectStoredSessionPayload],
-    cleaning_dir: Option<PathBuf>,
-    cancellation: Option<&CancellationToken>,
-) -> InfraResult<Vec<ReprojectStoredSessionPayload>> {
-    if sessions.is_empty() {
-        return Ok(Vec::new());
-    }
-    let payload = serde_json::to_value(sessions).map_err(InfraError::external)?;
-    let cancel_token = cancellation.cloned();
-    let result_json = tokio::task::spawn_blocking(move || {
-        run_pure_cleaning_function_blocking(
-            cleaning_dir.as_deref(),
-            CLEANING_REPROJECT_ENTRY,
-            "reprojectStoredSessions",
-            vec![payload, json!({})],
-            DEFAULT_CLEANING_TIMEOUT,
-            cancel_token,
-        )
-    })
-    .await
-    .map_err(|err| InfraError::external(format!("embedded JS reproject join error: {err}")))??;
-    serde_json::from_value(result_json)
-        .map_err(|err| InfraError::external(format!("invalid embedded reproject output: {err}")))
-}
-
-/// Run `cleaning/shell-projector.mjs` in-process inside a pure QuickJS sandbox (zero `host` injected).
-pub async fn run_embedded_command_projection(
-    parts: &[ConversationCommandProjectionPart],
-) -> InfraResult<Vec<ConversationCommandProjection>> {
-    run_embedded_command_projection_at(parts, None).await
-}
-
-/// Variant of [`run_embedded_command_projection`] accepting an explicit `cleaning/` root.
-pub async fn run_embedded_command_projection_at(
-    parts: &[ConversationCommandProjectionPart],
-    cleaning_dir: Option<PathBuf>,
-) -> InfraResult<Vec<ConversationCommandProjection>> {
-    if parts.is_empty() {
-        return Ok(Vec::new());
-    }
-    let payload = serde_json::to_value(parts).map_err(InfraError::external)?;
-    let result_json = tokio::task::spawn_blocking(move || {
-        run_pure_cleaning_function_blocking(
-            cleaning_dir.as_deref(),
-            CLEANING_PROJECTOR_ENTRY,
-            "projectCommandParts",
-            vec![payload],
-            DEFAULT_CLEANING_TIMEOUT,
-            None,
-        )
-    })
-    .await
-    .map_err(|err| InfraError::external(format!("embedded JS projector join error: {err}")))??;
-    serde_json::from_value(result_json)
-        .map_err(|err| InfraError::external(format!("invalid embedded projector output: {err}")))
-}
-
-/// Run `cleaning/pipeline.mjs:cleanSessions` directly in a pure QuickJS sandbox (zero `host` injected).
-pub async fn run_embedded_clean_sessions_at(
-    sessions: JsonValue,
-    options: JsonValue,
-    cleaning_dir: Option<PathBuf>,
-) -> InfraResult<JsonValue> {
-    tokio::task::spawn_blocking(move || {
-        run_pure_cleaning_function_blocking(
-            cleaning_dir.as_deref(),
-            CLEANING_PIPELINE_ENTRY,
-            "cleanSessions",
-            vec![sessions, options],
-            DEFAULT_CLEANING_TIMEOUT,
-            None,
-        )
-    })
-    .await
-    .map_err(|err| InfraError::external(format!("embedded JS cleaning join error: {err}")))?
 }
 
 pub(in crate::adapters::runner::embedded_js) fn canonicalize_roots(
@@ -229,9 +183,36 @@ pub(in crate::adapters::runner::embedded_js) fn canonicalize_roots(
 pub(in crate::adapters::runner::embedded_js) fn resolve_cleaning_root(
     explicit: Option<&Path>,
 ) -> InfraResult<PathBuf> {
+    resolve_cleaning_root_for_driver(explicit, None)
+}
+
+pub(in crate::adapters::runner::embedded_js) fn resolve_cleaning_root_for_driver(
+    explicit: Option<&Path>,
+    driver_root: Option<&Path>,
+) -> InfraResult<PathBuf> {
     let dir = match explicit {
         Some(path) => path.to_path_buf(),
-        None => cleaning_runtime::ensure_cleaning_runtime_scripts()?,
+        None => match cleaning_runtime::ensure_cleaning_runtime_scripts() {
+            Ok(path) => path,
+            Err(err @ InfraError::Validation(_)) => {
+                let sibling_cleaning = driver_root.and_then(|root| {
+                    let parent = root.parent()?;
+                    if parent.file_name().and_then(|n| n.to_str()) != Some("drivers") {
+                        return None;
+                    }
+                    let candidate = parent.parent()?.join(CLEANING_RUNTIME_DIR_NAME);
+                    candidate
+                        .join(CLEANING_PIPELINE_ENTRY)
+                        .is_file()
+                        .then_some(candidate)
+                });
+                match sibling_cleaning {
+                    Some(candidate) => candidate,
+                    None => return Err(err),
+                }
+            }
+            Err(err) => return Err(err),
+        },
     };
     fs::canonicalize(&dir).map_err(|err| {
         InfraError::external(format!(
@@ -254,125 +235,6 @@ pub(in crate::adapters::runner::embedded_js) fn load_driver_protocol_profile(
         Ok(val) if val.is_object() => Some(val),
         _ => None,
     }
-}
-
-fn run_pure_cleaning_function_blocking(
-    cleaning_dir: Option<&Path>,
-    entry_rel: &str,
-    export_name: &str,
-    args: Vec<JsonValue>,
-    timeout: Duration,
-    cancellation: Option<CancellationToken>,
-) -> InfraResult<JsonValue> {
-    if cancellation
-        .as_ref()
-        .is_some_and(CancellationToken::is_cancelled)
-    {
-        return Err(InfraError::Cancelled(
-            "embedded JS cleaning cancelled".to_string(),
-        ));
-    }
-    let cleaning_root = resolve_cleaning_root(cleaning_dir)?;
-    let entry_path = fs::canonicalize(cleaning_root.join(entry_rel)).map_err(|err| {
-        InfraError::external(format!("cleaning entry not found ({entry_rel}): {err}"))
-    })?;
-    if !entry_path.starts_with(&cleaning_root) {
-        return Err(InfraError::external(format!(
-            "cleaning entry escapes cleaning directory: {entry_rel}"
-        )));
-    }
-
-    let deadline = Instant::now() + timeout;
-    let runtime = Runtime::new()
-        .map_err(|err| InfraError::external(format!("failed to create QuickJS runtime: {err}")))?;
-    runtime.set_memory_limit(DEFAULT_MEMORY_LIMIT_BYTES);
-    runtime.set_max_stack_size(DEFAULT_MAX_STACK_SIZE_BYTES);
-
-    let interrupt_cancel = cancellation.clone();
-    runtime.set_interrupt_handler(Some(Box::new(move || {
-        Instant::now() >= deadline
-            || interrupt_cancel
-                .as_ref()
-                .is_some_and(CancellationToken::is_cancelled)
-    })));
-    runtime.set_loader(
-        SandboxModuleResolver {
-            adapter_root: None,
-            cleaning_root: Some(cleaning_root.clone()),
-            wrapper_roots: Vec::new(),
-        },
-        SandboxModuleLoader {
-            adapter_root: None,
-            cleaning_root: Some(cleaning_root),
-            wrapper_roots: Vec::new(),
-        },
-    );
-
-    let state = value_bridge::SandboxHostState {
-        allowed_roots: Arc::new(Vec::new()),
-        warnings: Arc::new(Mutex::new(Vec::new())),
-        progress: None,
-        deadline,
-        cancellation,
-    };
-
-    let context = Context::full(&runtime)
-        .map_err(|err| InfraError::external(format!("failed to create QuickJS context: {err}")))?;
-    let entry_source = fs::read_to_string(&entry_path).map_err(|err| {
-        InfraError::external(format!("failed reading cleaning entry {entry_rel}: {err}"))
-    })?;
-    let entry_name = entry_path.to_string_lossy().to_string();
-
-    context.with(|ctx| -> InfraResult<JsonValue> {
-        let globals = ctx.globals();
-        let _ = globals.remove("eval");
-
-        let (module, eval_promise) =
-            Module::declare(ctx.clone(), entry_name.as_str(), entry_source)
-                .and_then(|decl| decl.eval())
-                .map_err(|err| map_runtime_error(&state, &ctx, err))?;
-        drain_pending_jobs(&ctx, &state)?;
-        let _: JsValue<'_> = eval_promise
-            .finish()
-            .map_err(|err| map_runtime_error(&state, &ctx, err))?;
-
-        let namespace = module
-            .namespace()
-            .map_err(|err| map_runtime_error(&state, &ctx, err))?;
-        let func: Function<'_> = namespace
-            .get(export_name)
-            .map_err(|err| map_runtime_error(&state, &ctx, err))?;
-
-        let mut js_args = Vec::with_capacity(args.len());
-        for arg in &args {
-            js_args.push(
-                value_bridge::json_to_js(&ctx, arg)
-                    .map_err(|err| map_runtime_error(&state, &ctx, err))?,
-            );
-        }
-        let return_val: JsValue<'_> = match js_args.len() {
-            0 => func
-                .call(())
-                .map_err(|err| map_runtime_error(&state, &ctx, err))?,
-            1 => func
-                .call((js_args.remove(0),))
-                .map_err(|err| map_runtime_error(&state, &ctx, err))?,
-            2 => {
-                let first = js_args.remove(0);
-                let second = js_args.remove(0);
-                func.call((first, second))
-                    .map_err(|err| map_runtime_error(&state, &ctx, err))?
-            }
-            _ => {
-                return Err(InfraError::external(
-                    "unsupported argument count for cleaning entry",
-                ));
-            }
-        };
-        drain_pending_jobs(&ctx, &state)?;
-        value_bridge::js_to_json(&ctx, return_val)
-            .map_err(|err| map_runtime_error(&state, &ctx, err))
-    })
 }
 
 pub(in crate::adapters::runner::embedded_js) fn build_host_object<'js>(
@@ -438,7 +300,10 @@ fn run_embedded_js_driver_blocking(
     }
 
     let cleaning_root = if matches!(request.method.as_str(), "read_session" | "list_sessions") {
-        Some(resolve_cleaning_root(request.cleaning_dir.as_deref())?)
+        Some(resolve_cleaning_root_for_driver(
+            request.cleaning_dir.as_deref(),
+            Some(&manifest_root),
+        )?)
     } else {
         None
     };
@@ -457,7 +322,11 @@ fn run_embedded_js_driver_blocking(
             None
         };
 
-    let allowed_roots = canonicalize_roots(&request.allowed_roots);
+    let allowed_roots: Vec<PathBuf> = request
+        .allowed_roots
+        .iter()
+        .filter_map(|root| read_roots::resolve_root_allow_missing(root))
+        .collect();
     let wrapper_roots = canonicalize_roots(&request.wrapper_roots);
     let warnings = Arc::new(Mutex::new(Vec::<String>::new()));
     let deadline = Instant::now() + request.timeout;
@@ -467,9 +336,15 @@ fn run_embedded_js_driver_blocking(
     runtime.set_memory_limit(request.memory_limit_bytes);
     runtime.set_max_stack_size(request.max_stack_size_bytes);
 
+    let deadline_state = Arc::new(Mutex::new(deadline));
     let interrupt_cancel = cancellation.clone();
+    let interrupt_deadline = deadline_state.clone();
     runtime.set_interrupt_handler(Some(Box::new(move || {
-        Instant::now() >= deadline
+        let now_past = interrupt_deadline
+            .lock()
+            .map(|d| Instant::now() >= *d)
+            .unwrap_or(true);
+        now_past
             || interrupt_cancel
                 .as_ref()
                 .is_some_and(CancellationToken::is_cancelled)
@@ -487,13 +362,13 @@ fn run_embedded_js_driver_blocking(
         },
     );
 
-    let state = value_bridge::SandboxHostState {
-        allowed_roots: Arc::new(allowed_roots),
-        warnings: warnings.clone(),
+    let state = value_bridge::SandboxHostState::new(
+        Arc::new(allowed_roots),
+        warnings.clone(),
         progress,
-        deadline,
-        cancellation: cancellation.clone(),
-    };
+        deadline_state,
+        cancellation.clone(),
+    );
 
     let context = Context::full(&runtime)
         .map_err(|err| InfraError::external(format!("failed to create QuickJS context: {err}")))?;
@@ -629,200 +504,6 @@ fn run_embedded_js_driver_blocking(
     )
 }
 
-pub(in crate::adapters::runner::embedded_js) fn maybe_append_descriptor_policy_fingerprints<'js>(
-    ctx: &Ctx<'js>,
-    state: &value_bridge::SandboxHostState,
-    result_obj: &Object<'js>,
-    cleaning_root: &Path,
-    continuation_rules_override: Option<&JsonValue>,
-) -> InfraResult<()> {
-    let should_append = result_obj
-        .get::<_, Option<bool>>("append_policy_fingerprint")
-        .ok()
-        .flatten()
-        .unwrap_or(false);
-    if !should_append {
-        return Ok(());
-    }
-    let descriptors_val: JsValue<'_> = result_obj
-        .get("descriptors")
-        .map_err(|err| map_runtime_error(state, ctx, err))?;
-    let Some(descriptors) = descriptors_val.as_array() else {
-        return Ok(());
-    };
-    if descriptors.is_empty() {
-        return Ok(());
-    }
-
-    let policy_path = fs::canonicalize(cleaning_root.join(CLEANING_CONTINUATION_POLICY_REL))
-        .map_err(|err| InfraError::external(format!("continuation policy not found: {err}")))?;
-    if !policy_path.starts_with(cleaning_root) {
-        return Err(InfraError::external(
-            "continuation policy escapes cleaning root",
-        ));
-    }
-    let source = fs::read_to_string(&policy_path).map_err(|err| {
-        InfraError::external(format!("failed reading continuation policy: {err}"))
-    })?;
-    let name = policy_path.to_string_lossy().to_string();
-    let (policy_mod, eval_promise) = Module::declare(ctx.clone(), name.as_str(), source)
-        .and_then(|decl| decl.eval())
-        .map_err(|err| map_runtime_error(state, ctx, err))?;
-    drain_pending_jobs(ctx, state)?;
-    let _: JsValue<'_> = eval_promise
-        .finish()
-        .map_err(|err| map_runtime_error(state, ctx, err))?;
-    let policy_ns = policy_mod
-        .namespace()
-        .map_err(|err| map_runtime_error(state, ctx, err))?;
-    let append_fn: Function<'_> = policy_ns
-        .get("appendPolicyFingerprint")
-        .map_err(|err| map_runtime_error(state, ctx, err))?;
-    let policy_opts = value_bridge::json_to_js(
-        ctx,
-        &json!({ "continuationRulesOverride": continuation_rules_override }),
-    )
-    .map_err(|err| map_runtime_error(state, ctx, err))?;
-
-    for idx in 0..descriptors.len() {
-        let desc_val: JsValue<'_> = descriptors
-            .get(idx)
-            .map_err(|err| map_runtime_error(state, ctx, err))?;
-        let Some(desc_obj) = desc_val.as_object() else {
-            continue;
-        };
-        let token: JsValue<'_> = desc_obj
-            .get("version_token")
-            .map_err(|err| map_runtime_error(state, ctx, err))?;
-        if !token.is_string() {
-            continue;
-        }
-        let next_token: JsValue<'_> = append_fn
-            .call((token, policy_opts.clone()))
-            .map_err(|err| map_runtime_error(state, ctx, err))?;
-        desc_obj
-            .set("version_token", next_token)
-            .map_err(|err| map_runtime_error(state, ctx, err))?;
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(in crate::adapters::runner::embedded_js) fn chain_cleaning_pipeline<'js>(
-    ctx: &Ctx<'js>,
-    state: &value_bridge::SandboxHostState,
-    driver_namespace: &rquickjs::Object<'js>,
-    result_obj: &Object<'js>,
-    cleaning_root: &Path,
-    adapter_prefix: &str,
-    protocol_profile: Option<&JsonValue>,
-    continuation_rules_override: Option<&JsonValue>,
-    append_policy_fingerprint: bool,
-) -> InfraResult<()> {
-    let sessions_val: JsValue<'_> = result_obj
-        .get("sessions")
-        .map_err(|err| map_runtime_error(state, ctx, err))?;
-    let Some(sessions_arr) = sessions_val.as_array() else {
-        return Ok(());
-    };
-    if sessions_arr.is_empty() {
-        return Ok(());
-    }
-
-    let hook_ctx = value_bridge::json_to_js(
-        ctx,
-        &json!({
-            "adapterPrefix": adapter_prefix,
-        }),
-    )
-    .map_err(|err| map_runtime_error(state, ctx, err))?;
-
-    // Optional driver.beforeClean(session, ctx)
-    let before_hook: Option<Function<'_>> = driver_namespace.get("beforeClean").ok();
-    let sessions_after_before = if let Some(before_fn) = before_hook {
-        apply_session_hook(ctx, state, &before_fn, sessions_arr, &hook_ctx)?
-    } else {
-        sessions_arr.clone()
-    };
-
-    // Host-mounted cleaning/pipeline.mjs:cleanSessions(sessions, options)
-    let pipeline_path = fs::canonicalize(cleaning_root.join(CLEANING_PIPELINE_ENTRY))
-        .map_err(|err| InfraError::external(format!("cleaning pipeline not found: {err}")))?;
-    if !pipeline_path.starts_with(cleaning_root) {
-        return Err(InfraError::external(
-            "cleaning pipeline escapes cleaning root",
-        ));
-    }
-    let pipeline_source = fs::read_to_string(&pipeline_path)
-        .map_err(|err| InfraError::external(format!("failed reading cleaning pipeline: {err}")))?;
-    let pipeline_name = pipeline_path.to_string_lossy().to_string();
-    let (pipeline_mod, eval_promise) =
-        Module::declare(ctx.clone(), pipeline_name.as_str(), pipeline_source)
-            .and_then(|decl| decl.eval())
-            .map_err(|err| map_runtime_error(state, ctx, err))?;
-    drain_pending_jobs(ctx, state)?;
-    let _: JsValue<'_> = eval_promise
-        .finish()
-        .map_err(|err| map_runtime_error(state, ctx, err))?;
-    let pipeline_ns = pipeline_mod
-        .namespace()
-        .map_err(|err| map_runtime_error(state, ctx, err))?;
-    let clean_fn: Function<'_> = pipeline_ns
-        .get("cleanSessions")
-        .map_err(|err| map_runtime_error(state, ctx, err))?;
-
-    let clean_options = value_bridge::json_to_js(
-        ctx,
-        &json!({
-            "adapterPrefix": adapter_prefix,
-            "protocolProfile": protocol_profile,
-            "continuationRulesOverride": continuation_rules_override,
-            "appendPolicyFingerprint": append_policy_fingerprint,
-        }),
-    )
-    .map_err(|err| map_runtime_error(state, ctx, err))?;
-
-    let cleaned_val: JsValue<'_> = clean_fn
-        .call((sessions_after_before, clean_options))
-        .map_err(|err| map_runtime_error(state, ctx, err))?;
-
-    // Optional driver.afterClean(session, ctx)
-    let after_hook: Option<Function<'_>> = driver_namespace.get("afterClean").ok();
-    let final_sessions: JsValue<'_> = match (after_hook, cleaned_val.as_array()) {
-        (Some(after_fn), Some(cleaned_arr)) => {
-            apply_session_hook(ctx, state, &after_fn, cleaned_arr, &hook_ctx)?.into_value()
-        }
-        _ => cleaned_val,
-    };
-
-    result_obj
-        .set("sessions", final_sessions)
-        .map_err(|err| map_runtime_error(state, ctx, err))?;
-    Ok(())
-}
-
-fn apply_session_hook<'js>(
-    ctx: &Ctx<'js>,
-    state: &value_bridge::SandboxHostState,
-    hook: &Function<'js>,
-    sessions: &Array<'js>,
-    hook_ctx: &JsValue<'js>,
-) -> InfraResult<Array<'js>> {
-    let out = Array::new(ctx.clone()).map_err(|err| map_runtime_error(state, ctx, err))?;
-    for idx in 0..sessions.len() {
-        let session: JsValue<'_> = sessions
-            .get(idx)
-            .map_err(|err| map_runtime_error(state, ctx, err))?;
-        let ret: JsValue<'_> = hook
-            .call((session.clone(), hook_ctx.clone()))
-            .map_err(|err| map_runtime_error(state, ctx, err))?;
-        let chosen = if ret.is_undefined() { session } else { ret };
-        out.set(idx, chosen)
-            .map_err(|err| map_runtime_error(state, ctx, err))?;
-    }
-    Ok(out)
-}
-
 pub(in crate::adapters::runner::embedded_js) fn drain_pending_jobs<'js>(
     ctx: &Ctx<'js>,
     state: &value_bridge::SandboxHostState,
@@ -850,7 +531,7 @@ pub(in crate::adapters::runner::embedded_js) fn map_runtime_error<'js>(
     {
         return InfraError::Cancelled("conversation sync cancelled".to_string());
     }
-    if Instant::now() >= state.deadline {
+    if state.is_timed_out() {
         return InfraError::external("embedded JS adapter execution timed out".to_string());
     }
     let message = value_bridge::js_exception_message(ctx, err);

@@ -16,10 +16,22 @@ function dirnameOf(filePath) {
   return idx >= 0 ? unified.slice(0, idx) || "/" : ".";
 }
 
+const _warnedSandboxPaths = new Set();
+
+function warnIfSandboxDenied(host, filePath, err) {
+  const msg = String(err?.message ?? err ?? "");
+  if (!msg.includes("escapes allowed roots")) return;
+  const key = `${filePath}\0${msg}`;
+  if (_warnedSandboxPaths.has(key)) return;
+  _warnedSandboxPaths.add(key);
+  host?.warn?.(`t3code sandbox denied path ${filePath}: ${msg}`);
+}
+
 function safeStat(host, filePath) {
   try {
     return host.fs.stat(filePath);
-  } catch {
+  } catch (err) {
+    warnIfSandboxDenied(host, filePath, err);
     return null;
   }
 }
@@ -30,26 +42,45 @@ export function queryAll(host, dbPath, sql, params = []) {
   if (!st || !st.isFile) return [];
   try {
     return host.sqlite.query(dbPath, sql, params) || [];
-  } catch {
+  } catch (err) {
+    warnIfSandboxDenied(host, dbPath, err);
     return [];
   }
 }
 
+const _tablesCache = new Map();
+const _columnsCache = new Map();
+
+function dbCacheKey(host, dbPath) {
+  const st = safeStat(host, dbPath);
+  if (!st || !st.isFile) return null;
+  return `${dbPath}\0${st.size ?? 0}\0${st.mtimeMs ?? 0}`;
+}
+
 export function listTables(host, dbPath) {
-  return new Set(
+  const key = dbCacheKey(host, dbPath);
+  if (key && _tablesCache.has(key)) return _tablesCache.get(key);
+  const result = new Set(
     queryAll(host, dbPath, "SELECT name FROM sqlite_master WHERE type='table';")
       .map((row) => row?.name)
       .filter((name) => typeof name === "string"),
   );
+  if (key) _tablesCache.set(key, result);
+  return result;
 }
 
 export function tableColumns(host, dbPath, tableName) {
   if (!/^[A-Za-z0-9_]+$/.test(String(tableName ?? ""))) return new Set();
-  return new Set(
+  const baseKey = dbCacheKey(host, dbPath);
+  const key = baseKey ? `${baseKey}\0${tableName}` : null;
+  if (key && _columnsCache.has(key)) return _columnsCache.get(key);
+  const result = new Set(
     queryAll(host, dbPath, `PRAGMA table_info(${tableName});`)
       .map((row) => row?.name)
       .filter((name) => typeof name === "string"),
   );
+  if (key) _columnsCache.set(key, result);
+  return result;
 }
 
 export function jsonAt(qualifiedColumn, jsonPath) {

@@ -178,12 +178,24 @@ function normalizeDelegatedBundle(raw) {
   return { root: raw, children: [] };
 }
 
+const _activeIndexCache = new Map();
+
 function loadActiveIndex(host, targetDriverId, source) {
   if (targetDriverId !== "antigravity") return new Map();
   if (!isDefaultNativeScope(host, source)) return new Map();
   const dbPath = resolveAionUiDatabasePath(host, source);
   if (!dbPath) return new Map();
-  return loadAionUiMetadataIndex(host, dbPath);
+  let cacheKey = null;
+  try {
+    const st = host.fs.stat(dbPath);
+    if (st?.isFile) cacheKey = `${dbPath}\0${st.size ?? 0}\0${st.mtimeMs ?? 0}`;
+  } catch {}
+  if (cacheKey && _activeIndexCache.has(cacheKey)) {
+    return _activeIndexCache.get(cacheKey);
+  }
+  const index = loadAionUiMetadataIndex(host, dbPath);
+  if (cacheKey) _activeIndexCache.set(cacheKey, index);
+  return index;
 }
 
 function otherClaimedSet(context) {

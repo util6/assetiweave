@@ -24,7 +24,18 @@ export const RULE_NO_DUPLICATE_DRIVER_HELPER = "no-duplicate-driver-helper";
 export const RULE_ADE_ATTRIBUTION_REDLINE = "ade-attribution-redline";
 export const RULE_NO_LEGACY_WEB_CAPTURE = "no-legacy-web-capture-regression";
 export const RULE_NO_COMPANION_CONTENT_SCRIPTS = "no-companion-ai-content-scripts";
+export const RULE_NO_DRIVER_HORIZONTAL_LAYERS = "no-driver-horizontal-layer-dirs";
+export const RULE_CLEANING_PASS_HYGIENE = "cleaning-pass-hygiene";
 export const RULE_DEAD_GUARD_SCOPE = "dead-guard-scope";
+
+const FORBIDDEN_DRIVER_HORIZONTAL_DIRS = new Set([
+  "domain",
+  "lib",
+  "raw",
+  "store",
+  "infra",
+  "service",
+]);
 
 const CONTRACT_ENTRYPOINTS = new Set([
   "probe",
@@ -385,7 +396,7 @@ function isForbiddenEmbeddedPath(targetPath) {
   const idx = normalized.indexOf(adaptersMarker);
   if (idx >= 0) {
     const rest = normalized.slice(idx + adaptersMarker.length);
-    if (!rest.startsWith("cleaning/")) {
+    if (!rest.startsWith("cleaning/") && !rest.startsWith("wrappers/")) {
       return true;
     }
   }
@@ -1126,6 +1137,72 @@ function checkCompanionManifestNoContentScripts(rootDir, violations) {
   return scanned;
 }
 
+function checkDriverHorizontalLayerDirs(rootDir, violations) {
+  const driversDir = path.join(rootDir, "builtin-assets/adapters/drivers");
+  if (!fs.existsSync(driversDir)) return 0;
+  let scanned = 0;
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const full = path.join(dir, entry.name);
+      scanned += 1;
+      if (FORBIDDEN_DRIVER_HORIZONTAL_DIRS.has(entry.name)) {
+        violations.push({
+          rule: RULE_NO_DRIVER_HORIZONTAL_LAYERS,
+          file: toPosix(path.relative(rootDir, full)),
+          line: 1,
+          message: `forbidden horizontal layer directory '${entry.name}/' inside driver; organize by business capability (e.g. bindings/, sources/, cards/, storage/, rollout/)`,
+        });
+      }
+      walk(full);
+    }
+  };
+  for (const entry of fs.readdirSync(driversDir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      walk(path.join(driversDir, entry.name));
+    }
+  }
+  return scanned;
+}
+
+function checkCleaningPassHygiene(rootDir, violations) {
+  const passesDir = path.join(rootDir, "builtin-assets/adapters/cleaning/passes");
+  if (!fs.existsSync(passesDir)) return 0;
+  let scanned = 0;
+  const passEntries = fs.readdirSync(passesDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.(mjs|js)$/.test(entry.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of passEntries) {
+    const full = path.join(passesDir, entry.name);
+    const rel = toPosix(path.relative(rootDir, full));
+    scanned += 1;
+    if (/^\d+-/.test(entry.name)) {
+      violations.push({
+        rule: RULE_CLEANING_PASS_HYGIENE,
+        file: rel,
+        line: 1,
+        message: `cleaning pass filename '${entry.name}' must not use a numeric prefix; declare ordering via PIPELINE_STEPS and { id, after, run }`,
+      });
+    }
+    const raw = maskJsCommentsKeepStrings(fs.readFileSync(full, "utf8"));
+    const lines = raw.split("\n");
+    for (let i = 0; i < lines.length; i += 1) {
+      const importMatch = /\b(?:import|export)\s+[\s\S]*?\bfrom\s+["'](\.[^"']+)["']/.exec(lines[i]);
+      if (!importMatch) continue;
+      const spec = importMatch[1];
+      if (spec.startsWith("./") || spec.startsWith("../passes/")) {
+        violations.push({
+          rule: RULE_CLEANING_PASS_HYGIENE,
+          file: rel,
+          line: i + 1,
+          message: `cleaning pass must not import another pass ('${spec}'); move shared helpers into cleaning/shared/`,
+        });
+      }
+    }
+  }
+  return scanned;
+}
+
 export function checkPluginArchitectureGuards(
   rootDir = process.cwd(),
   { requireScopesExist = false } = {},
@@ -1156,6 +1233,8 @@ export function checkPluginArchitectureGuards(
   const adeManifestsScanned = checkAdeAttributionAndRendererRedlines(resolvedRoot, violations);
   const legacyCaptureScanned = checkLegacyWebCaptureRegression(resolvedRoot, violations);
   const companionManifestsScanned = checkCompanionManifestNoContentScripts(resolvedRoot, violations);
+  const driverDirsScanned = checkDriverHorizontalLayerDirs(resolvedRoot, violations);
+  const cleaningPassesScanned = checkCleaningPassHygiene(resolvedRoot, violations);
 
   return {
     violations,
@@ -1168,6 +1247,8 @@ export function checkPluginArchitectureGuards(
       adeManifestsScanned,
       legacyCaptureScanned,
       companionManifestsScanned,
+      driverDirsScanned,
+      cleaningPassesScanned,
     },
   };
 }

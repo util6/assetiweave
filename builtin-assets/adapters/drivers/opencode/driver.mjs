@@ -3,14 +3,17 @@
  * Zero node:* imports, zero vendored cleaning/ or wrappers/ copies.
  * Hooks OpenCode-specific OMO routing and explicit final-answer convergence via beforeClean/afterClean.
  */
-import { markExplicitFinalAnswers } from "./domain/final-answer.mjs";
-import { applyOmoRoutingToSession } from "./domain/omo-routing.mjs";
+import { markExplicitFinalAnswers } from "./final-answer.mjs";
+import { applyOmoRoutingToSession } from "./omo-routing.mjs";
 import {
   listNativeSessions,
   readNativeSessionBundle,
   readNativeSessions,
-} from "./native-host.mjs";
-import { rememberActiveSource } from "./t3code-binding.mjs";
+} from "./host.mjs";
+import { OPENCODE_T3CODE_BINDING, rememberActiveSource } from "./bindings/t3code.mjs";
+
+export const t3codeBinding = OPENCODE_T3CODE_BINDING;
+export const bindings = Object.freeze({ t3code: OPENCODE_T3CODE_BINDING });
 
 export function probe(_host, _context) {
   return { session_count: 0 };

@@ -340,49 +340,70 @@ function parseSingleAmbientSegment(tokens, cwd) {
   return null;
 }
 
+const AMBIENT_SHELL_CACHE_MAX = 4096;
+const _ambientShellCache = new Map();
+
 export function formatAmbientShellCommand(rawCommand, cwd, metadata) {
   const raw = cleanText(rawCommand);
   if (!raw || isSkillFileTarget(raw)) return null;
 
-  const statements = parseSafeShellStatements(raw);
-  if (statements) {
-    const lines = [];
-    const toolNames = [];
-    const executionKinds = [];
-    let firstPath = null;
-    let hasRealAmbient = false;
+  const cacheKey = `${cwd ?? ""}\0${raw}`;
+  let cached;
+  if (_ambientShellCache.has(cacheKey)) {
+    cached = _ambientShellCache.get(cacheKey);
+  } else {
+    cached = null;
+    const statements = parseSafeShellStatements(raw);
+    if (statements) {
+      const lines = [];
+      const toolNames = [];
+      const executionKinds = [];
+      let firstPath = null;
+      let hasRealAmbient = false;
+      let failed = false;
 
-    for (let idx = 0; idx < statements.length; idx += 1) {
-      const stmt = statements[idx];
-      if (idx > 0 && isHarmlessFallbackStatement(stmt)) continue;
-      if (isHarmlessDividerStatement(stmt)) continue;
-      if (stmt.segments.length > 1 && !stmt.segments.slice(1).every(isReadOnlyPipeStage)) {
-        return null;
+      for (let idx = 0; idx < statements.length; idx += 1) {
+        const stmt = statements[idx];
+        if (idx > 0 && isHarmlessFallbackStatement(stmt)) continue;
+        if (isHarmlessDividerStatement(stmt)) continue;
+        if (stmt.segments.length > 1 && !stmt.segments.slice(1).every(isReadOnlyPipeStage)) {
+          failed = true;
+          break;
+        }
+        const parsed = parseSingleAmbientSegment(stmt.segments[0], cwd);
+        if (!parsed) {
+          failed = true;
+          break;
+        }
+        hasRealAmbient = true;
+        const stmtLines = String(parsed.line || "").split(/\r?\n/).filter(Boolean);
+        lines.push(...stmtLines);
+        if (parsed.toolName && !toolNames.includes(parsed.toolName)) toolNames.push(parsed.toolName);
+        if (parsed.executionKind && !executionKinds.includes(parsed.executionKind)) {
+          executionKinds.push(parsed.executionKind);
+        }
+        if (!firstPath && parsed.filePath) firstPath = parsed.filePath;
       }
-      const parsed = parseSingleAmbientSegment(stmt.segments[0], cwd);
-      if (!parsed) return null;
-      hasRealAmbient = true;
-      const stmtLines = String(parsed.line || "").split(/\r?\n/).filter(Boolean);
-      lines.push(...stmtLines);
-      if (parsed.toolName && !toolNames.includes(parsed.toolName)) toolNames.push(parsed.toolName);
-      if (parsed.executionKind && !executionKinds.includes(parsed.executionKind)) {
-        executionKinds.push(parsed.executionKind);
-      }
-      if (!firstPath && parsed.filePath) firstPath = parsed.filePath;
-    }
 
-    if (hasRealAmbient && lines.length > 0) {
-      return {
-        line: lines.join("\n"),
-        executionKind: executionKinds[0] || "read",
-        executionKinds,
-        filePath: firstPath,
-        toolName: toolNames.length === 1 ? toolNames[0] : "ambient_batch",
-        toolNames,
-        lineCount: lines.length,
-      };
+      if (!failed && hasRealAmbient && lines.length > 0) {
+        cached = {
+          line: lines.join("\n"),
+          executionKind: executionKinds[0] || "read",
+          executionKinds,
+          filePath: firstPath,
+          toolName: toolNames.length === 1 ? toolNames[0] : "ambient_batch",
+          toolNames,
+          lineCount: lines.length,
+        };
+      }
     }
+    if (_ambientShellCache.size >= AMBIENT_SHELL_CACHE_MAX) {
+      _ambientShellCache.clear();
+    }
+    _ambientShellCache.set(cacheKey, cached);
   }
+
+  if (cached) return cached;
 
   const fallbackPath = metadata?.location?.file_path || metadata?.file_path;
   const isNormalizedPathCommand = !/\s/.test(raw)

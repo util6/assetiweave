@@ -12,14 +12,14 @@ fn cleaning_bundle_includes_all_eight_passes_and_core_modules() {
         "pipeline.mjs",
         "reproject.mjs",
         "shell-projector.mjs",
-        "passes/01-turn-continuation.mjs",
-        "passes/02-prune-empty-turns.mjs",
-        "passes/03-terminal-text.mjs",
-        "passes/04-execution-and-diff.mjs",
-        "passes/05-ambient-and-reasoning.mjs",
-        "passes/06-skill-mentions.mjs",
-        "passes/07-text-budget.mjs",
-        "passes/08-subagent-indices.mjs",
+        "passes/turn-continuation.mjs",
+        "passes/prune-empty-turns.mjs",
+        "passes/terminal-text.mjs",
+        "passes/execution-and-diff.mjs",
+        "passes/ambient-and-reasoning.mjs",
+        "passes/skill-mentions.mjs",
+        "passes/text-budget.mjs",
+        "passes/subagent-indices.mjs",
         "protocol-frames/index.mjs",
         "protocol-frames/frame-classifier.mjs",
         "shared/continuation-policy.mjs",
@@ -41,8 +41,8 @@ fn cleaning_materialization_preserves_existing_edits_and_digest_tracks_subfiles(
     let disk_digest = cleaning_core_content_digest(&root).expect("disk digest");
     assert_eq!(disk_digest, bundled_cleaning_core_content_digest());
 
-    // Modify a nested pass file (07-text-budget.mjs) and verify digest changes.
-    let budget_path = root.join("passes/07-text-budget.mjs");
+    // Modify a nested pass file (text-budget.mjs) and verify digest changes.
+    let budget_path = root.join("passes/text-budget.mjs");
     let original = fs::read_to_string(&budget_path).expect("read budget pass");
     fs::write(&budget_path, format!("{original}\n// user-override\n")).expect("write override");
 

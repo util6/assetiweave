@@ -300,6 +300,7 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
         }
     }
     validate_manifest_wraps(manifest)?;
+    validate_manifest_read_roots(manifest)?;
     for capability in &manifest.capabilities {
         let supported = matches!(
             capability.as_str(),
@@ -369,6 +370,19 @@ fn validate_manifest_wraps(manifest: &ConversationAdapterManifest) -> InfraResul
     Ok(())
 }
 
+fn validate_manifest_read_roots(manifest: &ConversationAdapterManifest) -> InfraResult<()> {
+    for raw in &manifest.read_roots {
+        let trimmed = raw.trim();
+        super::embedded_js::read_roots::validate_declared_read_root(trimmed).map_err(|reason| {
+            InfraError::Validation(format!(
+                "adapter {} declares invalid read_roots entry {raw:?}: {reason}",
+                manifest.id
+            ))
+        })?;
+    }
+    Ok(())
+}
+
 pub fn validate_adapter_entry_path(field: &str, raw: &str) -> InfraResult<()> {
     validate_conversation_adapter_entry_path(raw).map_err(|error| match error {
         ConversationAdapterEntryPathError::Rooted => InfraError::external(format!(
@@ -388,6 +402,27 @@ pub(super) async fn run_embedded_js_from_validation(
     cancellation: Option<&tokio_util::sync::CancellationToken>,
     progress_listener: Option<ExternalAdapterProgressListener>,
 ) -> InfraResult<ExternalAdapterRunResult> {
+    run_embedded_js_from_validation_with_shared_root(
+        validation,
+        method,
+        request,
+        timeout,
+        cancellation,
+        progress_listener,
+        None,
+    )
+    .await
+}
+
+pub(super) async fn run_embedded_js_from_validation_with_shared_root(
+    validation: &ExternalAdapterValidationResult,
+    method: &str,
+    request: Value,
+    timeout: Duration,
+    cancellation: Option<&tokio_util::sync::CancellationToken>,
+    progress_listener: Option<ExternalAdapterProgressListener>,
+    shared_runtime_root: Option<&std::path::Path>,
+) -> InfraResult<ExternalAdapterRunResult> {
     let manifest_dir = std::path::Path::new(&validation.manifest_path)
         .parent()
         .ok_or_else(|| InfraError::external("adapter manifest path has no parent directory"))?
@@ -400,7 +435,7 @@ pub(super) async fn run_embedded_js_from_validation(
         .ok_or_else(|| InfraError::external("embedded_js manifest missing runtime entry"))?;
     let source = request.get("source").cloned().unwrap_or(Value::Null);
     let params = request.get("params").cloned().unwrap_or(Value::Null);
-    let js_request = EmbeddedJsRequest::for_driver(
+    let js_request = EmbeddedJsRequest::for_driver_with_shared_root(
         manifest_dir,
         entry,
         method.to_string(),
@@ -408,6 +443,7 @@ pub(super) async fn run_embedded_js_from_validation(
         params,
         Some(validation.manifest.clone()),
         timeout,
+        shared_runtime_root,
     );
     run_embedded_js_driver(js_request, cancellation, progress_listener).await
 }

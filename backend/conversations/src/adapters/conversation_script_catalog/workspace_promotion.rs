@@ -129,6 +129,8 @@ pub struct WorkspacePromotionOptions {
     /// 工作区升级需要受管工作区与源保持一致；本地注册只签一份不可变快照，
     /// 故意不物化受管工作区，否则注销后会留下可被重新发现的残留包。
     pub sync_managed_workspace: bool,
+    /// Developer upgrade stage-A probe root containing fresh `cleaning/` and `wrappers/`.
+    pub probe_shared_runtime_root: Option<PathBuf>,
 }
 
 impl Default for WorkspacePromotionOptions {
@@ -141,6 +143,7 @@ impl Default for WorkspacePromotionOptions {
             git_commit: None,
             strict_version_gate: true,
             sync_managed_workspace: false,
+            probe_shared_runtime_root: None,
         }
     }
 }
@@ -488,16 +491,18 @@ pub async fn prepare_workspace_promotion(
         crate::adapters::runner::validate_conversation_adapter_package_dir(&version_dir)
             .map_err(AppError::external)?;
     // 注册是显式的信任动作：先对不可变快照做 probe 冒烟，通过后才为其内容哈希签名。
-    let preview = crate::adapters::runner::register_external_adapter_with_settings(
-        crate::adapters::runner::ExternalAdapterRegisterParams {
-            manifest_path: validation.adapter_manifest_path.clone(),
-            dry_run: false,
-            yes: true,
-        },
-        &settings,
-    )
-    .await
-    .map_err(AppError::external)?;
+    let preview =
+        crate::adapters::runner::external::register_external_adapter_with_shared_runtime_root(
+            crate::adapters::runner::ExternalAdapterRegisterParams {
+                manifest_path: validation.adapter_manifest_path.clone(),
+                dry_run: false,
+                yes: true,
+            },
+            &settings,
+            options.probe_shared_runtime_root.as_deref(),
+        )
+        .await
+        .map_err(AppError::external)?;
     let adapter = crate::adapters::runner::adapter_from_registration_preview(preview)
         .map_err(AppError::external)?;
 

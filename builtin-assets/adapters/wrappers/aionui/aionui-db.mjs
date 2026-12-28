@@ -31,11 +31,23 @@ function joinPath(dir, name) {
   return clean ? `${clean}/${name}` : String(name ?? "");
 }
 
+const _warnedSandboxPaths = new Set();
+
+function warnIfSandboxDenied(host, filePath, err) {
+  const msg = String(err?.message ?? err ?? "");
+  if (!msg.includes("escapes allowed roots")) return;
+  const key = `${filePath}\0${msg}`;
+  if (_warnedSandboxPaths.has(key)) return;
+  _warnedSandboxPaths.add(key);
+  host?.warn?.(`aionui sandbox denied path ${filePath}: ${msg}`);
+}
+
 function safeStat(host, filePath) {
   if (!filePath || typeof filePath !== "string") return null;
   try {
     return host.fs.stat(filePath);
-  } catch {
+  } catch (err) {
+    warnIfSandboxDenied(host, filePath, err);
     return null;
   }
 }
@@ -45,7 +57,8 @@ function queryAll(host, dbPath, sql, params = []) {
   if (!st || !st.isFile) return [];
   try {
     return host.sqlite.query(dbPath, sql, params) || [];
-  } catch {
+  } catch (err) {
+    warnIfSandboxDenied(host, dbPath, err);
     return [];
   }
 }

@@ -14,10 +14,10 @@ import {
   subagentTaskPrompt,
   summarizeChildSession,
 } from "./subagents.mjs";
-import { filesVersionToken, safeStat, sanitizeSessionShortTitle, textPart } from "./raw/json-text.mjs";
-import { displayTurns } from "./raw/protocol-runtime.mjs";
-import { readStableRolloutLines, resolveRolloutPath, rolloutFilesForSession } from "./raw/rollout-files.mjs";
-import { normalizeTurns } from "./raw/rollout-turns.mjs";
+import { filesVersionToken, safeStat, sanitizeSessionShortTitle, textPart } from "./rollout/json-text.mjs";
+import { displayTurns } from "./rollout/protocol-runtime.mjs";
+import { resolveRolloutPath, rolloutFilesForSession, streamStableRollout } from "./rollout/files.mjs";
+import { createRolloutTurnParser } from "./rollout/turns.mjs";
 
 /** 子代理线程树的最大展开层数，超过后壳化为叶子会话 */
 export const MAX_SUBAGENT_DEPTH = 4;
@@ -36,8 +36,12 @@ export function parseRowRollout(host, row, sourceLocation = null) {
   if (!rolloutPath || !safeStat(host, rolloutPath)?.isFile) return null;
   const files = rolloutFilesForSession(host, rolloutPath, String(row.id), sourceLocation);
   if (!files.length) return null;
-  const { lines, versionToken } = readStableRolloutLines(host, files, row.updated_at);
-  return { rolloutPath, files, versionToken, parsed: normalizeTurns(host, lines) };
+  const { parsed, versionToken } = streamStableRollout(host, files, row.updated_at, (forEachLine) => {
+    const parser = createRolloutTurnParser(host);
+    forEachLine((line) => parser.pushLine(line));
+    return parser.finish();
+  });
+  return { rolloutPath, files, versionToken, parsed };
 }
 
 export function buildShellChildSession(host, row, spawn, parentExternalId) {

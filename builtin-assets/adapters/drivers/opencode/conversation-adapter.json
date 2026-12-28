@@ -20,6 +20,9 @@
     "directory",
     "sqlite"
   ],
+  "read_roots": [
+    "~/.local/share/opencode"
+  ],
   "card_contract_version": 1,
   "projection_version": 1,
   "app_kind": "opencode",

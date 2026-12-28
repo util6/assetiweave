@@ -610,9 +610,9 @@ async fn embedded_js_blocks_driver_from_importing_cleaning_internals_and_chains_
         .collect();
     assert_eq!(texts, vec!["raw", "before", "after"]);
 
-    // 3. Digest changes when any nested cleaning file (07-text-budget.mjs) changes.
+    // 3. Digest changes when any nested cleaning file (text-budget.mjs) changes.
     let d1 = cleaning_core_content_digest(&cleaning_dir).unwrap();
-    let budget = cleaning_dir.join("passes/07-text-budget.mjs");
+    let budget = cleaning_dir.join("passes/text-budget.mjs");
     let raw_budget = fs::read_to_string(&budget).unwrap();
     fs::write(&budget, format!("{raw_budget}\n// bump\n")).unwrap();
     let d2 = cleaning_core_content_digest(&cleaning_dir).unwrap();

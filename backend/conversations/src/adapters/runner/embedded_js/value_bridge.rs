@@ -1,6 +1,7 @@
 use crate::adapters::runner::external_reader::ExternalAdapterProgressListener;
 use rquickjs::{Array, Ctx, Exception, Object, Result as JsResult, TypedArray, Value as JsValue};
 use serde_json::{Map, Number, Value as JsonValue};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -11,13 +12,44 @@ pub(super) struct SandboxHostState {
     pub(super) allowed_roots: Arc<Vec<PathBuf>>,
     pub(super) warnings: Arc<Mutex<Vec<String>>>,
     pub(super) progress: Option<ExternalAdapterProgressListener>,
-    pub(super) deadline: Instant,
+    pub(super) deadline: Arc<Mutex<Instant>>,
     pub(super) cancellation: Option<CancellationToken>,
+    pub(super) sqlite_conns: Arc<Mutex<HashMap<PathBuf, Vec<rusqlite::Connection>>>>,
 }
 
 impl SandboxHostState {
+    pub(super) fn new(
+        allowed_roots: Arc<Vec<PathBuf>>,
+        warnings: Arc<Mutex<Vec<String>>>,
+        progress: Option<ExternalAdapterProgressListener>,
+        deadline: Arc<Mutex<Instant>>,
+        cancellation: Option<CancellationToken>,
+    ) -> Self {
+        Self {
+            allowed_roots,
+            warnings,
+            progress,
+            deadline,
+            cancellation,
+            sqlite_conns: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    pub(super) fn reset_deadline(&self, timeout: std::time::Duration) {
+        if let Ok(mut guard) = self.deadline.lock() {
+            *guard = Instant::now() + timeout;
+        }
+    }
+
+    pub(super) fn is_timed_out(&self) -> bool {
+        self.deadline
+            .lock()
+            .map(|d| Instant::now() >= *d)
+            .unwrap_or(true)
+    }
+
     pub(super) fn should_interrupt(&self) -> bool {
-        if Instant::now() >= self.deadline {
+        if self.is_timed_out() {
             return true;
         }
         self.cancellation
@@ -33,7 +65,7 @@ impl SandboxHostState {
         {
             return Some("embedded JS adapter execution cancelled");
         }
-        if Instant::now() >= self.deadline {
+        if self.is_timed_out() {
             return Some("embedded JS adapter execution timed out");
         }
         None

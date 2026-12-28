@@ -13,8 +13,8 @@ import {
 } from "./shared/meta-and-diff.mjs";
 import { isAmbientPart, isFileChangePart } from "./shared/part-predicates.mjs";
 import { formatAmbientShellCommand, formatReadTargetWithRange, isSkillFileTarget } from "./shared/shell-ambient.mjs";
-import { compactAmbientActions } from "./passes/05-ambient-and-reasoning.mjs";
-import { extractTurnSkillMentions, isTurnEligibleForSkillMentions } from "./passes/06-skill-mentions.mjs";
+import { compactAmbientActions } from "./passes/ambient-and-reasoning.mjs";
+import { extractTurnSkillMentions, isTurnEligibleForSkillMentions } from "./passes/skill-mentions.mjs";
 
 function deriveLegacySkillSlug(rawPath) {
   const normalized = String(rawPath || "").replace(/\\/g, "/").replace(/\/+$/, "");

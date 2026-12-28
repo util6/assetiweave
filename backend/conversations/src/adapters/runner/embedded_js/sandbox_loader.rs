@@ -55,32 +55,24 @@ pub(in crate::adapters::runner::embedded_js) fn discover_matching_wrapper_roots(
     manifest_dir: &Path,
     driver_id: Option<&str>,
 ) -> Vec<PathBuf> {
+    discover_matching_wrapper_roots_with_override(manifest_dir, driver_id, None)
+}
+
+pub(in crate::adapters::runner::embedded_js) fn discover_matching_wrapper_roots_with_override(
+    manifest_dir: &Path,
+    driver_id: Option<&str>,
+    explicit_wrappers_dir: Option<&Path>,
+) -> Vec<PathBuf> {
     let Some(driver_id) = driver_id else {
         return Vec::new();
     };
     let mut seen_ids = std::collections::BTreeSet::new();
     let mut matched = Vec::new();
 
-    if let Some(parent) = manifest_dir.parent() {
-        if parent.file_name().and_then(|n| n.to_str()) == Some("drivers") {
-            if let Some(root) = parent.parent() {
-                collect_matching_wrappers_in_dir(
-                    &root.join("wrappers"),
-                    driver_id,
-                    &mut seen_ids,
-                    &mut matched,
-                );
-            }
-        }
-    }
-
-    if let Ok(managed_root) = asset_core::runtime::app_settings::conversation_adapter_dir() {
-        collect_matching_wrappers_in_dir(
-            &managed_root.join("wrappers"),
-            driver_id,
-            &mut seen_ids,
-            &mut matched,
-        );
+    for wrappers_dir in
+        super::wrappers_runtime::default_wrapper_search_dirs(manifest_dir, explicit_wrappers_dir)
+    {
+        collect_matching_wrappers_in_dir(&wrappers_dir, driver_id, &mut seen_ids, &mut matched);
     }
 
     matched.sort_by(|a, b| a.0.cmp(&b.0));

@@ -115,6 +115,7 @@ pub fn scaffold_external_adapter(
         kind: Some(plugin_kind),
         wraps,
         raw_session_schema: Some(RAW_SESSION_SCHEMA_VERSION),
+        read_roots: Vec::new(),
     };
     fs::write(
         &manifest_path,

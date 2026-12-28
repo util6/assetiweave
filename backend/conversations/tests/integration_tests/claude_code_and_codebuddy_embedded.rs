@@ -1352,3 +1352,68 @@ async fn codebuddy_embedded_workbuddy_db_dedup_and_t3code_wrapper() {
         .iter()
         .any(|s| s.session.external_id == "t3code:tid-wb-del"));
 }
+
+#[tokio::test]
+async fn codebuddy_leading_system_reminder_with_teammate_message_opens_turn() {
+    let temp = TempDir::new().unwrap();
+    let cleaning_dir = temp.path().join("cleaning");
+    materialize_cleaning_runtime_scripts_at(&cleaning_dir).unwrap();
+    let root = temp
+        .path()
+        .join(".workbuddy/projects/my-repo/parent-1/subagents");
+    fs::create_dir_all(&root).unwrap();
+    let sub_path = root.join("agent-team-1.jsonl");
+    let lines = [
+        json!({
+            "type": "message",
+            "role": "user",
+            "sessionId": "sub-team-001",
+            "cwd": "/Users/dev/my-repo",
+            "timestamp": "2026-12-01T00:00:00Z",
+            "content": [
+                { "type": "input_text", "text": "<system-reminder data-role=\"team-context\">\n# Agent Teammate Communication\n</system-reminder>" },
+                { "type": "input_text", "text": "<teammate-message teammate_id=\"team-lead\" summary=\"Implement task #429\">\nPlease implement #429.\n</teammate-message>" }
+            ]
+        }),
+        json!({
+            "type": "message",
+            "role": "assistant",
+            "sessionId": "sub-team-001",
+            "timestamp": "2026-12-01T00:00:05Z",
+            "content": [{ "type": "output_text", "text": "Implemented task #429." }]
+        }),
+    ];
+    fs::write(
+        &sub_path,
+        lines
+            .iter()
+            .map(|v| serde_json::to_string(v).unwrap())
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+    .unwrap();
+
+    let ddir = driver_dir("codebuddy");
+    let dmanifest = load_manifest(&ddir);
+    let mut req = EmbeddedJsRequest::for_driver(
+        ddir,
+        "driver.mjs".to_string(),
+        "read_session".to_string(),
+        json!({ "location": sub_path, "config": { "include_default_roots": false } }),
+        json!({ "session_id": "sub-team-001", "source_locator": sub_path }),
+        Some(dmanifest),
+        Duration::from_secs(15),
+    );
+    req.cleaning_dir = Some(cleaning_dir);
+    req.allowed_roots.push(temp.path().to_path_buf());
+    let res = run_embedded_js_driver(req, None, None)
+        .await
+        .expect("codebuddy team subagent read");
+    assert_eq!(res.sessions.len(), 1, "team subagent must not be dropped");
+    assert_eq!(res.sessions[0].external_id, "sub-team-001");
+    assert!(!res.sessions[0].turns.is_empty());
+    assert!(res.sessions[0].turns[0].parts.iter().any(|p| p
+        .text
+        .as_deref()
+        .is_some_and(|t| t.contains("Implemented task #429."))));
+}

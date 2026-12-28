@@ -73,6 +73,7 @@ fn write_embedded_driver_fixture(
         kind: Some(ConversationAdapterPluginKind::Driver),
         wraps: Vec::new(),
         raw_session_schema: Some(1),
+        read_roots: Vec::new(),
     };
     let manifest_path = dir.join("conversation-adapter.json");
     fs::write(

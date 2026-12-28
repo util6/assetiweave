@@ -3,8 +3,8 @@
  * Zero `node:*` imports, zero `sqlite3` CLI fallbacks.
  */
 import { parseSubagentSpawn, rowIsSubagent } from "./subagents.mjs";
-import { basenameOf, expandPath, filesVersionToken, joinPath, safeStat } from "./raw/json-text.mjs";
-import { resolveRolloutPath, rolloutFilesForSession } from "./raw/rollout-files.mjs";
+import { basenameOf, expandPath, filesVersionToken, joinPath, safeStat } from "./rollout/json-text.mjs";
+import { resolveRolloutPath, rolloutFilesForSession } from "./rollout/files.mjs";
 
 function quoteIdent(name) {
   return `"${String(name).replaceAll('"', '""')}"`;
@@ -131,6 +131,7 @@ export function listSessions(host, sourceLocation = null, options = {}) {
         updated_at: updatedAt,
         source_locator: null,
         version_token: filesVersionToken(host, [], updatedAt),
+        is_subagent: true,
       }];
     }
     const files = rolloutFilesForSession(host, resolvedPath, externalId, sourceLocation);
@@ -141,6 +142,7 @@ export function listSessions(host, sourceLocation = null, options = {}) {
         updated_at: updatedAt,
         source_locator: null,
         version_token: filesVersionToken(host, [], updatedAt),
+        is_subagent: true,
       }];
     }
     return [{
@@ -148,6 +150,7 @@ export function listSessions(host, sourceLocation = null, options = {}) {
       updated_at: updatedAt,
       source_locator: files.length > 1 ? files[files.length - 1] : resolvedPath,
       version_token: filesVersionToken(host, files, row.updated_at),
+      ...(rowIsSubagent(row) ? { is_subagent: true } : {}),
     }];
   });
 }

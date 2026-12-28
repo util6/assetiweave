@@ -12,9 +12,9 @@
 //!    `driver.id`; a wrapper may never register or write `adapter_id = "t3code"` (or any wrapper ID).
 
 use super::{
-    build_host_object, build_run_result, canonicalize_roots, chain_cleaning_pipeline,
-    cleaning_runtime, drain_pending_jobs, load_driver_protocol_profile, map_runtime_error,
-    maybe_append_descriptor_policy_fingerprints, resolve_cleaning_root, value_bridge,
+    build_host_object, build_run_result, chain_cleaning_pipeline, cleaning_runtime,
+    drain_pending_jobs, load_driver_protocol_profile, map_runtime_error,
+    maybe_append_descriptor_policy_fingerprints, resolve_cleaning_root_for_driver, value_bridge,
     SandboxModuleLoader, SandboxModuleResolver, DEFAULT_MAX_STACK_SIZE_BYTES,
     DEFAULT_MEMORY_LIMIT_BYTES,
 };
@@ -183,7 +183,7 @@ pub async fn run_wrapped_embedded_js(
     .map_err(|err| InfraError::external(format!("wrapped embedded JS task join error: {err}")))?
 }
 
-fn load_es_module<'js>(
+pub(in crate::adapters::runner::embedded_js) fn load_es_module<'js>(
     ctx: &Ctx<'js>,
     state: &value_bridge::SandboxHostState,
     root: &Path,
@@ -213,7 +213,7 @@ fn load_es_module<'js>(
         .map_err(|err| map_runtime_error(state, ctx, err))
 }
 
-fn build_delegate_object<'js>(
+pub(in crate::adapters::runner::embedded_js) fn build_delegate_object<'js>(
     ctx: &Ctx<'js>,
     host: &Object<'js>,
     driver_ns: &Object<'js>,
@@ -320,7 +320,7 @@ fn build_delegate_object<'js>(
     Ok(delegate)
 }
 
-fn force_session_attribution(
+pub(in crate::adapters::runner::embedded_js) fn force_session_attribution(
     raw_session: &mut JsonValue,
     target_driver_id: &str,
     wrapper_id: &str,
@@ -341,7 +341,7 @@ fn force_session_attribution(
     }
 }
 
-fn merge_driver_and_wrapper_outputs(
+pub(in crate::adapters::runner::embedded_js) fn merge_driver_and_wrapper_outputs(
     method: &str,
     target_driver_id: &str,
     driver_manifest: &ConversationAdapterManifest,
@@ -477,7 +477,10 @@ fn run_wrapped_embedded_js_blocking(
     }
 
     let cleaning_root = if matches!(request.method.as_str(), "read_session" | "list_sessions") {
-        Some(resolve_cleaning_root(request.cleaning_dir.as_deref())?)
+        Some(resolve_cleaning_root_for_driver(
+            request.cleaning_dir.as_deref(),
+            Some(&driver_root),
+        )?)
     } else {
         None
     };
@@ -496,21 +499,17 @@ fn run_wrapped_embedded_js_blocking(
             None
         };
 
-    let mut raw_allowed = request.allowed_roots;
-    raw_allowed.push(driver_root.clone());
-    raw_allowed.extend(wrapper_roots.iter().cloned());
-    if let Some(location) = request.source.get("location").and_then(JsonValue::as_str) {
-        if let Ok(expanded) = asset_core::host::path_utils::expand_path(location) {
-            if expanded.is_file() {
-                if let Some(parent) = expanded.parent() {
-                    raw_allowed.push(parent.to_path_buf());
-                }
-            } else {
-                raw_allowed.push(expanded);
-            }
-        }
-    }
-    let allowed_roots = canonicalize_roots(&raw_allowed);
+    let wrapper_refs: Vec<(PathBuf, Option<&ConversationAdapterManifest>)> = sorted_wrappers
+        .iter()
+        .map(|w| (w.manifest_dir.clone(), Some(&w.manifest)))
+        .collect();
+    let allowed_roots = super::read_roots::resolve_allowed_read_roots(
+        &driver_root,
+        Some(&request.driver_manifest),
+        &wrapper_refs,
+        &request.source,
+        &request.allowed_roots,
+    );
 
     let warnings = Arc::new(Mutex::new(Vec::<String>::new()));
     let deadline = Instant::now() + request.timeout;
@@ -528,9 +527,15 @@ fn run_wrapped_embedded_js_blocking(
         request.max_stack_size_bytes
     });
 
+    let deadline_state = Arc::new(Mutex::new(deadline));
     let interrupt_cancel = cancellation.clone();
+    let interrupt_deadline = deadline_state.clone();
     runtime.set_interrupt_handler(Some(Box::new(move || {
-        Instant::now() >= deadline
+        let now_past = interrupt_deadline
+            .lock()
+            .map(|d| Instant::now() >= *d)
+            .unwrap_or(true);
+        now_past
             || interrupt_cancel
                 .as_ref()
                 .is_some_and(CancellationToken::is_cancelled)
@@ -548,13 +553,13 @@ fn run_wrapped_embedded_js_blocking(
         },
     );
 
-    let state = value_bridge::SandboxHostState {
-        allowed_roots: Arc::new(allowed_roots),
-        warnings: warnings.clone(),
+    let state = value_bridge::SandboxHostState::new(
+        Arc::new(allowed_roots),
+        warnings.clone(),
         progress,
-        deadline,
-        cancellation: cancellation.clone(),
-    };
+        deadline_state,
+        cancellation.clone(),
+    );
 
     let context = Context::full(&runtime)
         .map_err(|err| InfraError::external(format!("failed to create QuickJS context: {err}")))?;
@@ -703,20 +708,44 @@ fn run_wrapped_embedded_js_blocking(
                 }
             }
             let other_claimed_vec: Vec<String> = other_claimed.into_iter().collect();
-            let wrapper_ctx = value_bridge::json_to_js(
-                &ctx,
-                &json!({
-                    "method": request.method,
-                    "adapter_id": target_driver_id,
-                    "target_driver_id": target_driver_id,
-                    "wrapper_id": wrapper.manifest.id,
-                    "manifest_dir": wrapper.manifest_dir.to_string_lossy(),
-                    "claimed_native_ids": claimed_vec,
-                    "own_claimed_native_ids": own_claimed_vec,
-                    "other_claimed_native_ids": other_claimed_vec,
-                }),
-            )
-            .map_err(|err| map_runtime_error(&state, &ctx, err))?;
+            let mut wrapper_ctx_json = json!({
+                "method": request.method,
+                "adapter_id": target_driver_id,
+                "target_driver_id": target_driver_id,
+                "wrapper_id": wrapper.manifest.id,
+                "manifest_dir": wrapper.manifest_dir.to_string_lossy(),
+                "claimed_native_ids": claimed_vec,
+                "own_claimed_native_ids": own_claimed_vec,
+                "other_claimed_native_ids": other_claimed_vec,
+            });
+            if let Ok(bindings_val) = driver_ns.get::<_, JsValue<'_>>("bindings") {
+                if let Some(bindings_obj) = bindings_val.as_object() {
+                    if let Ok(entry) =
+                        bindings_obj.get::<_, JsValue<'_>>(wrapper.manifest.id.as_str())
+                    {
+                        if !entry.is_undefined() && !entry.is_null() {
+                            if let Ok(b_json) = value_bridge::js_to_json(&ctx, entry) {
+                                wrapper_ctx_json["binding"] = b_json.clone();
+                                if wrapper.manifest.id == "t3code" {
+                                    wrapper_ctx_json["t3codeBinding"] = b_json;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if wrapper_ctx_json.get("binding").is_none() && wrapper.manifest.id == "t3code" {
+                if let Ok(entry) = driver_ns.get::<_, JsValue<'_>>("t3codeBinding") {
+                    if !entry.is_undefined() && !entry.is_null() {
+                        if let Ok(b_json) = value_bridge::js_to_json(&ctx, entry) {
+                            wrapper_ctx_json["binding"] = b_json.clone();
+                            wrapper_ctx_json["t3codeBinding"] = b_json;
+                        }
+                    }
+                }
+            }
+            let wrapper_ctx = value_bridge::json_to_js(&ctx, &wrapper_ctx_json)
+                .map_err(|err| map_runtime_error(&state, &ctx, err))?;
 
             let w_val: JsValue<'_> = match request.method.as_str() {
                 "list_sessions" => {

@@ -944,7 +944,8 @@ async fn conversation_adapter_flexible_boolean_deserialization_from_sqlite_integ
         "runtime_ready must deserialize 1 to true"
     );
 
-    // 2. Insert a catalog release with integer breaking_change = 1 in release_meta_json
+    // 2. Insert a catalog release with integer breaking_change = 1 and nested JSON objects
+    // matching migration 20261031000001's json(...) output in release_meta_json.
     let release_meta_with_int_bool = serde_json::json!({
         "core_compatibility": ">=1.0.0",
         "changelog_markdown": "test changes",
@@ -952,7 +953,9 @@ async fn conversation_adapter_flexible_boolean_deserialization_from_sqlite_integ
         "runtime_protocol": "acp",
         "record_kind": "session",
         "package_manifest_file": "manifest.json",
-        "adapter_manifest_file": "adapter.json"
+        "adapter_manifest_file": "adapter.json",
+        "adapter_manifest_json": { "id": "test-adapter-int-bool", "version": "1.0.0" },
+        "source_json": { "type": "github", "url": "https://test.catalog/repo" }
     })
     .to_string();
 
@@ -987,6 +990,22 @@ async fn conversation_adapter_flexible_boolean_deserialization_from_sqlite_integ
         releases[0].breaking_change,
         "breaking_change must deserialize 1 to true"
     );
+    let parsed_manifest: serde_json::Value = serde_json::from_str(
+        releases[0]
+            .adapter_manifest_json
+            .as_deref()
+            .expect("adapter_manifest_json preserved"),
+    )
+    .expect("adapter_manifest_json valid JSON");
+    assert_eq!(parsed_manifest["id"], "test-adapter-int-bool");
+    let parsed_source: serde_json::Value = serde_json::from_str(
+        releases[0]
+            .source_json
+            .as_deref()
+            .expect("source_json preserved"),
+    )
+    .expect("source_json valid JSON");
+    assert_eq!(parsed_source["type"], "github");
 
     cleanup_database(&db_path);
 }

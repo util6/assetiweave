@@ -35,18 +35,22 @@ export function parseSafeShellStatements(rawCommand) {
   let separatorBefore = null;
   let segments = [];
   let currentSegment = [];
-  let currentToken = "";
+  let tokenChunks = [];
   let inToken = false;
   let tokenHasQuote = false;
   let quote = null;
   let escaped = false;
 
+  const currentTokenValue = () => (tokenChunks.length === 1 ? tokenChunks[0] : tokenChunks.join(""));
+  const resetToken = () => {
+    tokenChunks = [];
+    inToken = false;
+    tokenHasQuote = false;
+  };
   const pushToken = () => {
     if (inToken) {
-      currentSegment.push(currentToken);
-      currentToken = "";
-      inToken = false;
-      tokenHasQuote = false;
+      currentSegment.push(currentTokenValue());
+      resetToken();
     }
   };
 
@@ -62,19 +66,21 @@ export function parseSafeShellStatements(rawCommand) {
         escaped = false;
         continue;
       }
-      currentToken += ch;
+      tokenChunks.push(ch);
       inToken = true;
       escaped = false;
       continue;
     }
 
     if (quote === "'") {
-      if (ch === "'") {
-        quote = null;
-      } else {
-        currentToken += ch;
+      const endQuote = source.indexOf("'", i);
+      if (endQuote === -1) return null;
+      if (endQuote > i) {
+        tokenChunks.push(source.slice(i, endQuote));
         inToken = true;
       }
+      quote = null;
+      i = endQuote;
       continue;
     }
 
@@ -90,7 +96,15 @@ export function parseSafeShellStatements(rawCommand) {
       if (ch === "`" || (ch === "$" && source[i + 1] === "(")) {
         return null;
       }
-      currentToken += ch;
+      const start = i;
+      while (i + 1 < source.length) {
+        const next = source[i + 1];
+        if (next === "\\" || next === '"' || next === "`" || (next === "$" && source[i + 2] === "(")) {
+          break;
+        }
+        i += 1;
+      }
+      tokenChunks.push(source.slice(start, i + 1));
       inToken = true;
       continue;
     }
@@ -124,21 +138,17 @@ export function parseSafeShellStatements(rawCommand) {
     }
 
     if (ch === ">") {
-      if (inToken && !tokenHasQuote && currentToken === "2") {
+      if (inToken && !tokenHasQuote && currentTokenValue() === "2") {
         const rest = source.slice(i + 1);
         if (/^&1(?=$|[\s;|&])/.test(rest)) {
           i += 2;
-          currentToken = "";
-          inToken = false;
-          tokenHasQuote = false;
+          resetToken();
           continue;
         }
         const devNullMatch = rest.match(/^\s*\/dev\/null(?=$|[\s;|&])/);
         if (devNullMatch) {
           i += devNullMatch[0].length;
-          currentToken = "";
-          inToken = false;
-          tokenHasQuote = false;
+          resetToken();
           continue;
         }
       }
@@ -198,7 +208,21 @@ export function parseSafeShellStatements(rawCommand) {
       continue;
     }
 
-    currentToken += ch;
+    const start = i;
+    while (i + 1 < source.length) {
+      const next = source[i + 1];
+      if (
+        next === "\\" || next === "'" || next === '"' || next === "`" ||
+        next === "<" || next === ">" || next === "(" || next === ")" ||
+        next === ";" || next === "|" || next === "&" ||
+        (next === "$" && source[i + 2] === "(") ||
+        /\s/.test(next)
+      ) {
+        break;
+      }
+      i += 1;
+    }
+    tokenChunks.push(source.slice(start, i + 1));
     inToken = true;
   }
 

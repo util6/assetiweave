@@ -28,10 +28,11 @@ export const DEFAULT_T3CODE_BINDINGS = Object.freeze({
   },
   "claude-code": {
     driverId: "claude-code",
-    providerNames: ["claude"],
-    driverNames: ["claude"],
+    providerNames: ["claude", "claudeAgent"],
+    driverNames: ["claude", "claudeAgent"],
     instanceIds: [],
     homeEnvKeys: ["CLAUDE_CONFIG_DIR"],
+    preferThreadNativeId: true,
   },
   antigravity: {
     driverId: "antigravity",
@@ -46,6 +47,7 @@ export const DEFAULT_T3CODE_BINDINGS = Object.freeze({
     driverNames: ["opencode"],
     instanceIds: [],
     homeEnvKeys: ["OPENCODE_DATA_DIR", "XDG_DATA_HOME"],
+    preferThreadNativeId: true,
   },
   codebuddy: {
     driverId: "codebuddy",
@@ -89,7 +91,7 @@ function resolveBinding(targetDriverId, source, context) {
     instanceIds: [],
     homeEnvKeys: [],
   };
-  const override = context?.t3codeBinding || source?.config?.t3codeBinding || null;
+  const override = context?.binding || context?.t3codeBinding || source?.config?.t3codeBinding || null;
   return override && typeof override === "object"
     ? { ...base, ...override, driverId: targetDriverId }
     : base;
@@ -240,6 +242,7 @@ function readSingleThread(host, t3Source, thread, subagentId, delegate, targetDr
     const raw = delegate.readNativeSession(seg.nativeSessionId, {
       providerInstanceId: seg.providerInstanceId,
       threadId: thread.threadId,
+      t3StateRoot: t3Source.stateRoot,
     });
     const { root, children } = normalizeDelegatedBundle(raw);
     if (!root) {

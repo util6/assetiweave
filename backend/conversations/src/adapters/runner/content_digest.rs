@@ -1,7 +1,7 @@
 //! ADR-0030：适配器综合内容 Hash（纯内嵌 JS 架构）。
 //!
 //! 同步水位判定的身份令牌组合「驱动包整体递归 SHA-256 + `cleaning/` 整包递归 SHA-256 + 生效 Wrapper 目录」。
-//! 修改 `cleaning/` 下任意子文件（含 `passes/07-text-budget.mjs`）、驱动内任意文件或生效 Wrapper
+//! 修改 `cleaning/` 下任意子文件（含 `passes/text-budget.mjs`）、驱动内任意文件或生效 Wrapper
 //! 都会改变综合 Hash，驱动存量会话增量重洗。
 
 use super::embedded_js::{
@@ -23,47 +23,56 @@ fn read_adapter_manifest(adapter: &ConversationAdapter) -> Option<ConversationAd
     serde_json::from_str::<ConversationAdapterManifest>(&text).ok()
 }
 
-/// Discover active wrapper directories next to a driver (`<root>/drivers/<id>` -> `<root>/wrappers/*`).
+/// Discover active wrapper directories next to a driver (`<root>/drivers/<id>` -> `<root>/wrappers/*`),
+/// falling back to the managed `$ASSETIWEAVE_HOME/conversation-adapters/wrappers/*` directory.
 fn discover_sibling_wrapper_dirs(
     driver_id: &str,
     adapter_dir: Option<&Path>,
 ) -> Vec<(String, PathBuf)> {
-    let Some(dir) = adapter_dir else {
-        return Vec::new();
-    };
-    let Some(parent) = dir.parent() else {
-        return Vec::new();
-    };
-    if parent.file_name().and_then(|n| n.to_str()) != Some("drivers") {
-        return Vec::new();
-    }
-    let Some(root) = parent.parent() else {
-        return Vec::new();
-    };
-    let wrappers_root = root.join("wrappers");
-    if !wrappers_root.is_dir() {
-        return Vec::new();
-    }
-    let Ok(entries) = fs::read_dir(&wrappers_root) else {
-        return Vec::new();
-    };
-    let mut matched = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
+    let mut search_roots = Vec::new();
+    if let Some(dir) = adapter_dir {
+        if let Some(parent) = dir.parent() {
+            if parent.file_name().and_then(|n| n.to_str()) == Some("drivers") {
+                if let Some(root) = parent.parent() {
+                    let sibling = root.join("wrappers");
+                    if sibling.is_dir() {
+                        search_roots.push(sibling);
+                    }
+                }
+            }
         }
-        let manifest_path = path.join("conversation-adapter.json");
-        let Ok(text) = fs::read_to_string(&manifest_path) else {
+    }
+    if search_roots.is_empty() {
+        if let Ok(managed) = super::embedded_js::wrappers_runtime::wrappers_runtime_dir() {
+            if managed.is_dir() {
+                search_roots.push(managed);
+            }
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut matched = Vec::new();
+    for wrappers_root in search_roots {
+        let Ok(entries) = fs::read_dir(&wrappers_root) else {
             continue;
         };
-        let Ok(manifest) = serde_json::from_str::<ConversationAdapterManifest>(&text) else {
-            continue;
-        };
-        if manifest.kind == Some(ConversationAdapterPluginKind::Wrapper)
-            && manifest.wraps.iter().any(|w| w == driver_id)
-        {
-            matched.push((manifest.id, path));
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let manifest_path = path.join("conversation-adapter.json");
+            let Ok(text) = fs::read_to_string(&manifest_path) else {
+                continue;
+            };
+            let Ok(manifest) = serde_json::from_str::<ConversationAdapterManifest>(&text) else {
+                continue;
+            };
+            if manifest.kind == Some(ConversationAdapterPluginKind::Wrapper)
+                && manifest.wraps.iter().any(|w| w == driver_id)
+                && seen.insert(manifest.id.clone())
+            {
+                matched.push((manifest.id, path));
+            }
         }
     }
     matched.sort_by(|a, b| a.0.cmp(&b.0));

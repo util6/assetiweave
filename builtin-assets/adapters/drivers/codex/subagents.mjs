@@ -1,7 +1,7 @@
 /**
  * @file Codex subagent metadata extraction and lightweight anchor part builder (ADR-0022).
  */
-import { collapseWhitespace, compactObject } from "./raw/json-text.mjs";
+import { collapseWhitespace, compactObject } from "./rollout/json-text.mjs";
 
 export const SUBAGENT_INJECTION_TAGS = [
   "recommended_plugins",

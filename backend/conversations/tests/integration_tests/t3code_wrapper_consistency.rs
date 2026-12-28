@@ -585,3 +585,222 @@ async fn t3code_wrapper_enforces_all_cross_adapter_consistency_invariants() {
     assert_eq!(forked.adapter_id, "codex");
     assert_eq!(forked.session.execution_purpose, None);
 }
+
+#[tokio::test]
+async fn t3code_prefers_provider_thread_native_id_ignores_pending_and_matches_prefixed_instances() {
+    let temp = TempDir::new().unwrap();
+    let t3_root = temp.path().join("t3");
+    fs::create_dir_all(&t3_root).unwrap();
+    let db_path = t3_root.join("statev2.sqlite");
+
+    // 1. Minimal opencode.db with session `ses_real_1`
+    let opencode_db = temp.path().join("opencode.db");
+    {
+        let oc = Connection::open(&opencode_db).unwrap();
+        oc.execute_batch(
+            "CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, directory TEXT, time_updated INTEGER);
+             CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);
+             CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+        )
+        .unwrap();
+        oc.execute(
+            "INSERT INTO session (id, title, directory, time_updated) VALUES (?1, ?2, ?3, ?4)",
+            (
+                "ses_real_1",
+                "OpenCode T3 Thread",
+                "/tmp/proj",
+                1_700_000_000_000i64,
+            ),
+        )
+        .unwrap();
+        oc.execute(
+            "INSERT INTO message (id, session_id, time_created, data) VALUES (?1, ?2, ?3, ?4)",
+            (
+                "m-u",
+                "ses_real_1",
+                1_700_000_000_000i64,
+                json!({ "role": "user" }).to_string(),
+            ),
+        )
+        .unwrap();
+        oc.execute(
+            "INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?1, ?2, ?3, ?4, ?5)",
+            ("p-u", "m-u", "ses_real_1", 1_700_000_000_000i64, json!({ "type": "text", "text": "Hello T3 OpenCode" }).to_string()),
+        )
+        .unwrap();
+        oc.execute(
+            "INSERT INTO message (id, session_id, time_created, data) VALUES (?1, ?2, ?3, ?4)",
+            (
+                "m-a",
+                "ses_real_1",
+                1_700_000_001_000i64,
+                json!({ "role": "assistant" }).to_string(),
+            ),
+        )
+        .unwrap();
+        oc.execute(
+            "INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?1, ?2, ?3, ?4, ?5)",
+            ("p-a", "m-a", "ses_real_1", 1_700_000_001_000i64, json!({ "type": "text", "text": "World" }).to_string()),
+        )
+        .unwrap();
+    }
+
+    // 2. T3 statev2.sqlite where provider_thread_id uses `pending:` and provider_turn uses `msg_t3_turn_...`,
+    //    while payload_json.nativeThreadRef.nativeId holds `ses_real_1`, PLUS multi-account workbuddy/codebuddy rows.
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE orchestration_v2_projection_threads (
+                thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, default_provider TEXT,
+                provider_instance_id TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT,
+                deleted_at TEXT, payload_json TEXT
+             );
+             CREATE TABLE orchestration_v2_projection_provider_threads (
+                provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, provider TEXT, driver TEXT,
+                provider_instance_id TEXT, updated_at TEXT, payload_json TEXT
+             );
+             CREATE TABLE orchestration_v2_projection_provider_turns (
+                provider_turn_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT,
+                node_id TEXT, run_attempt_id TEXT, ordinal INTEGER, started_at TEXT,
+                completed_at TEXT, payload_json TEXT
+             );
+             CREATE TABLE orchestration_v2_projection_messages (
+                message_id TEXT PRIMARY KEY, thread_id TEXT, role TEXT, text TEXT,
+                created_at TEXT, turn_id TEXT, run_id TEXT, node_id TEXT, payload_json TEXT
+             );",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_threads VALUES (?1, NULL, ?2, 'opencode', 'opencode', '2026-12-01T00:00:00Z', '2026-12-01T00:01:00Z', NULL, NULL, ?3)",
+            ("tid-oc", "OC Thread", json!({ "title": "OC Thread" }).to_string()),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_provider_threads VALUES (?1, ?2, 'opencode', 'opencode', 'opencode', '2026-12-01T00:01:00Z', ?3)",
+            (
+                "provider-thread:provider:opencode:native-thread:pending%3Arun%3Athread%3Atid-oc%3Aordinal%3A1",
+                "tid-oc",
+                json!({ "nativeThreadRef": { "nativeId": "ses_real_1" } }).to_string(),
+            ),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_provider_turns VALUES (?1, ?2, ?3, NULL, NULL, 1, '2026-12-01T00:00:00Z', '2026-12-01T00:01:00Z', ?4)",
+            (
+                "provider-turn:provider:opencode:native-turn:ses_real_1%3Aattempt%3A1",
+                "tid-oc",
+                "provider-thread:provider:opencode:native-thread:pending%3Arun%3Athread%3Atid-oc%3Aordinal%3A1",
+                json!({ "nativeTurnRef": { "nativeId": "msg_t3_turn_ses_real_1:run-attempt:1" } }).to_string(),
+            ),
+        )
+        .unwrap();
+        // Multi-account workbuddy_f3c268cb and codebuddy_cn_2fc4a071 rows
+        for (tid, inst, native_id) in [
+            ("tid-wb-acct", "workbuddy_f3c268cb", "wb-native-1"),
+            ("tid-cb-acct", "codebuddy_cn_2fc4a071", "cb-native-1"),
+        ] {
+            conn.execute(
+                "INSERT INTO orchestration_v2_projection_threads VALUES (?1, NULL, ?2, ?3, ?3, '2026-12-01T00:00:00Z', '2026-12-01T00:01:00Z', NULL, NULL, ?4)",
+                (tid, inst, inst, json!({ "title": inst, "providerInstanceId": inst }).to_string()),
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO orchestration_v2_projection_provider_threads VALUES (?1, ?2, ?3, 'acpRegistry', ?3, '2026-12-01T00:01:00Z', ?4)",
+                (
+                    format!("provider-thread:provider:acpRegistry:native-thread:pending%3Arun%3A{tid}"),
+                    tid,
+                    inst,
+                    json!({ "nativeThreadRef": { "nativeId": native_id }, "providerInstanceId": inst }).to_string(),
+                ),
+            )
+            .unwrap();
+        }
+    }
+
+    let cleaning_dir = temp.path().join("cleaning");
+    materialize_cleaning_runtime_scripts_at(&cleaning_dir).unwrap();
+    let wrapper = load_t3code_wrapper();
+
+    // OpenCode wrapped list + read resolves ses_real_1 (not msg_t3_turn_...)
+    let oc_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../builtin-assets/adapters/drivers/opencode");
+    let oc_manifest: ConversationAdapterManifest = serde_json::from_str(
+        &fs::read_to_string(oc_dir.join("conversation-adapter.json")).unwrap(),
+    )
+    .unwrap();
+    let oc_res = run_wrapped_embedded_js(
+        WrappedDriverRequest {
+            driver_manifest: oc_manifest,
+            driver_dir: oc_dir,
+            driver_entry: "driver.mjs".to_string(),
+            wrappers: vec![wrapper.clone()],
+            method: "read_session".to_string(),
+            source: json!({
+                "location": opencode_db,
+                "config": { "t3code_home": t3_root, "opencode_data_dbs": [opencode_db] }
+            }),
+            params: json!({ "session_id": "t3code:tid-oc" }),
+            timeout: Duration::from_secs(15),
+            memory_limit_bytes: 0,
+            max_stack_size_bytes: 0,
+            allowed_roots: vec![temp.path().to_path_buf()],
+            cleaning_dir: Some(cleaning_dir.clone()),
+            continuation_rules_override: None,
+        },
+        None,
+        None,
+    )
+    .await
+    .expect("opencode t3code read_session");
+    assert!(
+        oc_res
+            .attributed_sessions
+            .iter()
+            .any(|s| s.session.external_id == "t3code:tid-oc"),
+        "expected t3code:tid-oc, got {:?}",
+        oc_res.run_result.warnings
+    );
+
+    // CodeBuddy wrapper list claims both workbuddy_f3c268cb and codebuddy_cn_2fc4a071
+    let cb_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../builtin-assets/adapters/drivers/codebuddy");
+    let cb_manifest: ConversationAdapterManifest = serde_json::from_str(
+        &fs::read_to_string(cb_dir.join("conversation-adapter.json")).unwrap(),
+    )
+    .unwrap();
+    let cb_list = run_wrapped_embedded_js(
+        WrappedDriverRequest {
+            driver_manifest: cb_manifest,
+            driver_dir: cb_dir,
+            driver_entry: "driver.mjs".to_string(),
+            wrappers: vec![wrapper],
+            method: "list_sessions".to_string(),
+            source: json!({ "location": db_path, "config": { "include_default_roots": false } }),
+            params: json!({}),
+            timeout: Duration::from_secs(15),
+            memory_limit_bytes: 0,
+            max_stack_size_bytes: 0,
+            allowed_roots: vec![temp.path().to_path_buf()],
+            cleaning_dir: Some(cleaning_dir),
+            continuation_rules_override: None,
+        },
+        None,
+        None,
+    )
+    .await
+    .expect("codebuddy prefixed instances list");
+    let cb_ids: Vec<&str> = cb_list
+        .run_result
+        .session_descriptors
+        .iter()
+        .map(|d| d.external_id.as_str())
+        .collect();
+    assert!(
+        cb_ids.contains(&"t3code:tid-wb-acct"),
+        "missing workbuddy_f3c268cb in {cb_ids:?}"
+    );
+    assert!(
+        cb_ids.contains(&"t3code:tid-cb-acct"),
+        "missing codebuddy_cn_2fc4a071 in {cb_ids:?}"
+    );
+}

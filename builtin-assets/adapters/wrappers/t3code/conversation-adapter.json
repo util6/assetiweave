@@ -27,6 +27,9 @@
     "directory",
     "file"
   ],
+  "read_roots": [
+    "~/.t3/userdata"
+  ],
   "card_contract_version": 1,
   "card_kinds": []
 }

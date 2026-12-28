@@ -6,15 +6,16 @@ import {
   buildSessionsFromFile,
   listNativeSessions,
   readNativeSessions,
-} from "./native-host.mjs";
+} from "./host.mjs";
 import {
   isExplicitT3StateSource,
   locateNativeSessionFile,
   resolveCandidateNativeRoots,
   t3codeBinding,
-} from "./t3code-binding.mjs";
+} from "./bindings/t3code.mjs";
 
 export { t3codeBinding };
+export const bindings = Object.freeze({ t3code: t3codeBinding });
 
 let lastSource = null;
 let lastExplicitT3StateRoot = null;
@@ -101,11 +102,12 @@ export function readSession(host, source, params, context) {
 export function readNativeSession(host, ref) {
   const nativeSessionId = ref?.nativeSessionId ?? null;
   if (!nativeSessionId) return null;
+  const explicitRoot = ref?.t3StateRoot || lastExplicitT3StateRoot || null;
   const filePath = locateNativeSessionFile(
     host,
     nativeSessionId,
     lastSource,
-    lastExplicitT3StateRoot,
+    explicitRoot,
     ref?.providerInstanceId ?? null,
   );
   if (!filePath) return null;

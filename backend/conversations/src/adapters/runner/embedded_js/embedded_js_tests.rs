@@ -284,7 +284,11 @@ export function probe(host, ctx) {{
   const st = host.fs.stat(root + "/hello.txt");
   if (!st || !st.isFile || st.size !== 11) throw new Error("unexpected stat");
   const entries = host.fs.listDir(root);
-  if (!entries.some((e) => e.name === "hello.txt")) throw new Error("listDir missing hello.txt");
+  const helloEntry = entries.find((e) => e.name === "hello.txt");
+  if (!helloEntry) throw new Error("listDir missing hello.txt");
+  if (typeof helloEntry.mtimeMs !== "number" || !Number.isFinite(helloEntry.mtimeMs)) {{
+    throw new Error("listDir missing finite mtimeMs: " + JSON.stringify(helloEntry));
+  }}
   if (host.fs.readText(root + "/hello.txt") !== "hello world") throw new Error("readText mismatch");
   const bytes = host.fs.readBytes(root + "/hello.txt");
   if (!(bytes instanceof Uint8Array) || bytes.length !== 11) throw new Error("readBytes mismatch");
@@ -702,4 +706,170 @@ async fn embedded_js_zcode_driver_probe_list_and_read_session() {
         session.turns[0].parts[1].text.as_deref(),
         Some("All tests passed.")
     );
+}
+
+#[tokio::test]
+async fn host_fs_for_each_jsonl_line_streams_zst_over_64mib_and_supports_early_stop() {
+    use std::io::Write;
+
+    let root = std::env::temp_dir().join(format!("aiw-zst-stream-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&root).unwrap();
+    let zst_path = root.join("large.jsonl.zst");
+
+    // Compress ~70 MiB of repetitive JSONL lines (compresses down to a few hundred KB on disk).
+    let line = format!("{{\"msg\":\"{}\"}}\n", "a".repeat(1000));
+    let target_lines = 70_000usize;
+    {
+        let file = fs::File::create(&zst_path).unwrap();
+        let mut encoder = zstd::stream::Encoder::new(file, 1).unwrap();
+        for _ in 0..target_lines {
+            encoder.write_all(line.as_bytes()).unwrap();
+        }
+        encoder.finish().unwrap();
+    }
+
+    let driver_dir = root.join("driver");
+    fs::create_dir_all(&driver_dir).unwrap();
+    fs::write(
+        driver_dir.join("driver.mjs"),
+        r#"
+export function probe(host, _ctx) {
+  return { ok: true };
+}
+export function listSessions(host, source) {
+  let count = 0;
+  let early = 0;
+  host.fs.forEachJsonlLine(source.location, (line) => {
+    early += 1;
+    return early < 5 ? true : false;
+  });
+  host.fs.forEachJsonlLine(source.location, (_line) => {
+    count += 1;
+  });
+  if (early !== 5) throw new Error(`expected early=5, got ${early}`);
+  if (count !== 70000) throw new Error(`expected count=70000, got ${count}`);
+  return { snapshot_complete: true, descriptors: [] };
+}
+"#,
+    )
+    .unwrap();
+
+    let cleaning_dir = root.join("cleaning");
+    cleaning_runtime::materialize_cleaning_runtime_scripts_at(&cleaning_dir).unwrap();
+    let mut req = EmbeddedJsRequest::for_driver(
+        driver_dir,
+        "driver.mjs".to_string(),
+        "list_sessions".to_string(),
+        json!({ "location": zst_path }),
+        json!({}),
+        Some(test_manifest("zst-test")),
+        Duration::from_secs(30),
+    );
+    req.cleaning_dir = Some(cleaning_dir);
+    let res = run_embedded_js_driver(req, None, None)
+        .await
+        .expect("streaming >64 MiB zst must succeed");
+    assert!(res.snapshot_complete);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn host_sqlite_for_each_row_supports_early_stop_and_reentrant_query_plus_util_primitives() {
+    let root = std::env::temp_dir().join(format!("aiw-sqlite-stream-{}", uuid::Uuid::new_v4()));
+    let repo_dir = root.join("my-repo");
+    let nested_dir = repo_dir.join("a/b/c");
+    fs::create_dir_all(&nested_dir).unwrap();
+    fs::create_dir_all(repo_dir.join(".git")).unwrap();
+
+    let db_path = root.join("test.sqlite");
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE items (id INTEGER PRIMARY KEY, val TEXT);
+             INSERT INTO items (id, val) VALUES (1,'a'),(2,'b'),(3,'c'),(4,'d'),(5,'e');",
+        )
+        .unwrap();
+    }
+
+    let driver_dir = root.join("driver");
+    fs::create_dir_all(&driver_dir).unwrap();
+    fs::write(
+        driver_dir.join("driver.mjs"),
+        r#"
+export function probe() { return { ok: true }; }
+export function listSessions(host, source) {
+  const db = source.config.db;
+  const nested = source.config.nested;
+  const seen = [];
+  host.sqlite.forEachRow(db, "SELECT id, val FROM items ORDER BY id ASC", (row) => {
+    const check = host.sqlite.query(db, "SELECT val FROM items WHERE id = ?", [row.id]);
+    seen.push(`${row.id}:${check[0].val}`);
+    if (seen.length === 3) return false;
+  });
+  if (seen.join(",") !== "1:a,2:b,3:c") {
+    throw new Error(`unexpected seen=${seen.join(",")}`);
+  }
+  const gitRoot = host.path.findGitRoot(nested);
+  if (!gitRoot || !gitRoot.endsWith("/my-repo")) {
+    throw new Error(`unexpected gitRoot=${gitRoot}`);
+  }
+  const decoded = host.utf8.decode(new Uint8Array([0x4f, 0x4b, 0x20, 0xe4, 0xb8, 0xad]));
+  if (decoded !== "OK 中") {
+    throw new Error(`unexpected utf8 decode=${decoded}`);
+  }
+  return { snapshot_complete: true, descriptors: [] };
+}
+"#,
+    )
+    .unwrap();
+
+    let cleaning_dir = root.join("cleaning");
+    cleaning_runtime::materialize_cleaning_runtime_scripts_at(&cleaning_dir).unwrap();
+    let mut req = EmbeddedJsRequest::for_driver(
+        driver_dir,
+        "driver.mjs".to_string(),
+        "list_sessions".to_string(),
+        json!({
+            "location": root,
+            "config": { "db": db_path, "nested": nested_dir }
+        }),
+        json!({}),
+        Some(test_manifest("sqlite-util-test")),
+        Duration::from_secs(10),
+    );
+    req.cleaning_dir = Some(cleaning_dir);
+    let res = run_embedded_js_driver(req, None, None)
+        .await
+        .expect("sqlite forEachRow re-entrancy + findGitRoot + utf8.decode must pass");
+    assert!(res.snapshot_complete);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn resolve_cleaning_root_for_driver_falls_back_to_repo_sibling_and_prefers_explicit() {
+    let repo_driver = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../builtin-assets/adapters/drivers/zcode");
+    let expected_cleaning = fs::canonicalize(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../builtin-assets/adapters/cleaning"),
+    )
+    .unwrap();
+    let has_env_home = std::env::var_os("ASSETIWEAVE_HOME").is_some_and(|v| !v.is_empty())
+        || std::env::var_os("ASSETIWEAVE_DB_PATH").is_some_and(|v| !v.is_empty());
+    let resolved = resolve_cleaning_root_for_driver(None, Some(&repo_driver))
+        .expect("should resolve cleaning directory both with and without ASSETIWEAVE_HOME");
+    if has_env_home {
+        let managed = fs::canonicalize(cleaning_runtime::cleaning_runtime_dir().unwrap()).unwrap();
+        assert_eq!(resolved, managed);
+    } else {
+        assert_eq!(resolved, expected_cleaning);
+    }
+
+    let explicit_tmp = TempDir::new().unwrap();
+    let explicit_canon = fs::canonicalize(explicit_tmp.path()).unwrap();
+    let resolved_explicit =
+        resolve_cleaning_root_for_driver(Some(explicit_tmp.path()), Some(&repo_driver))
+            .expect("explicit cleaning_dir should win");
+    assert_eq!(resolved_explicit, explicit_canon);
 }

@@ -7,7 +7,7 @@ fn compose_embedded_runtime_hash_tracks_driver_tree_and_any_cleaning_subfile() {
     let root = std::env::temp_dir().join(format!("aiw-content-digest-emb-{}", Uuid::new_v4()));
     let driver_dir = root.join("driver");
     let cleaning_dir = root.join("cleaning");
-    fs::create_dir_all(driver_dir.join("raw")).expect("create driver dir");
+    fs::create_dir_all(driver_dir.join("storage")).expect("create driver dir");
     crate::adapters::runner::embedded_js::materialize_cleaning_runtime_scripts_at(&cleaning_dir)
         .expect("materialize cleaning");
 
@@ -16,21 +16,29 @@ fn compose_embedded_runtime_hash_tracks_driver_tree_and_any_cleaning_subfile() {
         "export function probe() { return {}; }\n",
     )
     .unwrap();
-    fs::write(driver_dir.join("raw/parts.mjs"), "export const v = 1;\n").unwrap();
+    fs::write(
+        driver_dir.join("storage/parts.mjs"),
+        "export const v = 1;\n",
+    )
+    .unwrap();
 
     let baseline =
         compose_embedded_runtime_hash("base-emb", Some(&driver_dir), Some(&cleaning_dir), &[])
             .expect("baseline hash");
 
     // Modifying a nested driver module changes the composite hash.
-    fs::write(driver_dir.join("raw/parts.mjs"), "export const v = 2;\n").unwrap();
+    fs::write(
+        driver_dir.join("storage/parts.mjs"),
+        "export const v = 2;\n",
+    )
+    .unwrap();
     let after_driver_edit =
         compose_embedded_runtime_hash("base-emb", Some(&driver_dir), Some(&cleaning_dir), &[])
             .expect("after driver edit");
     assert_ne!(after_driver_edit, baseline);
 
-    // Modifying ANY nested cleaning file (explicitly 07-text-budget.mjs) changes the composite hash.
-    let budget_file = cleaning_dir.join("passes/07-text-budget.mjs");
+    // Modifying ANY nested cleaning file (explicitly text-budget.mjs) changes the composite hash.
+    let budget_file = cleaning_dir.join("passes/text-budget.mjs");
     let orig_budget = fs::read_to_string(&budget_file).unwrap();
     fs::write(&budget_file, format!("{orig_budget}\n// tweaked\n")).unwrap();
     let after_cleaning_edit =

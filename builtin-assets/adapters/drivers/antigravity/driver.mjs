@@ -6,20 +6,21 @@
 import {
   convergePlanChecklistParts,
   deduplicateEditPartsWithFileChange,
-} from "./domain/plan-and-question.mjs";
+} from "./cards/plan-and-question.mjs";
 import {
   listNativeSessions,
   readNativeDescriptorForId,
   readNativeSessionBundle,
   readNativeSessions,
-} from "./native-host.mjs";
+} from "./host.mjs";
 import {
   ANTIGRAVITY_T3CODE_BINDING,
   getRememberedSource,
   rememberActiveSource,
-} from "./t3code-binding.mjs";
+} from "./bindings/t3code.mjs";
 
 export { ANTIGRAVITY_T3CODE_BINDING as t3codeBinding };
+export const bindings = Object.freeze({ t3code: ANTIGRAVITY_T3CODE_BINDING });
 
 function claimedSetFrom(params, context) {
   const list = Array.isArray(params?.claimed_native_ids)

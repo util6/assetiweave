@@ -380,23 +380,49 @@ export function validateSafeRegexPattern(pattern) {
   return regexSafetyViolation(pattern) == null;
 }
 
+let _cachedDefaultPolicy = null;
+let _cachedOverrideKey = null;
+let _cachedOverridePolicy = null;
+
 export function loadContinuationPolicy(options = {}) {
   const override = isPlainObject(options?.continuationRulesOverride)
     ? options.continuationRulesOverride
     : isPlainObject(options?.override)
       ? options.override
       : null;
-  const merged = override ? deepMergeRules(defaultRules, override) : defaultRules;
+  if (!override) {
+    if (!_cachedDefaultPolicy) {
+      const rules = sanitizeRules(defaultRules, defaultRules);
+      const policyHash = computePolicyHash(rules);
+      _cachedDefaultPolicy = {
+        rules,
+        policyHash,
+        source: {
+          builtin: "turn-continuation-rules.json",
+          overrideApplied: false,
+        },
+      };
+    }
+    return _cachedDefaultPolicy;
+  }
+  const cacheKey = JSON.stringify(override);
+  if (cacheKey === _cachedOverrideKey && _cachedOverridePolicy) {
+    return _cachedOverridePolicy;
+  }
+  const merged = deepMergeRules(defaultRules, override);
   const rules = sanitizeRules(merged, defaultRules);
   const policyHash = computePolicyHash(rules);
-  return {
+  const policy = {
     rules,
     policyHash,
     source: {
       builtin: "turn-continuation-rules.json",
-      overrideApplied: Boolean(override),
+      overrideApplied: true,
     },
   };
+  _cachedOverrideKey = cacheKey;
+  _cachedOverridePolicy = policy;
+  return policy;
 }
 
 export function appendPolicyFingerprint(token, options = {}) {

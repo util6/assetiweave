@@ -5,7 +5,23 @@ use asset_core::contracts::{InfraError, InfraResult};
 use serde::Serialize;
 use serde_json::Value;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::future::Future;
+
+const STREAM_FLUSH_MAX_SESSIONS: usize = 20;
+const STREAM_FLUSH_MAX_TURNS: usize = 100;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationSourceReadSummary {
+    pub session_descriptors: Vec<ConversationSessionDescriptor>,
+    pub discovered_session_count: usize,
+    pub active_session_count: usize,
+    pub skipped_session_count: usize,
+    pub legacy_cards_upgraded: usize,
+    pub incremental: bool,
+    pub session_failures: Vec<SessionSyncFailure>,
+    pub session_warnings: Vec<SessionSyncWarning>,
+}
 
 use crate::model::{
     sanitize_sync_error_message, SessionSyncFailure, SessionSyncWarning, SUBAGENT_EXECUTION_ORIGIN,
@@ -94,6 +110,49 @@ pub async fn read_source_sessions_with_progress_listener(
     on_progress: &mut (dyn FnMut(usize, usize) + Send),
     progress_listener: Option<super::external::ExternalAdapterProgressListener>,
 ) -> InfraResult<ConversationSourceReadResult> {
+    let mut collected_sessions = Vec::new();
+    let summary = read_source_sessions_streaming(
+        adapter,
+        source,
+        known_versions,
+        settings,
+        cancellation,
+        on_progress,
+        progress_listener,
+        |batch| {
+            collected_sessions.extend(batch);
+            async { Ok::<(), InfraError>(()) }
+        },
+    )
+    .await?;
+    Ok(ConversationSourceReadResult {
+        sessions: collected_sessions,
+        session_descriptors: summary.session_descriptors,
+        discovered_session_count: summary.discovered_session_count,
+        active_session_count: summary.active_session_count,
+        skipped_session_count: summary.skipped_session_count,
+        legacy_cards_upgraded: summary.legacy_cards_upgraded,
+        incremental: summary.incremental,
+        session_failures: summary.session_failures,
+        session_warnings: summary.session_warnings,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn read_source_sessions_streaming<F, Fut>(
+    adapter: Option<&ConversationAdapter>,
+    source: &ConversationStream,
+    known_versions: &BTreeMap<String, String>,
+    settings: &Value,
+    cancellation: Option<&tokio_util::sync::CancellationToken>,
+    on_progress: &mut (dyn FnMut(usize, usize) + Send),
+    progress_listener: Option<super::external::ExternalAdapterProgressListener>,
+    mut on_batch: F,
+) -> InfraResult<ConversationSourceReadSummary>
+where
+    F: FnMut(Vec<NormalizedConversationSession>) -> Fut + Send,
+    Fut: Future<Output = InfraResult<()>> + Send,
+{
     let adapter = adapter.ok_or_else(|| {
         InfraError::external(format!(
             "conversation adapter not found: {}",
@@ -113,7 +172,8 @@ pub async fn read_source_sessions_with_progress_listener(
         on_progress(0, 0);
         let result = reader.read(None).await?;
         let sessions = result.sessions;
-        on_progress(sessions.len(), sessions.len());
+        let session_count = sessions.len();
+        on_progress(session_count, session_count);
         super::external::ensure_read_not_cancelled(cancellation)?;
         let warnings = result
             .warnings
@@ -124,26 +184,32 @@ pub async fn read_source_sessions_with_progress_listener(
                 message: sanitize_with_system_home(&w),
             })
             .collect();
-        return Ok(ConversationSourceReadResult {
+        if !sessions.is_empty() {
+            on_batch(sessions).await?;
+        }
+        return Ok(ConversationSourceReadSummary {
             session_descriptors: Vec::new(),
-            discovered_session_count: sessions.len(),
-            active_session_count: sessions.len(),
+            discovered_session_count: session_count,
+            active_session_count: session_count,
             skipped_session_count: 0,
             legacy_cards_upgraded: result.legacy_cards_upgraded,
-            sessions,
             incremental: false,
             session_failures: Vec::new(),
             session_warnings: warnings,
         });
     };
     let descriptors = deduplicate_session_descriptors(&discovery.session_descriptors)?;
-    let active = select_active_session_descriptors(&descriptors, known_versions)?;
+    let mut active = select_active_session_descriptors(&descriptors, known_versions)?;
+    // Q6: schedule root sessions before subagent descriptors so inline-bundled children
+    // are read once with their root and skipped when later reached in the loop.
+    active.sort_by_key(|desc| {
+        u8::from(desc.is_subagent == Some(true) || desc.external_id.contains(":subagent:"))
+    });
     on_progress(0, active.len());
     super::external::ensure_read_not_cancelled(cancellation)?;
     if active.is_empty() {
         let discovered_session_count = descriptors.len();
-        return Ok(ConversationSourceReadResult {
-            sessions: Vec::new(),
+        return Ok(ConversationSourceReadSummary {
             session_descriptors: descriptors,
             discovered_session_count,
             active_session_count: 0,
@@ -155,13 +221,20 @@ pub async fn read_source_sessions_with_progress_listener(
         });
     }
 
-    let mut sessions = Vec::with_capacity(active.len());
+    let mut batch: Vec<NormalizedConversationSession> =
+        Vec::with_capacity(STREAM_FLUSH_MAX_SESSIONS);
+    let mut batch_turns = 0usize;
+    let mut already_read_ids: HashSet<String> = HashSet::new();
     let mut session_failures = Vec::new();
     let mut session_warnings = Vec::new();
     let mut empty_session_count = 0usize;
     let mut legacy_cards_upgraded = 0usize;
     for (index, descriptor) in active.iter().enumerate() {
         super::external::ensure_read_not_cancelled(cancellation)?;
+        if already_read_ids.contains(&descriptor.external_id) {
+            on_progress(index + 1, active.len());
+            continue;
+        }
         let read_result = reader
             .read_session(
                 Some(&descriptor.external_id),
@@ -189,8 +262,6 @@ pub async fn read_source_sessions_with_progress_listener(
                 if read.is_empty() {
                     empty_session_count += 1;
                     if let Some(reason) = skipped_reason {
-                        // 适配器显式声明了跳过原因（子代理轨迹、内部工单等）时保留告警，
-                        // 便于排查「会话被结构性跳过、因而永远不进入增量基线」的情况。
                         if reason != "no_turns" {
                             session_warnings.push(SessionSyncWarning {
                                 session_external_id: Some(descriptor.external_id.clone()),
@@ -201,7 +272,7 @@ pub async fn read_source_sessions_with_progress_listener(
                     }
                     continue;
                 }
-                let mut read = match resolve_read_result(&adapter.id, descriptor, read) {
+                let read = match resolve_read_result(&adapter.id, descriptor, read) {
                     Ok(resolved) => resolved,
                     Err(failure) => {
                         empty_session_count += 1;
@@ -209,7 +280,20 @@ pub async fn read_source_sessions_with_progress_listener(
                         continue;
                     }
                 };
-                sessions.append(&mut read);
+                for session in &read {
+                    already_read_ids.insert(session.external_id.clone());
+                    batch_turns += session.turns.len();
+                }
+                batch.extend(read);
+                if batch.len() >= STREAM_FLUSH_MAX_SESSIONS || batch_turns >= STREAM_FLUSH_MAX_TURNS
+                {
+                    let flushed = std::mem::replace(
+                        &mut batch,
+                        Vec::with_capacity(STREAM_FLUSH_MAX_SESSIONS),
+                    );
+                    batch_turns = 0;
+                    on_batch(flushed).await?;
+                }
             }
             Err(InfraError::Cancelled(msg)) => {
                 return Err(InfraError::Cancelled(msg));
@@ -235,15 +319,18 @@ pub async fn read_source_sessions_with_progress_listener(
         }
     }
 
+    if !batch.is_empty() {
+        on_batch(batch).await?;
+    }
+
     let discovered_session_count = descriptors.len();
     let effective_active = active.len().saturating_sub(empty_session_count);
-    Ok(ConversationSourceReadResult {
+    Ok(ConversationSourceReadSummary {
         session_descriptors: descriptors,
         discovered_session_count,
         active_session_count: effective_active,
         skipped_session_count: discovered_session_count.saturating_sub(effective_active),
         legacy_cards_upgraded,
-        sessions,
         incremental: true,
         session_failures,
         session_warnings,

@@ -18,6 +18,9 @@
   "input_kinds": [
     "sqlite"
   ],
+  "read_roots": [
+    "~/.zcode"
+  ],
   "card_contract_version": 1,
   "projection_version": 1,
   "app_kind": "zcode",

@@ -410,12 +410,13 @@ export function scanProtocolBlocks(rawText, profile) {
     index += 1;
   }
 
-  let remainderText = "";
+  const remainderParts = [];
   let cursor = 0;
   for (const block of blocks) {
-    if (block.start > cursor) remainderText += text.slice(cursor, block.start);
+    if (block.start > cursor) remainderParts.push(text.slice(cursor, block.start));
     cursor = block.end;
   }
-  if (cursor < length) remainderText += text.slice(cursor);
+  if (cursor < length) remainderParts.push(text.slice(cursor));
+  const remainderText = remainderParts.length === 1 ? remainderParts[0] : remainderParts.join("");
   return { blocks, remainderText, budgetExceeded: scanState.budgetExceeded };
 }

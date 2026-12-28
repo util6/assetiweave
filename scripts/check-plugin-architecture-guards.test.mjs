@@ -8,11 +8,13 @@ import test from "node:test";
 import {
   RULE_ADE_ATTRIBUTION_REDLINE,
   RULE_CLEANING_NO_HOST_IO,
+  RULE_CLEANING_PASS_HYGIENE,
   RULE_DEAD_GUARD_SCOPE,
   RULE_LAYER_BOUNDARY,
   RULE_NO_BARREL_SHELL,
   RULE_NO_BLOCKING_HTTP,
   RULE_NO_COMPANION_CONTENT_SCRIPTS,
+  RULE_NO_DRIVER_HORIZONTAL_LAYERS,
   RULE_NO_DUPLICATE_DRIVER_HELPER,
   RULE_NO_EMBEDDED_PLUGIN_ASSETS,
   RULE_NO_FORBIDDEN_RUNTIME_PRIMITIVES,
@@ -100,7 +102,7 @@ test("does not false-positive on legacy agent_market blocking HTTP", () => {
   });
 });
 
-test("allows host-owned cleaning/ fallback embedding while blocking drivers/ and wrappers/", () => {
+test("allows host-owned cleaning/ and wrappers/ fallback embedding while blocking drivers/", () => {
   withFixtureRepo((root) => {
     writeTempFile(
       root,
@@ -114,10 +116,7 @@ test("allows host-owned cleaning/ fallback embedding while blocking drivers/ and
     const { violations } = checkPluginArchitectureGuards(root);
     assert.deepEqual(
       violations.map((v) => [v.rule, v.line]),
-      [
-        [RULE_NO_EMBEDDED_PLUGIN_ASSETS, 2],
-        [RULE_NO_EMBEDDED_PLUGIN_ASSETS, 3],
-      ],
+      [[RULE_NO_EMBEDDED_PLUGIN_ASSETS, 2]],
     );
   });
 });
@@ -411,4 +410,64 @@ test("fault-injection: enforces ADE attribution and renderer red-lines", () => {
     assert.ok(hits.some((v) => v.message.includes("renderer_script")));
     assert.ok(hits.some((v) => v.message.includes("RESERVED_WRAPPER_ADAPTER_IDS")));
   });
+});
+
+test("fault-injection: rejects horizontal layer dirs under drivers/*/", () => {
+  withFixtureRepo((root) => {
+    for (const badDir of ["domain", "lib", "raw", "store", "infra", "service"]) {
+      writeTempFile(root, `builtin-assets/adapters/drivers/demo/${badDir}/x.mjs`, "export const x = 1;\n");
+    }
+    writeTempFile(root, "builtin-assets/adapters/drivers/demo/bindings/t3code.mjs", "export const b = 1;\n");
+    writeTempFile(root, "builtin-assets/adapters/drivers/demo/cards/diff.mjs", "export const c = 1;\n");
+    const { violations } = checkPluginArchitectureGuards(root);
+    const hits = violations.filter((v) => v.rule === RULE_NO_DRIVER_HORIZONTAL_LAYERS);
+    assert.equal(hits.length, 6, violations.map(formatViolation).join(" | "));
+    assert.ok(hits.every((v) => !v.file.includes("/bindings") && !v.file.includes("/cards")));
+  });
+});
+
+test("fault-injection: rejects numeric-prefixed cleaning passes and cross-pass imports", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/cleaning/passes/01-first.mjs",
+      "export function run(s) { return s; }\n",
+    );
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/cleaning/passes/second.mjs",
+      'import { run as firstRun } from "./01-first.mjs";\nexport function run(s) { return firstRun(s); }\n',
+    );
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/cleaning/passes/third.mjs",
+      'import { parseMetadata } from "../shared/meta-and-diff.mjs";\nexport function run(s) { return parseMetadata(s); }\n',
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    const hits = violations.filter((v) => v.rule === RULE_CLEANING_PASS_HYGIENE);
+    assert.equal(hits.length, 2, violations.map(formatViolation).join(" | "));
+    assert.ok(hits.some((v) => v.file.endsWith("01-first.mjs") && v.message.includes("numeric prefix")));
+    assert.ok(hits.some((v) => v.file.endsWith("second.mjs") && v.message.includes("must not import another pass")));
+  });
+});
+
+test("cleaning pipeline validatePipelineOrder enforces declared after dependencies", async () => {
+  const { PIPELINE_STEPS, validatePipelineOrder } = await import(
+    "../builtin-assets/adapters/cleaning/pipeline.mjs"
+  );
+  assert.doesNotThrow(() => validatePipelineOrder(PIPELINE_STEPS));
+  assert.throws(
+    () => validatePipelineOrder([
+      { id: "b", after: ["a"], run: () => {} },
+      { id: "a", after: [], run: () => {} },
+    ]),
+    /order violation/,
+  );
+  assert.throws(
+    () => validatePipelineOrder([
+      { id: "dup", after: [], run: () => {} },
+      { id: "dup", after: [], run: () => {} },
+    ]),
+    /duplicate/,
+  );
 });

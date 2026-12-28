@@ -342,8 +342,8 @@ fn opencode_driver_package_is_pure_source_without_version_suffix_or_copies() {
 
     let mut files = Vec::new();
     collect_files(&driver_dir, &mut files);
-    assert!(driver_dir.join("raw/session-turns-sqlite.mjs").is_file());
-    assert!(driver_dir.join("raw/session-turns-json.mjs").is_file());
+    assert!(driver_dir.join("storage/normalized-sqlite.mjs").is_file());
+    assert!(driver_dir.join("storage/legacy-json.mjs").is_file());
 
     for file in files {
         let name = file.file_name().unwrap().to_string_lossy();

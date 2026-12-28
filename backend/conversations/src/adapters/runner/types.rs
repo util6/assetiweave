@@ -7,7 +7,7 @@ use serde::Serialize;
 
 pub(super) const EXTERNAL_ADAPTER_PROTOCOL_VERSION: u32 = 1;
 pub(super) const DEFAULT_PROBE_TIMEOUT_MS: u64 = 10_000;
-pub(super) const DEFAULT_LIST_TIMEOUT_MS: u64 = 30_000;
+pub(super) const DEFAULT_LIST_TIMEOUT_MS: u64 = 60_000;
 pub(super) const DEFAULT_READ_TIMEOUT_MS: u64 = 120_000;
 pub(super) const DEFAULT_PROJECT_TIMEOUT_MS: u64 = 30_000;
 pub(super) const DEFAULT_MAX_CONTROL_LINE_BYTES: usize = 8 * 1024 * 1024;
@@ -60,6 +60,9 @@ pub struct ConversationAdapterManifest {
         skip_serializing_if = "Option::is_none"
     )]
     pub raw_session_schema: Option<u32>,
+    /// Declarative read-only host directories allowed inside the QuickJS sandbox (`~/`-rooted).
+    #[serde(default, alias = "readRoots", skip_serializing_if = "Vec::is_empty")]
+    pub read_roots: Vec<String>,
 }
 
 impl ConversationAdapterManifest {
@@ -298,6 +301,10 @@ pub struct ConversationSessionDescriptor {
     pub updated_at: Option<String>,
     pub source_locator: Option<String>,
     pub version_token: String,
+    /// Optional hint that this descriptor represents a child/subagent session so root
+    /// sessions are scheduled first and inline-bundled children are not re-parsed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_subagent: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

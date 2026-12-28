@@ -201,126 +201,170 @@ impl ConversationsService {
         let mut on_read_progress = |done: usize, total: usize| {
             on_progress_detail(format!("{} · 读取会话 {done}/{total}", source.name));
         };
-        let read_result = match ready_check {
-            Ok(()) => crate::adapters::runner::read_source_sessions_with_progress_listener(
-                adapter.as_ref(),
+        let contract_stamp = SourceContractStamp {
+            adapter_content_hash: adapter_content_hash.as_deref(),
+            card_contract_version,
+            payload_policy_version,
+            projection_version,
+        };
+        if web_record_source {
+            let read_result = match ready_check {
+                Ok(()) => crate::adapters::runner::read_source_sessions_with_progress_listener(
+                    adapter.as_ref(),
+                    source,
+                    &known_versions,
+                    settings,
+                    cancellation,
+                    &mut on_read_progress,
+                    progress_listener,
+                )
+                .await
+                .map_err(conversation_external_error),
+                Err(error) => Err(error),
+            };
+            ensure_conversation_sync_not_cancelled(cancellation)?;
+            let _import_guard = if !params.dry_run {
+                Some(self.conversations.import_gate().lock().await)
+            } else {
+                None
+            };
+            let read = read_result?;
+            let pool = self.kernel.pool();
+            let result = crate::storage::import_web_record_sessions_sqlx(
+                pool,
                 source,
-                &known_versions,
-                settings,
-                cancellation,
-                &mut on_read_progress,
-                progress_listener,
+                &read.sessions,
+                params.dry_run,
             )
             .await
-            .map_err(conversation_external_error),
-            Err(error) => Err(error),
-        };
+            .map_err(conversation_storage_error)?;
+            let retained_session_count = stamp_source_contract_after_sync(
+                pool,
+                &source.id,
+                &source.adapter_id,
+                source_record_kind,
+                &read,
+                params.dry_run,
+                &contract_stamp,
+            )
+            .await
+            .map_err(conversation_storage_error)?;
+            return Ok(Some(conversation_sync_result_value(
+                result,
+                &read,
+                retained_session_count,
+                params.mode,
+            )));
+        }
+
+        ready_check?;
+        let read_pool = self.kernel.read_pool();
+        let write_pool = self
+            .kernel
+            .write_pool()
+            .map_err(conversation_storage_error)?;
+        let importer_cell =
+            tokio::sync::Mutex::new(crate::storage::ConversationStreamImporter::new(
+                read_pool,
+                write_pool,
+                source,
+                adapter_content_hash.as_deref(),
+                card_contract_version,
+                payload_policy_version,
+                projection_version,
+                params.mode,
+                params.dry_run,
+            ));
+        let import_gate = self.conversations.import_gate();
+        let dry_run = params.dry_run;
+        let source_name_for_import = source.name.clone();
+        let summary = crate::adapters::runner::read_source_sessions_streaming(
+            adapter.as_ref(),
+            source,
+            &known_versions,
+            settings,
+            cancellation,
+            &mut on_read_progress,
+            progress_listener,
+            |batch| {
+                let importer_cell = &importer_cell;
+                let source_name = &source_name_for_import;
+                async move {
+                    // Acquire `import_gate` only during the micro-batch DB write so up to 4
+                    // concurrent adapters keep parsing in parallel without blocking each other.
+                    let _import_guard = if !dry_run {
+                        Some(import_gate.lock().await)
+                    } else {
+                        None
+                    };
+                    let mut importer = importer_cell.lock().await;
+                    let mut noop_progress = |_done: usize, _total: usize| {};
+                    importer
+                        .import_batch(&batch, cancellation, &mut noop_progress)
+                        .await
+                        .map_err(|err| {
+                            tracing::warn!(source_name = %source_name, error = %err, "stream import batch failed");
+                            asset_core::contracts::InfraError::external(err.to_string())
+                        })
+                }
+            },
+        )
+        .await
+        .map_err(conversation_external_error)?;
         ensure_conversation_sync_not_cancelled(cancellation)?;
-        // 当多数据源并发读取完成后，落库入库环节通过门禁排队进入，杜绝多个长写事务并发争抢 SQLite 写锁导致锁冲突与降级雪崩
+
         let _import_guard = if !params.dry_run {
             Some(self.conversations.import_gate().lock().await)
         } else {
             None
         };
-        let sync_result = match read_result {
-            Ok(read) if web_record_source => {
-                let pool = self.kernel.pool();
-                let result = crate::storage::import_web_record_sessions_sqlx(
-                    pool,
-                    source,
-                    &read.sessions,
-                    params.dry_run,
-                )
-                .await
-                .map_err(conversation_storage_error)?;
-                let contract_stamp = SourceContractStamp {
-                    adapter_content_hash: adapter_content_hash.as_deref(),
-                    card_contract_version,
-                    payload_policy_version,
-                    projection_version,
-                };
-                let retained_session_count = stamp_source_contract_after_sync(
-                    pool,
-                    &source.id,
-                    &source.adapter_id,
-                    source_record_kind,
-                    &read,
-                    params.dry_run,
-                    &contract_stamp,
-                )
-                .await
-                .map_err(conversation_storage_error)?;
-                Ok(conversation_sync_result_value(
-                    result,
-                    &read,
-                    retained_session_count,
-                    params.mode,
-                ))
-            }
-            Ok(read) => {
-                let read_pool = self.kernel.read_pool();
-                let write_pool = self
-                    .kernel
-                    .write_pool()
-                    .map_err(conversation_storage_error)?;
-                let discovered_external_ids = read.incremental.then(|| {
-                    read.session_descriptors
-                        .iter()
-                        .map(|descriptor| descriptor.external_id.clone())
-                        .collect::<std::collections::BTreeSet<_>>()
-                });
-                let mut on_import_progress = |done: usize, total: usize| {
-                    on_progress_detail(format!(
-                        "{} · {} {done}/{total}",
-                        source.name, CONVERSATION_SYNC_PERSISTING_PHASE
-                    ));
-                };
-                let result = crate::storage::import_conversation_sessions_advanced_with_pools_sqlx(
-                    read_pool,
-                    write_pool,
-                    source,
-                    &read.sessions,
-                    discovered_external_ids.as_ref(),
-                    read.session_failures.clone(),
-                    read.session_warnings.clone(),
-                    adapter_content_hash.as_deref(),
-                    card_contract_version,
-                    payload_policy_version,
-                    projection_version,
-                    params.mode,
-                    params.dry_run,
-                    cancellation,
-                    &mut on_import_progress,
-                )
-                .await
-                .map_err(conversation_storage_error)?;
-                let contract_stamp = SourceContractStamp {
-                    adapter_content_hash: adapter_content_hash.as_deref(),
-                    card_contract_version,
-                    payload_policy_version,
-                    projection_version,
-                };
-                let retained_session_count = stamp_source_contract_after_sync(
-                    write_pool,
-                    &source.id,
-                    &source.adapter_id,
-                    source_record_kind,
-                    &read,
-                    params.dry_run,
-                    &contract_stamp,
-                )
-                .await
-                .map_err(conversation_storage_error)?;
-                Ok(conversation_sync_result_value(
-                    result,
-                    &read,
-                    retained_session_count,
-                    params.mode,
-                ))
-            }
-            Err(error) => Err(error),
+        let mut importer = importer_cell.into_inner();
+        importer.push_failures(summary.session_failures.clone());
+        importer.push_warnings(summary.session_warnings.clone());
+        let discovered_external_ids = summary.incremental.then(|| {
+            summary
+                .session_descriptors
+                .iter()
+                .map(|descriptor| descriptor.external_id.clone())
+                .collect::<std::collections::BTreeSet<_>>()
+        });
+        let total_streamed = summary.active_session_count;
+        on_progress_detail(format!(
+            "{} · {} {total_streamed}/{total_streamed}",
+            source.name, CONVERSATION_SYNC_PERSISTING_PHASE
+        ));
+        let result = importer
+            .finalize(discovered_external_ids.as_ref(), cancellation)
+            .await
+            .map_err(conversation_storage_error)?;
+        let compat_read = crate::adapters::runner::ConversationSourceReadResult {
+            sessions: Vec::new(),
+            session_descriptors: summary.session_descriptors,
+            discovered_session_count: summary.discovered_session_count,
+            active_session_count: summary.active_session_count,
+            skipped_session_count: summary.skipped_session_count,
+            legacy_cards_upgraded: summary.legacy_cards_upgraded,
+            incremental: summary.incremental,
+            session_failures: summary.session_failures,
+            session_warnings: summary.session_warnings,
         };
-        sync_result.map(Some)
+        let retained_session_count = stamp_source_contract_after_sync(
+            write_pool,
+            &source.id,
+            &source.adapter_id,
+            source_record_kind,
+            &compat_read,
+            params.dry_run,
+            &contract_stamp,
+        )
+        .await
+        .map_err(conversation_storage_error)?;
+        Ok(Some(conversation_sync_result_value(
+            result,
+            &compat_read,
+            retained_session_count,
+            params.mode,
+        )))
     }
 }
 

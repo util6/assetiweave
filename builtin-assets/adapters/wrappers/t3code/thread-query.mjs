@@ -13,6 +13,7 @@ import {
   MIRROR_NAMESPACE,
   PROVIDER_THREADS,
   PROVIDER_TURNS,
+  resolveTurnNativeSessionId,
   THREADS,
 } from "./claim.mjs";
 import { columnOrNull, jsonAt, listTables, queryAll, tableColumns } from "./schema-db.mjs";
@@ -162,12 +163,13 @@ function loadTurns(host, dbPath, tables, binding, providerThreads, threadId) {
 
   for (const row of queryAll(host, dbPath, `SELECT ${selects.join(", ")} FROM ${PROVIDER_TURNS} tn WHERE ${wheres.join(" AND ")}${orderClause};`, params)) {
     const providerThread = providerThreads.byProviderThread.get(row.provider_thread_id);
-    const nativeSessionId = firstString(
-      extractNativeSessionId(row.payload_native_turn_id),
-      extractNativeSessionId(providerThread?.nativeId),
-      extractNativeSessionId(row.provider_thread_id),
-      extractNativeSessionId(row.provider_turn_id),
-    );
+    const nativeSessionId = resolveTurnNativeSessionId({
+      payloadNativeTurnId: row.payload_native_turn_id,
+      providerThreadNativeId: providerThread?.nativeId,
+      providerThreadId: row.provider_thread_id,
+      providerTurnId: row.provider_turn_id,
+      preferThreadNativeId: Boolean(binding?.preferThreadNativeId),
+    });
     if (!nativeSessionId) continue;
 
     const list = turnsByThread.get(row.thread_id) ?? [];

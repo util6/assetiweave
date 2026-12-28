@@ -104,7 +104,7 @@ fn map_js_failure<'js>(
     state: &value_bridge::SandboxHostState,
     err: rquickjs::Error,
 ) -> Box<JsFailure> {
-    if Instant::now() >= state.deadline {
+    if state.is_timed_out() {
         return fail_step(
             stage,
             "TIMEOUT",
@@ -590,7 +590,14 @@ pub fn run_embedded_js_self_test(params: AdapterSelfTestParams) -> AdapterSelfTe
     };
     runtime.set_memory_limit(DEFAULT_MEMORY_LIMIT_BYTES);
     runtime.set_max_stack_size(DEFAULT_MAX_STACK_SIZE_BYTES);
-    runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
+    let deadline_state = Arc::new(Mutex::new(deadline));
+    let interrupt_deadline = deadline_state.clone();
+    runtime.set_interrupt_handler(Some(Box::new(move || {
+        interrupt_deadline
+            .lock()
+            .map(|d| Instant::now() >= *d)
+            .unwrap_or(true)
+    })));
     runtime.set_loader(
         SandboxModuleResolver {
             adapter_root: Some(manifest_root.clone()),
@@ -604,13 +611,13 @@ pub fn run_embedded_js_self_test(params: AdapterSelfTestParams) -> AdapterSelfTe
         },
     );
 
-    let state = value_bridge::SandboxHostState {
-        allowed_roots: Arc::new(allowed_roots),
-        warnings: warnings.clone(),
-        progress: None,
-        deadline,
-        cancellation: None,
-    };
+    let state = value_bridge::SandboxHostState::new(
+        Arc::new(allowed_roots),
+        warnings.clone(),
+        None,
+        deadline_state,
+        None,
+    );
     let context = match Context::full(&runtime) {
         Ok(ctx) => ctx,
         Err(err) => {

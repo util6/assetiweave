@@ -24,15 +24,30 @@ export function compactObject(value) {
   );
 }
 
+const CR_LF_RE = /\r\n/g;
+const CR_ANY_RE = /\r\n?/g;
+const ANSI_OSC_RE = /\u001B\][^\u0007]*(?:\u0007|\u001B\\)/g;
+const ANSI_CSI_RE = /\u001B\[[0-?]*[ -/]*[@-~]/g;
+const CONTROL_CHARS_RE = /[\u0000\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+const HAS_CONTROL_CHARS_RE = /[\u0000\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+const TRAILING_LINE_WS_RE = /[^\S\n]+(?=\n|$)/g;
+const HAS_TRAILING_LINE_WS_RE = /[^\S\n](?:\n|$)/;
+const MULTI_NEWLINE_RE = /\n{3,}/g;
+const HAS_MULTI_NEWLINE_RE = /\n{3,}/;
+const ENVELOPE_HEADER_RE =
+  /^(?:Created At:.*|Completed At:.*|Script completed(?: successfully)?(?: in .*)?|Wall time\b.*|Chunk ID:.*|Process exited with code\b.*|Original token count:.*|The command completed successfully\.?|(?:Final |Original |Command )?Output:)$/i;
+
 export function cleanText(value) {
-  return String(value ?? "")
-    .replace(/\r\n?/g, "\n")
-    .replace(/\u001B\][^\u0007]*(?:\u0007|\u001B\\)/g, "")
-    .replace(/\u001B\[[0-?]*[ -/]*[@-~]/g, "")
-    .split("\n")
-    .map((line) => (line.includes("\r") ? line.slice(line.lastIndexOf("\r") + 1) : line).trimEnd())
-    .join("\n")
-    .trim();
+  let text = String(value ?? "");
+  if (!text) return "";
+  if (text.includes("\r")) text = text.replace(CR_ANY_RE, "\n");
+  if (text.includes("\u001B")) {
+    text = text.replace(ANSI_OSC_RE, "").replace(ANSI_CSI_RE, "");
+  }
+  if (HAS_TRAILING_LINE_WS_RE.test(text)) {
+    text = text.replace(TRAILING_LINE_WS_RE, "");
+  }
+  return text.trim();
 }
 
 export function executionTextValue(value, depth = 0) {
@@ -69,15 +84,18 @@ export function executionTextValue(value, depth = 0) {
           Object.keys(entry).some((key) => fragmentKeys.has(key)),
       );
     if (!structuredFragments) return JSON.stringify(value, null, 2);
-    let result = "";
+    const parts = [];
+    let lastEndedWithNewline = false;
     for (const entry of value) {
       const fragment = executionTextValue(entry, depth + 1);
       if (!fragment) continue;
-      const separator =
-        !result || result.endsWith("\n") || fragment.startsWith("\n") ? "" : "\n";
-      result += separator + fragment;
+      if (parts.length > 0 && !lastEndedWithNewline && !fragment.startsWith("\n")) {
+        parts.push("\n");
+      }
+      parts.push(fragment);
+      lastEndedWithNewline = fragment.endsWith("\n");
     }
-    return result;
+    return parts.join("");
   }
   if (typeof value === "object") {
     const streams = ["stdout", "stderr"]
@@ -93,46 +111,67 @@ export function executionTextValue(value, depth = 0) {
 }
 
 export function normalizeTerminalText(value) {
-  const text = String(value ?? "")
-    .replace(/\r\n/g, "\n")
-    .replace(/\u001B\][^\u0007]*(?:\u0007|\u001B\\)/g, "")
-    .replace(/\u001B\[[0-?]*[ -/]*[@-~]/g, "")
-    .replace(/[\u0000\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
-  const lines = text.split("\n").map((line) => {
-    let next = line;
-    if (next.includes("\r")) {
-      next = next.slice(next.lastIndexOf("\r") + 1);
-    }
-    return next.trimEnd();
-  });
-  return lines.join("\n").trim().replace(/\n{3,}/g, "\n\n");
+  let text = String(value ?? "");
+  if (!text) return "";
+  if (text.includes("\r")) text = text.replace(CR_LF_RE, "\n");
+  if (text.includes("\u001B")) {
+    text = text.replace(ANSI_OSC_RE, "").replace(ANSI_CSI_RE, "");
+  }
+  if (HAS_CONTROL_CHARS_RE.test(text)) {
+    text = text.replace(CONTROL_CHARS_RE, "");
+  }
+  if (text.includes("\r")) {
+    text = text
+      .split("\n")
+      .map((line) => (line.includes("\r") ? line.slice(line.lastIndexOf("\r") + 1) : line).trimEnd())
+      .join("\n");
+  } else if (HAS_TRAILING_LINE_WS_RE.test(text)) {
+    text = text.replace(TRAILING_LINE_WS_RE, "");
+  }
+  text = text.trim();
+  return HAS_MULTI_NEWLINE_RE.test(text) ? text.replace(MULTI_NEWLINE_RE, "\n\n") : text;
 }
 
-export function stripExecutionEnvelope(value) {
-  const header =
-    /^(?:Created At:.*|Completed At:.*|Script completed(?: successfully)?(?: in .*)?|Wall time\b.*|Chunk ID:.*|Process exited with code\b.*|Original token count:.*|The command completed successfully\.?|(?:Final |Original |Command )?Output:)$/i;
-  const lines = String(value ?? "").split("\n");
+function stripExecutionEnvelopeSlice(value) {
+  const text = String(value ?? "");
   let cursor = 0;
   let matched = false;
-  while (cursor < lines.length) {
-    const line = lines[cursor].trim();
-    if (header.test(line)) {
+  const len = text.length;
+  while (cursor <= len) {
+    const nl = text.indexOf("\n", cursor);
+    const lineEnd = nl === -1 ? len : nl;
+    const line = text.slice(cursor, lineEnd).trim();
+    if (ENVELOPE_HEADER_RE.test(line)) {
       matched = true;
-      cursor += 1;
+      if (nl === -1) return { matched: true, body: "" };
+      cursor = nl + 1;
     } else if (matched && !line) {
-      cursor += 1;
+      if (nl === -1) return { matched: true, body: "" };
+      cursor = nl + 1;
     } else {
       break;
     }
   }
-  return matched ? normalizeTerminalText(lines.slice(cursor).join("\n")) : value;
+  return matched ? { matched: true, body: text.slice(cursor) } : { matched: false, body: value };
+}
+
+export function stripExecutionEnvelope(value) {
+  const { matched, body } = stripExecutionEnvelopeSlice(value);
+  return matched ? normalizeTerminalText(body) : value;
 }
 
 export function normalizeExecutionResultText(value) {
-  const withoutEnvelope = stripExecutionEnvelope(
-    normalizeTerminalText(executionTextValue(value)),
-  );
-  return normalizeTerminalText(executionTextValue(withoutEnvelope));
+  const normalized = normalizeTerminalText(executionTextValue(value));
+  const { matched, body } = stripExecutionEnvelopeSlice(normalized);
+  if (!matched) return normalized;
+  const trimmed = body.trim();
+  if (!trimmed) return "";
+  const first = trimmed[0];
+  if (first === "[" || first === "{" || first === '"') {
+    const inner = executionTextValue(trimmed);
+    if (inner !== trimmed) return normalizeTerminalText(inner);
+  }
+  return trimmed;
 }
 
 export function normalizeExecutionCommandText(value) {
@@ -230,8 +269,12 @@ export function executionIdOf(part) {
     : null;
 }
 
-export function cardTypeOf(part, metadata = parseMetadata(part?.metadata_json)) {
-  const card = part?.content_card ?? metadata.content_card ?? metadata.contentCard;
+export function cardTypeOf(part, metadata) {
+  let card = part?.content_card;
+  if (!card) {
+    const resolvedMeta = metadata ?? parseMetadata(part?.metadata_json);
+    card = resolvedMeta.content_card ?? resolvedMeta.contentCard;
+  }
   const kind = typeof card?.kind === "string" ? card.kind : card?.type;
   return typeof kind === "string" ? kind.slice(kind.lastIndexOf(".") + 1) : null;
 }
@@ -252,7 +295,19 @@ export function isResultPart(part) {
   ) {
     return true;
   }
-  const meta = parseMetadata(part?.metadata_json);
+  const rawMeta = part?.metadata_json;
+  if (typeof rawMeta === "string") {
+    if (
+      !rawMeta.includes("result")
+      && !rawMeta.includes("RUN_COMMAND")
+      && !rawMeta.includes("TOOL_RESULT")
+    ) {
+      return false;
+    }
+  } else if (!rawMeta || typeof rawMeta !== "object") {
+    return false;
+  }
+  const meta = parseMetadata(rawMeta);
   const type = meta.type ?? meta.source_type;
   return type === "result" || type === "RUN_COMMAND" || type === "TOOL_RESULT";
 }

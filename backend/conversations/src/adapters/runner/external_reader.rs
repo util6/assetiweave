@@ -33,6 +33,8 @@ pub struct ExternalAdapterSourceReader<'a> {
     source_value: Value,
     cancellation: Option<&'a tokio_util::sync::CancellationToken>,
     progress_listener: Option<ExternalAdapterProgressListener>,
+    warm_session:
+        tokio::sync::Mutex<Option<super::embedded_js::sync_session::EmbeddedJsSyncSession>>,
 }
 
 impl<'a> ExternalAdapterSourceReader<'a> {
@@ -84,6 +86,7 @@ impl<'a> ExternalAdapterSourceReader<'a> {
             source_value,
             cancellation,
             progress_listener: None,
+            warm_session: tokio::sync::Mutex::new(None),
         })
     }
 
@@ -169,6 +172,49 @@ impl<'a> ExternalAdapterSourceReader<'a> {
         } else {
             self.cached_validation.clone()
         };
+        if method == "list_sessions" || method == "read_session" {
+            let mut guard = self.warm_session.lock().await;
+            if guard.is_none() {
+                let manifest_dir = std::path::Path::new(&validation.manifest_path)
+                    .parent()
+                    .ok_or_else(|| {
+                        InfraError::external("adapter manifest path has no parent directory")
+                    })?
+                    .to_path_buf();
+                let entry = validation
+                    .manifest
+                    .runtime
+                    .as_ref()
+                    .map(|rt| rt.entry.clone())
+                    .ok_or_else(|| {
+                        InfraError::external("embedded_js manifest missing runtime entry")
+                    })?;
+                let config = super::embedded_js::sync_session::SyncSessionConfig {
+                    manifest_dir,
+                    entry,
+                    manifest: validation.manifest.clone(),
+                    source: self.source_value.clone(),
+                    cleaning_dir: None,
+                    wrappers_dir: None,
+                    continuation_rules_override: None,
+                    memory_limit_bytes: super::embedded_js::DEFAULT_MEMORY_LIMIT_BYTES,
+                    max_stack_size_bytes: super::embedded_js::DEFAULT_MAX_STACK_SIZE_BYTES,
+                    cancellation: self.cancellation.cloned(),
+                    progress: self.progress_listener.clone(),
+                };
+                *guard =
+                    Some(super::embedded_js::sync_session::EmbeddedJsSyncSession::spawn(config)?);
+            }
+            return guard
+                .as_ref()
+                .expect("warm session initialized")
+                .call(
+                    method.to_string(),
+                    params,
+                    Duration::from_millis(timeout_ms),
+                )
+                .await;
+        }
         let request = json!({
             "protocol_version": EXTERNAL_ADAPTER_PROTOCOL_VERSION,
             "request_id": format!("sync-{}-{}", self.source.id, Utc::now().timestamp_millis()),

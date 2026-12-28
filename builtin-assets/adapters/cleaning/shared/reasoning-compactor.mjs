@@ -33,20 +33,22 @@ function isNonReasoningPartKind(part) {
  */
 export function isPureReasoningPart(part) {
   if (!part || typeof part !== "object") return false;
+  const kind = String(part.kind || "").toLowerCase();
+  const semanticRole = String(part.content_card?.semantic_role || "").toLowerCase();
+  const cardKind = String(part.content_card?.kind || "").toLowerCase();
+  if (
+    kind !== "reasoning"
+    && semanticRole !== "reasoning"
+    && !cardKind.endsWith(".reasoning")
+  ) {
+    return false;
+  }
   if (isNonReasoningPartKind(part)) return false;
   if (cleanText(part.command) || executionIdOf(part)) return false;
 
   const meta = parseMetadata(part.metadata_json);
   if (meta.file_path || meta.location?.file_path) return false;
-
-  const kind = String(part.kind || "").toLowerCase();
-  const semanticRole = String(part.content_card?.semantic_role || "").toLowerCase();
-  const cardKind = String(part.content_card?.kind || "").toLowerCase();
-  return (
-    kind === "reasoning"
-    || semanticRole === "reasoning"
-    || cardKind.endsWith(".reasoning")
-  );
+  return true;
 }
 
 function flushReasoningRun(run, out) {

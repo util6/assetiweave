@@ -11,8 +11,32 @@ use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 const GC_INTERVAL_ITEMS: usize = 2_048;
+const STREAM_GC_INTERVAL_LINES: usize = 8_192;
+const STREAM_GC_INTERVAL_BYTES: usize = 4 * 1024 * 1024;
 const MAX_ZSTD_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
+const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
+
+fn open_jsonl_reader(resolved: &Path) -> Result<Box<dyn BufRead>, String> {
+    let file = File::open(resolved)
+        .map_err(|err| format!("failed to open {}: {err}", resolved.display()))?;
+    let mut buffered = BufReader::with_capacity(64 * 1024, file);
+    let has_zst_ext = resolved
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("zst"));
+    let has_zst_magic = buffered
+        .fill_buf()
+        .map(|buf| buf.len() >= 4 && buf[..4] == ZSTD_MAGIC)
+        .unwrap_or(false);
+    if has_zst_ext || has_zst_magic {
+        let decoder = zstd::stream::Decoder::new(buffered)
+            .map_err(|err| format!("failed to initialize zstd decoder: {err}"))?;
+        Ok(Box::new(BufReader::with_capacity(64 * 1024, decoder)))
+    } else {
+        Ok(Box::new(buffered))
+    }
+}
 
 pub(super) fn validate_allowed_path(
     raw: &str,
@@ -481,17 +505,19 @@ pub(super) fn build_host_fs<'js>(
                     meta.as_ref().is_some_and(|m| m.is_file()),
                     meta.as_ref().is_some_and(|m| m.is_dir()),
                     meta.as_ref().map(|m| m.len()).unwrap_or(0),
+                    meta.as_ref().and_then(mtime_ms),
                 ));
             }
             items.sort_by(|a, b| a.0.cmp(&b.0));
             let arr = Array::new(ctx.clone())?;
-            for (idx, (name, path, is_file, is_dir, size)) in items.into_iter().enumerate() {
+            for (idx, (name, path, is_file, is_dir, size, mtime)) in items.into_iter().enumerate() {
                 let obj = Object::new(ctx.clone())?;
                 obj.set("name", name)?;
                 obj.set("path", path)?;
                 obj.set("isFile", is_file)?;
                 obj.set("isDir", is_dir)?;
                 obj.set("size", size as f64)?;
+                obj.set("mtimeMs", mtime)?;
                 arr.set(idx, obj)?;
             }
             Ok(arr)
@@ -584,11 +610,12 @@ pub(super) fn build_host_fs<'js>(
             move |ctx: Ctx<'js>, raw: String, callback: Function<'js>| -> JsResult<f64> {
                 let resolved =
                     validate_allowed_path(&raw, &roots, true).map_err(|err| js_err(&ctx, err))?;
-                let file = File::open(&resolved).map_err(|err| js_err(&ctx, err.to_string()))?;
-                let mut reader = BufReader::with_capacity(64 * 1024, file);
+                let mut reader = open_jsonl_reader(&resolved).map_err(|err| js_err(&ctx, err))?;
                 let mut line_buf = Vec::new();
                 let mut count = 0usize;
                 let mut line_num = 0usize;
+                let mut lines_since_gc = 0usize;
+                let mut bytes_since_gc = 0usize;
                 loop {
                     if let Some(reason) = state_clone.interrupt_reason() {
                         return Err(js_err(&ctx, reason));
@@ -606,10 +633,19 @@ pub(super) fn build_host_fs<'js>(
                     if trimmed.is_empty() {
                         continue;
                     }
-                    callback.call::<_, ()>((trimmed, line_num as f64))?;
+                    let ret: JsValue<'js> = callback.call((trimmed, line_num as f64))?;
                     count += 1;
-                    if count.is_multiple_of(GC_INTERVAL_ITEMS) {
+                    lines_since_gc += 1;
+                    bytes_since_gc = bytes_since_gc.saturating_add(trimmed.len());
+                    if ret.as_bool() == Some(false) {
+                        break;
+                    }
+                    if bytes_since_gc >= STREAM_GC_INTERVAL_BYTES
+                        || lines_since_gc >= STREAM_GC_INTERVAL_LINES
+                    {
                         ctx.run_gc();
+                        bytes_since_gc = 0;
+                        lines_since_gc = 0;
                     }
                 }
                 Ok(count as f64)

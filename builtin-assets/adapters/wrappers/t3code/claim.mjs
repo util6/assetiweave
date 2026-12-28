@@ -38,22 +38,59 @@ function looksOpaqueId(value) {
     /^[A-Za-z0-9._:-]+$/.test(value);
 }
 
+export function isTurnScopedId(value) {
+  return typeof value === "string" && /^(?:msg_|turn:|pending:)/i.test(value.trim());
+}
+
+export function resolveTurnNativeSessionId({
+  payloadNativeTurnId,
+  providerThreadNativeId,
+  providerThreadId,
+  providerTurnId,
+  preferThreadNativeId = false,
+}) {
+  if (preferThreadNativeId && providerThreadNativeId && !isTurnScopedId(providerThreadNativeId)) {
+    return providerThreadNativeId;
+  }
+  const fromTurnPayload = extractNativeSessionId(payloadNativeTurnId);
+  if (fromTurnPayload && !isTurnScopedId(fromTurnPayload)) {
+    return fromTurnPayload;
+  }
+  const fromThread = firstString(
+    providerThreadNativeId,
+    extractNativeSessionId(providerThreadId),
+  );
+  if (fromThread && !isTurnScopedId(fromThread)) {
+    return fromThread;
+  }
+  const fromTurnId = extractNativeSessionId(providerTurnId);
+  if (fromTurnId && !isTurnScopedId(fromTurnId)) {
+    return fromTurnId;
+  }
+  return fromTurnPayload ?? fromThread ?? fromTurnId ?? null;
+}
+
 export function extractNativeSessionId(value) {
   if (typeof value !== "string" || !value.trim()) return null;
   const decoded = decodeUriSafe(value).trim();
+  const rejectPending = (candidate) => {
+    const cleaned = candidate ? stripInstancePrefix(candidate.trim()) : "";
+    if (!cleaned || /^pending:/i.test(cleaned)) return null;
+    return cleaned;
+  };
   const threadMatch = decoded.match(/native-thread:([^:?#/]+)/i);
-  if (threadMatch?.[1]?.trim()) return stripInstancePrefix(threadMatch[1].trim());
+  if (threadMatch?.[1]?.trim()) return rejectPending(threadMatch[1]);
   const turnMatch = decoded.match(/native-turn:([^:]+?)(?::turn:\d+)?$/i);
   if (turnMatch?.[1]?.trim() && !turnMatch[1].includes(":turn:")) {
-    return stripInstancePrefix(turnMatch[1].trim());
+    return rejectPending(turnMatch[1]);
   }
   const instTurnMatch = decoded.match(/native-turn:provider-instance:[^:]+:([^:]+):turn:\d+$/i);
-  if (instTurnMatch?.[1]?.trim()) return instTurnMatch[1].trim();
+  if (instTurnMatch?.[1]?.trim()) return rejectPending(instTurnMatch[1]);
   const bareInstTurn = decoded.match(/^provider-instance:[^:]+:([^:]+):turn:\d+$/i);
-  if (bareInstTurn?.[1]?.trim()) return bareInstTurn[1].trim();
+  if (bareInstTurn?.[1]?.trim()) return rejectPending(bareInstTurn[1]);
   const bareTurnMatch = decoded.match(/^(.+?):turn:\d+$/i);
-  if (bareTurnMatch?.[1]?.trim()) return stripInstancePrefix(bareTurnMatch[1].trim());
-  return looksOpaqueId(decoded) ? stripInstancePrefix(decoded) : null;
+  if (bareTurnMatch?.[1]?.trim()) return rejectPending(bareTurnMatch[1]);
+  return looksOpaqueId(decoded) ? rejectPending(decoded) : null;
 }
 
 export function importBaseOf(threadId) {
@@ -95,19 +132,20 @@ export function buildProviderConditions(columns, qualifier, binding, { turn = fa
 
   if (instances.length > 0) {
     const instClauseParts = [];
-    const inList = instances.map(sqlLiteral).join(", ");
-    if (columns.has("provider_instance_id")) {
-      instClauseParts.push(`${qualifier}.provider_instance_id IN (${inList})`);
-    }
-    if (columns.has("payload_json")) {
-      instClauseParts.push(`${jsonAt(`${qualifier}.payload_json`, "$.providerInstanceId")} IN (${inList})`);
-    }
     for (const inst of instances) {
+      const low = String(inst).toLowerCase();
+      if (columns.has("provider_instance_id")) {
+        instClauseParts.push(`(LOWER(${qualifier}.provider_instance_id) = ${sqlLiteral(low)} OR LOWER(${qualifier}.provider_instance_id) LIKE ${sqlLiteral(`${low}\\_%`)} ESCAPE '\\' OR LOWER(${qualifier}.provider_instance_id) LIKE ${sqlLiteral(`${low}-%`)})`);
+      }
+      if (columns.has("payload_json")) {
+        const jsonInst = jsonAt(`${qualifier}.payload_json`, "$.providerInstanceId");
+        instClauseParts.push(`(LOWER(${jsonInst}) = ${sqlLiteral(low)} OR LOWER(${jsonInst}) LIKE ${sqlLiteral(`${low}\\_%`)} ESCAPE '\\' OR LOWER(${jsonInst}) LIKE ${sqlLiteral(`${low}-%`)})`);
+      }
       if (columns.has("provider_thread_id")) {
-        instClauseParts.push(`${qualifier}.provider_thread_id LIKE ${sqlLiteral(`%:provider-instance:${inst}:%`)}`);
+        instClauseParts.push(`(${qualifier}.provider_thread_id LIKE ${sqlLiteral(`%:provider-instance:${inst}:%`)} OR ${qualifier}.provider_thread_id LIKE ${sqlLiteral(`%:provider-instance:${inst}_%`)} OR ${qualifier}.provider_thread_id LIKE ${sqlLiteral(`%:provider-instance:${inst}-%`)})`);
       }
       if (turn && columns.has("provider_turn_id")) {
-        instClauseParts.push(`${qualifier}.provider_turn_id LIKE ${sqlLiteral(`%:provider-instance:${inst}:%`)}`);
+        instClauseParts.push(`(${qualifier}.provider_turn_id LIKE ${sqlLiteral(`%:provider-instance:${inst}:%`)} OR ${qualifier}.provider_turn_id LIKE ${sqlLiteral(`%:provider-instance:${inst}_%`)} OR ${qualifier}.provider_turn_id LIKE ${sqlLiteral(`%:provider-instance:${inst}-%`)})`);
       }
     }
     if (instClauseParts.length > 0) {
@@ -160,6 +198,7 @@ export function loadClaimedNativeIds(host, dbPath, binding) {
     }
   };
 
+  const ptNativeByProviderThreadId = new Map();
   if (tables.has(PROVIDER_THREADS)) {
     const columns = tableColumns(host, dbPath, PROVIDER_THREADS);
     const { sql } = buildProviderConditions(columns, "pt", binding);
@@ -173,7 +212,16 @@ export function loadClaimedNativeIds(host, dbPath, binding) {
       ];
       collect(
         queryAll(host, dbPath, `SELECT ${selects.join(", ")} FROM ${PROVIDER_THREADS} pt WHERE ${sql};`),
-        (row) => firstString(extractNativeSessionId(row.payload_native_id), extractNativeSessionId(row.provider_thread_id)),
+        (row) => {
+          const nativeId = firstString(
+            extractNativeSessionId(row.payload_native_id),
+            extractNativeSessionId(row.provider_thread_id),
+          );
+          if (nativeId && row.provider_thread_id) {
+            ptNativeByProviderThreadId.set(row.provider_thread_id, nativeId);
+          }
+          return nativeId;
+        },
       );
     }
   }
@@ -192,11 +240,13 @@ export function loadClaimedNativeIds(host, dbPath, binding) {
       ];
       collect(
         queryAll(host, dbPath, `SELECT ${selects.join(", ")} FROM ${PROVIDER_TURNS} tn WHERE ${sql};`),
-        (row) => firstString(
-          extractNativeSessionId(row.payload_native_turn_id),
-          extractNativeSessionId(row.provider_thread_id),
-          extractNativeSessionId(row.provider_turn_id),
-        ),
+        (row) => resolveTurnNativeSessionId({
+          payloadNativeTurnId: row.payload_native_turn_id,
+          providerThreadNativeId: ptNativeByProviderThreadId.get(row.provider_thread_id),
+          providerThreadId: row.provider_thread_id,
+          providerTurnId: row.provider_turn_id,
+          preferThreadNativeId: Boolean(binding?.preferThreadNativeId),
+        }),
       );
     }
   }
