@@ -142,6 +142,16 @@
     "optimize_prompt",
     "check_prompt_optimization_availability",
     "list_ai_business_bindings",
+    "ai.runs.list",
+    "ai.runs.get",
+    "ai.runs.cancel",
+    "ai.gate.list",
+    "ai.gate.decide",
+    "list_orchestration_runs",
+    "get_orchestration_run",
+    "cancel_orchestration_run",
+    "list_orchestration_gates",
+    "decide_orchestration_gate",
     "list_accounts",
     "get_account",
     "create_account",
@@ -6868,6 +6878,458 @@
         "additionalProperties": false,
         "required": [],
         "properties": {}
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "ai.runs.list",
+      "canonical_method": "ai.runs.list",
+      "description": "List recorded AI orchestration runs in newest-first order",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "friendly",
+      "supports_dry_run": false,
+      "params_schema": {
+        "properties": {
+          "capabilityId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Filter runs by capability identifier",
+            "aliases": [
+              "capability_id"
+            ]
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "queued",
+              "running",
+              "awaiting_gate",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "default": null,
+            "description": "Filter runs by status (queued, running, awaiting_gate, succeeded, failed, cancelled)"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "default": null,
+            "description": "Maximum number of runs to return"
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "default": null,
+            "description": "Pagination offset"
+          }
+        },
+        "type": "object",
+        "additionalProperties": false,
+        "required": []
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "ai.runs.get",
+      "canonical_method": "ai.runs.get",
+      "description": "Read one AI orchestration run with its tasks, attempts, and gates",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "friendly",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "runId"
+        ],
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "Orchestration run identifier",
+            "aliases": [
+              "run_id"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "ai.runs.cancel",
+      "canonical_method": "ai.runs.cancel",
+      "description": "Cancel an active AI orchestration run (idempotent)",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "friendly",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "runId"
+        ],
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "Orchestration run identifier",
+            "aliases": [
+              "run_id"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "ai.gate.list",
+      "canonical_method": "ai.gate.list",
+      "description": "List AI orchestration approval gates",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "friendly",
+      "supports_dry_run": false,
+      "params_schema": {
+        "properties": {
+          "runId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Filter gates by run identifier",
+            "aliases": [
+              "run_id"
+            ]
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "expired"
+            ],
+            "default": null,
+            "description": "Filter gates by status (pending, approved, rejected, expired)"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "default": null,
+            "description": "Maximum number of gates to return"
+          }
+        },
+        "type": "object",
+        "additionalProperties": false,
+        "required": []
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "ai.gate.decide",
+      "canonical_method": "ai.gate.decide",
+      "description": "Approve or reject a pending AI orchestration approval gate (idempotent)",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "friendly",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "gateId",
+          "decision"
+        ],
+        "type": "object",
+        "properties": {
+          "gateId": {
+            "type": "string",
+            "description": "Orchestration gate identifier",
+            "aliases": [
+              "gate_id"
+            ]
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "description": "Gate decision: approve or reject"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional decision note"
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "list_orchestration_runs",
+      "canonical_method": "ai.runs.list",
+      "description": "List recorded AI orchestration runs in newest-first order",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "properties": {
+          "capabilityId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Filter runs by capability identifier",
+            "aliases": [
+              "capability_id"
+            ]
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "queued",
+              "running",
+              "awaiting_gate",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "default": null,
+            "description": "Filter runs by status"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "default": null,
+            "description": "Maximum number of runs to return"
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "default": null,
+            "description": "Pagination offset"
+          }
+        },
+        "type": "object",
+        "additionalProperties": false,
+        "required": []
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "get_orchestration_run",
+      "canonical_method": "ai.runs.get",
+      "description": "Read one AI orchestration run with its tasks, attempts, and gates",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "runId"
+        ],
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "Orchestration run identifier",
+            "aliases": [
+              "run_id"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "cancel_orchestration_run",
+      "canonical_method": "ai.runs.cancel",
+      "description": "Cancel an active AI orchestration run (idempotent)",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "runId"
+        ],
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "Orchestration run identifier",
+            "aliases": [
+              "run_id"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "list_orchestration_gates",
+      "canonical_method": "ai.gate.list",
+      "description": "List AI orchestration approval gates",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "properties": {
+          "runId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Filter gates by run identifier",
+            "aliases": [
+              "run_id"
+            ]
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "expired"
+            ],
+            "default": null,
+            "description": "Filter gates by status"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0,
+            "default": null,
+            "description": "Maximum number of gates to return"
+          }
+        },
+        "type": "object",
+        "additionalProperties": false,
+        "required": []
+      },
+      "cli": null,
+      "since": "0.1.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "decide_orchestration_gate",
+      "canonical_method": "ai.gate.decide",
+      "description": "Approve or reject a pending AI orchestration approval gate (idempotent)",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "gateId",
+          "decision"
+        ],
+        "type": "object",
+        "properties": {
+          "gateId": {
+            "type": "string",
+            "description": "Orchestration gate identifier",
+            "aliases": [
+              "gate_id"
+            ]
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "description": "Gate decision: approve or reject"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional decision note"
+          }
+        },
+        "additionalProperties": false
       },
       "cli": null,
       "since": "0.1.0",

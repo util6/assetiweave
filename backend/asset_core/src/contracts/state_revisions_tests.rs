@@ -8,6 +8,7 @@ fn domain_identifiers_are_stable_and_round_trip() {
         (StateDomain::Accounts, "accounts"),
         (StateDomain::Skills, "skills"),
         (StateDomain::Settings, "settings"),
+        (StateDomain::Orchestration, "orchestration"),
     ];
     assert_eq!(StateDomain::ALL.len(), expected.len());
     for (domain, identifier) in expected {
@@ -30,7 +31,7 @@ fn snapshot_reports_missing_domains_as_zero() {
 
     assert_eq!(revisions.revision(StateDomain::Adapters), 7);
     assert_eq!(revisions.revision(StateDomain::Conversations), 0);
-    assert_eq!(revisions.entries().count(), 5);
+    assert_eq!(revisions.entries().count(), 6);
     assert_eq!(
         revisions.entries().collect::<Vec<_>>(),
         vec![
@@ -39,6 +40,7 @@ fn snapshot_reports_missing_domains_as_zero() {
             (StateDomain::Accounts, 0),
             (StateDomain::Skills, 0),
             (StateDomain::Settings, 0),
+            (StateDomain::Orchestration, 0),
         ]
     );
 }

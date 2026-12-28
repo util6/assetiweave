@@ -8,6 +8,7 @@ import {
 } from "./brandIconQueries";
 import { catalogKeys } from "./catalogQueries";
 import { conversationKeys } from "./conversationQueries";
+import { orchestrationKeys } from "./orchestrationQueries";
 import { providerKeys } from "./providerQueries";
 import { usageKeys } from "./usageQueries";
 import {
@@ -20,11 +21,12 @@ import {
 } from "./stateDomains";
 
 describe("stateDomains", () => {
-  it("declares the five storage-backed domains plus the control-plane providers domain", () => {
+  it("declares the six storage-backed domains plus the control-plane providers domain", () => {
     expect([...STATE_DOMAINS].sort()).toEqual([
       "accounts",
       "adapters",
       "conversations",
+      "orchestration",
       "providers",
       "settings",
       "skills",
@@ -57,6 +59,8 @@ describe("stateDomains", () => {
       { domain: "settings" as const, key: appSettingsKey },
       { domain: "settings" as const, key: brandIconRegistryKey },
       { domain: "settings" as const, key: iconRegistrySettingsKey },
+      { domain: "orchestration" as const, key: orchestrationKeys.runs() },
+      { domain: "orchestration" as const, key: orchestrationKeys.gates() },
       { domain: "providers" as const, key: providerKeys.root() },
     ];
 

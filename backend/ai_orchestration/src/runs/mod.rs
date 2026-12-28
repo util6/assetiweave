@@ -1,0 +1,20 @@
+//! Durable micro-orchestration ledger & state machine (ADR-0031 T07).
+
+mod state_machine;
+mod store;
+mod types;
+
+pub use store::{
+    cancel_run, create_run, create_run_gate, create_run_task, decide_gate, get_run_detail,
+    list_gates, list_runs, record_run_attempt, transition_run, transition_run_task,
+    NewRunAttemptInput, NewRunGateInput, NewRunInput, NewRunTaskInput,
+};
+pub use types::{
+    CapabilityRunAttemptRecord, CapabilityRunDetail, CapabilityRunGateRecord, CapabilityRunRecord,
+    CapabilityRunTaskRecord, GateDecideParams, GateDecision, GateDecisionOutcome, GateListParams,
+    GateStatus, RunIdParams, RunListParams, RunStatus, RunTaskStatus, RunTriggerKind,
+};
+
+#[cfg(test)]
+#[path = "runs_tests.rs"]
+mod tests;

@@ -27,6 +27,13 @@ use crate::capabilities::{
 use crate::cli_policy::CliPolicyRegistry;
 use crate::engine::{protect_markdown, resolve_slot_binding, CapabilityExecContext, CapabilityRegistry};
 use crate::params::{CapabilityRunParams, CapabilitySchemaParams};
+use crate::runs::{
+    cancel_run as store_cancel_run, decide_gate as store_decide_gate,
+    get_run_detail as store_get_run_detail, list_gates as store_list_gates,
+    list_runs as store_list_runs, CapabilityRunDetail, CapabilityRunGateRecord,
+    CapabilityRunRecord, GateDecideParams, GateDecisionOutcome, GateListParams, RunIdParams,
+    RunListParams,
+};
 use crate::runtime::AiOrchestrationRuntime;
 use crate::types::{CapabilityId, CapabilitySchemaView, CapabilitySummaryView};
 
@@ -298,5 +305,33 @@ impl AiOrchestrationService {
         })?;
         let ctx = self.build_exec_context(ExecutionCancellation::new());
         capability.run_json(&ctx, params.input).await
+    }
+
+    /// Lists recorded orchestration runs in newest-first order.
+    pub async fn list_runs(&self, params: RunListParams) -> AppResult<Vec<CapabilityRunRecord>> {
+        store_list_runs(self.kernel.read_pool(), &params).await
+    }
+
+    /// Reads one orchestration run together with its tasks, attempts, and gates.
+    pub async fn get_run(&self, params: RunIdParams) -> AppResult<CapabilityRunDetail> {
+        store_get_run_detail(self.kernel.read_pool(), &params.run_id).await
+    }
+
+    /// Cancels an active orchestration run (idempotent on already-cancelled runs).
+    pub async fn cancel_run(&self, params: RunIdParams) -> AppResult<CapabilityRunRecord> {
+        store_cancel_run(self.kernel.pool(), &params.run_id).await
+    }
+
+    /// Lists orchestration approval gates.
+    pub async fn list_gates(
+        &self,
+        params: GateListParams,
+    ) -> AppResult<Vec<CapabilityRunGateRecord>> {
+        store_list_gates(self.kernel.read_pool(), &params).await
+    }
+
+    /// Approves or rejects a pending orchestration gate idempotently.
+    pub async fn decide_gate(&self, params: GateDecideParams) -> AppResult<GateDecisionOutcome> {
+        store_decide_gate(self.kernel.pool(), &params).await
     }
 }

@@ -286,6 +286,31 @@
       "allowed_paths_in_asset_core": [],
       "notes": "T12 起由 backend/memory/ 独占。"
     },
+    "capability_runs": {
+      "owner_crate": "ai_orchestration",
+      "allowed_paths_in_asset_core": [],
+      "notes": "ADR-0031 T07 (#559) AI 编排运行主账本，由 backend/ai_orchestration/src/runs/ 独占。"
+    },
+    "capability_run_tasks": {
+      "owner_crate": "ai_orchestration",
+      "allowed_paths_in_asset_core": [],
+      "notes": "ADR-0031 T07 (#559) AI 编排批次子任务表，由 backend/ai_orchestration/src/runs/ 独占。"
+    },
+    "capability_run_attempts": {
+      "owner_crate": "ai_orchestration",
+      "allowed_paths_in_asset_core": [],
+      "notes": "ADR-0031 T07 (#559) AI 编排模型调用尝试记录表，由 backend/ai_orchestration/src/runs/ 独占。"
+    },
+    "capability_run_gates": {
+      "owner_crate": "ai_orchestration",
+      "allowed_paths_in_asset_core": [],
+      "notes": "ADR-0031 T07 (#559) AI 编排人工/自动审批 Gate 表，由 backend/ai_orchestration/src/runs/ 独占。"
+    },
+    "capability_automations": {
+      "owner_crate": "ai_orchestration",
+      "allowed_paths_in_asset_core": [],
+      "notes": "ADR-0031 T07 (#559) AI 编排自动化调度配置表，由 backend/ai_orchestration/src/runs/ 独占。"
+    },
     "teams": {
       "owner_crate": "deprecated_readonly",
       "allowed_paths_in_asset_core": [],

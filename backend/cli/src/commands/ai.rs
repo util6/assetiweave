@@ -2,9 +2,12 @@ use std::io::Read;
 
 use agent_contracts::{AiBusinessSlot, AiWorkloadClass};
 use anyhow::Result;
-use asset_service::ai_orchestration::{CapabilityRunParams, CapabilitySchemaParams};
+use asset_service::ai_orchestration::{
+    CapabilityRunParams, CapabilitySchemaParams, GateDecideParams, GateDecision, GateListParams,
+    GateStatus, RunIdParams, RunListParams, RunStatus,
+};
 
-use crate::args::ai::{AiArgs, AiCapabilityCommand, AiCommand};
+use crate::args::ai::{AiArgs, AiCapabilityCommand, AiCommand, AiGateCommand, AiRunsCommand};
 use crate::args::OutputFormat;
 use crate::error::CliError;
 use crate::service::CliService;
@@ -130,6 +133,187 @@ pub async fn handle_ai(args: AiArgs, service: &CliService, format: OutputFormat)
             Ok(())
         }
         AiCommand::Capability(cap_args) => handle_capability(cap_args.command, service, format).await,
+        AiCommand::Runs(runs_args) => handle_runs(runs_args.command, service, format).await,
+        AiCommand::Gate(gate_args) => handle_gate(gate_args.command, service, format).await,
+    }
+}
+
+fn parse_run_status(raw: Option<String>) -> Result<Option<RunStatus>> {
+    let Some(value) = raw else {
+        return Ok(None);
+    };
+    RunStatus::parse(&value).map(Some).ok_or_else(|| {
+        CliError::new_with_hint(
+            "INVALID_PARAMETER",
+            format!("unknown orchestration run status '{value}'"),
+            "use one of: queued, running, awaiting_gate, succeeded, failed, cancelled",
+        )
+        .into()
+    })
+}
+
+fn parse_gate_status(raw: Option<String>) -> Result<Option<GateStatus>> {
+    let Some(value) = raw else {
+        return Ok(None);
+    };
+    GateStatus::parse(&value).map(Some).ok_or_else(|| {
+        CliError::new_with_hint(
+            "INVALID_PARAMETER",
+            format!("unknown orchestration gate status '{value}'"),
+            "use one of: pending, approved, rejected, expired",
+        )
+        .into()
+    })
+}
+
+async fn handle_runs(
+    command: AiRunsCommand,
+    service: &CliService,
+    format: OutputFormat,
+) -> Result<()> {
+    let orch = service.app_service().ai_orchestration();
+    match command {
+        AiRunsCommand::List {
+            capability,
+            status,
+            limit,
+        } => {
+            let runs = orch
+                .list_runs(RunListParams {
+                    capability_id: capability,
+                    status: parse_run_status(status)?,
+                    limit,
+                    offset: None,
+                })
+                .await?;
+            match format {
+                OutputFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&runs)?);
+                }
+                OutputFormat::Table => {
+                    for run in runs {
+                        println!(
+                            "{}\t{}\t{}\t{}\t{}",
+                            run.id,
+                            run.capability_id,
+                            run.status.as_str(),
+                            run.trigger_kind.as_str(),
+                            run.updated_at
+                        );
+                    }
+                }
+            }
+            Ok(())
+        }
+        AiRunsCommand::Show { run_id } => {
+            let detail = orch.get_run(RunIdParams { run_id }).await?;
+            println!("{}", serde_json::to_string_pretty(&detail)?);
+            Ok(())
+        }
+        AiRunsCommand::Cancel { run_id } => {
+            let run = orch.cancel_run(RunIdParams { run_id }).await?;
+            match format {
+                OutputFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&run)?);
+                }
+                OutputFormat::Table => {
+                    println!(
+                        "{}\t{}\t{}",
+                        run.id,
+                        run.capability_id,
+                        run.status.as_str()
+                    );
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+async fn handle_gate(
+    command: AiGateCommand,
+    service: &CliService,
+    format: OutputFormat,
+) -> Result<()> {
+    let orch = service.app_service().ai_orchestration();
+    match command {
+        AiGateCommand::List {
+            run_id,
+            status,
+            limit,
+        } => {
+            let gates = orch
+                .list_gates(GateListParams {
+                    run_id,
+                    status: parse_gate_status(status)?,
+                    limit,
+                })
+                .await?;
+            match format {
+                OutputFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&gates)?);
+                }
+                OutputFormat::Table => {
+                    for gate in gates {
+                        println!(
+                            "{}\t{}\t{}\t{}\t{}",
+                            gate.id,
+                            gate.run_id,
+                            gate.gate_kind,
+                            gate.status.as_str(),
+                            gate.created_at
+                        );
+                    }
+                }
+            }
+            Ok(())
+        }
+        AiGateCommand::Approve { gate_id, note } => {
+            let outcome = orch
+                .decide_gate(GateDecideParams {
+                    gate_id,
+                    decision: GateDecision::Approve,
+                    note,
+                })
+                .await?;
+            match format {
+                OutputFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&outcome)?);
+                }
+                OutputFormat::Table => {
+                    println!(
+                        "{}\t{}\treplay={}",
+                        outcome.gate.id,
+                        outcome.gate.status.as_str(),
+                        outcome.idempotent_replay
+                    );
+                }
+            }
+            Ok(())
+        }
+        AiGateCommand::Reject { gate_id, note } => {
+            let outcome = orch
+                .decide_gate(GateDecideParams {
+                    gate_id,
+                    decision: GateDecision::Reject,
+                    note,
+                })
+                .await?;
+            match format {
+                OutputFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&outcome)?);
+                }
+                OutputFormat::Table => {
+                    println!(
+                        "{}\t{}\treplay={}",
+                        outcome.gate.id,
+                        outcome.gate.status.as_str(),
+                        outcome.idempotent_replay
+                    );
+                }
+            }
+            Ok(())
+        }
     }
 }
 

@@ -7,6 +7,7 @@ mod capabilities;
 mod cli_policy;
 mod engine;
 mod params;
+mod runs;
 mod runtime;
 mod service;
 #[cfg(test)]
@@ -32,6 +33,14 @@ pub use engine::{
     VerificationOutcome,
 };
 pub use params::{CapabilityRunParams, CapabilitySchemaParams};
+pub use runs::{
+    cancel_run, create_run, create_run_gate, create_run_task, decide_gate, get_run_detail,
+    list_gates, list_runs, record_run_attempt, transition_run, transition_run_task,
+    CapabilityRunAttemptRecord, CapabilityRunDetail, CapabilityRunGateRecord, CapabilityRunRecord,
+    CapabilityRunTaskRecord, GateDecideParams, GateDecision, GateDecisionOutcome, GateListParams,
+    GateStatus, NewRunAttemptInput, NewRunGateInput, NewRunInput, NewRunTaskInput, RunIdParams,
+    RunListParams, RunStatus, RunTaskStatus, RunTriggerKind,
+};
 pub use runtime::AiOrchestrationRuntime;
 pub use service::AiOrchestrationService;
 pub use types::{

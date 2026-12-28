@@ -149,3 +149,114 @@ fn default_registry_exposes_all_four_wave2_capabilities_with_schemas() {
         .expect_err("unknown id must fail");
     assert_eq!(missing.code(), "not_found");
 }
+
+#[test]
+fn parses_ai_runs_and_gate_subcommands() {
+    let list_runs = CliArgs::try_parse_from([
+        "aiwc",
+        "ai",
+        "runs",
+        "list",
+        "--capability",
+        "memory.cognition",
+        "--status",
+        "running",
+        "--limit",
+        "10",
+    ])
+    .expect("runs list");
+    assert!(matches!(
+        list_runs.command,
+        Some(crate::args::Commands::Ai(AiArgs {
+            command: AiCommand::Runs(crate::args::ai::AiRunsArgs {
+                command: AiRunsCommand::List {
+                    ref capability,
+                    ref status,
+                    limit: Some(10),
+                }
+            })
+        })) if capability.as_deref() == Some("memory.cognition") && status.as_deref() == Some("running")
+    ));
+
+    let show = CliArgs::try_parse_from(["aiwc", "ai", "runs", "show", "run-123"]).expect("show");
+    assert!(matches!(
+        show.command,
+        Some(crate::args::Commands::Ai(AiArgs {
+            command: AiCommand::Runs(crate::args::ai::AiRunsArgs {
+                command: AiRunsCommand::Show { ref run_id }
+            })
+        })) if run_id == "run-123"
+    ));
+
+    let cancel =
+        CliArgs::try_parse_from(["aiwc", "ai", "runs", "cancel", "run-123"]).expect("cancel");
+    assert!(matches!(
+        cancel.command,
+        Some(crate::args::Commands::Ai(AiArgs {
+            command: AiCommand::Runs(crate::args::ai::AiRunsArgs {
+                command: AiRunsCommand::Cancel { ref run_id }
+            })
+        })) if run_id == "run-123"
+    ));
+
+    let list_gates = CliArgs::try_parse_from([
+        "aiwc",
+        "ai",
+        "gate",
+        "list",
+        "--run-id",
+        "run-123",
+        "--status",
+        "pending",
+        "--limit",
+        "5",
+    ])
+    .expect("gate list");
+    assert!(matches!(
+        list_gates.command,
+        Some(crate::args::Commands::Ai(AiArgs {
+            command: AiCommand::Gate(crate::args::ai::AiGateArgs {
+                command: AiGateCommand::List {
+                    ref run_id,
+                    ref status,
+                    limit: Some(5),
+                }
+            })
+        })) if run_id.as_deref() == Some("run-123") && status.as_deref() == Some("pending")
+    ));
+
+    let approve = CliArgs::try_parse_from([
+        "aiwc",
+        "ai",
+        "gate",
+        "approve",
+        "gate-1",
+        "--note",
+        "looks good",
+    ])
+    .expect("gate approve");
+    assert!(matches!(
+        approve.command,
+        Some(crate::args::Commands::Ai(AiArgs {
+            command: AiCommand::Gate(crate::args::ai::AiGateArgs {
+                command: AiGateCommand::Approve { ref gate_id, ref note }
+            })
+        })) if gate_id == "gate-1" && note.as_deref() == Some("looks good")
+    ));
+
+    let reject =
+        CliArgs::try_parse_from(["aiwc", "ai", "gate", "reject", "gate-2"]).expect("gate reject");
+    assert!(matches!(
+        reject.command,
+        Some(crate::args::Commands::Ai(AiArgs {
+            command: AiCommand::Gate(crate::args::ai::AiGateArgs {
+                command: AiGateCommand::Reject { ref gate_id, ref note }
+            })
+        })) if gate_id == "gate-2" && note.is_none()
+    ));
+
+    assert!(parse_run_status(Some("awaiting_gate".to_string())).expect("valid").is_some());
+    assert!(parse_run_status(Some("bogus".to_string())).is_err());
+    assert!(parse_gate_status(Some("pending".to_string())).expect("valid").is_some());
+    assert!(parse_gate_status(Some("bogus".to_string())).is_err());
+}

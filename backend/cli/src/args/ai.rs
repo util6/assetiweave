@@ -15,6 +15,10 @@ pub enum AiCommand {
     Run(AiRunArgs),
     #[command(about = "Inspect and invoke registered internal AI capabilities")]
     Capability(AiCapabilityArgs),
+    #[command(about = "Inspect and cancel recorded AI orchestration runs")]
+    Runs(AiRunsArgs),
+    #[command(about = "Inspect and decide AI orchestration approval gates")]
+    Gate(AiGateArgs),
 }
 
 #[derive(Args, Debug)]
@@ -59,5 +63,73 @@ pub enum AiCapabilityCommand {
             help = "JSON input string, or @<file> to read JSON from a file (reads stdin when omitted)"
         )]
         input: Option<String>,
+    },
+}
+
+#[derive(Args, Debug)]
+pub struct AiRunsArgs {
+    #[command(subcommand)]
+    pub command: AiRunsCommand,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AiRunsCommand {
+    #[command(about = "List recorded AI orchestration runs")]
+    List {
+        #[arg(long, help = "Filter runs by capability identifier")]
+        capability: Option<String>,
+        #[arg(
+            long,
+            help = "Filter runs by status (queued, running, awaiting_gate, succeeded, failed, cancelled)"
+        )]
+        status: Option<String>,
+        #[arg(long, help = "Maximum number of runs to return")]
+        limit: Option<u32>,
+    },
+    #[command(about = "Show one orchestration run with tasks, attempts, and gates")]
+    Show {
+        #[arg(help = "Orchestration run identifier")]
+        run_id: String,
+    },
+    #[command(about = "Cancel an active orchestration run (idempotent)")]
+    Cancel {
+        #[arg(help = "Orchestration run identifier")]
+        run_id: String,
+    },
+}
+
+#[derive(Args, Debug)]
+pub struct AiGateArgs {
+    #[command(subcommand)]
+    pub command: AiGateCommand,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AiGateCommand {
+    #[command(about = "List AI orchestration approval gates")]
+    List {
+        #[arg(long, help = "Filter gates by run identifier")]
+        run_id: Option<String>,
+        #[arg(
+            long,
+            help = "Filter gates by status (pending, approved, rejected, expired)"
+        )]
+        status: Option<String>,
+        #[arg(long, help = "Maximum number of gates to return")]
+        limit: Option<u32>,
+    },
+    #[command(about = "Approve a pending AI orchestration gate")]
+    Approve {
+        #[arg(help = "Orchestration gate identifier")]
+        gate_id: String,
+        #[arg(long, help = "Optional approval note")]
+        note: Option<String>,
+    },
+    #[command(about = "Reject a pending AI orchestration gate")]
+    Reject {
+        #[arg(help = "Orchestration gate identifier")]
+        gate_id: String,
+        #[arg(long, help = "Optional rejection note")]
+        note: Option<String>,
     },
 }
