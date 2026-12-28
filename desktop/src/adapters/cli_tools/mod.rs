@@ -70,7 +70,6 @@ pub(crate) struct CliToolsStatus {
 
 /// 桌面启动时自动同步 CLI 的结果摘要
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct SyncStartupOutcome {
     pub(crate) bundled_found: bool,
     pub(crate) binary_updated: bool,
@@ -126,8 +125,7 @@ pub(crate) fn install(app: &AppHandle) -> AppResult<CliToolsStatus> {
     Ok(next)
 }
 
-/// 桌面启动后台自动绑定/升级同步（将在 #569 / T04 接入 `desktop/src/lib.rs`）。
-#[allow(dead_code)]
+/// 桌面启动后台自动绑定/升级同步。
 pub(crate) fn sync_on_startup(app: &AppHandle) -> AppResult<SyncStartupOutcome> {
     let resource_dir = resolve_resource_dir(app)?;
     let install_dir = platform::install_dir()?;

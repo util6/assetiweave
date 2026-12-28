@@ -146,6 +146,15 @@ requireIncludes("Tauri bundle resources", JSON.stringify(tauriConfig.bundle.reso
 requireIncludes("CLI build", read("scripts/build-cli.js"), "aiwc");
 requireIncludes("CLI installer", read("desktop/src/adapters/cli_tools/mod.rs"), "CLI_ALIAS");
 requireIncludes("CLI installer", read("desktop/src/adapters/cli_tools/mod.rs"), '"aiwc"');
+const windowsTauriConfig = readJSON("desktop/tauri.windows.conf.json");
+requireEqual(
+  "Windows NSIS installerHooks",
+  windowsTauriConfig.bundle?.windows?.nsis?.installerHooks,
+  "./windows/nsis/installer-hooks.nsh",
+);
+const nsisHooks = read("desktop/windows/nsis/installer-hooks.nsh");
+requireIncludes("Windows NSIS hooks", nsisHooks, "NSIS_HOOK_POSTINSTALL");
+requireIncludes("Windows NSIS hooks", nsisHooks, "NSIS_HOOK_POSTUNINSTALL");
 requireNotIncludes("release workflow", releaseWorkflow, "macOS app archive");
 requireNotIncludes("release workflow", releaseWorkflow, ".app.zip");
 requireNotIncludes("release workflow", releaseWorkflow, " libfuse2 rpm");

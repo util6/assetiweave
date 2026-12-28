@@ -300,6 +300,23 @@ pub fn run() {
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
             }
+            if !tauri::is_dev() {
+                let cli_app_handle = app.handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    match crate::adapters::cli_tools::sync_on_startup(&cli_app_handle) {
+                        Ok(outcome) => tracing::info!(
+                            action = "app.startup.cli_sync",
+                            ?outcome,
+                            "desktop startup CLI sync finished"
+                        ),
+                        Err(error) => tracing::warn!(
+                            action = "app.startup.cli_sync",
+                            error = %error,
+                            "desktop startup CLI sync skipped or failed"
+                        ),
+                    }
+                });
+            }
             Ok(())
         })
         .on_window_event(move |window, event| {

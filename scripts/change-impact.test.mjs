@@ -224,6 +224,7 @@ test("cross-platform sensitive paths trigger the Windows fast track on pull_requ
     ["desktop/tauri.conf.json", "desktop native window config"],
     ["desktop/tauri.windows.conf.json", "Windows window config"],
     ["desktop/capabilities/default.json", "desktop capability config"],
+    ["desktop/windows/nsis/installer-hooks.nsh", "Windows NSIS installer hooks"],
     ["frontend/src/layouts/app/WindowTitleBar.tsx", "frontend window titlebar"],
     ["frontend/src/components/ui/NativeTitleBridge.tsx", "frontend native title bridge"],
     ["frontend/src/services/windowChrome.ts", "frontend window chrome"],

@@ -454,7 +454,10 @@ const DESKTOP_NATIVE_WINDOW_CONFIG_FILES = new Set([
   "desktop/tauri.conf.json",
   "desktop/tauri.windows.conf.json",
 ]);
-const DESKTOP_NATIVE_WINDOW_CONFIG_PREFIXES = ["desktop/capabilities/"];
+const DESKTOP_NATIVE_WINDOW_CONFIG_PREFIXES = [
+  "desktop/capabilities/",
+  "desktop/windows/",
+];
 
 const DESKTOP_ENTRY_FILES = new Set([
   "desktop/src/main.rs",

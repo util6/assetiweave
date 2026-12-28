@@ -27,6 +27,7 @@ const VALID_GITATTRIBUTES = [
   "*.css text eol=lf",
   "*.html text eol=lf",
   "*.svg text eol=lf",
+  "*.nsh text eol=lf",
   "",
 ].join("\n");
 
@@ -390,5 +391,50 @@ test("guard CLI exits 0 on the real repo and 1 on a broken fixture", () => {
     });
     assert.equal(brokenRun.status, 1, `guard CLI must exit 1 on broken fixture\n${brokenRun.stdout}`);
     assert.match(brokenRun.stderr, /desktop-windows-subsystem/);
+  });
+});
+
+test("rejects CRLF line endings in .nsh files and validates NSIS installerHooks", () => {
+  withFixtureRepo((root) => {
+    const winConf = {
+      ...VALID_TAURI_WINDOWS_CONF,
+      bundle: {
+        windows: {
+          nsis: {
+            installMode: "currentUser",
+            installerHooks: "./windows/nsis/installer-hooks.nsh",
+          },
+        },
+      },
+    };
+    writeFixtureFile(
+      root,
+      "desktop/tauri.windows.conf.json",
+      `${JSON.stringify(winConf, null, 2)}\n`,
+    );
+    let result = scanCrossPlatformGuards(root);
+    assert.ok(
+      result.violations.some((v) => v.rule === "platform-window-configs" && v.message.includes("missing file")),
+      formatViolations(result),
+    );
+
+    writeFixtureFile(
+      root,
+      "desktop/windows/nsis/installer-hooks.nsh",
+      "!macro NSIS_HOOK_POSTINSTALL\r\n!macroend\r\n!macro NSIS_HOOK_POSTUNINSTALL\r\n!macroend\r\n",
+    );
+    result = scanCrossPlatformGuards(root);
+    assert.ok(
+      result.violations.some((v) => v.rule === "line-endings" && v.file.endsWith(".nsh")),
+      formatViolations(result),
+    );
+
+    writeFixtureFile(
+      root,
+      "desktop/windows/nsis/installer-hooks.nsh",
+      "!macro NSIS_HOOK_POSTINSTALL\n!macroend\n!macro NSIS_HOOK_POSTUNINSTALL\n!macroend\n",
+    );
+    result = scanCrossPlatformGuards(root);
+    assert.deepEqual(result.violations, [], formatViolations(result));
   });
 });

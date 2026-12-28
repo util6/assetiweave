@@ -99,6 +99,7 @@ const PROTECTED_TEXT_EXTENSIONS = new Set([
   ".css",
   ".html",
   ".svg",
+  ".nsh",
   ".ts",
   ".tsx",
 ]);
@@ -118,6 +119,7 @@ const REQUIRED_GITATTRIBUTES_LF_EXTENSIONS = [
   "css",
   "html",
   "svg",
+  "nsh",
 ];
 
 const REQUIRED_WINDOW_NUMBER_FIELDS = ["width", "height", "minWidth", "minHeight"];
@@ -552,6 +554,30 @@ export function scanPlatformWindowConfigs(root = REPO_ROOT) {
           file: windowsLabel,
           message: `${windowsLabel}: app.windows[0].${field} (${windowsWindow[field]}) must match ${baseLabel} app.windows[0].${field} (${baseWindow[field]})`,
         });
+      }
+    }
+  }
+
+  const installerHooks = loaded[windowsLabel]?.bundle?.windows?.nsis?.installerHooks;
+  if (typeof installerHooks === "string" && installerHooks.trim().length > 0) {
+    const hookRel = toPosix(path.join("desktop", installerHooks));
+    const hookPath = path.join(rootDir, hookRel);
+    if (!fs.existsSync(hookPath)) {
+      violations.push({
+        rule: "platform-window-configs",
+        file: windowsLabel,
+        message: `${windowsLabel}: bundle.windows.nsis.installerHooks points to missing file ${hookRel}`,
+      });
+    } else {
+      const hookSource = fs.readFileSync(hookPath, "utf8");
+      for (const macro of ["NSIS_HOOK_POSTINSTALL", "NSIS_HOOK_POSTUNINSTALL"]) {
+        if (!hookSource.includes(macro)) {
+          violations.push({
+            rule: "platform-window-configs",
+            file: hookRel,
+            message: `${hookRel}: Windows NSIS installer hook must define ${macro}`,
+          });
+        }
       }
     }
   }
