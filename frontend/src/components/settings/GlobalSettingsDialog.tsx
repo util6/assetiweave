@@ -90,6 +90,7 @@ import { IconCenterSettingsPanel } from "./IconCenterSettingsPanel";
 import { AiBindingSummaryCard } from "../runtime/bindings/AiBindingSummaryCard";
 import { ConversationFullSyncProgress } from "./ConversationFullSyncProgress";
 import { ConversationContentCardSettings } from "./ConversationContentCardSettings";
+import { CliToolsInstallRow } from "./CliToolsInstallRow";
 import { useI18n, type Translator } from "../../i18n/I18nProvider";
 import { useSettingsPanelController } from "../../hooks/settings/useSettingsPanelController";
 import { headerTabLabel, railLabel, subNavLabel } from "../../i18n/navigation";
@@ -2583,7 +2584,7 @@ function SortableShortcutEditRow({
   );
 }
 
-function SettingRow({
+export function SettingRow({
   children,
   icon,
   label,
@@ -2730,81 +2731,6 @@ function DataBackupDirectoryRow({
             <X size={15} />
           </Button>
         )}
-      </div>
-    </SettingRow>
-  );
-}
-
-function CliToolsInstallRow({
-  installing,
-  onInstall,
-  status,
-  t,
-}: {
-  installing: boolean;
-  onInstall: () => void;
-  status: CliToolsStatus | null;
-  t: Translator;
-}) {
-  const ready = Boolean(
-    status?.bundled && status.installed && status.path_configured,
-  );
-  const statusText = !status
-    ? t("settings.cli.loading")
-    : ready
-      ? t("settings.cli.ready")
-      : status.installed
-        ? t("settings.cli.needsTerminalRestart")
-        : status.bundled
-          ? t("settings.cli.notInstalled")
-          : t("settings.cli.notBundled");
-  const installLabel = status?.installed
-    ? t("settings.cli.repair")
-    : t("settings.cli.install");
-  const detail = status?.message || t("settings.cli.loading");
-
-  return (
-    <SettingRow icon={<Terminal size={18} />} label={t("settings.cli.title")}>
-      <div className="flex w-[min(38rem,52vw)] min-w-0 items-center gap-2">
-        <div className="min-w-0 flex-1 rounded-lg border border-theme-control-border bg-theme-control px-3 py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              className={clsx(
-                "size-2 shrink-0 rounded-full",
-                ready ? "bg-status-create" : "bg-status-update",
-              )}
-              aria-hidden="true"
-            />
-            <TruncatedText className="text-body-sm font-semibold text-on-surface">
-              {statusText}
-            </TruncatedText>
-          </div>
-          <TruncatedText
-            as="p"
-            className="mt-1 text-body-sm text-on-surface-variant"
-          >
-            {detail}
-          </TruncatedText>
-          {status?.install_dir && (
-            <TruncatedText
-              as="code"
-              className="mt-1 text-code-md text-on-surface-variant"
-            >
-              {abbreviateHomePath(status.install_dir)}
-            </TruncatedText>
-          )}
-        </div>
-        <Button
-          disabled={installing || status?.bundled === false}
-          onClick={onInstall}
-          type="button"
-          variant="outline"
-        >
-          <Terminal size={15} />
-          <span>
-            {installing ? t("settings.cli.installing") : installLabel}
-          </span>
-        </Button>
       </div>
     </SettingRow>
   );

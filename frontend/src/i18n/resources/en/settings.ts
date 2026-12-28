@@ -177,6 +177,11 @@ export const settingsEn = {
     "This app build does not bundle command line tools",
   "settings.cli.install": "Install",
   "settings.cli.repair": "Repair",
+  "settings.cli.repairPath": "Repair PATH",
+  "settings.cli.updateAvailable": "Bundled aiwc update ready to sync",
+  "settings.cli.syncUpdate": "Update",
+  "settings.cli.shadowedTitle": "Conflicting aiwc found on PATH",
+  "settings.cli.shadowedHint": "Terminals currently resolve to: {{path}}",
   "settings.cli.installing": "Installing...",
   "settings.conversation.sessionBrowserFont": "Session browser font",
   "settings.conversation.autoFullSyncOnStartup":

@@ -881,9 +881,18 @@ describe("GlobalSettingsDialog", () => {
       bundled: true,
       installed: true,
       path_configured: true,
+      update_available: false,
       install_dir: "/Users/demo/.local/bin",
+      path_entry: "/Users/demo/.local/bin",
+      shim_path: "/Users/demo/.local/bin/aiwc",
+      bundled_cli_path:
+        "/Applications/AssetIWeave.app/Contents/Resources/bundled-cli/cli/aiwc",
+      installed_version: "0.7.0",
+      bundled_version: "0.7.0",
+      shadowed_by: null,
+      managed_by: "desktop",
       message: "CLI tools installed",
-    } as never);
+    });
 
     render(
       <GlobalSettingsDialog
@@ -1305,9 +1314,18 @@ describe("GlobalSettingsDialog", () => {
       bundled: true,
       installed: false,
       path_configured: false,
+      update_available: false,
       install_dir: "/Users/demo/.local/bin",
+      path_entry: "/Users/demo/.local/bin",
+      shim_path: "/Users/demo/.local/bin/aiwc",
+      bundled_cli_path:
+        "/Applications/AssetIWeave.app/Contents/Resources/bundled-cli/cli/aiwc",
+      installed_version: null,
+      bundled_version: "0.7.0",
+      shadowed_by: null,
+      managed_by: null,
       message: "CLI tools ready to install",
-    } as never);
+    });
     vi.mocked(cliToolsService.installCliTools).mockRejectedValueOnce(
       new Error("cli permission denied"),
     );
