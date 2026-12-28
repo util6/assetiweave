@@ -120,7 +120,7 @@
 | 纵切 crate 禁重建 `domain/`/`store/`/`infra/`/`service/` 四层横切目录（`service.rs` 等单文件合法，`no-horizontal-layer-dirs`） | `scripts/check-crate-export-policy.mjs` (`guards:test`) | Architecture + Lint |
 | `asset_service` 禁纯透传 delegates（仅保留跨切片编排与授权 AI 委派，delegates 生产行数预算 ≤400） | `scripts/check-asset-service-delegates.mjs` (`guards:test`) | Architecture + Lint |
 | Rust 未镜像 `tests.rs` 棘轮锁零（`LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST = []`）与单元测试分离 | `scripts/check-rust-test-organization.mjs` (`guards:test`) | Lint/CI |
-| 根 `[workspace.dependencies]` 统一钉版与 `workspace-hack` 特性并集防漂移 | `Cargo.toml` + `scripts/check-workspace-hack.mjs` (`workspace-hack:check`) + `scripts/check-workspace-dep-policy.mjs` (`guards:test`) | Architecture + CI |
+| 根 `[workspace.dependencies]` 统一钉版（含跨 ≥2 crate 共享第三方依赖自动校验）、`cli -> asset_service` `default-features = false` / 禁 `desktop-slices` 约束与 `.config/hakari.toml` 强排除 `assetiweave`（ADR-0032） | `Cargo.toml` + `scripts/check-workspace-hack.mjs` (`workspace-hack:check`) + `scripts/check-workspace-dep-policy.mjs` (`guards:test` / CI) | Architecture + Lint/CI |
 | SQLite 写事务强制 `BEGIN IMMEDIATE`（禁裸 `.begin()`） | `clippy.toml` (`disallowed-methods`) + `scripts/check-no-raw-pool-begin.mjs` (`rust:clippy` / `guards:test`) | Lint/CI |
 | ADR-0025 / ADR-0029 §4：`bump_state_revision_sqlx` 仅接收 `&mut sqlx::Transaction<'_, sqlx::Sqlite>`；裸 `*_tx` 统一 `&mut sqlx::SqliteConnection` 且禁内置 bump | **Rust 类型系统** + `scripts/check-tx-contract.mjs` (`cargo check` / `guards:test`) | Type + Lint |
 | SQL 跨切片写隔离与废弃只读表禁写 | `scripts/check-sql-table-ownership.mjs` + `scripts/table-ownership.json` (`guards:test`) | Lint/CI |
@@ -132,7 +132,7 @@
 | 适配器 `.mjs` 全量 V8 ESM 语法（单进程 `vm.SourceTextModule`）、相对导入文件存在性与 `cleaning/pipeline.mjs` `validatePipelineOrder` 校验 | `scripts/conversation-adapter-packages.mjs` (`conversation-adapters:check` / CI) | Lint/CI |
 | 内嵌 JS `Cargo.toml` dev-profile 安全（`rquickjs-sys`/`rquickjs-core`/`zstd-sys` `opt-level >= 2`，禁 `[profile.dev.package."*"] debug = false`）与 `rquickjs` `Persistent`→`Context`→`Runtime` Drop 顺序 | `scripts/check-plugin-architecture-guards.mjs` (`guards:test` / CI) | Lint/CI |
 | SQLite 迁移 `json_object(..., json(*_json))` 字段与 Rust `*_meta_json` 兼容反序列化（禁裸 `Option<String>`） | `scripts/check-migration-json-deserializers.mjs` (`guards:test` / CI) | Lint/CI |
-| 跨平台防退化（Windows GUI 子系统、禁裸脚本执行、LF 行尾、双端窗口配置一致） | `scripts/check-cross-platform-guards.mjs` + `scripts/pe-subsystem.mjs` (`guards:test`) | Lint/CI |
+| 跨平台防退化（Windows GUI 子系统、禁裸脚本执行、`.sh`/`.ps1`/`.nsh` 等受保护文本 LF 行尾、`scripts/*.sh` bash 3.2 可移植性与 `bash -n` 语法、双端窗口配置与 NSIS 钩子校验、CLI 分发脚本 PR Windows 快轨路由） | `scripts/check-cross-platform-guards.mjs` + `scripts/pe-subsystem.mjs` + `scripts/change-impact.mjs` + `scripts/release-audit.js` (`guards:test` / CI) | Lint/CI |
 | 文件规模上限（≤1000 行）、Rust 单元测试分离/镜像命名与集成入口白名单 | `scripts/check-backend-line-limits.mjs` + `scripts/check-frontend-line-limits.mjs` + `scripts/check-rust-test-organization.mjs` + `scripts/check-rust-integration-entries.mjs` (`guards:test`) | Lint/CI |
 | 测试宿主机 `$HOME` 写前熔断 | `asset_core::runtime::config::ensure_test_filesystem_mutation_isolated` + `scripts/check-host-fs-mutation-guard.mjs` (`guards:test`) | Runtime Guard + Lint/CI |
 | 前端禁绕过 `services/` 调 Tauri、禁裸截断类、禁新增原生 `title=`、禁新增 `rounded-sm`/`rounded-md`、禁硬编码色值/Tailwind 调色盘、强制 `WorkspacePageShell` | `eslint.config.mjs`（含 `assetiweave/no-hard-corners`）+ `frontend/src/architectureBoundaries.test.ts` + `frontend/src/theme/themeGuard.test.ts` | Lint + Test |
@@ -146,6 +146,7 @@
 | `/conversations/*`、`/memory/*`、`/ai-providers/*`、`/ai-capabilities/bindings`、`/skills/*` 路由必配 `loader` 非阻塞预取与具名稳定组件 | `frontend/src/architectureBoundaries.test.ts` | Test/CI |
 | `aiwc` 能力工具白名单、只读边界与 `builtin-assets/skills/*/SKILL.md` 命令契约同源 | `backend/cli/src/commands/ai_tests.rs` (`cargo test -p cli` / CI) | Test/CI |
 | CLI 启动访问路由 100% 叶子覆盖、禁父级通配符与 `STATIC` 命令零 DB 校验 | `backend/cli/src/commands/startup_tests.rs` + `readonly_startup_cli_tests.rs` (`cargo test -p cli` / CI) | Type + Test/CI |
+| 改动 `backend/cli/` 时本地 `verify:changed` / `rust:test` 自动切换 `--profile default`（防止 `local` profile 静默跳过 `cli_tests` 集成测试，显式误传 `--profile local -p cli` 输出告警） | `scripts/verify-changed.mjs` + `scripts/rust-test-entry.mjs` (`rust-test-entry.test.mjs` / `guards:test`) | Test/CI |
 | Tauri-only 免除清单单一真相源与 Surface Matrix 同步 | `scripts/surface-matrix-exemptions.txt` + `transport_tests.rs` + `pnpm check:surface-matrix` (`guards:test` / CI) | Architecture + Test/CI |
 | `BackendSettings` ↔ `frontend/src/store/settings/settingsSchema.ts` 跨栈字段保真 | `frontend/src/store/settings/settingsSchema.test.ts` (`pnpm test` / CI) | Test/CI |
 | >1s 长任务流水线化粒度、其余 UI 交互体验细节、Adapter 真机 `verify-live` 验收、PR 拆分粒度 | 无全自动拦截 | Judgment / Code Review |
