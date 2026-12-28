@@ -557,12 +557,30 @@ export function SkillMountsPage({
           actionGroups={[
             [
               {
+                disabled: busy || refreshingMountStatus,
+                icon: <RefreshCw size={17} />,
+                label: t("toolbar.refreshMountStatus"),
+                onClick: () => void onRefreshMountStatus(),
+                role: "direct",
+              },
+            ],
+            [
+              {
                 disabled: busy,
                 icon: <Archive size={17} />,
                 label: t("backup.action.open"),
                 onClick: () => setBackupDialogOpen(true),
+                role: "dialog",
                 text: t("backup.action.open"),
               },
+              {
+                icon: <Settings size={17} />,
+                label: t("toolbar.settings"),
+                onClick: onOpenSettings,
+                role: "dialog",
+              },
+            ],
+            [
               {
                 disabled: busy,
                 icon: <Plus size={17} />,
@@ -572,99 +590,112 @@ export function SkillMountsPage({
                   setDialogOpen(true);
                 },
                 primary: true,
+                role: "primary",
                 text: t("appMount.action.import"),
-              },
-            ],
-            [
-              {
-                disabled: busy || refreshingMountStatus,
-                icon: <RefreshCw size={17} />,
-                label: t("toolbar.refreshMountStatus"),
-                onClick: () => void onRefreshMountStatus(),
-              },
-              {
-                icon: <Settings size={17} />,
-                label: t("toolbar.settings"),
-                onClick: onOpenSettings,
               },
             ],
           ]}
           ariaLabel={t("appMount.page.title")}
-          filterControls={
-            <>
-              <ToolbarMultiSelectDropdown
-                allLabel={t("appMount.toolbar.appKindAll", {
-                  count: profiles.length,
-                })}
-                ariaLabel={t("appMount.toolbar.appKindFilter")}
-                clearLabel={t("toolbar.filter.clear")}
-                emptyLabel={t("toolbar.filter.empty")}
-                icon={<AppWindow size={15} />}
-                label={t("appMount.toolbar.appKindFilter")}
-                onClear={() => setAppKindFilters([])}
-                onToggleValue={(value) =>
-                  setAppKindFilters((current) =>
-                    toggleFilterValue(current, value),
-                  )
-                }
-                options={appKindFilterOptions}
-                selectedValues={appKindFilters}
-              />
-              <ToolbarMultiSelectDropdown
-                allLabel={t("toolbar.filter.statusAll", {
-                  count: profiles.length,
-                })}
-                ariaLabel={t("appMount.toolbar.statusFilter")}
-                clearLabel={t("toolbar.filter.clear")}
-                emptyLabel={t("toolbar.filter.empty")}
-                icon={<Power size={15} />}
-                label={t("appMount.toolbar.statusFilter")}
-                onClear={() => setStatusFilters([])}
-                onToggleValue={(value) =>
-                  setStatusFilters((current) =>
-                    toggleFilterValue(current, value),
-                  )
-                }
-                options={profileStatusOptions}
-                selectedValues={statusFilters}
-              />
-              <ToolbarSingleSelectDropdown
-                ariaLabel={t("toolbar.sort.label")}
-                icon={<ArrowDownWideNarrow size={15} />}
-                onChange={setSortBy}
-                options={[
-                  { label: t("toolbar.sort.name"), value: "name" },
-                  {
-                    label: t("appMount.toolbar.sort.appKind"),
-                    value: "app-kind",
-                  },
-                  {
-                    label: t("appMount.toolbar.sort.mountedCount"),
-                    value: "mounted-count",
-                  },
-                ]}
-                value={sortBy}
-              />
-              <ToolbarSortDirectionButton
-                direction={sortDirection}
-                label={t("toolbar.sort.direction.label")}
-                onClick={() =>
-                  setSortDirection((current) =>
-                    current === "desc" ? "asc" : "desc",
-                  )
-                }
-                title={t(
-                  sortDirection === "desc"
-                    ? "toolbar.sort.direction.descTitle"
-                    : "toolbar.sort.direction.ascTitle",
-                )}
-              />
-            </>
-          }
+          filterItems={[
+            {
+              id: "app-kind",
+              activeCount: appKindFilters.length,
+              overflowPriority: 10,
+              render: () => (
+                <ToolbarMultiSelectDropdown
+                  allLabel={t("appMount.toolbar.appKindAll", {
+                    count: profiles.length,
+                  })}
+                  ariaLabel={t("appMount.toolbar.appKindFilter")}
+                  clearLabel={t("toolbar.filter.clear")}
+                  emptyLabel={t("toolbar.filter.empty")}
+                  icon={<AppWindow size={15} />}
+                  label={t("appMount.toolbar.appKindFilter")}
+                  onClear={() => setAppKindFilters([])}
+                  onToggleValue={(value) =>
+                    setAppKindFilters((current) =>
+                      toggleFilterValue(current, value),
+                    )
+                  }
+                  options={appKindFilterOptions}
+                  selectedValues={appKindFilters}
+                />
+              ),
+            },
+            {
+              id: "status",
+              activeCount: statusFilters.length,
+              overflowPriority: 20,
+              render: () => (
+                <ToolbarMultiSelectDropdown
+                  allLabel={t("toolbar.filter.statusAll", {
+                    count: profiles.length,
+                  })}
+                  ariaLabel={t("appMount.toolbar.statusFilter")}
+                  clearLabel={t("toolbar.filter.clear")}
+                  emptyLabel={t("toolbar.filter.empty")}
+                  icon={<Power size={15} />}
+                  label={t("appMount.toolbar.statusFilter")}
+                  onClear={() => setStatusFilters([])}
+                  onToggleValue={(value) =>
+                    setStatusFilters((current) =>
+                      toggleFilterValue(current, value),
+                    )
+                  }
+                  options={profileStatusOptions}
+                  selectedValues={statusFilters}
+                />
+              ),
+            },
+            {
+              id: "sort",
+              overflowGroup: "sort",
+              overflowPriority: 30,
+              render: () => (
+                <ToolbarSingleSelectDropdown
+                  ariaLabel={t("toolbar.sort.label")}
+                  icon={<ArrowDownWideNarrow size={15} />}
+                  onChange={setSortBy}
+                  options={[
+                    { label: t("toolbar.sort.name"), value: "name" },
+                    {
+                      label: t("appMount.toolbar.sort.appKind"),
+                      value: "app-kind",
+                    },
+                    {
+                      label: t("appMount.toolbar.sort.mountedCount"),
+                      value: "mounted-count",
+                    },
+                  ]}
+                  value={sortBy}
+                />
+              ),
+            },
+            {
+              id: "sort-direction",
+              overflowGroup: "sort",
+              overflowPriority: 30,
+              render: () => (
+                <ToolbarSortDirectionButton
+                  direction={sortDirection}
+                  label={t("toolbar.sort.direction.label")}
+                  onClick={() =>
+                    setSortDirection((current) =>
+                      current === "desc" ? "asc" : "desc",
+                    )
+                  }
+                  title={t(
+                    sortDirection === "desc"
+                      ? "toolbar.sort.direction.descTitle"
+                      : "toolbar.sort.direction.ascTitle",
+                  )}
+                />
+              ),
+            },
+          ]}
           onQueryChange={setQuery}
           onViewModeChange={setViewMode}
           query={query}
-          searchClassName="w-72 max-[1160px]:w-full"
           searchPlaceholder={t("appMount.searchPlaceholder")}
           searchSubmitLabel={t("appMount.searchSubmit")}
           sticky
@@ -736,56 +767,56 @@ export function SkillMountsPage({
             scrollRole="primary"
             tabIndex={0}
           >
-          {loading ? (
-            <AppSkeleton
-              label={t("common.loading")}
-              layout="columns"
-              layoutProps={{ columns: 3 }}
-              scope="content"
-            />
-          ) : filteredProfiles.length === 0 ? (
-            <FoundationEmptyState
-              className="ui-empty-surface min-h-0 px-4 py-10 text-body-md"
-              title={t("appMount.empty")}
-            />
-          ) : (
-            <FoundationPanel
-              className="ui-list-surface !gap-2 !p-2"
-              padding="none"
-              aria-label={t("appMount.page.title")}
-            >
-              {filteredProfiles.map((profile) => (
-                <AppMountRow
-                  appShortcuts={appShortcuts}
-                  backupTask={backupTask}
-                  busy={busy}
-                  expanded={expandedProfileIds.has(profile.id)}
-                  key={profile.id}
-                  mountStatusesByAssetId={mountStatusesByAssetId}
-                  onDelete={() => setDeletingProfile(profile)}
-                  onBackupSkill={handleBackupSkill}
-                  onEdit={() => {
-                    setDialogProfile(profile);
-                    setDialogOpen(true);
-                  }}
-                  onMigrateToManifest={() => {
-                    void handleMigrateTargetToManifest(profile);
-                  }}
-                  onReconcileTarget={() => {
-                    void handleReconcileTarget(profile);
-                  }}
-                  onReveal={() => onRevealPath(profile.target_paths[0] ?? "")}
-                  onSetSkillMountProfiles={onSetSkillMountProfiles}
-                  onToggleExpanded={() => toggleExpanded(profile.id)}
-                  onToggleMount={onToggleMount}
-                  profile={profile}
-                  scopes={scopes}
-                  skillAssetById={skillAssetById}
-                  sourceById={sourceById}
-                />
-              ))}
-            </FoundationPanel>
-          )}
+            {loading ? (
+              <AppSkeleton
+                label={t("common.loading")}
+                layout="columns"
+                layoutProps={{ columns: 3 }}
+                scope="content"
+              />
+            ) : filteredProfiles.length === 0 ? (
+              <FoundationEmptyState
+                className="ui-empty-surface min-h-0 px-4 py-10 text-body-md"
+                title={t("appMount.empty")}
+              />
+            ) : (
+              <FoundationPanel
+                className="ui-list-surface !gap-2 !p-2"
+                padding="none"
+                aria-label={t("appMount.page.title")}
+              >
+                {filteredProfiles.map((profile) => (
+                  <AppMountRow
+                    appShortcuts={appShortcuts}
+                    backupTask={backupTask}
+                    busy={busy}
+                    expanded={expandedProfileIds.has(profile.id)}
+                    key={profile.id}
+                    mountStatusesByAssetId={mountStatusesByAssetId}
+                    onDelete={() => setDeletingProfile(profile)}
+                    onBackupSkill={handleBackupSkill}
+                    onEdit={() => {
+                      setDialogProfile(profile);
+                      setDialogOpen(true);
+                    }}
+                    onMigrateToManifest={() => {
+                      void handleMigrateTargetToManifest(profile);
+                    }}
+                    onReconcileTarget={() => {
+                      void handleReconcileTarget(profile);
+                    }}
+                    onReveal={() => onRevealPath(profile.target_paths[0] ?? "")}
+                    onSetSkillMountProfiles={onSetSkillMountProfiles}
+                    onToggleExpanded={() => toggleExpanded(profile.id)}
+                    onToggleMount={onToggleMount}
+                    profile={profile}
+                    scopes={scopes}
+                    skillAssetById={skillAssetById}
+                    sourceById={sourceById}
+                  />
+                ))}
+              </FoundationPanel>
+            )}
           </RenderSafeScrollSurface>
         </>
       )}

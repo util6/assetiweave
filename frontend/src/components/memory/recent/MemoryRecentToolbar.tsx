@@ -4,13 +4,14 @@ import { useMemo, type ComponentProps } from "react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import type { LastSyncReceipt } from "../../../types/memory";
 import {
-  DataToolbar,
-  DebouncedToolbarSearch,
-  ToolbarActionButton,
-  ToolbarCluster,
+  ResponsiveDataToolbar,
   ToolbarSingleSelectDropdown,
+  ToolbarViewToggle,
+  type ResponsiveToolbarActionItem,
+  type ResponsiveToolbarControlItem,
+  type ToolbarViewOption,
 } from "../../common/DataToolbar";
-import { PillTabs, type PillTabItem } from "../../common/PillTabs";
+import type { PillTabItem } from "../../common/PillTabs";
 import { Button } from "../../ui/button";
 import { LazyTooltip } from "../../ui/tooltip";
 import { MemoryTimeRangeDropdown } from "./MemoryTimeRangeDropdown";
@@ -95,119 +96,198 @@ export function MemoryRecentToolbar({
       </div>
     );
   }, [lastSync, t]);
-  return (
-    <DataToolbar
-      actions={
-        <ToolbarCluster
-          ariaLabel={t("memory.recent.toolbarLabel")}
-          className="flex-wrap justify-end"
-        >
-          <DebouncedToolbarSearch
-            className="w-52 min-w-0 sm:w-56"
-            commitDelayMs={150}
-            commitImmediatelyWhen={(next) => next.trim().length === 0}
-            onChange={onSearchChange}
-            placeholder={t("memory.recent.searchPlaceholder")}
-            value={searchQuery}
-          />
-          <ToolbarActionButton
-            disabled={reslicing || loading}
-            icon={
-              <RefreshCw
-                className={reslicing ? "animate-spin" : undefined}
-                size={15}
-              />
-            }
-            label={t("memory.recent.resliceTitle")}
-            onClick={onReslice}
-            text={t("memory.recent.reslice")}
-          />
-          <ToolbarActionButton
-            disabled={isMemoryTaskRunning}
-            icon={
-              <Sparkles
-                className={isMemoryTaskRunning ? "animate-pulse" : undefined}
-                size={15}
-              />
-            }
-            label={
-              isMemoryTaskRunning
-                ? t("memory.recent.generating")
-                : t("memory.recent.triggerGenerate")
-            }
-            onClick={onGenerateNow}
-            primary
-            text={
-              isMemoryTaskRunning
-                ? t("memory.recent.generating")
-                : t("memory.recent.triggerGenerate")
-            }
-          />
-        </ToolbarCluster>
-      }
-      ariaLabel={t("memory.recent.toolbarLabel")}
-      className="relative z-30"
-      leading={
-        <ToolbarCluster
-          ariaLabel={t("memory.recent.viewToggleLabel")}
-          className="flex-wrap"
-        >
-          <PillTabs
-            activeId={view}
+
+  const viewOptions = useMemo<ToolbarViewOption<RecentViewMode>[]>(
+    () =>
+      viewTabs.map((tab) => ({
+        value: tab.id,
+        label: tab.label,
+        icon: tab.icon,
+      })),
+    [viewTabs],
+  );
+
+  const controls = useMemo<ResponsiveToolbarControlItem[]>(() => {
+    const items: ResponsiveToolbarControlItem[] = [
+      {
+        id: "view-mode",
+        estimatedWidth: Math.max(76, viewOptions.length * 34 + 8),
+        overflowPriority: 5,
+        render: () => (
+          <ToolbarViewToggle<RecentViewMode>
             ariaLabel={t("memory.recent.viewToggleLabel")}
-            items={viewTabs}
-            onSelect={onSelectView}
-            size="sm"
+            onChange={onSelectView}
+            options={viewOptions}
+            value={view}
           />
+        ),
+      },
+      {
+        id: "time-range",
+        activeCount: timeRange.preset === "custom" ? 1 : 0,
+        estimatedWidth: 112,
+        overflowPriority: 10,
+        render: () => (
+          <MemoryTimeRangeDropdown
+            onChange={onTimeRangeChange}
+            t={t}
+            value={timeRange}
+          />
+        ),
+      },
+      {
+        id: "status",
+        activeCount: statusFilter !== "all" ? 1 : 0,
+        overflowPriority: 15,
+        render: () => (
           <ToolbarSingleSelectDropdown
+            active={statusFilter !== "all"}
             ariaLabel={t("memory.recent.filterStatusAll")}
             icon={<Filter size={14} />}
             onChange={onStatusFilterChange}
             options={statusOptions}
             value={statusFilter}
           />
+        ),
+      },
+      {
+        id: "project",
+        activeCount: selectedProjectKey !== "all" ? 1 : 0,
+        overflowPriority: 20,
+        render: () => (
           <ToolbarSingleSelectDropdown
+            active={selectedProjectKey !== "all"}
             ariaLabel={t("memory.recent.filterProjectAria")}
             icon={<FolderOpen size={14} />}
             onChange={onSelectProjectKey}
             options={projectOptions}
             value={selectedProjectKey}
           />
-          <MemoryTimeRangeDropdown
-            onChange={onTimeRangeChange}
-            t={t}
-            value={timeRange}
-          />
-          {lastSyncCount > 0 && lastSyncTooltipContent && (
-            <LazyTooltip content={lastSyncTooltipContent} side="bottom">
-              <Button
-                aria-pressed={effectiveOnlyLastSync}
+        ),
+      },
+    ];
+
+    if (lastSyncCount > 0 && lastSyncTooltipContent) {
+      items.push({
+        id: "only-last-sync",
+        activeCount: effectiveOnlyLastSync ? 1 : 0,
+        overflowPriority: 25,
+        render: () => (
+          <LazyTooltip content={lastSyncTooltipContent} side="bottom">
+            <Button
+              aria-pressed={effectiveOnlyLastSync}
+              className={clsx(
+                "h-10 gap-1.5 rounded-full px-3 text-caption",
+                effectiveOnlyLastSync
+                  ? "border-status-create/50 bg-status-create/15 font-semibold text-status-create shadow-[inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.16)] hover:bg-status-create/20 hover:text-status-create"
+                  : "border-theme-control-border/80 bg-theme-control/70 text-theme-control-fg hover:border-status-create/45 hover:text-on-surface",
+              )}
+              data-testid="memory-only-last-sync-toggle"
+              onClick={onToggleOnlyLastSync}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              <Sparkles
                 className={clsx(
-                  "h-9 gap-1.5 rounded-full px-3 text-caption",
-                  effectiveOnlyLastSync
-                    ? "border-status-create/50 bg-status-create/15 font-semibold text-status-create shadow-[inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.16)] hover:bg-status-create/20 hover:text-status-create"
-                    : "border-theme-control-border/80 bg-theme-control/70 text-theme-control-fg hover:border-status-create/45 hover:text-on-surface",
+                  "size-3.5 shrink-0",
+                  !effectiveOnlyLastSync && "text-status-create",
                 )}
-                data-testid="memory-only-last-sync-toggle"
-                onClick={onToggleOnlyLastSync}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                <Sparkles
-                  className={clsx(
-                    "size-3.5 shrink-0",
-                    !effectiveOnlyLastSync && "text-status-create",
-                  )}
-                />
-                <span>
-                  {t("memory.recent.lastSync.onlyFilter")} ({lastSyncCount})
-                </span>
-              </Button>
-            </LazyTooltip>
-          )}
-        </ToolbarCluster>
-      }
+              />
+              <span>
+                {t("memory.recent.lastSync.onlyFilter")} ({lastSyncCount})
+              </span>
+            </Button>
+          </LazyTooltip>
+        ),
+      });
+    }
+
+    return items;
+  }, [
+    effectiveOnlyLastSync,
+    lastSyncCount,
+    lastSyncTooltipContent,
+    onSelectProjectKey,
+    onSelectView,
+    onStatusFilterChange,
+    onTimeRangeChange,
+    onToggleOnlyLastSync,
+    projectOptions,
+    selectedProjectKey,
+    statusFilter,
+    statusOptions,
+    t,
+    timeRange,
+    view,
+    viewOptions,
+  ]);
+
+  const actions = useMemo<ResponsiveToolbarActionItem[]>(
+    () => [
+      {
+        id: "reslice",
+        disabled: reslicing || loading,
+        icon: (
+          <RefreshCw
+            className={reslicing ? "animate-spin" : undefined}
+            size={15}
+          />
+        ),
+        label: t("memory.recent.resliceTitle"),
+        onClick: onReslice,
+        role: "direct",
+        text: t("memory.recent.reslice"),
+      },
+      {
+        id: "generate",
+        disabled: isMemoryTaskRunning,
+        icon: (
+          <Sparkles
+            className={isMemoryTaskRunning ? "animate-pulse" : undefined}
+            size={15}
+          />
+        ),
+        label: isMemoryTaskRunning
+          ? t("memory.recent.generating")
+          : t("memory.recent.triggerGenerate"),
+        onClick: onGenerateNow,
+        primary: true,
+        role: "primary",
+        text: isMemoryTaskRunning
+          ? t("memory.recent.generating")
+          : t("memory.recent.triggerGenerate"),
+      },
+    ],
+    [isMemoryTaskRunning, loading, onGenerateNow, onReslice, reslicing, t],
+  );
+
+  return (
+    <ResponsiveDataToolbar
+      actions={actions}
+      ariaLabel={t("memory.recent.toolbarLabel")}
+      className="relative z-30"
+      controls={controls}
+      overflowLabels={{
+        actionsSection: t("toolbar.overflow.actionsSection"),
+        controlsSection: t("toolbar.overflow.controlsSection"),
+        more: t("toolbar.overflow.more"),
+        moreWithActiveFilters: (count) =>
+          t("toolbar.overflow.moreWithActiveFilters", { count }),
+      }}
+      search={{
+        commitDelayMs: 150,
+        commitImmediatelyWhen: (next) => next.trim().length === 0,
+        labels: {
+          activeTooltip: (label, activeQuery) =>
+            t("toolbar.search.activeTooltip", { label, query: activeQuery }),
+          clear: t("toolbar.search.clear"),
+          popoverHint: t("toolbar.search.popoverHint"),
+        },
+        onChange: onSearchChange,
+        placeholder: t("memory.recent.searchPlaceholder"),
+        value: searchQuery,
+      }}
     />
   );
 }

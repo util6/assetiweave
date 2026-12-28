@@ -211,7 +211,16 @@ describe("SkillInvocationsPage", () => {
       });
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Needs remapping" }));
+    const filterTrigger = screen.getByRole("button", { name: "All" });
+    fireEvent.pointerDown(filterTrigger, {
+      button: 0,
+      ctrlKey: false,
+      clientX: 200,
+      clientY: 200,
+    });
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Needs remapping" }),
+    );
     await waitFor(() => {
       expect(listConversationSkillInvocationOverview).toHaveBeenCalledWith({
         query: "spec",
@@ -376,7 +385,16 @@ describe("SkillInvocationsPage", () => {
     vi.mocked(listSkillLocalPathRemappings).mockResolvedValue([]);
     renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "Needs remapping" }));
+    const filterTrigger = screen.getByRole("button", { name: "All" });
+    fireEvent.pointerDown(filterTrigger, {
+      button: 0,
+      ctrlKey: false,
+      clientX: 200,
+      clientY: 200,
+    });
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Needs remapping" }),
+    );
     const remapButton = await screen.findByRole("button", {
       name: /Remap path/i,
     });
@@ -407,7 +425,16 @@ describe("SkillInvocationsPage", () => {
       expect(screen.getByText("Spec Session")).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Needs remapping" }));
+    const filterTrigger = screen.getByRole("button", { name: "All" });
+    fireEvent.pointerDown(filterTrigger, {
+      button: 0,
+      ctrlKey: false,
+      clientX: 200,
+      clientY: 200,
+    });
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Needs remapping" }),
+    );
     const skillSearch = screen.getByPlaceholderText(/Search skill name/i);
     fireEvent.change(skillSearch, { target: { value: "foo" } });
     fireEvent.keyDown(skillSearch, { key: "Enter" });

@@ -266,7 +266,9 @@ describe("AiProvidersPage (工单 532)", () => {
     });
     resetWorkspaceUiStores();
     checkProviderRuntime.mockClear();
-    getAcpMarketCatalogMock.mockReset().mockResolvedValue(DEFAULT_MARKET_CATALOG);
+    getAcpMarketCatalogMock
+      .mockReset()
+      .mockResolvedValue(DEFAULT_MARKET_CATALOG);
   });
 
   afterEach(() => {
@@ -296,7 +298,14 @@ describe("AiProvidersPage (工单 532)", () => {
     expect(onNavigateSubNav).toHaveBeenCalledWith("accounts");
 
     // 切换至全部市场可见未安装的官方注册表条目，详情头不再重复渲染 ID 徽章。
-    fireEvent.click(screen.getByRole("button", { name: "全部市场" }));
+    const statusTrigger = screen.getByRole("button", { name: "安装状态筛选" });
+    fireEvent.pointerDown(statusTrigger, {
+      button: 0,
+      ctrlKey: false,
+      clientX: 200,
+      clientY: 200,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /全部市场/ }));
     expect(await screen.findByText("Gemini CLI")).toBeTruthy();
     fireEvent.click(screen.getByText("Gemini CLI"));
     expect(screen.queryByText("协议能力")).toBeNull();
@@ -313,14 +322,25 @@ describe("AiProvidersPage (工单 532)", () => {
     fireEvent.change(searchInput, { target: { value: "" } });
     fireEvent.keyDown(searchInput, { key: "Enter" });
 
-    // 切换至自定义命令筛选可见手动登记条目。
-    fireEvent.click(screen.getByRole("button", { name: "自定义命令" }));
+    // 切换至自定义命令筛选可见手动登记条目，并验证「可更新」已并入同一状态下拉。
+    fireEvent.pointerDown(statusTrigger, {
+      button: 0,
+      ctrlKey: false,
+      clientX: 200,
+      clientY: 200,
+    });
+    expect(
+      await screen.findByRole("menuitem", { name: /可更新 \(0\)/ }),
+    ).toBeTruthy();
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /自定义命令/ }),
+    );
     expect((await screen.findAllByText("my-local-acp")).length).toBeGreaterThan(
       0,
     );
   });
 
-  it("hosts PageMetrics inside collapsible PageHeader so capsules collapse together on scroll", async () => {
+  it("hosts PageMetrics and offline snapshot badge inside collapsible PageHeader so capsules collapse together on scroll", async () => {
     const { container } = renderPage("acp");
     await waitFor(() => {
       expect(screen.getByText("本机运行时台账")).toBeTruthy();
@@ -332,7 +352,9 @@ describe("AiProvidersPage (工单 532)", () => {
       "[data-workspace-toolbar]",
     );
     expect(collapsibleHeader?.querySelector("[data-page-metric]")).toBeTruthy();
+    expect(collapsibleHeader?.textContent).toContain("离线内置快照");
     expect(toolbarSlot?.querySelector("[data-page-metric]")).toBeNull();
+    expect(toolbarSlot?.textContent).not.toContain("离线内置快照");
     expect(toolbarSlot?.textContent).not.toContain("缓存时间");
 
     const primary = container.querySelector<HTMLElement>(
@@ -363,7 +385,11 @@ describe("AiProvidersPage (工单 532)", () => {
       expect(screen.getByText("本机运行时台账")).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "全部市场" }));
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "安装状态筛选" }),
+      { button: 0, ctrlKey: false, clientX: 200, clientY: 200 },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: /全部市场/ }));
     expect(await screen.findByText("Gemini CLI")).toBeTruthy();
 
     switchSubNav("api");
@@ -397,7 +423,7 @@ describe("AiProvidersPage (工单 532)", () => {
   it("excludes direct_http from accounts sub-page, places add/import in toolbar, and links back to ACP engines", async () => {
     const { container, onNavigateSubNav } = renderPage("accounts");
 
-    expect(await screen.findByText("OpenCode")).toBeTruthy();
+    expect((await screen.findAllByText("OpenCode")).length).toBeGreaterThan(0);
     expect(screen.queryByText("OpenAI Direct")).toBeNull();
 
     const toolbarSlot = container.querySelector<HTMLElement>(

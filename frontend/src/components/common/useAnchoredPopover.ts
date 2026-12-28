@@ -19,12 +19,16 @@ export interface AnchoredPopoverPosition {
 }
 
 export interface AnchoredPopoverOptions {
+  /** Horizontal alignment relative to the trigger element (default "start"). */
+  align?: "start" | "end";
   /** Preferred popover width in px, clamped to the viewport. */
   width: number;
   sideOffset?: number;
   viewportPadding?: number;
   /** Also dismiss on touchstart outside the popover (default true). */
   dismissOnTouchStart?: boolean;
+  /** Ignore outside pointer events / Escape closing while matching elements are active. */
+  ignoreOutsideSelector?: string;
   /** Ignore scroll events originating inside the popover (default false). */
   ignoreScrollInsidePopover?: boolean;
   /** Recompute the position when this key changes while open. */
@@ -42,11 +46,12 @@ export interface AnchoredPopoverResult {
 }
 
 export function computeAnchoredPopoverPosition(
-  triggerRect: Pick<DOMRect, "bottom" | "left" | "top">,
+  triggerRect: Pick<DOMRect, "bottom" | "left" | "top"> & { right?: number },
   viewportWidth: number,
   viewportHeight: number,
   popoverHeight: number,
   options: {
+    align?: "start" | "end";
     sideOffset?: number;
     viewportPadding?: number;
     width: number;
@@ -63,7 +68,11 @@ export function computeAnchoredPopoverPosition(
     viewportPadding,
     viewportWidth - width - viewportPadding,
   );
-  const left = Math.min(Math.max(viewportPadding, triggerRect.left), maxLeft);
+  const rawLeft =
+    options.align === "end"
+      ? (triggerRect.right ?? triggerRect.left) - width
+      : triggerRect.left;
+  const left = Math.min(Math.max(viewportPadding, rawLeft), maxLeft);
   let top = Math.max(viewportPadding, triggerRect.bottom + sideOffset);
   if (
     popoverHeight > 0 &&
@@ -81,7 +90,9 @@ export function computeAnchoredPopoverPosition(
  * and viewport resize/scroll repositioning.
  */
 export function useAnchoredPopover({
+  align = "start",
   dismissOnTouchStart = true,
+  ignoreOutsideSelector,
   ignoreScrollInsidePopover = false,
   repositionKey,
   sideOffset = ANCHORED_POPOVER_SIDE_OFFSET,
@@ -108,10 +119,10 @@ export function useAnchoredPopover({
         window.innerWidth,
         window.innerHeight,
         popoverHeight,
-        { sideOffset, viewportPadding, width },
+        { align, sideOffset, viewportPadding, width },
       ),
     );
-  }, [sideOffset, viewportPadding, width]);
+  }, [align, sideOffset, viewportPadding, width]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -129,10 +140,24 @@ export function useAnchoredPopover({
       ) {
         return;
       }
+      if (
+        ignoreOutsideSelector &&
+        target instanceof Element &&
+        target.closest(ignoreOutsideSelector)
+      ) {
+        return;
+      }
       setOpen(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (
+        ignoreOutsideSelector &&
+        typeof document !== "undefined" &&
+        document.querySelector(ignoreOutsideSelector)
+      ) {
+        return;
+      }
       setOpen(false);
       triggerRef.current?.focus();
     };
@@ -164,7 +189,13 @@ export function useAnchoredPopover({
       window.removeEventListener("resize", handleViewportChange);
       window.removeEventListener("scroll", handleViewportChange, true);
     };
-  }, [dismissOnTouchStart, ignoreScrollInsidePopover, open, updatePosition]);
+  }, [
+    dismissOnTouchStart,
+    ignoreOutsideSelector,
+    ignoreScrollInsidePopover,
+    open,
+    updatePosition,
+  ]);
 
   const toggle = useCallback(() => setOpen((current) => !current), []);
 

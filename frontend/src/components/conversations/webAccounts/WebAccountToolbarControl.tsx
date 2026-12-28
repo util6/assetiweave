@@ -187,8 +187,9 @@ export function WebAccountToolbarControl({
         <DropdownMenuPrimitive.Portal>
           <DropdownMenuPrimitive.Content
             align="start"
-            className="ui-menu z-[100] w-80 rounded-2xl border border-theme-card-border/75 bg-theme-card/90 p-2 text-theme-control-fg shadow-[var(--theme-shadow-panel)] backdrop-blur-xl"
+            className="ui-menu z-[105] w-80 rounded-2xl border border-theme-card-border/75 bg-theme-card/90 p-2 text-theme-control-fg shadow-[var(--theme-shadow-panel)] backdrop-blur-xl"
             collisionPadding={12}
+            data-toolbar-dropdown-content=""
             sideOffset={8}
           >
             <DropdownMenuPrimitive.Item

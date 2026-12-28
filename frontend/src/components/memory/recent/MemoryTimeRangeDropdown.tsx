@@ -254,8 +254,9 @@ export function MemoryTimeRangeDropdown({
   const popoverNode = open ? (
     <div
       aria-label={t("memory.recent.windowAria")}
-      className="ui-menu fixed z-[100] rounded-2xl border border-theme-card-border/80 bg-theme-card/95 p-3.5 text-theme-control-fg shadow-[var(--theme-shadow-modal),inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.18)] backdrop-blur-xl"
+      className="ui-menu fixed z-[105] rounded-2xl border border-theme-card-border/80 bg-theme-card/95 p-3.5 text-theme-control-fg shadow-[var(--theme-shadow-modal),inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.18)] backdrop-blur-xl"
       data-testid="memory-time-range-popover"
+      data-toolbar-dropdown-content=""
       ref={popoverRef}
       role="dialog"
       style={{

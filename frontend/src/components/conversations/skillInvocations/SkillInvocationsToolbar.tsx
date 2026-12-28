@@ -1,14 +1,16 @@
-import { RefreshCw, Wrench } from "lucide-react";
+import { Filter, RefreshCw, Wrench } from "lucide-react";
 import { useMemo } from "react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import type { SkillInvocationOverviewFilter } from "../../../types/skillInvocations";
 import {
-  DataToolbar,
   DebouncedToolbarSearch,
-  ToolbarActionButton,
-  ToolbarCluster,
+  ResponsiveDataToolbar,
+  ToolbarSingleSelectDropdown,
+  useToolbarLayout,
+  type ResponsiveToolbarActionItem,
+  type ResponsiveToolbarControlItem,
+  type ToolbarSelectOption,
 } from "../../common/DataToolbar";
-import { PillTabs } from "../../common/PillTabs";
 
 export interface SkillInvocationsToolbarProps {
   filter: SkillInvocationOverviewFilter;
@@ -24,6 +26,37 @@ export interface SkillInvocationsToolbarProps {
   t: Translator;
 }
 
+function SessionSearchControl({
+  onChange,
+  t,
+  value,
+}: {
+  onChange: (next: string) => void;
+  t: Translator;
+  value: string;
+}) {
+  const { containerWidth } = useToolbarLayout();
+  const mode =
+    containerWidth !== null && containerWidth < 960 ? "button" : "compact";
+  return (
+    <DebouncedToolbarSearch
+      ariaLabel={t("conversation.skillInvocations.sessionSearchPlaceholder")}
+      commitDelayMs={250}
+      labels={{
+        activeTooltip: (label, activeQuery) =>
+          t("toolbar.search.activeTooltip", { label, query: activeQuery }),
+        clear: t("toolbar.search.clear"),
+        popoverHint: t("toolbar.search.popoverHint"),
+      }}
+      mode={mode}
+      onChange={onChange}
+      placeholder={t("conversation.skillInvocations.sessionSearchPlaceholder")}
+      submitLabel={t("conversation.toolbar.searchSubmit")}
+      value={value}
+    />
+  );
+}
+
 export function SkillInvocationsToolbar({
   filter,
   isBackfillRunning,
@@ -37,80 +70,131 @@ export function SkillInvocationsToolbar({
   sessionQuery,
   t,
 }: SkillInvocationsToolbarProps) {
-  const filterItems = useMemo(
+  const filterOptions = useMemo<
+    ToolbarSelectOption<SkillInvocationOverviewFilter>[]
+  >(
     () => [
-      { id: "all", label: t("conversation.skillInvocations.filterAll") },
-      { id: "invoked", label: t("conversation.skillInvocations.filterInvoked") },
-      { id: "unused", label: t("conversation.skillInvocations.filterUnused") },
+      { value: "all", label: t("conversation.skillInvocations.filterAll") },
       {
-        id: "needs_remapping",
+        value: "invoked",
+        label: t("conversation.skillInvocations.filterInvoked"),
+      },
+      {
+        value: "unused",
+        label: t("conversation.skillInvocations.filterUnused"),
+      },
+      {
+        value: "needs_remapping",
         label: t("conversation.skillInvocations.filterRemapping"),
       },
     ],
     [t],
   );
 
-  return (
-    <DataToolbar
-      actions={
-        <ToolbarCluster ariaLabel={t("conversation.skillInvocations.sessionsColumnTitle")}>
-          <DebouncedToolbarSearch
-            className="w-48 min-w-0 sm:w-56"
-            commitDelayMs={250}
+  const controls = useMemo<ResponsiveToolbarControlItem[]>(
+    () => [
+      {
+        id: "filter",
+        activeCount: filter !== "all" ? 1 : 0,
+        overflowPriority: 10,
+        render: () => (
+          <ToolbarSingleSelectDropdown<SkillInvocationOverviewFilter>
+            active={filter !== "all"}
+            ariaLabel={t("conversation.skillInvocations.filterAll")}
+            icon={<Filter aria-hidden className="size-3.5" />}
+            onChange={onFilterChange}
+            options={filterOptions}
+            value={filter}
+          />
+        ),
+      },
+      {
+        id: "session-search",
+        estimatedWidth: 168,
+        overflowPriority: 25,
+        render: () => (
+          <SessionSearchControl
             onChange={onSessionQueryChange}
-            placeholder={t(
-              "conversation.skillInvocations.sessionSearchPlaceholder",
-            )}
-            submitLabel={t("conversation.toolbar.searchSubmit")}
+            t={t}
             value={sessionQuery}
           />
-          {savedRemappingsCount > 0 ? (
-            <ToolbarActionButton
-              icon={<Wrench className="size-3.5" />}
-              label={t("conversation.skillRemap.manageAction", {
-                count: savedRemappingsCount,
-              })}
-              onClick={onOpenRemappings}
-              text={t("conversation.skillRemap.manageAction", {
-                count: savedRemappingsCount,
-              })}
-            />
-          ) : null}
-          <ToolbarActionButton
-            disabled={isBackfillRunning}
-            icon={
-              <RefreshCw
-                className={`size-3.5 ${isBackfillRunning ? "animate-spin" : ""}`}
-              />
-            }
-            label={t("conversation.skillInvocations.backfillAction")}
-            onClick={onStartBackfill}
-            text={t("conversation.skillInvocations.backfillAction")}
+        ),
+      },
+    ],
+    [
+      filter,
+      filterOptions,
+      onFilterChange,
+      onSessionQueryChange,
+      sessionQuery,
+      t,
+    ],
+  );
+
+  const actions = useMemo<ResponsiveToolbarActionItem[]>(() => {
+    const items: ResponsiveToolbarActionItem[] = [
+      {
+        id: "backfill",
+        disabled: isBackfillRunning,
+        icon: (
+          <RefreshCw
+            className={`size-3.5 ${isBackfillRunning ? "animate-spin" : ""}`}
           />
-        </ToolbarCluster>
-      }
+        ),
+        label: t("conversation.skillInvocations.backfillAction"),
+        onClick: onStartBackfill,
+        role: "direct",
+        text: t("conversation.skillInvocations.backfillAction"),
+      },
+    ];
+    if (savedRemappingsCount > 0) {
+      items.push({
+        id: "manage-remappings",
+        icon: <Wrench className="size-3.5" />,
+        label: t("conversation.skillRemap.manageAction", {
+          count: savedRemappingsCount,
+        }),
+        onClick: onOpenRemappings,
+        role: "dialog",
+        text: t("conversation.skillRemap.manageAction", {
+          count: savedRemappingsCount,
+        }),
+      });
+    }
+    return items;
+  }, [
+    isBackfillRunning,
+    onOpenRemappings,
+    onStartBackfill,
+    savedRemappingsCount,
+    t,
+  ]);
+
+  return (
+    <ResponsiveDataToolbar
+      actions={actions}
       ariaLabel={t("conversation.skillInvocations.title")}
-      leading={
-        <ToolbarCluster ariaLabel={t("conversation.skillInvocations.skillsColumnTitle")}>
-          <PillTabs
-            activeId={filter}
-            ariaLabel={t("conversation.skillInvocations.filterAll")}
-            items={filterItems}
-            onSelect={(nextId) =>
-              onFilterChange(nextId as SkillInvocationOverviewFilter)
-            }
-            size="sm"
-          />
-          <DebouncedToolbarSearch
-            className="w-48 min-w-0 sm:w-56"
-            commitDelayMs={250}
-            onChange={onQueryChange}
-            placeholder={t("conversation.skillInvocations.searchPlaceholder")}
-            submitLabel={t("conversation.toolbar.searchSubmit")}
-            value={query}
-          />
-        </ToolbarCluster>
-      }
+      controls={controls}
+      overflowLabels={{
+        actionsSection: t("toolbar.overflow.actionsSection"),
+        controlsSection: t("toolbar.overflow.controlsSection"),
+        more: t("toolbar.overflow.more"),
+        moreWithActiveFilters: (count) =>
+          t("toolbar.overflow.moreWithActiveFilters", { count }),
+      }}
+      search={{
+        commitDelayMs: 250,
+        labels: {
+          activeTooltip: (label, activeQuery) =>
+            t("toolbar.search.activeTooltip", { label, query: activeQuery }),
+          clear: t("toolbar.search.clear"),
+          popoverHint: t("toolbar.search.popoverHint"),
+        },
+        onChange: onQueryChange,
+        placeholder: t("conversation.skillInvocations.searchPlaceholder"),
+        submitLabel: t("conversation.toolbar.searchSubmit"),
+        value: query,
+      }}
     />
   );
 }

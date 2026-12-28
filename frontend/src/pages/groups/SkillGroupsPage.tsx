@@ -206,7 +206,9 @@ export function SkillGroupsPage({
       if (resolved === currentSet) return slice;
       return { ...slice, expandedGroupIds: [...resolved] };
     });
-  const setSelectedGroupId = (nextId: string | null | ((current: string | null) => string | null)) =>
+  const setSelectedGroupId = (
+    nextId: string | null | ((current: string | null) => string | null),
+  ) =>
     updateGroups((slice) => {
       const resolved =
         typeof nextId === "function" ? nextId(slice.selectedGroupId) : nextId;
@@ -666,90 +668,113 @@ export function SkillGroupsPage({
             actionGroups={[
               [
                 {
+                  disabled: busy || refreshingMountStatus,
+                  icon: <RefreshCw size={17} />,
+                  label: t("toolbar.refreshMountStatus"),
+                  onClick: () => void onRefreshMountStatus(),
+                  role: "direct",
+                },
+              ],
+              [
+                {
+                  icon: <Settings size={17} />,
+                  label: t("toolbar.settings"),
+                  onClick: onOpenSettings,
+                  role: "dialog",
+                },
+              ],
+              [
+                {
                   disabled: busy,
                   icon: <Plus size={17} />,
                   label: t("group.action.create"),
                   onClick: () => setCreateDialogOpen(true),
                   primary: true,
+                  role: "primary",
                   text: t("group.action.create"),
-                },
-              ],
-              [
-                {
-                  disabled: busy || refreshingMountStatus,
-                  icon: <RefreshCw size={17} />,
-                  label: t("toolbar.refreshMountStatus"),
-                  onClick: () => void onRefreshMountStatus(),
-                },
-                {
-                  icon: <Settings size={17} />,
-                  label: t("toolbar.settings"),
-                  onClick: onOpenSettings,
                 },
               ],
             ]}
             ariaLabel={t("group.page.title")}
-            filterControls={
-              <>
-                <ToolbarMultiSelectDropdown
-                  allLabel={t("toolbar.filter.statusAll", {
-                    count: groups.length,
-                  })}
-                  ariaLabel={t("group.toolbar.statusFilter")}
-                  clearLabel={t("toolbar.filter.clear")}
-                  emptyLabel={t("toolbar.filter.empty")}
-                  icon={<Power size={15} />}
-                  label={t("group.toolbar.statusFilter")}
-                  onClear={() => setStatusFilters([])}
-                  onToggleValue={(value) =>
-                    setStatusFilters((current) =>
-                      toggleFilterValue(current, value),
-                    )
-                  }
-                  options={groupStatusOptions}
-                  selectedValues={statusFilters}
-                />
-                <ToolbarSingleSelectDropdown
-                  ariaLabel={t("toolbar.sort.label")}
-                  icon={<ArrowDownWideNarrow size={15} />}
-                  onChange={setSortBy}
-                  options={[
-                    {
-                      label: t("group.toolbar.sort.sortOrder"),
-                      value: "sort-order",
-                    },
-                    { label: t("toolbar.sort.name"), value: "name" },
-                    {
-                      label: t("group.toolbar.sort.memberCount"),
-                      value: "member-count",
-                    },
-                    {
-                      label: t("group.toolbar.sort.updated"),
-                      value: "updated",
-                    },
-                  ]}
-                  value={sortBy}
-                />
-                <ToolbarSortDirectionButton
-                  direction={sortDirection}
-                  label={t("toolbar.sort.direction.label")}
-                  onClick={() =>
-                    setSortDirection((current) =>
-                      current === "desc" ? "asc" : "desc",
-                    )
-                  }
-                  title={t(
-                    sortDirection === "desc"
-                      ? "toolbar.sort.direction.descTitle"
-                      : "toolbar.sort.direction.ascTitle",
-                  )}
-                />
-              </>
-            }
+            filterItems={[
+              {
+                id: "status",
+                activeCount: statusFilters.length,
+                overflowPriority: 10,
+                render: () => (
+                  <ToolbarMultiSelectDropdown
+                    allLabel={t("toolbar.filter.statusAll", {
+                      count: groups.length,
+                    })}
+                    ariaLabel={t("group.toolbar.statusFilter")}
+                    clearLabel={t("toolbar.filter.clear")}
+                    emptyLabel={t("toolbar.filter.empty")}
+                    icon={<Power size={15} />}
+                    label={t("group.toolbar.statusFilter")}
+                    onClear={() => setStatusFilters([])}
+                    onToggleValue={(value) =>
+                      setStatusFilters((current) =>
+                        toggleFilterValue(current, value),
+                      )
+                    }
+                    options={groupStatusOptions}
+                    selectedValues={statusFilters}
+                  />
+                ),
+              },
+              {
+                id: "sort",
+                overflowGroup: "sort",
+                overflowPriority: 30,
+                render: () => (
+                  <ToolbarSingleSelectDropdown
+                    ariaLabel={t("toolbar.sort.label")}
+                    icon={<ArrowDownWideNarrow size={15} />}
+                    onChange={setSortBy}
+                    options={[
+                      {
+                        label: t("group.toolbar.sort.sortOrder"),
+                        value: "sort-order",
+                      },
+                      { label: t("toolbar.sort.name"), value: "name" },
+                      {
+                        label: t("group.toolbar.sort.memberCount"),
+                        value: "member-count",
+                      },
+                      {
+                        label: t("group.toolbar.sort.updated"),
+                        value: "updated",
+                      },
+                    ]}
+                    value={sortBy}
+                  />
+                ),
+              },
+              {
+                id: "sort-direction",
+                overflowGroup: "sort",
+                overflowPriority: 30,
+                render: () => (
+                  <ToolbarSortDirectionButton
+                    direction={sortDirection}
+                    label={t("toolbar.sort.direction.label")}
+                    onClick={() =>
+                      setSortDirection((current) =>
+                        current === "desc" ? "asc" : "desc",
+                      )
+                    }
+                    title={t(
+                      sortDirection === "desc"
+                        ? "toolbar.sort.direction.descTitle"
+                        : "toolbar.sort.direction.ascTitle",
+                    )}
+                  />
+                ),
+              },
+            ]}
             onQueryChange={setGroupQuery}
             onViewModeChange={setViewMode}
             query={groupQuery}
-            searchClassName="w-72 max-[1160px]:w-full"
             searchPlaceholder={t("group.search.groups")}
             searchSubmitLabel={t("group.search.submitGroups")}
             sticky
@@ -839,56 +864,62 @@ export function SkillGroupsPage({
             scrollRole="primary"
             tabIndex={0}
           >
-          {loading ? (
-            <AppSkeleton
-              label={t("common.loading")}
-              layout="columns"
-              layoutProps={{ columns: 3 }}
-              scope="content"
-            />
-          ) : filteredGroups.length === 0 ? (
-            <div className="ui-empty-surface px-4 py-10 text-center text-body-md text-on-surface-variant">
-              {t("group.empty")}
-            </div>
-          ) : (
-            <div aria-label={t("group.page.title")} className="ui-list-surface">
-              {filteredGroups.map((detail) => {
-                const groupAssets = resolveGroupAssets(detail, skillAssetsById);
-                return (
-                  <GroupRow
-                    appShortcuts={appShortcuts}
-                    assets={groupAssets}
-                    busy={busy || mountingGroupId !== null}
-                    expanded={expandedGroupIds.has(detail.group.id)}
-                    expandedAssetIds={expandedAssetIds}
-                    key={detail.group.id}
-                    mountStatusesByAssetId={mountStatusesByAssetId}
-                    onAssetReveal={onRevealPath}
-                    onDelete={() => setDeletingGroup(detail)}
-                    onEdit={() => setEditingGroup(detail)}
-                    onToggleSelected={() => toggleGroupSelected(detail)}
-                    onSetGroupMountProfile={(profileId, enabled) =>
-                      void handleSetGroupMountProfile(
-                        detail,
-                        groupAssets,
-                        profileId,
-                        enabled,
-                      )
-                    }
-                    onToggleAsset={onToggleAsset}
-                    onToggleExpanded={() =>
-                      toggleGroupExpanded(detail.group.id)
-                    }
-                    onToggleMount={onToggleMount}
-                    profiles={profiles}
-                    selected={selectedGroupIds.has(detail.group.id)}
-                    sourceById={sourceById}
-                    detail={detail}
-                  />
-                );
-              })}
-            </div>
-          )}
+            {loading ? (
+              <AppSkeleton
+                label={t("common.loading")}
+                layout="columns"
+                layoutProps={{ columns: 3 }}
+                scope="content"
+              />
+            ) : filteredGroups.length === 0 ? (
+              <div className="ui-empty-surface px-4 py-10 text-center text-body-md text-on-surface-variant">
+                {t("group.empty")}
+              </div>
+            ) : (
+              <div
+                aria-label={t("group.page.title")}
+                className="ui-list-surface"
+              >
+                {filteredGroups.map((detail) => {
+                  const groupAssets = resolveGroupAssets(
+                    detail,
+                    skillAssetsById,
+                  );
+                  return (
+                    <GroupRow
+                      appShortcuts={appShortcuts}
+                      assets={groupAssets}
+                      busy={busy || mountingGroupId !== null}
+                      expanded={expandedGroupIds.has(detail.group.id)}
+                      expandedAssetIds={expandedAssetIds}
+                      key={detail.group.id}
+                      mountStatusesByAssetId={mountStatusesByAssetId}
+                      onAssetReveal={onRevealPath}
+                      onDelete={() => setDeletingGroup(detail)}
+                      onEdit={() => setEditingGroup(detail)}
+                      onToggleSelected={() => toggleGroupSelected(detail)}
+                      onSetGroupMountProfile={(profileId, enabled) =>
+                        void handleSetGroupMountProfile(
+                          detail,
+                          groupAssets,
+                          profileId,
+                          enabled,
+                        )
+                      }
+                      onToggleAsset={onToggleAsset}
+                      onToggleExpanded={() =>
+                        toggleGroupExpanded(detail.group.id)
+                      }
+                      onToggleMount={onToggleMount}
+                      profiles={profiles}
+                      selected={selectedGroupIds.has(detail.group.id)}
+                      sourceById={sourceById}
+                      detail={detail}
+                    />
+                  );
+                })}
+              </div>
+            )}
           </RenderSafeScrollSurface>
         </>
       )}

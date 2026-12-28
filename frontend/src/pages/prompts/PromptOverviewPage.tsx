@@ -1,6 +1,5 @@
 import clsx from "clsx";
 import {
-  ArrowDownWideNarrow,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -32,15 +31,8 @@ import { EmptyState } from "../../components/foundation/EmptyState";
 import { DialogFrame } from "../../components/foundation/DialogFrame";
 import { PageHeader } from "../../components/foundation/PageHeader";
 import { TruncatedText } from "../../components/foundation/TruncatedText";
-import {
-  DataToolbar,
-  DebouncedToolbarSearch,
-  ToolbarActionButton,
-  ToolbarMultiSelectDropdown,
-  ToolbarSingleSelectDropdown,
-  ToolbarSortDirectionButton,
-  type ToolbarSelectOption,
-} from "../../components/common/DataToolbar";
+import type { ToolbarSelectOption } from "../../components/common/DataToolbar";
+import { PromptOverviewToolbar } from "../../components/prompts/PromptOverviewToolbar";
 import { PathPickerInput } from "../../components/common/PathPickerInput";
 import { ManualHelpButton } from "../../manuals/ManualHelpButton";
 import { notify } from "../../store/notifications/notificationStore";
@@ -159,7 +151,6 @@ const PROMPT_TAG_GROUP_COLOR_PALETTE = [
       "border-theme-button-primary-hover/65 bg-theme-button-primary-hover",
   },
 ] as const;
-const PROMPT_SEARCH_COMMIT_DELAY_MS = 700;
 
 export function PromptOverviewPage({
   availabilityChecker,
@@ -641,105 +632,6 @@ export function PromptOverviewPage({
         ) : null}
       </div>
     </section>
-  );
-}
-
-function PromptOverviewToolbar({
-  onCreateNew,
-  onQueryChange,
-  onSortDirectionChange,
-  onSortModeChange,
-  onTagGroupClear,
-  onTagGroupToggle,
-  query,
-  selectedTagGroups,
-  sortDirection,
-  sortMode,
-  tagGroupOptions,
-}: {
-  onCreateNew: () => void;
-  onQueryChange: (value: string) => void;
-  onSortDirectionChange: (direction: "asc" | "desc") => void;
-  onSortModeChange: (mode: PromptSortMode) => void;
-  onTagGroupClear: () => void;
-  onTagGroupToggle: (groupId: PromptTagGroupId) => void;
-  query: string;
-  selectedTagGroups: PromptTagGroupId[];
-  sortDirection: "asc" | "desc";
-  sortMode: PromptSortMode;
-  tagGroupOptions: ToolbarSelectOption<PromptTagGroupId>[];
-}) {
-  const { t } = useI18n();
-
-  return (
-    <DataToolbar
-      actions={
-        <>
-          <ToolbarActionButton
-            icon={<Plus size={17} />}
-            label={t("prompt.action.new")}
-            onClick={onCreateNew}
-            primary
-            text={t("prompt.action.new")}
-          />
-        </>
-      }
-      ariaLabel={t("prompt.page.title")}
-      compact
-      leading={
-        <>
-          <DebouncedToolbarSearch
-            ariaLabel={t("prompt.search.label")}
-            commitDelayMs={PROMPT_SEARCH_COMMIT_DELAY_MS}
-            onChange={onQueryChange}
-            placeholder={t("prompt.search.placeholder")}
-            submitLabel={t("prompt.search.submit")}
-            value={query}
-          />
-          <ToolbarMultiSelectDropdown
-            allLabel={t("prompt.tags.all")}
-            ariaLabel={t("toolbar.filter.tag")}
-            clearLabel={t("toolbar.filter.clear")}
-            emptyLabel={t("toolbar.filter.empty")}
-            icon={<Tag size={15} />}
-            label={t("toolbar.filter.tag")}
-            onClear={onTagGroupClear}
-            onToggleValue={onTagGroupToggle}
-            options={tagGroupOptions}
-            selectedValues={selectedTagGroups}
-          />
-          <ToolbarSingleSelectDropdown
-            ariaLabel={t("toolbar.sort.label")}
-            icon={<ArrowDownWideNarrow size={15} />}
-            onChange={onSortModeChange}
-            options={[
-              { label: t("toolbar.sort.updatedAt"), value: "updated" },
-              { label: t("toolbar.sort.createdAt"), value: "created" },
-              { label: t("toolbar.sort.name"), value: "title" },
-              {
-                label: t("prompt.toolbar.sort.copyCount"),
-                value: "copy-count",
-              },
-            ]}
-            value={sortMode}
-          />
-          <ToolbarSortDirectionButton
-            direction={sortDirection}
-            label={t("toolbar.sort.direction.label")}
-            onClick={() =>
-              onSortDirectionChange(sortDirection === "desc" ? "asc" : "desc")
-            }
-            title={t(
-              sortDirection === "desc"
-                ? "toolbar.sort.direction.descTitle"
-                : "toolbar.sort.direction.ascTitle",
-            )}
-          />
-        </>
-      }
-      sticky
-      stickyBleed
-    />
   );
 }
 

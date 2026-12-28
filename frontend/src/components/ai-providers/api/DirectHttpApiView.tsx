@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Filter,
   Globe2,
   LayoutGrid,
   List,
@@ -21,15 +22,15 @@ import type { AccountUsageSource } from "../../../types/agentProviders";
 import { useCollapsibleHeader } from "../../common/CollapsibleHeader";
 import { ConfirmDialog } from "../../common/ConfirmDialog";
 import {
-  DataToolbar,
-  DebouncedToolbarSearch,
-  ToolbarActionButton,
-  ToolbarCluster,
+  ResponsiveDataToolbar,
+  ToolbarSingleSelectDropdown,
   ToolbarViewToggle,
+  type ResponsiveToolbarActionItem,
+  type ResponsiveToolbarControlItem,
+  type ToolbarSelectOption,
   type ToolbarViewOption,
 } from "../../common/DataToolbar";
 import type { PageMetric } from "../../common/PageMetrics";
-import { PillTabs, type PillTabItem } from "../../common/PillTabs";
 import {
   RenderSafeScrollSurface,
   useRestoredScrollTop,
@@ -200,8 +201,92 @@ export function DirectHttpApiView({
     [actions, usageByInstance],
   );
 
-  const statusItems: PillTabItem<AccountStatusFilter>[] =
-    accountStatusFilters().map((item) => ({ id: item.id, label: item.label }));
+  const statusOptions = useMemo<ToolbarSelectOption<AccountStatusFilter>[]>(
+    () =>
+      accountStatusFilters().map((item) => ({
+        value: item.id,
+        label: item.id === "all" ? "全部状态" : item.label,
+      })),
+    [],
+  );
+
+  const toolbarControls = useMemo<ResponsiveToolbarControlItem[]>(
+    () => [
+      {
+        id: "view-mode",
+        estimatedWidth: 76,
+        overflowPriority: 5,
+        render: () => (
+          <ToolbarViewToggle
+            ariaLabel="API 视图切换"
+            onChange={setViewMode}
+            options={VIEW_OPTIONS}
+            value={viewMode}
+          />
+        ),
+      },
+      {
+        id: "status",
+        activeCount: status !== "all" ? 1 : 0,
+        overflowPriority: 10,
+        render: () => (
+          <ToolbarSingleSelectDropdown<AccountStatusFilter>
+            active={status !== "all"}
+            ariaLabel="API 端点状态筛选"
+            icon={<Filter aria-hidden className="size-3.5" />}
+            onChange={(id) => setStatus(id)}
+            options={statusOptions}
+            value={status}
+          />
+        ),
+      },
+    ],
+    [setStatus, setViewMode, status, statusOptions, viewMode],
+  );
+
+  const toolbarActions = useMemo<ResponsiveToolbarActionItem[]>(() => {
+    const items: ResponsiveToolbarActionItem[] = [];
+    if (enabledIds.length > 0) {
+      items.push({
+        id: "batch-probe",
+        disabled: actions.busy.isBatchProbing(),
+        icon: (
+          <Sparkles
+            aria-hidden
+            className={`size-4 ${actions.busy.isBatchProbing() ? "animate-pulse" : ""}`}
+          />
+        ),
+        label: "批量探活",
+        onClick: () =>
+          void actions.probeBatch({
+            instanceIds: enabledIds,
+            onlyAttention: status === "attention",
+          }),
+        role: "direct",
+        text: "批量探活",
+      });
+    }
+    items.push(
+      {
+        id: "refresh",
+        icon: <RefreshCw aria-hidden className="size-4" />,
+        label: "刷新",
+        onClick: () => void actions.invalidate(),
+        role: "direct",
+        text: "刷新",
+      },
+      {
+        id: "add-endpoint",
+        icon: <Plus aria-hidden className="size-4" />,
+        label: "添加 API 端点",
+        onClick: onAddEndpoint,
+        primary: true,
+        role: "primary",
+        text: "添加 API 端点",
+      },
+    );
+    return items;
+  }, [actions, enabledIds, onAddEndpoint, status]);
 
   const loading =
     statuses.isLoading || instances.isLoading || runtimes.isLoading;
@@ -213,70 +298,17 @@ export function DirectHttpApiView({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <WorkspaceToolbarSlot>
-        <DataToolbar
-          actions={
-            <>
-              <ToolbarActionButton
-                icon={<Plus aria-hidden className="size-4" />}
-                label="添加 API 端点"
-                onClick={onAddEndpoint}
-                primary
-                text="添加 API 端点"
-              />
-              {enabledIds.length > 0 ? (
-                <ToolbarActionButton
-                  disabled={actions.busy.isBatchProbing()}
-                  icon={
-                    <Sparkles
-                      aria-hidden
-                      className={`size-4 ${actions.busy.isBatchProbing() ? "animate-pulse" : ""}`}
-                    />
-                  }
-                  label="批量探活"
-                  onClick={() =>
-                    void actions.probeBatch({
-                      instanceIds: enabledIds,
-                      onlyAttention: status === "attention",
-                    })
-                  }
-                  text="批量探活"
-                />
-              ) : null}
-              <ToolbarActionButton
-                icon={<RefreshCw aria-hidden className="size-4" />}
-                label="刷新"
-                onClick={() => void actions.invalidate()}
-                text="刷新"
-              />
-              <ToolbarViewToggle
-                ariaLabel="API 视图切换"
-                onChange={setViewMode}
-                options={VIEW_OPTIONS}
-                value={viewMode}
-              />
-            </>
-          }
+        <ResponsiveDataToolbar
+          actions={toolbarActions}
           ariaLabel="Direct HTTP API 工具栏"
-          leading={
-            <>
-              <DebouncedToolbarSearch
-                ariaLabel="搜索 API 端点"
-                commitDelayMs={200}
-                onChange={(value) => setQuery(value)}
-                placeholder="搜索端点名称 / 实例 ID"
-                value={query}
-              />
-              <ToolbarCluster ariaLabel="状态筛选">
-                <PillTabs<AccountStatusFilter>
-                  activeId={status}
-                  ariaLabel="API 端点状态筛选"
-                  items={statusItems}
-                  onSelect={(id) => setStatus(id)}
-                  size="sm"
-                />
-              </ToolbarCluster>
-            </>
-          }
+          controls={toolbarControls}
+          search={{
+            ariaLabel: "搜索 API 端点",
+            commitDelayMs: 200,
+            onChange: (value) => setQuery(value),
+            placeholder: "搜索端点名称 / 实例 ID",
+            value: query,
+          }}
         />
       </WorkspaceToolbarSlot>
 

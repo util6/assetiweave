@@ -397,85 +397,123 @@ export function CatalogPage({
                 icon: <RefreshCw size={17} />,
                 label: t("toolbar.refreshMountStatus"),
                 onClick: () => void catalog.refreshMountStatus(),
+                role: "direct",
               },
+            ],
+            [
               {
                 icon: <Settings size={17} />,
                 label: t("toolbar.settings"),
                 onClick: onOpenSettings,
+                role: "dialog",
               },
             ],
           ]}
           ariaLabel={t("toolbar.aria.assetActions")}
-          filterControls={
-            <>
-              <ToolbarMultiSelectDropdown
-                allLabel={t("toolbar.filter.all", {
-                  count: catalog.assets.length,
-                })}
-                ariaLabel={t("toolbar.filter.kind")}
-                clearLabel={t("toolbar.filter.clear")}
-                emptyLabel={t("toolbar.filter.empty")}
-                icon={<Filter size={15} />}
-                label={t("toolbar.filter.kind")}
-                onClear={() => setKindFilters([])}
-                onToggleValue={(value) =>
-                  setKindFilters((current) => toggleFilterValue(current, value))
-                }
-                options={kindFilterOptions}
-                selectedValues={kindFilters}
-              />
-              <ToolbarMultiSelectDropdown
-                allLabel={t("toolbar.filter.sourceAll", {
-                  count: catalog.sources.length,
-                })}
-                ariaLabel={t("toolbar.filter.source")}
-                clearLabel={t("toolbar.filter.clear")}
-                emptyLabel={t("toolbar.filter.empty")}
-                icon={<FolderOpen size={15} />}
-                label={t("toolbar.filter.source")}
-                onClear={() => setSourceFilters([])}
-                onToggleValue={(value) =>
-                  setSourceFilters((current) =>
-                    toggleFilterValue(current, value),
-                  )
-                }
-                options={sourceFilterOptions}
-                selectedValues={sourceFilters}
-              />
-              <ToolbarSingleSelectDropdown
-                ariaLabel={t("toolbar.sort.label")}
-                icon={<ArrowDownWideNarrow size={15} />}
-                onChange={(nextSort) => {
-                  setSortBy(nextSort);
-                  if (nextSort === "invocations" && sortBy !== "invocations") {
-                    setSortDirection("desc");
+          filterItems={[
+            {
+              id: "kind",
+              activeCount: kindFilters.length,
+              overflowPriority: 10,
+              render: () => (
+                <ToolbarMultiSelectDropdown
+                  allLabel={t("toolbar.filter.all", {
+                    count: catalog.assets.length,
+                  })}
+                  ariaLabel={t("toolbar.filter.kind")}
+                  clearLabel={t("toolbar.filter.clear")}
+                  emptyLabel={t("toolbar.filter.empty")}
+                  icon={<Filter size={15} />}
+                  label={t("toolbar.filter.kind")}
+                  onClear={() => setKindFilters([])}
+                  onToggleValue={(value) =>
+                    setKindFilters((current) =>
+                      toggleFilterValue(current, value),
+                    )
                   }
-                }}
-                options={[
-                  { label: t("toolbar.sort.invocations"), value: "invocations" },
-                  { label: t("toolbar.sort.createdAt"), value: "created" },
-                  { label: t("toolbar.sort.updatedAt"), value: "updated" },
-                  { label: t("toolbar.sort.name"), value: "name" },
-                  { label: t("toolbar.sort.kind"), value: "kind" },
-                ]}
-                value={sortBy}
-              />
-              <ToolbarSortDirectionButton
-                direction={sortDirection}
-                label={t("toolbar.sort.direction.label")}
-                onClick={() =>
-                  setSortDirection((current) =>
-                    current === "desc" ? "asc" : "desc",
-                  )
-                }
-                title={t(
-                  sortDirection === "desc"
-                    ? "toolbar.sort.direction.descTitle"
-                    : "toolbar.sort.direction.ascTitle",
-                )}
-              />
-            </>
-          }
+                  options={kindFilterOptions}
+                  selectedValues={kindFilters}
+                />
+              ),
+            },
+            {
+              id: "source",
+              activeCount: sourceFilters.length,
+              overflowPriority: 20,
+              render: () => (
+                <ToolbarMultiSelectDropdown
+                  allLabel={t("toolbar.filter.sourceAll", {
+                    count: catalog.sources.length,
+                  })}
+                  ariaLabel={t("toolbar.filter.source")}
+                  clearLabel={t("toolbar.filter.clear")}
+                  emptyLabel={t("toolbar.filter.empty")}
+                  icon={<FolderOpen size={15} />}
+                  label={t("toolbar.filter.source")}
+                  onClear={() => setSourceFilters([])}
+                  onToggleValue={(value) =>
+                    setSourceFilters((current) =>
+                      toggleFilterValue(current, value),
+                    )
+                  }
+                  options={sourceFilterOptions}
+                  selectedValues={sourceFilters}
+                />
+              ),
+            },
+            {
+              id: "sort",
+              overflowGroup: "sort",
+              overflowPriority: 30,
+              render: () => (
+                <ToolbarSingleSelectDropdown
+                  ariaLabel={t("toolbar.sort.label")}
+                  icon={<ArrowDownWideNarrow size={15} />}
+                  onChange={(nextSort) => {
+                    setSortBy(nextSort);
+                    if (
+                      nextSort === "invocations" &&
+                      sortBy !== "invocations"
+                    ) {
+                      setSortDirection("desc");
+                    }
+                  }}
+                  options={[
+                    {
+                      label: t("toolbar.sort.invocations"),
+                      value: "invocations",
+                    },
+                    { label: t("toolbar.sort.createdAt"), value: "created" },
+                    { label: t("toolbar.sort.updatedAt"), value: "updated" },
+                    { label: t("toolbar.sort.name"), value: "name" },
+                    { label: t("toolbar.sort.kind"), value: "kind" },
+                  ]}
+                  value={sortBy}
+                />
+              ),
+            },
+            {
+              id: "sort-direction",
+              overflowGroup: "sort",
+              overflowPriority: 30,
+              render: () => (
+                <ToolbarSortDirectionButton
+                  direction={sortDirection}
+                  label={t("toolbar.sort.direction.label")}
+                  onClick={() =>
+                    setSortDirection((current) =>
+                      current === "desc" ? "asc" : "desc",
+                    )
+                  }
+                  title={t(
+                    sortDirection === "desc"
+                      ? "toolbar.sort.direction.descTitle"
+                      : "toolbar.sort.direction.ascTitle",
+                  )}
+                />
+              ),
+            },
+          ]}
           onQueryChange={catalog.setQuery}
           onViewModeChange={setAssetViewMode}
           query={catalog.query}

@@ -511,18 +511,20 @@ export function SourcesPage({
           actionGroups={[
             [
               {
-                disabled: sources.busy,
-                icon: <FolderPlus size={17} />,
-                label: t("source.toolbar.add"),
-                onClick: () => setImportDialogOpen(true),
-                primary: true,
-                text: t("source.toolbar.add"),
+                disabled: sources.busy || refreshingMountStatus,
+                icon: <RefreshCw size={17} />,
+                label: t("toolbar.refreshMountStatus"),
+                onClick: () => void onRefreshMountStatus(),
+                role: "direct",
               },
+            ],
+            [
               {
                 disabled: sources.busy,
                 icon: <DownloadCloud size={17} />,
                 label: t("source.toolbar.discover"),
                 onClick: () => setAcquireDialogOpen(true),
+                role: "dialog",
                 text: t("source.toolbar.discover"),
               },
               {
@@ -530,101 +532,133 @@ export function SourcesPage({
                 icon: <GitBranch size={17} />,
                 label: t("source.toolbar.gitPull"),
                 onClick: () => setGitUpdateDialogOpen(true),
+                role: "dialog",
                 text: t("source.toolbar.gitPull"),
-              },
-            ],
-            [
-              {
-                disabled: sources.busy || refreshingMountStatus,
-                icon: <RefreshCw size={17} />,
-                label: t("toolbar.refreshMountStatus"),
-                onClick: () => void onRefreshMountStatus(),
               },
               {
                 icon: <Settings size={17} />,
                 label: t("toolbar.settings"),
                 onClick: onOpenSettings,
+                role: "dialog",
+              },
+            ],
+            [
+              {
+                disabled: sources.busy,
+                icon: <FolderPlus size={17} />,
+                label: t("source.toolbar.add"),
+                onClick: () => setImportDialogOpen(true),
+                primary: true,
+                role: "primary",
+                text: t("source.toolbar.add"),
               },
             ],
           ]}
           ariaLabel={t("source.page.title")}
-          filterControls={
-            <>
-              <ToolbarMultiSelectDropdown
-                allLabel={t("toolbar.filter.kindAll", {
-                  count: sources.sources.length,
-                })}
-                ariaLabel={t("source.toolbar.kindFilter")}
-                clearLabel={t("toolbar.filter.clear")}
-                emptyLabel={t("toolbar.filter.empty")}
-                icon={<Filter size={15} />}
-                label={t("source.toolbar.kindFilter")}
-                onClear={() => setKindFilters([])}
-                onToggleValue={(value) =>
-                  setKindFilters((current) => toggleFilterValue(current, value))
-                }
-                options={sourceKindOptions}
-                selectedValues={kindFilters}
-              />
-              <ToolbarMultiSelectDropdown
-                allLabel={t("toolbar.filter.statusAll", {
-                  count: sources.sources.length,
-                })}
-                ariaLabel={t("source.toolbar.statusFilter")}
-                clearLabel={t("toolbar.filter.clear")}
-                emptyLabel={t("toolbar.filter.empty")}
-                icon={<Power size={15} />}
-                label={t("source.toolbar.statusFilter")}
-                onClear={() => setStatusFilters([])}
-                onToggleValue={(value) =>
-                  setStatusFilters((current) =>
-                    toggleFilterValue(current, value),
-                  )
-                }
-                options={sourceStatusOptions}
-                selectedValues={statusFilters}
-              />
-              <ToolbarSingleSelectDropdown
-                ariaLabel={t("toolbar.sort.label")}
-                icon={<ArrowDownWideNarrow size={15} />}
-                onChange={setSortBy}
-                options={[
-                  {
-                    label: t("source.toolbar.sort.priority"),
-                    value: "priority",
-                  },
-                  { label: t("toolbar.sort.name"), value: "name" },
-                  {
-                    label: t("source.toolbar.sort.assetCount"),
-                    value: "asset-count",
-                  },
-                  {
-                    label: t("source.toolbar.sort.lastScanned"),
-                    value: "last-scanned",
-                  },
-                ]}
-                value={sortBy}
-              />
-              <ToolbarSortDirectionButton
-                direction={sortDirection}
-                label={t("toolbar.sort.direction.label")}
-                onClick={() =>
-                  setSortDirection((current) =>
-                    current === "desc" ? "asc" : "desc",
-                  )
-                }
-                title={t(
-                  sortDirection === "desc"
-                    ? "toolbar.sort.direction.descTitle"
-                    : "toolbar.sort.direction.ascTitle",
-                )}
-              />
-            </>
-          }
+          filterItems={[
+            {
+              id: "kind",
+              activeCount: kindFilters.length,
+              overflowPriority: 10,
+              render: () => (
+                <ToolbarMultiSelectDropdown
+                  allLabel={t("toolbar.filter.kindAll", {
+                    count: sources.sources.length,
+                  })}
+                  ariaLabel={t("source.toolbar.kindFilter")}
+                  clearLabel={t("toolbar.filter.clear")}
+                  emptyLabel={t("toolbar.filter.empty")}
+                  icon={<Filter size={15} />}
+                  label={t("source.toolbar.kindFilter")}
+                  onClear={() => setKindFilters([])}
+                  onToggleValue={(value) =>
+                    setKindFilters((current) =>
+                      toggleFilterValue(current, value),
+                    )
+                  }
+                  options={sourceKindOptions}
+                  selectedValues={kindFilters}
+                />
+              ),
+            },
+            {
+              id: "status",
+              activeCount: statusFilters.length,
+              overflowPriority: 20,
+              render: () => (
+                <ToolbarMultiSelectDropdown
+                  allLabel={t("toolbar.filter.statusAll", {
+                    count: sources.sources.length,
+                  })}
+                  ariaLabel={t("source.toolbar.statusFilter")}
+                  clearLabel={t("toolbar.filter.clear")}
+                  emptyLabel={t("toolbar.filter.empty")}
+                  icon={<Power size={15} />}
+                  label={t("source.toolbar.statusFilter")}
+                  onClear={() => setStatusFilters([])}
+                  onToggleValue={(value) =>
+                    setStatusFilters((current) =>
+                      toggleFilterValue(current, value),
+                    )
+                  }
+                  options={sourceStatusOptions}
+                  selectedValues={statusFilters}
+                />
+              ),
+            },
+            {
+              id: "sort",
+              overflowGroup: "sort",
+              overflowPriority: 30,
+              render: () => (
+                <ToolbarSingleSelectDropdown
+                  ariaLabel={t("toolbar.sort.label")}
+                  icon={<ArrowDownWideNarrow size={15} />}
+                  onChange={setSortBy}
+                  options={[
+                    {
+                      label: t("source.toolbar.sort.priority"),
+                      value: "priority",
+                    },
+                    { label: t("toolbar.sort.name"), value: "name" },
+                    {
+                      label: t("source.toolbar.sort.assetCount"),
+                      value: "asset-count",
+                    },
+                    {
+                      label: t("source.toolbar.sort.lastScanned"),
+                      value: "last-scanned",
+                    },
+                  ]}
+                  value={sortBy}
+                />
+              ),
+            },
+            {
+              id: "sort-direction",
+              overflowGroup: "sort",
+              overflowPriority: 30,
+              render: () => (
+                <ToolbarSortDirectionButton
+                  direction={sortDirection}
+                  label={t("toolbar.sort.direction.label")}
+                  onClick={() =>
+                    setSortDirection((current) =>
+                      current === "desc" ? "asc" : "desc",
+                    )
+                  }
+                  title={t(
+                    sortDirection === "desc"
+                      ? "toolbar.sort.direction.descTitle"
+                      : "toolbar.sort.direction.ascTitle",
+                  )}
+                />
+              ),
+            },
+          ]}
           onQueryChange={sources.setQuery}
           onViewModeChange={setViewMode}
           query={sources.query}
-          searchClassName="flex-1"
           searchPlaceholder={t("source.toolbar.searchPlaceholder")}
           searchSubmitLabel={t("source.toolbar.searchSubmit")}
           sticky

@@ -286,6 +286,14 @@ export const commonZh = {
   "toolbar.aria.assetActions": "资产操作栏",
   "toolbar.searchPlaceholder": "搜索资产...",
   "toolbar.searchSubmit": "搜索资产",
+  "toolbar.search.clear": "清空",
+  "toolbar.search.popoverHint": "Enter 搜索 · Esc 关闭",
+  "toolbar.search.activeTooltip": "{{label}}：{{query}}",
+  "toolbar.overflow.more": "更多选项",
+  "toolbar.overflow.moreWithActiveFilters":
+    "更多选项（含 {{count}} 项已启用筛选）",
+  "toolbar.overflow.actionsSection": "操作",
+  "toolbar.overflow.controlsSection": "筛选与排序",
   "toolbar.view.aria": "切换数据视图",
   "toolbar.view.compact": "紧凑视图",
   "toolbar.view.list": "列表视图",
@@ -440,7 +448,8 @@ export const commonZh = {
   "asset.invocations.loading": "加载中",
   "asset.invocations.error": "暂不可用",
   "asset.invocations.untracked": "未纳入",
-  "asset.invocations.openAriaInvoked": "查看 {{name}} 的会话调用记录（{{count}} 次）",
+  "asset.invocations.openAriaInvoked":
+    "查看 {{name}} 的会话调用记录（{{count}} 次）",
   "asset.invocations.openAriaInvokedWithAmbiguous":
     "查看 {{name}} 的会话调用记录（{{count}} 次，另有 {{ambiguous}} 次多源待确认）",
   "asset.invocations.openAriaAmbiguous":

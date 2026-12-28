@@ -12,18 +12,9 @@ import {
   ArrowLeft,
   ChevronRight,
   Layers3,
-  PackageCheck,
   PanelLeftClose,
   PanelLeftOpen,
-  RefreshCw,
-  Settings,
 } from "lucide-react";
-import {
-  DataToolbar,
-  DebouncedToolbarSearch,
-  ToolbarActionButton,
-  ToolbarTextButton,
-} from "../../components/common/DataToolbar";
 import { PageMetrics } from "../../components/common/PageMetrics";
 import { PillTabs } from "../../components/common/PillTabs";
 import {
@@ -78,11 +69,10 @@ import type {
 } from "../../store/ui/conversationUiStore";
 import { SessionShortIdChip } from "../../components/conversations/SessionShortIdChip";
 import { ModelTagBadgeGroup } from "../../components/conversations/ModelTagBadge";
-import { ConversationBrowserFilterControls } from "../../components/conversations/ConversationBrowserFilterControls";
+import { ConversationsBrowserToolbar } from "../../components/conversations/ConversationsBrowserToolbar";
 import { SessionTurnSidebarTagFilter } from "../../components/conversations/SessionTurnSidebarTagFilter";
 import { ConversationImportDialog } from "../../components/conversations/ConversationImportDialog";
 import { ConversationExportDialog } from "../../components/conversations/ConversationExportDialog";
-import { WebAccountToolbarControl } from "../../components/conversations/webAccounts/WebAccountToolbarControl";
 import { WebAccountWorkspace } from "../../components/conversations/webAccounts/WebAccountWorkspace";
 import {
   ConversationLoadingState,
@@ -193,7 +183,6 @@ export { isConversationShortIdQuery };
 
 import {
   ConversationSearchDialog,
-  ConversationSearchTrigger,
   ConversationContentSearchResults,
   getHitKey,
 } from "../../components/conversations/ConversationSearchDialog";
@@ -1371,127 +1360,46 @@ export function ConversationsPage({
 
   const toolbarNode =
     sessionView === "browser" ? (
-      <DataToolbar
-        actions={
-          <>
-            <ToolbarTextButton
-              icon={<Settings size={16} />}
-              label={t("toolbar.settings")}
-              onClick={() => onOpenSettings("conversations.sessions")}
-            />
-            <ToolbarActionButton
-              disabled={searchIndexRunning}
-              icon={<Layers3 size={17} />}
-              label={
-                searchIndexRunning
-                  ? t("conversation.searchIndex.building")
-                  : t("conversation.searchIndex.rebuild")
-              }
-              onClick={() => void handleSearchIndexRebuild()}
-              text={
-                searchIndexRunning
-                  ? t("conversation.searchIndex.building")
-                  : t("conversation.searchIndex.rebuild")
-              }
-            />
-            <ToolbarActionButton
-              disabled={syncRunning}
-              icon={<PackageCheck size={17} />}
-              label={t("conversation.scriptMarket.inlineTitle")}
-              onClick={() => setImportDialogOpen(true)}
-              text={t("conversation.scriptMarket.inlineTitle")}
-            />
-            <ToolbarActionButton
-              disabled={webAccountWorkspace.syncRunning}
-              icon={<RefreshCw size={17} />}
-              label={
-                webAccountWorkspace.syncRunning
-                  ? t("conversation.toolbar.syncing")
-                  : t("conversation.toolbar.sync")
-              }
-              onClick={() => void handleSync()}
-              primary
-              text={
-                webAccountWorkspace.syncRunning
-                  ? t("conversation.toolbar.syncing")
-                  : t("conversation.toolbar.sync")
-              }
-            />
-          </>
-        }
-        ariaLabel={t("conversation.toolbar.aria")}
+      <ConversationsBrowserToolbar
+        clearModelTagFilters={clearModelTagFilters}
+        clearSkillFilters={clearSkillFilters}
         compact={appSettings.conversations.sessionToolbarCompact}
-        leading={
-          <>
-            {webRecordMode ? (
-              <WebAccountToolbarControl
-                accounts={webAccountWorkspace.accounts}
-                loading={webAccountWorkspace.accountsLoading}
-                onManageAccounts={webAccountWorkspace.openManage}
-                onSelectAccount={webAccountWorkspace.selectAccount}
-                onSyncAccount={(account) =>
-                  void webAccountWorkspace.syncAccount(account)
-                }
-                onSyncAll={() => void webAccountWorkspace.syncAll()}
-                selectedSourceId={webAccountWorkspace.selectedSourceId}
-                syncRunning={webAccountWorkspace.syncRunning}
-                t={t}
-              />
-            ) : null}
-            <DebouncedToolbarSearch
-              className="w-[min(22rem,100%)] max-[980px]:w-64"
-              commitDelayMs={SESSION_SEARCH_COMMIT_DELAY_MS}
-              commitImmediatelyWhen={isConversationShortIdQuery}
-              onChange={setQuery}
-              placeholder={t("conversation.toolbar.searchPlaceholder")}
-              resetSignal={currentRecordKind}
-              searching={sessionSearchLoading}
-              submitLabel={t("conversation.toolbar.searchSubmit")}
-              value={query}
-            />
-            <ConversationSearchTrigger
-              activeQuery={effectiveContentQuery}
-              onClick={() => setEffectiveContentSearchDialogOpen(true)}
-              placeholder={t("conversation.search.contentPlaceholder")}
-              resultCount={
-                effectiveContentSearchResult
-                  ? effectiveContentSearchResult.totalCount
-                  : null
-              }
-              resultCountLabel={
-                effectiveContentSearchResult
-                  ? t("conversation.search.triggerResults", {
-                      count: effectiveContentSearchResult.totalCount,
-                    })
-                  : undefined
-              }
-              searching={Boolean(globalSearch?.activeTask)}
-              searchingLabel={t("conversation.search.triggerSearching")}
-              searchingQuery={globalSearch?.activeTask?.query}
-              shortcut="⌘K"
-            />
-            <ConversationBrowserFilterControls
-              clearModelTagFilters={clearModelTagFilters}
-              clearSkillFilters={clearSkillFilters}
-              onManageModelTags={() => onOpenSettings("models.tags")}
-              onOpenSkillInvocations={onOpenSkillInvocations}
-              pruneModelTagFilters={pruneModelTagFilters}
-              pruneSkillFilters={pruneSkillFilters}
-              selectedModelTagIds={selectedModelTagIds}
-              selectedSkillIds={selectedSkillIds}
-              sessionSortBy={sessionSortBy}
-              sessionSortDirection={sessionSortDirection}
-              setSessionSortBy={setSessionSortBy}
-              setSessionSortDirection={setSessionSortDirection}
-              showSkillFilter={!webRecordMode}
-              t={t}
-              toggleModelTagFilter={toggleModelTagFilter}
-              toggleSkillFilter={toggleSkillFilter}
-            />
-          </>
+        contentQuery={effectiveContentQuery}
+        contentSearchResultCount={
+          effectiveContentSearchResult
+            ? effectiveContentSearchResult.totalCount
+            : null
         }
-        sticky
-        stickyBleed
+        contentSearchSearching={Boolean(globalSearch?.activeTask)}
+        contentSearchSearchingQuery={globalSearch?.activeTask?.query}
+        currentRecordKind={currentRecordKind}
+        isShortIdQuery={isConversationShortIdQuery}
+        onManageModelTags={() => onOpenSettings("models.tags")}
+        onOpenContentSearch={() => setEffectiveContentSearchDialogOpen(true)}
+        onOpenScriptMarket={() => setImportDialogOpen(true)}
+        onOpenSettings={() => onOpenSettings("conversations.sessions")}
+        onOpenSkillInvocations={onOpenSkillInvocations}
+        onQueryChange={setQuery}
+        onRebuildSearchIndex={() => void handleSearchIndexRebuild()}
+        onSync={() => void handleSync()}
+        pruneModelTagFilters={pruneModelTagFilters}
+        pruneSkillFilters={pruneSkillFilters}
+        query={query}
+        searchCommitDelayMs={SESSION_SEARCH_COMMIT_DELAY_MS}
+        searchIndexRunning={searchIndexRunning}
+        selectedModelTagIds={selectedModelTagIds}
+        selectedSkillIds={selectedSkillIds}
+        sessionSearchLoading={sessionSearchLoading}
+        sessionSortBy={sessionSortBy}
+        sessionSortDirection={sessionSortDirection}
+        setSessionSortBy={setSessionSortBy}
+        setSessionSortDirection={setSessionSortDirection}
+        syncRunning={syncRunning}
+        t={t}
+        toggleModelTagFilter={toggleModelTagFilter}
+        toggleSkillFilter={toggleSkillFilter}
+        webAccountWorkspace={webAccountWorkspace}
+        webRecordMode={webRecordMode}
       />
     ) : (
       <ConversationDetailToolbar

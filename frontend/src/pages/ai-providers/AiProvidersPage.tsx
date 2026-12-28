@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Plug } from "lucide-react";
 
 import { AddAccountDialog } from "../../components/accounts/AddAccountDialog";
@@ -61,6 +61,7 @@ export function AiProvidersPage({
   >(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [headerMetrics, setHeaderMetrics] = useState<PageMetric[]>([]);
+  const [headerExtras, setHeaderExtras] = useState<ReactNode>(null);
 
   const activeView = normalizeSubNavId(activeSubNavId);
 
@@ -68,8 +69,13 @@ export function AiProvidersPage({
     setHeaderMetrics(metrics);
   }, []);
 
+  const handleHeaderExtrasChange = useCallback((extras: ReactNode) => {
+    setHeaderExtras(extras);
+  }, []);
+
   useEffect(() => {
     setHeaderMetrics([]);
+    setHeaderExtras(null);
   }, [activeView]);
 
   useEffect(() => {
@@ -112,8 +118,13 @@ export function AiProvidersPage({
       header={
         <PageHeader
           actions={
-            headerMetrics.length > 0 ? (
-              <PageMetrics metrics={headerMetrics} />
+            headerExtras || headerMetrics.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {headerExtras}
+                {headerMetrics.length > 0 ? (
+                  <PageMetrics metrics={headerMetrics} />
+                ) : null}
+              </div>
             ) : undefined
           }
           description="统一管理外部 AI 能力提供方：ACP 引擎与市场、Direct HTTP API 端点与多账号凭证。"
@@ -121,13 +132,16 @@ export function AiProvidersPage({
           icon={<Plug size={16} />}
           title="AI 接入"
           titleAction={
-            onManualOpen ? <ManualHelpButton onOpen={onManualOpen} /> : undefined
+            onManualOpen ? (
+              <ManualHelpButton onOpen={onManualOpen} />
+            ) : undefined
           }
         />
       }
     >
       {activeView === "acp" ? (
         <AcpProvidersView
+          onHeaderExtrasChange={handleHeaderExtrasChange}
           onMetricsChange={handleMetricsChange}
           onOpenAccounts={(target) => {
             useAiProvidersUiStore.getState().applyAccountsDeepLink({

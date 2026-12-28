@@ -603,7 +603,7 @@ export function ConversationSearchTrigger({
     <button
       aria-label={placeholder}
       className={clsx(
-        "group flex h-10 min-w-[16rem] shrink-0 items-center justify-between gap-2.5 rounded-2xl border border-theme-control-border/80 bg-theme-control/70 px-3.5 text-left text-body-sm text-outline shadow-[var(--theme-shadow-control-inset)] backdrop-blur-md transition-[transform,border-color,background-color,box-shadow,color] duration-200 hover:-translate-y-px hover:border-primary/50 hover:bg-theme-control/95 hover:text-on-surface active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/55 disabled:cursor-not-allowed disabled:opacity-60",
+        "group flex h-10 min-w-0 max-w-[14.5rem] shrink-0 items-center justify-between gap-2.5 rounded-2xl border border-theme-control-border/80 bg-theme-control/70 px-3 text-left text-body-sm text-outline shadow-[var(--theme-shadow-control-inset)] backdrop-blur-md transition-[transform,border-color,background-color,box-shadow,color] duration-200 hover:-translate-y-px hover:border-primary/50 hover:bg-theme-control/95 hover:text-on-surface active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/55 disabled:cursor-not-allowed disabled:opacity-60",
         searching && "border-primary/45 bg-primary/8 text-on-surface",
         className,
       )}

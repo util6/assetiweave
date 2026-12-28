@@ -405,6 +405,61 @@ describe("ConversationDetailToolbar", () => {
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "导出 Markdown" })).toBeTruthy();
   });
+
+  it("dynamically collapses secondary buttons and chips at narrow widths and lights folded dot for hidden folded types", async () => {
+    listAdapters.mockResolvedValue([antigravity, codex]);
+    const { container } = render(
+      <ConversationCardKindRegistryProvider>
+        <ConversationDetailToolbar
+          backLabel="返回"
+          backText="返回"
+          containerWidthOverride={360}
+          contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
+          contentCardOrder={[]}
+          contentCardToolbarLimit={4}
+          contentTypeCounts={{
+            answer: 2,
+            "codex.file-change": 3,
+            tool: 1,
+            "codex.skill": 2,
+          }}
+          contentVisibility={{
+            answer: true,
+            "file-change": true,
+            tool: false,
+            skill: true,
+          }}
+          onBack={vi.fn()}
+          onContentVisibilityChange={vi.fn()}
+          onExport={vi.fn()}
+          onOpenContentCardSettings={vi.fn()}
+          onResetContentVisibility={vi.fn()}
+          onReturnToBrowser={vi.fn()}
+          showBrowserShortcut
+          t={t}
+        />
+      </ConversationCardKindRegistryProvider>,
+    );
+    await act(async () => undefined);
+
+    const leading = container.querySelector("[data-toolbar-leading]");
+    expect(leading?.className).not.toContain("overflow-x-auto");
+    expect(leading?.className).not.toContain("toolbar-overflow-viewport");
+
+    const browserButton = screen.getByRole("button", {
+      name: messages.zh["conversation.session.openBrowser"],
+    });
+    const exportButton = screen.getByRole("button", { name: "导出 Markdown" });
+    expect(browserButton.getAttribute("data-toolbar-collapsed")).toBe("true");
+    expect(exportButton.getAttribute("data-toolbar-collapsed")).toBe("true");
+
+    // Inline chips shrink below user limit (4), folding `tool` (hidden) into the popover.
+    expect(screen.queryAllByRole("switch").length).toBeLessThan(4);
+    const trigger = screen.getByRole("button", { name: /^筛选/ });
+    expect(
+      trigger.querySelector("[data-content-filter-folded-dot]"),
+    ).not.toBeNull();
+  });
 });
 
 const t: Translator = (key, params) =>

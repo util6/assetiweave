@@ -269,7 +269,9 @@ describe("DataToolbar", () => {
     fireEvent.click(footer);
 
     expect(onManage).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("menuitem", { name: "管理模型标签…" })).toBeNull();
+    expect(
+      screen.queryByRole("menuitem", { name: "管理模型标签…" }),
+    ).toBeNull();
   });
 
   it("keeps filter, sort, and text action controls compact", () => {
@@ -399,5 +401,51 @@ describe("DataToolbar", () => {
       vi.advanceTimersByTime(320);
     });
     expect(screen.getByRole("tooltip").textContent).toBe(longOption);
+  });
+
+  it("omits horizontal scrolling when overflowMode is responsive", () => {
+    const html = renderToStaticMarkup(
+      <DataToolbar
+        actions={<button type="button">Export</button>}
+        ariaLabel="Responsive toolbar"
+        leading={<span>Filters</span>}
+        overflowMode="responsive"
+      />,
+    );
+
+    expect(html).toContain('data-toolbar-responsive="true"');
+    expect(html).not.toContain("overflow-x-auto");
+    expect(html).not.toContain("toolbar-overflow-viewport");
+  });
+
+  it("renders collapsed ToolbarActionButton without text span and marks collapsed attribute", () => {
+    const html = renderToStaticMarkup(
+      <ToolbarActionButton
+        collapsed
+        icon={<Download size={17} />}
+        label="批量导出"
+        text="批量导出"
+      />,
+    );
+
+    expect(html).toContain('data-toolbar-collapsed="true"');
+    expect(html).toContain("w-10 px-0");
+    expect(html).not.toContain(">批量导出<");
+  });
+
+  it("renders ToolbarSearch trigger button when mode is button", () => {
+    const html = renderToStaticMarkup(
+      <ToolbarSearch
+        mode="button"
+        onChange={() => undefined}
+        placeholder="搜索内容..."
+        value="hello"
+      />,
+    );
+
+    expect(html).toContain('data-toolbar-control="search-trigger"');
+    expect(html).toContain('data-toolbar-search-mode="button"');
+    expect(html).toContain('data-search-active="true"');
+    expect(html).toContain("data-toolbar-search-active-dot");
   });
 });

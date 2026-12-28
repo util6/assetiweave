@@ -239,7 +239,7 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
-          "flex h-9 items-center gap-2 rounded-xl border border-theme-control-border/80 bg-theme-control/60 px-3 text-body-sm font-medium text-theme-control-fg shadow-[var(--theme-shadow-control-inset)] cursor-pointer transition-all",
+          "flex h-10 items-center gap-2 rounded-2xl border border-theme-control-border/80 bg-theme-control/60 px-3 text-body-sm font-medium text-theme-control-fg shadow-[var(--theme-shadow-control-inset)] cursor-pointer transition-all",
           "hover:border-theme-nav-active-border/60 hover:text-on-surface",
           isOpen && "border-theme-nav-active-border ring-1 ring-primary/20",
           isRangeActive &&
@@ -269,7 +269,10 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
 
       {/* Popover Calendar Modal */}
       {isOpen && (
-        <div className="absolute left-0 top-full z-50 mt-2 w-[304px] rounded-2xl border border-theme-card-border/85 bg-theme-card-header/95 p-3.5 shadow-[var(--theme-shadow-modal),inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.2)] backdrop-blur-xl animate-in fade-in-0 zoom-in-95">
+        <div
+          data-toolbar-dropdown-content=""
+          className="absolute left-0 top-full z-[105] mt-2 w-[304px] rounded-2xl border border-theme-card-border/85 bg-theme-card-header/95 p-3.5 shadow-[var(--theme-shadow-modal),inset_0_1px_0_rgb(var(--theme-inset-highlight)/0.2)] backdrop-blur-xl animate-in fade-in-0 zoom-in-95"
+        >
           {/* Header Month / Year Navigation */}
           <div className="mb-3 flex items-center justify-between">
             <button

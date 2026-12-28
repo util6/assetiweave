@@ -151,10 +151,10 @@ describe("Usage Components", () => {
       />,
     );
 
-    expect(screen.getByText("相对范围")).toBeDefined();
-    expect(screen.getByText("日期区间")).toBeDefined();
-    expect(screen.getByText("实例")).toBeDefined();
-    expect(screen.getByText("项目")).toBeDefined();
+    expect(screen.getByRole("button", { name: "相对范围" })).toBeDefined();
+    expect(screen.getByText("选择日期范围")).toBeDefined();
+    expect(screen.getByRole("button", { name: "实例" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "项目" })).toBeDefined();
 
     // 元信息行只讲 DTO 口径：区间请求数 + 模型数 + 最近刷新时间。
     const metaLine = screen.getByTestId("usage-meta-line");
@@ -189,7 +189,10 @@ describe("Usage Components", () => {
     );
 
     const syncBtn = screen.getByRole("button", { name: "同步对话" });
-    expect(syncBtn.parentElement?.className).toContain("ml-auto");
+    expect(syncBtn.parentElement?.hasAttribute("data-toolbar-actions")).toBe(
+      true,
+    );
+    expect(syncBtn.getAttribute("data-toolbar-action-role")).toBe("primary");
     fireEvent.click(syncBtn);
     expect(onSync).toHaveBeenCalledTimes(1);
   });
@@ -446,7 +449,7 @@ describe("Usage Components", () => {
       />,
     );
 
-    expect(screen.getByText("日期区间")).toBeDefined();
+    expect(screen.getByRole("button", { name: "相对范围" })).toBeDefined();
     const datePickerBtn = screen.getByRole("button", { name: /选择日期范围/ });
     expect(datePickerBtn).toBeDefined();
 
@@ -575,7 +578,7 @@ describe("Usage Components", () => {
       />,
     );
 
-    expect(screen.getByText("项目")).toBeDefined();
+    expect(screen.getByRole("button", { name: "项目" })).toBeDefined();
   });
 
   it("renders By Model table full-width with rawModels column, +N expansion, and ¥0.00 free pricing", () => {

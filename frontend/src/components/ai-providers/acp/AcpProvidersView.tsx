@@ -1,11 +1,19 @@
 import clsx from "clsx";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpCircle,
   ChevronRight,
   Filter,
   Loader2,
+  Package,
   Plus,
   RefreshCw,
   Store,
@@ -37,13 +45,13 @@ import { AppBrandBadge } from "../../apps/AppBrandBadge";
 import { ColumnPanel, EmptyPanel } from "../../common/ColumnPanel";
 import { ConfirmDialog } from "../../common/ConfirmDialog";
 import {
-  DataToolbar,
-  DebouncedToolbarSearch,
-  ToolbarActionButton,
-  ToolbarCluster,
+  ResponsiveDataToolbar,
+  ToolbarSingleSelectDropdown,
+  type ResponsiveToolbarActionItem,
+  type ResponsiveToolbarControlItem,
+  type ToolbarSelectOption,
 } from "../../common/DataToolbar";
 import type { PageMetric } from "../../common/PageMetrics";
-import { PillTabs, type PillTabItem } from "../../common/PillTabs";
 import {
   RenderActivityProvider,
   useRestoredScrollTop,
@@ -85,17 +93,13 @@ import {
 
 const ACP_MARKET_DEGRADED_NOTICE_KEY = "ai-providers:acp:degraded-notice";
 
-const STATUS_TABS: PillTabItem<AcpStatusFilter>[] = [
-  { id: "installed", label: "已安装" },
-  { id: "all", label: "全部市场" },
-  { id: "custom", label: "自定义命令" },
-];
+type AcpCombinedStatusFilter = AcpStatusFilter | "updatable";
 
-const DISTRIBUTION_TABS: PillTabItem<MarketDistributionFilter>[] = [
-  { id: "all", label: "全部" },
-  { id: "binary_archive", label: "二进制包" },
-  { id: "npx", label: "npx" },
-  { id: "uvx", label: "uvx" },
+const DISTRIBUTION_OPTIONS: ToolbarSelectOption<MarketDistributionFilter>[] = [
+  { value: "all", label: "全部分发" },
+  { value: "binary_archive", label: "二进制包" },
+  { value: "npx", label: "npx" },
+  { value: "uvx", label: "uvx" },
 ];
 
 type AcpListStreamItem =
@@ -103,6 +107,7 @@ type AcpListStreamItem =
   | { kind: "row"; key: string; row: AcpProviderRow };
 
 export interface AcpProvidersViewProps {
+  onHeaderExtrasChange?: (node: ReactNode) => void;
   onMetricsChange?: (metrics: PageMetric[]) => void;
   onOpenAccounts: (target: {
     brand?: string | null;
@@ -112,10 +117,11 @@ export interface AcpProvidersViewProps {
 
 /**
  * 「AI 接入 → ACP」统一视图（工单 532）：
- * 合并已装引擎台账与官方 ACP 市场，指标上浮至外层 PageHeader 随顶栏同步折叠，
- * WorkspaceToolbarSlot 内仅承载唯一 DataToolbar。
+ * 合并已装引擎台账与官方 ACP 市场，指标与来源徽标上浮至外层 PageHeader 随顶栏同步折叠，
+ * WorkspaceToolbarSlot 内仅承载唯一 ResponsiveDataToolbar。
  */
 export function AcpProvidersView({
+  onHeaderExtrasChange,
   onMetricsChange,
   onOpenAccounts,
 }: AcpProvidersViewProps) {
@@ -150,7 +156,9 @@ export function AcpProvidersView({
     (state) => state.setAcpUpdatesOnly,
   );
   const setQuery = useAiProvidersUiStore((state) => state.setAcpQuery);
-  const setSelectedId = useAiProvidersUiStore((state) => state.setAcpSelectedId);
+  const setSelectedId = useAiProvidersUiStore(
+    (state) => state.setAcpSelectedId,
+  );
   const setSelectedAccount = useAiProvidersUiStore(
     (state) => state.setAcpSelectedAccount,
   );
@@ -222,7 +230,13 @@ export function AcpProvidersView({
       { label: "市场总数", value: rows.length },
       { label: "可更新", value: updatableCount },
     ]);
-  }, [customCount, installedCount, onMetricsChange, rows.length, updatableCount]);
+  }, [
+    customCount,
+    installedCount,
+    onMetricsChange,
+    rows.length,
+    updatableCount,
+  ]);
 
   const filteredRows = useMemo(
     () =>
@@ -465,102 +479,158 @@ export function AcpProvidersView({
       }) ?? null)
     : null;
 
+  useEffect(() => {
+    if (!onHeaderExtrasChange) return undefined;
+    const hasSource = Boolean(catalog && sourceTooltip);
+    if (!hasSource && !activeMarketTask) {
+      onHeaderExtrasChange(null);
+      return () => onHeaderExtrasChange(null);
+    }
+    onHeaderExtrasChange(
+      <>
+        {catalog && sourceTooltip ? (
+          <LazyTooltip content={sourceTooltip}>
+            <Badge
+              className="cursor-help focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong/55"
+              tabIndex={0}
+              tone={catalog.offline ? "update" : "create"}
+            >
+              {marketSourceLabel(catalog.source)}
+            </Badge>
+          </LazyTooltip>
+        ) : null}
+        {activeMarketTask ? (
+          <Badge tone="primary">
+            <Loader2 aria-hidden className="mr-1 size-3 animate-spin" />
+            {formatTaskStageSummary(activeMarketTask)}
+          </Badge>
+        ) : null}
+      </>,
+    );
+    return () => onHeaderExtrasChange(null);
+  }, [activeMarketTask, catalog, onHeaderExtrasChange, sourceTooltip]);
+
+  const combinedStatusValue: AcpCombinedStatusFilter = updatesOnly
+    ? "updatable"
+    : statusFilter;
+
+  const statusOptions = useMemo<ToolbarSelectOption<AcpCombinedStatusFilter>[]>(
+    () => [
+      { value: "installed", label: `已安装 (${installedCount})` },
+      { value: "all", label: `全部市场 (${rows.length})` },
+      { value: "custom", label: `自定义命令 (${customCount})` },
+      { value: "updatable", label: `可更新 (${updatableCount})` },
+    ],
+    [customCount, installedCount, rows.length, updatableCount],
+  );
+
+  const toolbarControls = useMemo<ResponsiveToolbarControlItem[]>(
+    () => [
+      {
+        id: "status",
+        activeCount: combinedStatusValue !== "installed" ? 1 : 0,
+        overflowPriority: 10,
+        render: () => (
+          <ToolbarSingleSelectDropdown<AcpCombinedStatusFilter>
+            active={combinedStatusValue !== "installed"}
+            ariaLabel="安装状态筛选"
+            icon={<Filter aria-hidden className="size-3.5" />}
+            onChange={(next) => {
+              if (next === "updatable") {
+                setStatusFilter("installed");
+                setUpdatesOnly(true);
+                return;
+              }
+              setStatusFilter(next);
+              setUpdatesOnly(false);
+            }}
+            options={statusOptions}
+            value={combinedStatusValue}
+          />
+        ),
+      },
+      {
+        id: "distribution",
+        activeCount: distribution !== "all" ? 1 : 0,
+        overflowPriority: 20,
+        render: () => (
+          <ToolbarSingleSelectDropdown<MarketDistributionFilter>
+            active={distribution !== "all"}
+            ariaLabel="分发方式筛选"
+            icon={<Package aria-hidden className="size-3.5" />}
+            onChange={(next) => setDistribution(next)}
+            options={DISTRIBUTION_OPTIONS}
+            value={distribution}
+          />
+        ),
+      },
+    ],
+    [
+      combinedStatusValue,
+      distribution,
+      setDistribution,
+      setStatusFilter,
+      setUpdatesOnly,
+      statusOptions,
+    ],
+  );
+
+  const toolbarActions = useMemo<ResponsiveToolbarActionItem[]>(
+    () => [
+      {
+        id: "check-updates",
+        disabled: marketBusy,
+        icon: marketBusy ? (
+          <Loader2 aria-hidden className="size-4 animate-spin" />
+        ) : (
+          <ArrowUpCircle aria-hidden className="size-4" />
+        ),
+        label: "检查更新",
+        onClick: () => void handleCheckAllUpdates(),
+        role: "direct",
+        text: "检查更新",
+      },
+      {
+        id: "register-custom",
+        icon: <Plus aria-hidden className="size-4" />,
+        label: "登记自定义命令",
+        onClick: () => setCustomDialogOpen(true),
+        role: "dialog",
+        text: "登记自定义命令",
+      },
+      {
+        id: "refresh-catalog",
+        disabled: marketBusy,
+        icon: marketBusy ? (
+          <Loader2 aria-hidden className="size-4 animate-spin" />
+        ) : (
+          <RefreshCw aria-hidden className="size-4" />
+        ),
+        label: "刷新目录",
+        onClick: () => void handleRefreshCatalog(),
+        primary: true,
+        role: "primary",
+        text: "刷新目录",
+      },
+    ],
+    [handleCheckAllUpdates, handleRefreshCatalog, marketBusy],
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <WorkspaceToolbarSlot>
-        <DataToolbar
-          actions={
-            <>
-              {catalog && sourceTooltip ? (
-                <LazyTooltip content={sourceTooltip}>
-                  <Badge
-                    className="cursor-help focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-strong/55"
-                    tabIndex={0}
-                    tone={catalog.offline ? "update" : "create"}
-                  >
-                    {marketSourceLabel(catalog.source)}
-                  </Badge>
-                </LazyTooltip>
-              ) : null}
-              {activeMarketTask ? (
-                <Badge tone="primary">
-                  <Loader2 aria-hidden className="mr-1 size-3 animate-spin" />
-                  {formatTaskStageSummary(activeMarketTask)}
-                </Badge>
-              ) : null}
-              <ToolbarActionButton
-                icon={<Plus aria-hidden className="size-4" />}
-                label="登记自定义命令"
-                onClick={() => setCustomDialogOpen(true)}
-                text="登记自定义命令"
-              />
-              <ToolbarActionButton
-                disabled={marketBusy}
-                icon={
-                  marketBusy ? (
-                    <Loader2 aria-hidden className="size-4 animate-spin" />
-                  ) : (
-                    <ArrowUpCircle aria-hidden className="size-4" />
-                  )
-                }
-                label="检查更新"
-                onClick={() => void handleCheckAllUpdates()}
-                text="检查更新"
-              />
-              <ToolbarActionButton
-                disabled={marketBusy}
-                icon={
-                  marketBusy ? (
-                    <Loader2 aria-hidden className="size-4 animate-spin" />
-                  ) : (
-                    <RefreshCw aria-hidden className="size-4" />
-                  )
-                }
-                label="刷新目录"
-                onClick={() => void handleRefreshCatalog()}
-                primary
-                text="刷新目录"
-              />
-            </>
-          }
+        <ResponsiveDataToolbar
+          actions={toolbarActions}
           ariaLabel="ACP 引擎与市场工具栏"
           compact
-          leading={
-            <>
-              <DebouncedToolbarSearch
-                ariaLabel="搜索 ACP 引擎或市场条目"
-                commitDelayMs={200}
-                onChange={(value) => setQuery(value)}
-                placeholder="搜索 ACP 引擎名称或 ID"
-                value={query}
-              />
-              <ToolbarCluster ariaLabel="安装状态筛选">
-                <PillTabs<AcpStatusFilter>
-                  activeId={statusFilter}
-                  ariaLabel="ACP 安装状态筛选"
-                  items={STATUS_TABS}
-                  onSelect={(id) => setStatusFilter(id)}
-                  size="sm"
-                />
-              </ToolbarCluster>
-              <ToolbarCluster ariaLabel="分发方式筛选">
-                <PillTabs<MarketDistributionFilter>
-                  activeId={distribution}
-                  ariaLabel="分发方式筛选"
-                  items={DISTRIBUTION_TABS}
-                  onSelect={(id) => setDistribution(id)}
-                  size="sm"
-                />
-              </ToolbarCluster>
-              <ToolbarActionButton
-                icon={<Filter aria-hidden className="size-4" />}
-                label={`仅看可更新 (${updatableCount})`}
-                onClick={() => setUpdatesOnly(!updatesOnly)}
-                primary={updatesOnly}
-                text={`仅看可更新 (${updatableCount})`}
-              />
-            </>
-          }
+          controls={toolbarControls}
+          search={{
+            ariaLabel: "搜索 ACP 引擎或市场条目",
+            commitDelayMs: 200,
+            onChange: (value) => setQuery(value),
+            placeholder: "搜索 ACP 引擎名称或 ID",
+            value: query,
+          }}
         />
       </WorkspaceToolbarSlot>
 

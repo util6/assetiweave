@@ -1,5 +1,7 @@
 import {
   Download,
+  Filter,
+  Layers,
   LayoutGrid,
   List,
   Plus,
@@ -7,16 +9,18 @@ import {
   ServerCog,
   Sparkles,
 } from "lucide-react";
+import { useMemo } from "react";
 
 import {
-  DataToolbar,
-  DebouncedToolbarSearch,
-  ToolbarActionButton,
-  ToolbarCluster,
+  ResponsiveDataToolbar,
+  ToolbarSingleSelectDropdown,
   ToolbarViewToggle,
+  type ResponsiveToolbarActionItem,
+  type ResponsiveToolbarControlItem,
+  type ToolbarSelectOption,
   type ToolbarViewOption,
 } from "../common/DataToolbar";
-import { PillTabs, type PillTabItem } from "../common/PillTabs";
+import type { PillTabItem } from "../common/PillTabs";
 import type {
   AccountBrandFilter,
   AccountStatusFilter,
@@ -57,9 +61,8 @@ export interface AgentAccountsToolbarProps {
 }
 
 /**
- * 账号画布的唯一工具栏：品牌筛选胶囊 / 关键词搜索 / 状态筛选 / 主操作 / 网格⇄列表切换。
- *
- * 页面内不再自绘筛选行 —— 工作台严守「页头 + 唯一工具栏 + 主内容区」。
+ * 账号画布的唯一工具栏：搜索 / 视图切换 / 品牌与状态下拉筛选 /
+ * 右侧固定顺序：[直接动作] → [弹窗按钮] → [···] → [添加账号主色按钮]。
  */
 export function AgentAccountsToolbar({
   batchProbeLabel = "批量探活",
@@ -80,93 +83,169 @@ export function AgentAccountsToolbar({
   statusItems,
   viewMode,
 }: AgentAccountsToolbarProps) {
-  return (
-    <DataToolbar
-      actions={
-        <>
-          {onAddAccount ? (
-            <ToolbarActionButton
-              icon={<Plus aria-hidden className="size-4" />}
-              label="添加账号"
-              onClick={onAddAccount}
-              primary
-              text="添加账号"
-            />
-          ) : null}
-          {onImport ? (
-            <ToolbarActionButton
-              icon={<Download aria-hidden className="size-4" />}
-              label="外部导入"
-              onClick={onImport}
-              text="外部导入"
-            />
-          ) : null}
-          {onBatchProbe ? (
-            <ToolbarActionButton
-              disabled={batchProbing}
-              icon={
-                <Sparkles
-                  aria-hidden
-                  className={`size-4 ${batchProbing ? "animate-pulse" : ""}`}
-                />
-              }
-              label={batchProbeLabel}
-              onClick={onBatchProbe}
-              text={batchProbeLabel}
-            />
-          ) : null}
-          {onOpenAcpEngines ? (
-            <ToolbarActionButton
-              icon={<ServerCog aria-hidden className="size-4" />}
-              label="ACP 引擎"
-              onClick={onOpenAcpEngines}
-              text="ACP 引擎"
-            />
-          ) : null}
-          <ToolbarActionButton
-            icon={<RefreshCw aria-hidden className="size-4" />}
-            label="刷新"
-            onClick={onRefresh}
-            text="刷新"
-          />
+  const brandOptions = useMemo<ToolbarSelectOption<AccountBrandFilter>[]>(
+    () =>
+      brandItems.map((item) => ({
+        value: item.id,
+        label:
+          item.id === "all"
+            ? item.count !== undefined
+              ? `全部品牌 (${item.count})`
+              : "全部品牌"
+            : item.count !== undefined
+              ? `${item.label} (${item.count})`
+              : item.label,
+      })),
+    [brandItems],
+  );
+
+  const statusOptions = useMemo<ToolbarSelectOption<AccountStatusFilter>[]>(
+    () =>
+      statusItems.map((item) => ({
+        value: item.id,
+        label: item.id === "all" ? "全部状态" : item.label,
+      })),
+    [statusItems],
+  );
+
+  const controls = useMemo<ResponsiveToolbarControlItem[]>(
+    () => [
+      {
+        id: "view-mode",
+        estimatedWidth: 76,
+        overflowPriority: 5,
+        render: () => (
           <ToolbarViewToggle
             ariaLabel="账号视图切换"
             onChange={onViewModeChange}
             options={VIEW_OPTIONS}
             value={viewMode}
           />
-        </>
-      }
-      ariaLabel="Agent 账号与凭证工具栏"
-      leading={
-        <>
-          <DebouncedToolbarSearch
-            ariaLabel="搜索账号"
-            commitDelayMs={200}
-            onChange={(value) => onQueryChange(value)}
-            placeholder="搜索显示名 / 邮箱 / 订阅标签"
-            value={query}
+        ),
+      },
+      {
+        id: "brand",
+        activeCount: brandFilter !== "all" ? 1 : 0,
+        overflowPriority: 10,
+        render: () => (
+          <ToolbarSingleSelectDropdown<AccountBrandFilter>
+            active={brandFilter !== "all"}
+            ariaLabel="Agent 账号品牌筛选"
+            icon={<Layers aria-hidden className="size-3.5" />}
+            onChange={onBrandChange}
+            options={brandOptions}
+            value={brandFilter}
           />
-          <ToolbarCluster ariaLabel="品牌筛选">
-            <PillTabs<AccountBrandFilter>
-              activeId={brandFilter}
-              ariaLabel="Agent 账号品牌筛选"
-              items={brandItems}
-              onSelect={(id) => onBrandChange(id)}
-              size="sm"
-            />
-          </ToolbarCluster>
-          <ToolbarCluster ariaLabel="状态筛选">
-            <PillTabs<AccountStatusFilter>
-              activeId={status}
-              ariaLabel="账号状态筛选"
-              items={statusItems}
-              onSelect={(id) => onStatusChange(id)}
-              size="sm"
-            />
-          </ToolbarCluster>
-        </>
-      }
+        ),
+      },
+      {
+        id: "status",
+        activeCount: status !== "all" ? 1 : 0,
+        overflowPriority: 20,
+        render: () => (
+          <ToolbarSingleSelectDropdown<AccountStatusFilter>
+            active={status !== "all"}
+            ariaLabel="账号状态筛选"
+            icon={<Filter aria-hidden className="size-3.5" />}
+            onChange={onStatusChange}
+            options={statusOptions}
+            value={status}
+          />
+        ),
+      },
+    ],
+    [
+      brandFilter,
+      brandOptions,
+      onBrandChange,
+      onStatusChange,
+      onViewModeChange,
+      status,
+      statusOptions,
+      viewMode,
+    ],
+  );
+
+  const actions = useMemo<ResponsiveToolbarActionItem[]>(() => {
+    const items: ResponsiveToolbarActionItem[] = [];
+    if (onBatchProbe) {
+      items.push({
+        id: "batch-probe",
+        disabled: batchProbing,
+        icon: (
+          <Sparkles
+            aria-hidden
+            className={`size-4 ${batchProbing ? "animate-pulse" : ""}`}
+          />
+        ),
+        label: batchProbeLabel,
+        onClick: onBatchProbe,
+        role: "direct",
+        text: batchProbeLabel,
+      });
+    }
+    if (onOpenAcpEngines) {
+      items.push({
+        id: "acp-engines",
+        icon: <ServerCog aria-hidden className="size-4" />,
+        label: "ACP 引擎",
+        onClick: onOpenAcpEngines,
+        role: "direct",
+        text: "ACP 引擎",
+      });
+    }
+    items.push({
+      id: "refresh",
+      icon: <RefreshCw aria-hidden className="size-4" />,
+      label: "刷新",
+      onClick: onRefresh,
+      role: "direct",
+      text: "刷新",
+    });
+    if (onImport) {
+      items.push({
+        id: "import",
+        icon: <Download aria-hidden className="size-4" />,
+        label: "外部导入",
+        onClick: onImport,
+        role: "dialog",
+        text: "外部导入",
+      });
+    }
+    if (onAddAccount) {
+      items.push({
+        id: "add-account",
+        icon: <Plus aria-hidden className="size-4" />,
+        label: "添加账号",
+        onClick: onAddAccount,
+        primary: true,
+        role: "primary",
+        text: "添加账号",
+      });
+    }
+    return items;
+  }, [
+    batchProbeLabel,
+    batchProbing,
+    onAddAccount,
+    onBatchProbe,
+    onImport,
+    onOpenAcpEngines,
+    onRefresh,
+  ]);
+
+  return (
+    <ResponsiveDataToolbar
+      actions={actions}
+      ariaLabel="Agent 账号与凭证工具栏"
+      controls={controls}
+      search={{
+        ariaLabel: "搜索账号",
+        commitDelayMs: 200,
+        onChange: (value) => onQueryChange(value),
+        placeholder: "搜索显示名 / 邮箱 / 订阅标签",
+        value: query,
+      }}
     />
   );
 }

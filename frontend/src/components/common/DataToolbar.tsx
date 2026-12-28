@@ -1,29 +1,68 @@
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import clsx from "clsx";
-import { Check, ChevronDown, RefreshCw, Search } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import {
-  useEffect,
+  forwardRef,
   useMemo,
   useRef,
   useState,
-  useTransition,
-  forwardRef,
   type ButtonHTMLAttributes,
-  type ChangeEvent,
-  type ClipboardEvent,
-  type CompositionEvent,
-  type KeyboardEvent,
   type ReactNode,
-  type Ref,
 } from "react";
 import { toolbarIconRecipe, toolbarSurfaceRecipe } from "../../theme/recipes";
 import { TruncatedText } from "../foundation/TruncatedText";
+import { LazyTooltip } from "../ui/tooltip";
+import {
+  ToolbarLayoutContext,
+  resolveToolbarDensity,
+  useToolbarContainerWidth,
+} from "./toolbar/useToolbarContainerWidth";
+
+export {
+  ResponsiveDataToolbar,
+  type ResponsiveDataToolbarProps,
+  type ResponsiveToolbarActionItem,
+  type ResponsiveToolbarControlItem,
+  type ResponsiveToolbarSearchConfig,
+  type ToolbarActionRole,
+} from "./toolbar/ResponsiveDataToolbar";
+export {
+  ToolbarOverflowMenu,
+  type ToolbarOverflowActionItem,
+  type ToolbarOverflowControlItem,
+  type ToolbarOverflowLabels,
+  type ToolbarOverflowMenuProps,
+} from "./toolbar/ToolbarOverflowMenu";
+export {
+  DebouncedToolbarSearch,
+  ToolbarSearch,
+  type ToolbarSearchLabels,
+} from "./toolbar/ToolbarSearch";
+export {
+  TOOLBAR_HYSTERESIS_PX,
+  solveToolbarLayout,
+  type ToolbarActionDisplay,
+  type ToolbarControlDisplay,
+  type ToolbarLayoutInput,
+  type ToolbarLayoutPlan,
+  type ToolbarSearchMode,
+  type ToolbarSolverActionSpec,
+  type ToolbarSolverControlSpec,
+  type ToolbarSolverSearchSpec,
+} from "./toolbar/toolbarLayoutSolver";
+export {
+  ToolbarLayoutContext,
+  estimateTextWidthPx,
+  resolveToolbarDensity,
+  useToolbarContainerWidth,
+  useToolbarLayout,
+  type ToolbarDensity,
+  type ToolbarLayoutContextValue,
+} from "./toolbar/useToolbarContainerWidth";
 
 export type ToolbarViewMode = "list" | "columns" | "grid";
 
-export interface ToolbarViewOption<
-  Value extends ToolbarViewMode = ToolbarViewMode,
-> {
+export interface ToolbarViewOption<Value extends string = ToolbarViewMode> {
   icon: ReactNode;
   label: string;
   value: Value;
@@ -40,7 +79,9 @@ export function DataToolbar({
   ariaLabel,
   className,
   compact = false,
+  containerWidthOverride,
   leading,
+  overflowMode = "legacy",
   sticky = false,
   stickyBleed = false,
 }: {
@@ -48,39 +89,63 @@ export function DataToolbar({
   ariaLabel: string;
   className?: string;
   compact?: boolean;
+  containerWidthOverride?: number | null;
   leading: ReactNode;
+  overflowMode?: "legacy" | "responsive";
   sticky?: boolean;
   stickyBleed?: boolean;
 }) {
+  const rootRef = useRef<HTMLElement | null>(null);
+  const containerWidth = useToolbarContainerWidth(
+    rootRef,
+    containerWidthOverride,
+  );
+  const isResponsive = overflowMode === "responsive";
+  const layoutContextValue = useMemo(
+    () => ({
+      containerWidth,
+      density: resolveToolbarDensity(containerWidth),
+      inToolbar: true,
+      responsive: isResponsive,
+    }),
+    [containerWidth, isResponsive],
+  );
+
   return (
-    <section
-      aria-label={ariaLabel}
-      className={clsx(
-        "grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 overflow-hidden",
-        compact && "gap-2",
-        sticky &&
-          "sticky top-[calc(var(--app-toolbar-top)+var(--app-notification-offset,0px))] z-10 border-b border-theme-card-border/45 bg-theme-toolbar/70 px-[var(--app-page-x)] py-[var(--app-toolbar-y)] shadow-[var(--theme-shadow-toolbar)] backdrop-blur-xl",
-        sticky && stickyBleed && "toolbar-bleed -mx-[var(--app-page-x)]",
-        className,
-      )}
-      data-toolbar-root=""
-    >
-      <div
+    <ToolbarLayoutContext.Provider value={layoutContextValue}>
+      <section
+        aria-label={ariaLabel}
         className={clsx(
-          "toolbar-overflow-viewport flex min-w-0 flex-nowrap items-center gap-3 overflow-x-auto overflow-y-hidden",
+          "grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 overflow-hidden",
           compact && "gap-2",
+          sticky &&
+            "sticky top-[calc(var(--app-toolbar-top)+var(--app-notification-offset,0px))] z-10 border-b border-theme-card-border/45 bg-theme-toolbar/70 px-[var(--app-page-x)] py-[var(--app-toolbar-y)] shadow-[var(--theme-shadow-toolbar)] backdrop-blur-xl",
+          sticky && stickyBleed && "toolbar-bleed -mx-[var(--app-page-x)]",
+          className,
         )}
-        data-toolbar-leading=""
+        data-toolbar-responsive={isResponsive ? "true" : undefined}
+        data-toolbar-root=""
+        ref={rootRef}
       >
-        {leading}
-      </div>
-      <div
-        className="flex min-w-max shrink-0 flex-nowrap items-center justify-end gap-1.5"
-        data-toolbar-actions=""
-      >
-        {actions}
-      </div>
-    </section>
+        <div
+          className={clsx(
+            "flex min-w-0 flex-nowrap items-center gap-3",
+            !isResponsive &&
+              "toolbar-overflow-viewport overflow-x-auto overflow-y-hidden",
+            compact && "gap-2",
+          )}
+          data-toolbar-leading=""
+        >
+          {leading}
+        </div>
+        <div
+          className="flex min-w-max shrink-0 flex-nowrap items-center justify-end gap-1.5"
+          data-toolbar-actions=""
+        >
+          {actions}
+        </div>
+      </section>
+    </ToolbarLayoutContext.Provider>
   );
 }
 
@@ -88,16 +153,20 @@ export function ToolbarCluster({
   ariaLabel,
   children,
   className,
+  noScroll = false,
 }: {
   ariaLabel: string;
   children: ReactNode;
   className?: string;
+  noScroll?: boolean;
 }) {
   return (
     <div
       aria-label={ariaLabel}
       className={clsx(
-        "toolbar-overflow-viewport inline-flex min-h-10 min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto overflow-y-hidden px-2.5 py-1.5 text-body-sm [&>*]:shrink-0 [&>*]:whitespace-nowrap",
+        "inline-flex min-h-10 min-w-0 max-w-full flex-nowrap items-center gap-1.5 px-2.5 py-1.5 text-body-sm [&>*]:shrink-0 [&>*]:whitespace-nowrap",
+        !noScroll &&
+          "toolbar-overflow-viewport overflow-x-auto overflow-y-hidden",
         toolbarSurfaceRecipe({ tone: "container", className: "" }),
         className,
       )}
@@ -108,255 +177,7 @@ export function ToolbarCluster({
   );
 }
 
-export function ToolbarSearch({
-  ariaLabel,
-  className,
-  defaultValue,
-  inputRef,
-  onChange,
-  onClick,
-  onCompositionEnd,
-  onCompositionStart,
-  onFocus,
-  onKeyDown,
-  onPaste,
-  placeholder,
-  trailing,
-  value,
-}: {
-  ariaLabel?: string;
-  className?: string;
-  defaultValue?: string;
-  inputRef?: Ref<HTMLInputElement>;
-  onChange: (value: string, event: ChangeEvent<HTMLInputElement>) => void;
-  onClick?: (event: React.MouseEvent<HTMLInputElement>) => void;
-  onCompositionEnd?: (event: CompositionEvent<HTMLInputElement>) => void;
-  onCompositionStart?: (event: CompositionEvent<HTMLInputElement>) => void;
-  onFocus?: (event: React.FocusEvent<HTMLInputElement>) => void;
-  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
-  onPaste?: (event: ClipboardEvent<HTMLInputElement>) => void;
-  placeholder: string;
-  trailing?: ReactNode;
-  value?: string;
-}) {
-  return (
-    <div
-      className={clsx(
-        "flex h-10 min-w-[16rem] shrink-0 items-center gap-2 whitespace-nowrap px-3 text-outline focus-within:border-primary/60 focus-within:text-primary focus-within:shadow-[0_0_20px_rgb(var(--theme-glow)/0.13)]",
-        toolbarSurfaceRecipe({ tone: "container", className: "" }),
-        className,
-      )}
-      data-toolbar-control="search"
-    >
-      <Search size={17} />
-      <input
-        aria-label={ariaLabel ?? placeholder}
-        className="min-w-0 flex-1 whitespace-nowrap border-0 bg-transparent text-body-sm text-on-surface outline-none placeholder:text-outline"
-        defaultValue={defaultValue}
-        onChange={(event) => onChange(event.target.value, event)}
-        onClick={onClick}
-        onCompositionEnd={onCompositionEnd}
-        onCompositionStart={onCompositionStart}
-        onFocus={onFocus}
-        onKeyDown={onKeyDown}
-        onPaste={onPaste}
-        placeholder={placeholder}
-        ref={inputRef}
-        type="search"
-        value={value}
-      />
-      {trailing}
-    </div>
-  );
-}
-
-export function DebouncedToolbarSearch({
-  ariaLabel,
-  className,
-  commitDelayMs,
-  commitImmediatelyWhen,
-  onChange,
-  onClick,
-  onFocus,
-  placeholder,
-  resetSignal,
-  searching = false,
-  submitLabel,
-  value,
-}: {
-  ariaLabel?: string;
-  className?: string;
-  commitDelayMs: number;
-  commitImmediatelyWhen?: (value: string) => boolean;
-  onChange: (value: string) => void;
-  onClick?: () => void;
-  onFocus?: () => void;
-  placeholder: string;
-  resetSignal?: string;
-  searching?: boolean;
-  submitLabel?: string;
-  value: string;
-}) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const committedValueRef = useRef(value);
-  const composingRef = useRef(false);
-  const isPasteRef = useRef(false);
-  const draftRef = useRef(value);
-  const resetSignalRef = useRef(resetSignal);
-  const onChangeRef = useRef(onChange);
-  const timerRef = useRef<number | null>(null);
-  const [pending, setPending] = useState(false);
-  const [transitionPending, startSearchTransition] = useTransition();
-
-  useEffect(() => {
-    onChangeRef.current = onChange;
-  }, [onChange]);
-
-  useEffect(() => {
-    const resetSignalChanged = resetSignalRef.current !== resetSignal;
-    resetSignalRef.current = resetSignal;
-    if (!resetSignalChanged && value === committedValueRef.current) return;
-    clearDebouncedSearchTimer(timerRef);
-    setPending(false);
-    composingRef.current = false;
-    isPasteRef.current = false;
-    committedValueRef.current = value;
-    draftRef.current = value;
-    if (inputRef.current && inputRef.current.value !== value) {
-      inputRef.current.value = value;
-    }
-  }, [resetSignal, value]);
-
-  useEffect(() => {
-    return () => clearDebouncedSearchTimer(timerRef);
-  }, []);
-
-  function commitDraft(nextValue: string) {
-    setPending(false);
-    if (nextValue === committedValueRef.current) return;
-    committedValueRef.current = nextValue;
-    startSearchTransition(() => onChangeRef.current(nextValue));
-  }
-
-  function commitCurrentDraft() {
-    clearDebouncedSearchTimer(timerRef);
-    commitDraft(draftRef.current);
-  }
-
-  function scheduleCommit(nextValue: string) {
-    clearDebouncedSearchTimer(timerRef);
-    setPending(nextValue !== committedValueRef.current);
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null;
-      if (!composingRef.current) {
-        commitDraft(nextValue);
-      }
-    }, commitDelayMs);
-  }
-
-  function handlePaste() {
-    isPasteRef.current = true;
-  }
-
-  function handleChange(
-    nextValue: string,
-    event: ChangeEvent<HTMLInputElement>,
-  ) {
-    const prevLength = draftRef.current.length;
-    draftRef.current = nextValue;
-    if (composingRef.current || inputEventIsComposing(event)) {
-      clearDebouncedSearchTimer(timerRef);
-      return;
-    }
-    const isBulkOrPaste =
-      isPasteRef.current || Math.abs(nextValue.length - prevLength) !== 1;
-    isPasteRef.current = false;
-    if (isBulkOrPaste && commitImmediatelyWhen?.(nextValue)) {
-      clearDebouncedSearchTimer(timerRef);
-      commitDraft(nextValue);
-      return;
-    }
-    scheduleCommit(nextValue);
-  }
-
-  function handleCompositionStart() {
-    composingRef.current = true;
-    clearDebouncedSearchTimer(timerRef);
-    setPending(false);
-  }
-
-  function handleCompositionEnd(event: CompositionEvent<HTMLInputElement>) {
-    composingRef.current = false;
-    const nextValue = event.currentTarget.value;
-    draftRef.current = nextValue;
-    scheduleCommit(nextValue);
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (
-      event.key !== "Enter" ||
-      composingRef.current ||
-      (event.nativeEvent as globalThis.KeyboardEvent).isComposing ||
-      event.keyCode === 229
-    ) {
-      return;
-    }
-    event.preventDefault();
-    commitCurrentDraft();
-  }
-
-  const showSearching = searching || pending || transitionPending;
-
-  return (
-    <ToolbarSearch
-      ariaLabel={ariaLabel}
-      className={className}
-      defaultValue={value}
-      inputRef={inputRef}
-      onChange={handleChange}
-      onClick={onClick}
-      onCompositionEnd={handleCompositionEnd}
-      onCompositionStart={handleCompositionStart}
-      onFocus={onFocus}
-      onKeyDown={handleKeyDown}
-      onPaste={handlePaste}
-      placeholder={placeholder}
-      trailing={
-        submitLabel ? (
-          <button
-            aria-label={submitLabel}
-            className={toolbarIconRecipe({
-              className:
-                "size-7 shrink-0 text-on-surface-muted disabled:cursor-wait",
-            })}
-            disabled={searching}
-            onClick={commitCurrentDraft}
-            title={submitLabel}
-            type="button"
-          >
-            {showSearching ? (
-              <RefreshCw className="animate-spin" size={15} />
-            ) : (
-              <Search size={15} />
-            )}
-          </button>
-        ) : undefined
-      }
-    />
-  );
-}
-
-function clearDebouncedSearchTimer(timerRef: { current: number | null }) {
-  if (timerRef.current === null) return;
-  window.clearTimeout(timerRef.current);
-  timerRef.current = null;
-}
-
-function inputEventIsComposing(event: ChangeEvent<HTMLInputElement>) {
-  return Boolean((event.nativeEvent as InputEvent).isComposing);
-}
-
-export function ToolbarViewToggle<Value extends ToolbarViewMode>({
+export function ToolbarViewToggle<Value extends string = ToolbarViewMode>({
   ariaLabel,
   onChange,
   options,
@@ -377,26 +198,27 @@ export function ToolbarViewToggle<Value extends ToolbarViewMode>({
       role="group"
     >
       {options.map((option) => (
-        <button
-          aria-label={option.label}
-          aria-pressed={value === option.value}
-          className={toolbarIconRecipe({
-            active: value === option.value,
-            className: "size-8 text-on-surface-variant",
-          })}
-          key={option.value}
-          onClick={() => onChange(option.value)}
-          title={option.label}
-          type="button"
-        >
-          {option.icon}
-        </button>
+        <LazyTooltip content={option.label} key={option.value} side="bottom">
+          <button
+            aria-label={option.label}
+            aria-pressed={value === option.value}
+            className={toolbarIconRecipe({
+              active: value === option.value,
+              className: "size-8 text-on-surface-variant",
+            })}
+            onClick={() => onChange(option.value)}
+            type="button"
+          >
+            {option.icon}
+          </button>
+        </LazyTooltip>
       ))}
     </div>
   );
 }
 
 export function ToolbarActionButton({
+  collapsed = false,
   disabled = false,
   icon,
   label,
@@ -404,6 +226,7 @@ export function ToolbarActionButton({
   primary = false,
   text,
 }: {
+  collapsed?: boolean;
   disabled?: boolean;
   icon: ReactNode;
   label: string;
@@ -411,25 +234,32 @@ export function ToolbarActionButton({
   primary?: boolean;
   text?: string;
 }) {
+  const showText = Boolean(text && !collapsed);
   return (
-    <button
-      aria-label={label}
-      className={toolbarSurfaceRecipe({
-        tone: primary ? "primary" : "neutral",
-        className: clsx(
-          "h-10 gap-1.5",
-          text ? "min-w-[5.25rem] px-2.5 text-body-sm font-semibold" : "w-9",
-        ),
-      })}
-      disabled={disabled}
-      data-toolbar-control="action"
-      onClick={onClick}
-      title={label}
-      type="button"
-    >
-      {icon}
-      {text && <span className="whitespace-nowrap">{text}</span>}
-    </button>
+    <LazyTooltip content={label} side="bottom">
+      <button
+        aria-label={label}
+        className={toolbarSurfaceRecipe({
+          tone: primary ? "primary" : "neutral",
+          className: clsx(
+            "h-10 gap-1.5",
+            showText
+              ? "min-w-[5.25rem] px-2.5 text-body-sm font-semibold"
+              : collapsed
+                ? "w-10 px-0"
+                : "w-9",
+          ),
+        })}
+        data-toolbar-collapsed={collapsed ? "true" : undefined}
+        data-toolbar-control="action"
+        disabled={disabled}
+        onClick={onClick}
+        type="button"
+      >
+        {icon}
+        {showText && <span className="whitespace-nowrap">{text}</span>}
+      </button>
+    </LazyTooltip>
   );
 }
 
@@ -561,12 +391,14 @@ export function ToolbarMultiSelectDropdown<Value extends string>({
 }
 
 export function ToolbarSingleSelectDropdown<Value extends string>({
+  active = false,
   ariaLabel,
   icon,
   onChange,
   options,
   value,
 }: {
+  active?: boolean;
   ariaLabel: string;
   icon?: ReactNode;
   onChange: (value: Value) => void;
@@ -583,7 +415,7 @@ export function ToolbarSingleSelectDropdown<Value extends string>({
     <DropdownMenuPrimitive.Root onOpenChange={setOpen} open={open}>
       <DropdownMenuPrimitive.Trigger asChild>
         <ToolbarDropdownButton
-          active={open}
+          active={active || open}
           ariaLabel={ariaLabel}
           expanded={open}
           icon={icon}
@@ -632,18 +464,19 @@ export function ToolbarSortDirectionButton({
   title: string;
 }) {
   return (
-    <button
-      aria-label={label}
-      className={toolbarSurfaceRecipe({
-        className: "h-10 w-9 px-0 text-body-sm font-semibold",
-      })}
-      data-toolbar-control="sort-direction"
-      onClick={onClick}
-      title={title}
-      type="button"
-    >
-      {direction === "desc" ? "↓" : "↑"}
-    </button>
+    <LazyTooltip content={title} side="bottom">
+      <button
+        aria-label={label}
+        className={toolbarSurfaceRecipe({
+          className: "h-10 w-9 px-0 text-body-sm font-semibold",
+        })}
+        data-toolbar-control="sort-direction"
+        onClick={onClick}
+        type="button"
+      >
+        {direction === "desc" ? "↓" : "↑"}
+      </button>
+    </LazyTooltip>
   );
 }
 
@@ -706,8 +539,9 @@ function ToolbarDropdownContent({ children }: { children: ReactNode }) {
   return (
     <DropdownMenuPrimitive.Content
       align="start"
-      className="ui-menu z-30 w-64 rounded-2xl border border-theme-card-border/75 bg-theme-card/84 p-2 text-theme-control-fg shadow-[var(--theme-shadow-panel)] backdrop-blur-xl"
+      className="ui-menu z-[105] w-64 rounded-2xl border border-theme-card-border/75 bg-theme-card/84 p-2 text-theme-control-fg shadow-[var(--theme-shadow-panel)] backdrop-blur-xl"
       collisionPadding={12}
+      data-toolbar-dropdown-content=""
       sideOffset={8}
     >
       {children}

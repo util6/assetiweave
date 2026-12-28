@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { Translator } from "../../i18n/I18nProvider";
 import {
   DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
@@ -300,7 +300,9 @@ export function ConversationToolbarContentChips({
   contentCardToolbarLimit = DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
   contentTypeCounts,
   filterTrigger,
+  noScroll = false,
   onChange,
+  onMeasureChipWidth,
   t,
   visibility,
 }: {
@@ -310,27 +312,44 @@ export function ConversationToolbarContentChips({
   contentTypeCounts: Readonly<Record<string, number>>;
   /** 可选筛选器触发入口插槽，由后续筛选器浮层挂载消费。 */
   filterTrigger?: ReactNode;
+  noScroll?: boolean;
   onChange: (type: ConversationContentType, checked: boolean) => void;
+  onMeasureChipWidth?: (key: string, width: number) => void;
   t: Translator;
   visibility: ConversationContentVisibility;
 }) {
+  const chipNodeRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
   const { hasOptions, options } = useConversationContentToolbarOptions({
     contentCardOrder,
     contentTypeCounts,
     t,
   });
-  if (!hasOptions) return null;
 
   const { inlineOptions } = truncateConversationContentOptions(
     options,
     contentCardToolbarLimit,
   );
+
+  useLayoutEffect(() => {
+    if (!onMeasureChipWidth) return;
+    for (const option of inlineOptions) {
+      const node = chipNodeRefs.current.get(option.key);
+      if (!node) continue;
+      const width = Math.round(node.getBoundingClientRect().width);
+      if (width > 0) {
+        onMeasureChipWidth(option.key, width);
+      }
+    }
+  }, [inlineOptions, onMeasureChipWidth]);
+
+  if (!hasOptions) return null;
   if (inlineOptions.length === 0 && !filterTrigger) return null;
 
   return (
     <ToolbarCluster
       ariaLabel={t("conversation.content.filterAria")}
       className="justify-start"
+      noScroll={noScroll}
     >
       {filterTrigger ?? null}
       {filterTrigger && inlineOptions.length > 0 ? (
@@ -340,17 +359,28 @@ export function ConversationToolbarContentChips({
         />
       ) : null}
       {inlineOptions.map((option) => (
-        <ConversationContentChip
-          checked={isConversationContentVisible(visibility, option.key)}
-          colors={contentCardColors}
-          count={option.count}
-          group={option.group}
+        <span
+          className="inline-flex shrink-0 items-center"
           key={option.key}
-          label={option.label}
-          onToggle={onChange}
-          optionKey={option.key}
-          t={t}
-        />
+          ref={(node) => {
+            if (node) {
+              chipNodeRefs.current.set(option.key, node);
+            } else {
+              chipNodeRefs.current.delete(option.key);
+            }
+          }}
+        >
+          <ConversationContentChip
+            checked={isConversationContentVisible(visibility, option.key)}
+            colors={contentCardColors}
+            count={option.count}
+            group={option.group}
+            label={option.label}
+            onToggle={onChange}
+            optionKey={option.key}
+            t={t}
+          />
+        </span>
       ))}
     </ToolbarCluster>
   );
