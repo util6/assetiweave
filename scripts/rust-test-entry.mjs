@@ -54,11 +54,27 @@ export function resolveRustTestInvocation({
   }
 
   if (hasExplicitScopeArg(passthrough) && !hasWorkspaceArg(passthrough)) {
+    const usesLocalProfile = passthrough.some(
+      (arg, idx) =>
+        arg === "--profile=local" ||
+        (arg === "--profile" && passthrough[idx + 1] === "local"),
+    );
+    const targetsCli = passthrough.some(
+      (arg, idx) =>
+        arg === "-p=cli" ||
+        arg === "--package=cli" ||
+        ((arg === "-p" || arg === "--package") && passthrough[idx + 1] === "cli"),
+    );
+    const ignoresDefaultFilter = passthrough.includes("--ignore-default-filter");
+    const notice =
+      usesLocalProfile && targetsCli && !ignoresDefaultFilter
+        ? "[rust:test] WARNING: `--profile local` default-filter excludes `package(cli) & kind(test)` (all cli_tests integration tests). Drop `--profile local` or use `--profile default` when verifying backend/cli/."
+        : null;
     return {
       mode: "passthrough",
       command: "cargo",
       args: ["nextest", "run", ...passthrough],
-      notice: null,
+      notice,
     };
   }
 

@@ -322,7 +322,10 @@ export function buildRustNextestArgs(impact, { full = false, ci = false } = {}) 
     !impact?.run_rust_full_workspace &&
     !impact?.rust_domain_full &&
     Boolean(impact?.rust_nextest_filter);
-  const profile = ci ? "ci" : "local";
+  const touchesCli = (impact?.changed_files ?? []).some((file) =>
+    String(file).startsWith("backend/cli/"),
+  );
+  const profile = ci ? "ci" : touchesCli ? "default" : "local";
   const filterExpr = useDomainFilter
     ? impact.rust_nextest_filter
     : "not binary(providers_live_verify)";

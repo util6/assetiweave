@@ -111,4 +111,27 @@ test("rust:test passes through explicit package and filterset args in local mode
   });
   assert.equal(passthrough.mode, "passthrough");
   assert.deepEqual(passthrough.args, ["nextest", "run", "-p", "cli", "-E", "test(skill)"]);
+
+  const warned = resolveRustTestInvocation({
+    argv: ["--profile", "local", "-p", "cli"],
+    env: {},
+  });
+  assert.equal(warned.mode, "passthrough");
+  assert.match(warned.notice ?? "", /excludes `package\(cli\) & kind\(test\)`/);
+});
+
+test("failure proof: changing backend/cli/tests/cli_tests/self_update_cli_tests.rs uses --profile default so cli_tests are never silently skipped (#571)", () => {
+  const impact = analyzeImpact(["backend/cli/tests/cli_tests/self_update_cli_tests.rs"]);
+  const result = resolveRustTestInvocation({
+    argv: [],
+    env: {},
+    impact,
+  });
+  assert.equal(result.mode, "scoped");
+  assert.equal(result.args[0], "nextest");
+  assert.equal(result.args[1], "run");
+  assert.equal(result.args[2], "--profile");
+  assert.equal(result.args[3], "default");
+  assert.ok(result.args.includes("-p") && result.args.includes("cli"));
+  assert.ok(!result.args.includes("local"));
 });

@@ -397,8 +397,13 @@ const RUST_GUARD_FILES = new Set([
 const CLI_SCRIPT_FILES = new Set([
   "scripts/build-cli.js",
   "scripts/bundle-cli.js",
+  "scripts/cli-manifest.mjs",
+  "scripts/cli-manifest.test.mjs",
   "scripts/install.js",
   "scripts/install.test.mjs",
+  "scripts/install-aiwc.ps1",
+  "scripts/install-aiwc.sh",
+  "scripts/install-aiwc.test.mjs",
   "scripts/release-audit.js",
   "scripts/release-audit.test.mjs",
   "scripts/run.js",
@@ -465,6 +470,13 @@ const DESKTOP_ENTRY_FILES = new Set([
 ]);
 const DESKTOP_ENTRY_PREFIXES = ["desktop/src/bin/"];
 
+const CLI_CROSS_PLATFORM_FILES = new Set([
+  "scripts/install-aiwc.ps1",
+  "scripts/install-aiwc.sh",
+  "scripts/cli-manifest.mjs",
+]);
+const CLI_CROSS_PLATFORM_PREFIXES = ["backend/cli/src/service/self_update"];
+
 const ADAPTER_WINDOWS_SENSITIVE_SCRIPT_PATTERNS = [
   /^scripts\/conversation-adapter-/,
   /^scripts\/.*-conversation-adapter/,
@@ -528,6 +540,12 @@ const WINDOWS_SENSITIVITY_RULES = [
   {
     rule: "conversation-adapter-or-helper-script",
     matches: isConversationAdapterOrHelperPath,
+  },
+  {
+    rule: "cli-cross-platform-distribution",
+    matches: (filePath) =>
+      CLI_CROSS_PLATFORM_FILES.has(filePath) ||
+      CLI_CROSS_PLATFORM_PREFIXES.some((prefix) => filePath.startsWith(prefix)),
   },
 ];
 
