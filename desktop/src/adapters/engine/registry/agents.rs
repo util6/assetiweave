@@ -10,11 +10,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         false,
-        asset_service::conversations::card_translation::PromptOptimizationRequest,
-        ServiceAsync => |service, params| service.optimize_prompt(params).await,
+        asset_service::ai_orchestration::PromptOptimizationInput,
+        ServiceAsync => |service, params| service.ai_orchestration().run_prompt_optimization(params).await,
         &[
-            param!("provider", "AI provider family"),
-            param!("prompt", "Rendered prompt optimization instruction")
+            param!("text", "Original prompt text to optimize", ["prompt"]),
+            param!("customInstructions", "Optional user instruction override", ["custom_instructions"]),
+            param!("context", "Optional extra context")
         ],
         None
     ),
@@ -90,11 +91,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        asset_service::conversations::card_translation::PromptOptimizationRequest,
-        ServiceAsync => |service, params| service.optimize_prompt(params).await,
+        asset_service::ai_orchestration::PromptOptimizationInput,
+        ServiceAsync => |service, params| service.ai_orchestration().run_prompt_optimization(params).await,
         &[
-            param!("provider", "AI provider family"),
-            param!("prompt", "Rendered prompt optimization instruction")
+            param!("text", "Original prompt text to optimize", ["prompt"]),
+            param!("customInstructions", "Optional user instruction override", ["custom_instructions"]),
+            param!("context", "Optional extra context")
         ],
         None
     ),

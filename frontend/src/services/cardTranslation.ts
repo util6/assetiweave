@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { isTauriRuntime } from "./appUpdater";
+import { LEGACY_DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE } from "../store/settings/legacyPromptTemplates";
 import {
-  DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   normalizeConversationTranslationTargetLanguage,
   type ConversationTranslationProvider,
   type ConversationTranslationTargetLanguage,
@@ -119,7 +119,8 @@ export function buildConversationCardTranslationPrompt({
   const normalizedTargetLanguage =
     normalizeConversationTranslationTargetLanguage(targetLanguage);
   const template =
-    promptTemplate?.trim() || DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE;
+    promptTemplate?.trim() ||
+    LEGACY_DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE;
   const rendered = template
     .split("{targetLanguageJson}")
     .join(JSON.stringify(normalizedTargetLanguage))

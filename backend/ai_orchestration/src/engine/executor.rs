@@ -51,6 +51,29 @@ pub async fn resolve_slot_binding(
     resolve_binding(&settings, slot, &candidates)
 }
 
+/// Resolves a capability's binding, honoring `capabilityOverrides[capability.id]` while
+/// still validating the override instance against `default_slot`'s capability gate.
+pub async fn resolve_capability_binding(
+    kernel: &KernelRuntime,
+    contract: &CapabilityContract,
+) -> AppResult<ResolvedAiBinding> {
+    let mut settings = BackendSettings::from_value(&kernel.app_settings_value())?;
+    if let Some(override_binding) = settings
+        .capability_overrides
+        .get(contract.id.as_str())
+        .cloned()
+    {
+        if !override_binding.provider_instance_id.trim().is_empty() {
+            settings
+                .ai_business_bindings
+                .insert(contract.default_slot.as_str().to_string(), override_binding);
+        }
+    }
+    let port = kernel.agent_execution_port();
+    let candidates = port.list_binding_candidates().await;
+    resolve_binding(&settings, contract.default_slot, &candidates)
+}
+
 /// Executes a full `SingleShotCapability` lifecycle: `prepare -> dispatch/repair -> verify -> commit`.
 pub async fn execute_single_shot<C: SingleShotCapability>(
     ctx: &CapabilityExecContext,
@@ -85,7 +108,7 @@ where
     R: FnMut(&[String]) -> String,
 {
     let started = Instant::now();
-    let binding = resolve_slot_binding(kernel, contract.default_slot).await?;
+    let binding = resolve_capability_binding(kernel, contract).await?;
     let port = kernel.agent_execution_port();
     let scope_guard = (contract.max_repair_attempts > 0).then(|| {
         ScopedEphemeralGuard::new(

@@ -10,10 +10,10 @@ use agent_engine::infrastructure::agent_execution::{
     AiExecutionProgressSink, AiExecutionPurpose,
 };
 use asset_core::contracts::AppResult as RuntimeAppResult;
+use asset_service::ai_orchestration::{PromptOptimizationInput, PromptOptimizationOutput};
 use asset_service::conversations::card_translation::{
     ActionAvailability, ConversationTranslationModelsResult, ConversationTranslationRequest,
-    ConversationTranslationResult, PreparedConversationCardTranslation, PromptOptimizationRequest,
-    PromptOptimizationResult,
+    ConversationTranslationResult, PreparedConversationCardTranslation,
 };
 use asset_service::conversations::ConversationPartTranslationUpdateParams;
 
@@ -185,10 +185,11 @@ pub(crate) async fn translate_conversation_card(
 #[tauri::command]
 pub(crate) async fn optimize_prompt(
     state: State<'_, AppState>,
-    params: PromptOptimizationRequest,
-) -> RuntimeAppResult<PromptOptimizationResult> {
+    params: PromptOptimizationInput,
+) -> RuntimeAppResult<PromptOptimizationOutput> {
     AppService::from_runtime(&state.runtime)
-        .optimize_prompt(params)
+        .ai_orchestration()
+        .run_prompt_optimization(params)
         .await
 }
 

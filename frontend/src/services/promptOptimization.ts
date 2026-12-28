@@ -1,40 +1,21 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "./appUpdater";
-import type { ConversationTranslationProvider } from "../store/settings/settingsSchema";
-import { DEFAULT_PROMPT_OPTIMIZATION_PROMPT_TEMPLATE } from "../store/settings/settingsSchema";
 import type { AiSlotAvailability } from "./cardTranslation";
 
 /**
- * 提示词优化请求。
+ * 提示词优化请求（ADR-0031 T04）。
  *
- * Issue 407 之后运行时实例与模型来自 `prompt.optimization` 绑定，不再随请求下发，
- * 也不再借用卡片翻译的设置。
+ * 系统引导模板、Markdown 代码块冻结与占位符保护全部在服务端 `prompt.optimization`
+ * 能力内执行；用户补充说明通过 `customInstructions` 独立隔离传递。
  */
 export interface PromptOptimizationRequest {
-  promptTemplate?: string;
-  provider: ConversationTranslationProvider;
+  context?: string | null;
+  customInstructions?: string | null;
   text: string;
 }
 
 export interface PromptOptimizationResult {
   optimized_text: string;
-}
-
-interface PromptOptimizationCommandParams {
-  prompt: string;
-  provider: ConversationTranslationProvider;
-}
-
-export function buildPromptOptimizationPrompt({
-  promptTemplate,
-  text,
-}: Pick<PromptOptimizationRequest, "promptTemplate" | "text">) {
-  const template =
-    promptTemplate?.trim() || DEFAULT_PROMPT_OPTIMIZATION_PROMPT_TEMPLATE;
-  const rendered = template.split("{content}").join(text);
-  return rendered.includes(text)
-    ? rendered
-    : `${rendered}\n\n<content>\n${text}\n</content>`;
 }
 
 export async function optimizePromptContent(
@@ -46,9 +27,10 @@ export async function optimizePromptContent(
 
   return invoke<PromptOptimizationResult>("optimize_prompt", {
     params: {
-      prompt: buildPromptOptimizationPrompt(request),
-      provider: request.provider,
-    } satisfies PromptOptimizationCommandParams,
+      text: request.text,
+      customInstructions: request.customInstructions ?? null,
+      context: request.context ?? null,
+    },
   });
 }
 

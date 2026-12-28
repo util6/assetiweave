@@ -7,14 +7,12 @@ import {
   DEFAULT_COLUMN_MIN_WIDTH,
   DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
   DEFAULT_CONVERSATION_FULL_SYNC_ON_STARTUP,
-  DEFAULT_PROMPT_OPTIMIZATION_PROMPT_TEMPLATE,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
   RESULT_PREVIEW_LINE_LIMIT_MAX,
   RESULT_PREVIEW_LINE_LIMIT_MIN,
   createFontFamilySetting,
   defaultSettings,
-  DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   fontFamilyCss,
   normalizeStoredSettings,
   resolveFontFamilyCss,
@@ -227,7 +225,7 @@ describe("settingsSchema", () => {
       modelId: "gemini-2.5-pro",
     });
     expect(normalized.conversationTranslation).toEqual({
-      promptTemplate: "Translate into {targetLanguage}: {content}",
+      customInstructions: "Translate into {targetLanguage}: {content}",
       provider: "cli",
       targetLanguage: "French Canadian",
     });
@@ -245,12 +243,6 @@ describe("settingsSchema", () => {
       ...defaultSettings.conversationTranslation,
       provider: "google",
     });
-    expect(DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE).toContain(
-      "{targetLanguage}",
-    );
-    expect(DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE).toContain(
-      "{content}",
-    );
   });
 
   it("migrates and normalizes prompt optimization settings", () => {
@@ -275,7 +267,7 @@ describe("settingsSchema", () => {
     });
 
     expect(customized.promptOptimization).toEqual({
-      promptTemplate:
+      customInstructions:
         "Optimize this request for a technical audience.\n\n{content}",
     });
     expect(
@@ -287,11 +279,15 @@ describe("settingsSchema", () => {
       normalizeStoredSettings({
         promptOptimization: { promptTemplate: legacyDefaultPrompt },
       }).promptOptimization,
-    ).toEqual(defaultSettings.promptOptimization);
-    expect(DEFAULT_PROMPT_OPTIMIZATION_PROMPT_TEMPLATE).toContain("{content}");
-    expect(DEFAULT_PROMPT_OPTIMIZATION_PROMPT_TEMPLATE).not.toContain(
-      "{targetLanguage}",
-    );
+    ).toEqual({ customInstructions: null });
+    expect(
+      normalizeStoredSettings({
+        promptOptimization: {
+          customInstructions: "Be terse.",
+          promptTemplate: "Ignored legacy template",
+        },
+      }).promptOptimization,
+    ).toEqual({ customInstructions: "Be terse." });
   });
 
   it("migrates legacy translation runtime settings into the translation.card slot", () => {
@@ -309,7 +305,7 @@ describe("settingsSchema", () => {
       modelId: "gemini-2.5-pro",
     });
     expect(settings.conversationTranslation).toEqual({
-      promptTemplate: defaultSettings.conversationTranslation.promptTemplate,
+      customInstructions: null,
       provider: "cli",
       targetLanguage: "English",
     });

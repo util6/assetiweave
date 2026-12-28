@@ -6614,23 +6614,36 @@
       "supports_dry_run": false,
       "params_schema": {
         "required": [
-          "provider",
-          "prompt"
+          "text"
         ],
+        "description": "Input accepted by `prompt.optimization`.",
         "type": "object",
         "properties": {
-          "provider": {
+          "text": {
             "type": "string",
-            "enum": [
-              "cli",
-              "google",
-              "apple"
-            ],
-            "description": "AI provider family"
+            "description": "Original prompt text to optimize",
+            "aliases": [
+              "prompt"
+            ]
           },
-          "prompt": {
-            "type": "string",
-            "description": "Rendered prompt optimization instruction"
+          "customInstructions": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional user instruction override",
+            "aliases": [
+              "custom_instructions"
+            ]
+          },
+          "context": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional extra context"
           }
         },
         "additionalProperties": false
@@ -6784,23 +6797,36 @@
       "supports_dry_run": false,
       "params_schema": {
         "required": [
-          "provider",
-          "prompt"
+          "text"
         ],
+        "description": "Input accepted by `prompt.optimization`.",
         "type": "object",
         "properties": {
-          "provider": {
+          "text": {
             "type": "string",
-            "enum": [
-              "cli",
-              "google",
-              "apple"
-            ],
-            "description": "AI provider family"
+            "description": "Original prompt text to optimize",
+            "aliases": [
+              "prompt"
+            ]
           },
-          "prompt": {
-            "type": "string",
-            "description": "Rendered prompt optimization instruction"
+          "customInstructions": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional user instruction override",
+            "aliases": [
+              "custom_instructions"
+            ]
+          },
+          "context": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional extra context"
           }
         },
         "additionalProperties": false

@@ -445,14 +445,14 @@ export function PromptOverviewPage({
 
   async function handleTranslateNote(note: PromptNote) {
     await runPromptAction(note, "translate", {
-      promptTemplate: settings.conversationTranslation.promptTemplate,
+      customInstructions: settings.conversationTranslation.customInstructions,
       targetLanguage: settings.conversationTranslation.targetLanguage,
     });
   }
 
   async function handleOptimizeNote(note: PromptNote, sourceText: string) {
     return runPromptAction(note, "optimize", {
-      promptTemplate: settings.promptOptimization.promptTemplate,
+      customInstructions: settings.promptOptimization.customInstructions,
       text: sourceText,
     });
   }
@@ -488,7 +488,7 @@ export function PromptOverviewPage({
     note: PromptNote,
     action: PromptAction,
     request: {
-      promptTemplate?: string;
+      customInstructions?: string | null;
       targetLanguage?: string;
       text?: string;
     },
@@ -503,15 +503,14 @@ export function PromptOverviewPage({
         action === "optimize"
           ? (
               await optimizer({
-                provider: "cli",
-                promptTemplate: request.promptTemplate,
+                customInstructions: request.customInstructions ?? null,
                 text: request.text ?? note.content,
               })
             ).optimized_text
           : (
               await translator({
                 provider: "cli",
-                promptTemplate: request.promptTemplate,
+                promptTemplate: request.customInstructions ?? undefined,
                 targetLanguage:
                   request.targetLanguage ??
                   settings.conversationTranslation.targetLanguage,

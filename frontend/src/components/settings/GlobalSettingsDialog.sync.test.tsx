@@ -554,18 +554,17 @@ describe("GlobalSettingsDialog", () => {
       name: "settings.promptOptimization.systemPrompt",
     });
     expect((systemPrompt as HTMLTextAreaElement).value).toBe(
-      defaultSettings.promptOptimization.promptTemplate,
+      defaultSettings.promptOptimization.customInstructions ?? "",
     );
 
     fireEvent.change(systemPrompt, {
       target: {
-        value: "Optimize the request for an implementation plan.\n{content}",
+        value: "Optimize the request for an implementation plan.",
       },
     });
 
     expect(updateSettingMock).toHaveBeenCalledWith("promptOptimization", {
-      promptTemplate:
-        "Optimize the request for an implementation plan.\n{content}",
+      customInstructions: "Optimize the request for an implementation plan.",
     });
   });
 

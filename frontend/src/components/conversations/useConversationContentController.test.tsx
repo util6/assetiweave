@@ -4,7 +4,6 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AiExecutionTaskSnapshot } from "../../services/cardTranslation";
 import {
-  DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
   type ResolvedConversationTranslationSettings,
 } from "../../store/settings/settingsSchema";
@@ -17,7 +16,7 @@ import type { ConversationContentBlock } from "./ConversationContentCards";
 
 const t = ((key: string) => key) as never;
 const settings: ResolvedConversationTranslationSettings = {
-  promptTemplate: DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
+  customInstructions: null,
   provider: "cli",
   targetLanguage: DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
 };

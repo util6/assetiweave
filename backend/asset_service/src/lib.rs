@@ -23,13 +23,16 @@ pub mod workbench;
 pub mod ai_orchestration {
     pub use ::ai_orchestration::{
         execute_single_shot, is_repair_forbidden_error, is_repair_forbidden_response,
-        resolve_slot_binding, AiOrchestrationRuntime, AiOrchestrationService, ApprovalHandler,
+        parse_json_payload, protect_markdown, resolve_capability_binding, resolve_slot_binding,
+        verify_and_restore, AiOrchestrationRuntime, AiOrchestrationService, ApprovalHandler,
         CapabilityContract, CapabilityExecContext, CapabilityId, CapabilityRegistry,
         CapabilityRunParams, CapabilitySchemaParams, CapabilitySchemaView, CapabilitySummaryView,
         CliPolicyRegistry, DefaultFollowAccountPolicy, DenyAllApprovalHandler, ExecutionShape,
-        OrchestrationExecutionMeta, OutputContract, PermissionPolicy, PermissionVerdict,
-        PreparedDispatch, RegisteredCapability, SingleShotCapability, VerificationOutcome,
-        AI_BINDING_NEEDS_REPAIR_CODE,
+        MarkdownChunk, OrchestrationExecutionMeta, OutputContract, PermissionPolicy,
+        PermissionVerdict, PreparedDispatch, PromptOptimizationCapability, PromptOptimizationInput,
+        PromptOptimizationOutput, ProtectedMarkdown, RegisteredCapability, ReturnedSegment,
+        SingleShotCapability, TranslatableSegment, VerificationOutcome,
+        AI_BINDING_NEEDS_REPAIR_CODE, PROMPT_OPTIMIZATION_CAPABILITY_ID,
     };
 }
 

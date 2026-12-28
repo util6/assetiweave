@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  buildPromptOptimizationPrompt,
   checkPromptOptimizationAvailability,
   optimizePromptContent,
 } from "./promptOptimization";
@@ -15,32 +14,23 @@ describe("promptOptimization", () => {
     vi.mocked(invoke).mockReset();
   });
 
-  it("preserves the input language in the default optimization prompt", () => {
-    const prompt = buildPromptOptimizationPrompt({
-      text: "完善这个实现任务",
-    });
-
-    expect(prompt).toContain("Preserve the working language of the input");
-    expect(prompt).toContain("完善这个实现任务");
-    expect(prompt).not.toContain("Translate the content");
-  });
-
-  it("invokes the dedicated prompt optimization command", async () => {
+  it("sends raw text and optional customInstructions without client-side template splicing", async () => {
     vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
     vi.mocked(invoke).mockResolvedValueOnce({ optimized_text: "明确验收标准" });
 
     await expect(
       optimizePromptContent({
-        provider: "cli",
         text: "完善任务",
+        customInstructions: "保持简洁",
+        context: "CLI",
       }),
     ).resolves.toEqual({ optimized_text: "明确验收标准" });
 
-    // Issue 407：实例与模型来自 `prompt.optimization` 绑定，请求里不得再带引擎选择。
     expect(invoke).toHaveBeenCalledWith("optimize_prompt", {
       params: {
-        prompt: expect.stringContaining("完善任务"),
-        provider: "cli",
+        text: "完善任务",
+        customInstructions: "保持简洁",
+        context: "CLI",
       },
     });
   });

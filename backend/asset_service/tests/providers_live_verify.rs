@@ -66,8 +66,9 @@ use agent_providers::{
     bootstrap_control_plane, ControlPlanePaths, PathAnchors, ProviderService,
     ProviderServiceOptions, ACP_REGISTRY_SOURCE, ACP_TRUSTED_ICON_PREFIX,
 };
+use asset_service::ai_orchestration::PromptOptimizationInput;
 use asset_service::conversations::card_translation::{
-    ConversationTranslationProvider, ConversationTranslationRequest, PromptOptimizationRequest,
+    ConversationTranslationProvider, ConversationTranslationRequest,
 };
 use asset_service::AppService;
 use asset_service::RuntimeRole;
@@ -1397,12 +1398,18 @@ async fn run_optimization_attempt(service: &AppService, engine: &str) -> Value {
 
     while attempts < 2 {
         attempts += 1;
-        let request = PromptOptimizationRequest {
-            provider: ConversationTranslationProvider::Cli,
-            prompt: "Rewrite this into one concise instruction: please help me debug my rust code"
+        let request = PromptOptimizationInput {
+            text: "Rewrite this into one concise instruction: please help me debug my rust code"
                 .to_string(),
+            custom_instructions: None,
+            context: None,
         };
-        match tokio::time::timeout(BUSINESS_TIMEOUT, service.optimize_prompt(request)).await {
+        match tokio::time::timeout(
+            BUSINESS_TIMEOUT,
+            service.ai_orchestration().run_prompt_optimization(request),
+        )
+        .await
+        {
             Ok(Ok(result)) => {
                 let chars = result.optimized_text.trim().chars().count();
                 return json!({

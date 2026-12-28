@@ -1567,7 +1567,7 @@ describe("ConversationContentCards", () => {
         })}
         translationSaver={translationSaver}
         translationSettings={{
-          promptTemplate: "Translate to {targetLanguage}: {content}",
+          customInstructions: "Translate to {targetLanguage}: {content}",
           provider: "cli",
           targetLanguage: "Spanish (Latin America)",
         }}

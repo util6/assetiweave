@@ -329,3 +329,45 @@ async fn invalid_binding_returns_ai_binding_needs_repair_without_fallback() {
         Some("inst-a")
     );
 }
+
+#[tokio::test]
+async fn capability_override_wins_while_enforcing_default_slot_gate() {
+    let port = ScriptedPort::new(
+        vec![ready_candidate("slot-inst"), ready_candidate("override-inst")],
+        vec![Ok(ok_response("ok", InferenceStopReason::Stop))],
+    );
+    let (_dir, kernel) = test_kernel(port.clone(), Some("slot-inst")).await;
+    kernel.update_app_settings_value(
+        canonicalize_settings(serde_json::json!({
+            "aiBusinessBindings": {
+                "prompt.optimization": { "providerInstanceId": "slot-inst", "modelId": "m1" }
+            },
+            "capabilityOverrides": {
+                "prompt.optimization": { "providerInstanceId": "override-inst", "modelId": "m1" }
+            }
+        }))
+        .expect("settings"),
+    );
+
+    let binding = resolve_capability_binding(kernel.as_ref(), &contract(1))
+        .await
+        .expect("override resolves");
+    assert_eq!(binding.instance_id.as_str(), "override-inst");
+
+    // Override pointing at a missing instance fails with `ai_binding_needs_repair` (no fallback).
+    kernel.update_app_settings_value(
+        canonicalize_settings(serde_json::json!({
+            "aiBusinessBindings": {
+                "prompt.optimization": { "providerInstanceId": "slot-inst", "modelId": "m1" }
+            },
+            "capabilityOverrides": {
+                "prompt.optimization": { "providerInstanceId": "missing-inst", "modelId": "m1" }
+            }
+        }))
+        .expect("settings"),
+    );
+    let err = resolve_capability_binding(kernel.as_ref(), &contract(1))
+        .await
+        .expect_err("broken override must not fall back");
+    assert_eq!(err.code(), AI_BINDING_NEEDS_REPAIR_CODE);
+}

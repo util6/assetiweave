@@ -16,7 +16,6 @@ import type { ConversationContentBlock } from "./ConversationContentCards";
 import type { ConversationRecordKind } from "../../types";
 import type { ResolvedConversationTranslationSettings } from "../../store/settings/settingsSchema";
 import {
-  DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
 } from "../../store/settings/settingsSchema";
 
@@ -65,7 +64,7 @@ export interface UseConversationContentControllerOptions {
 
 export const DEFAULT_TRANSLATION_SETTINGS: ResolvedConversationTranslationSettings =
   {
-    promptTemplate: DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
+    customInstructions: null,
     provider: "cli",
     targetLanguage: DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
   };
@@ -247,7 +246,7 @@ export function useConversationContentController({
       if (!enabled || translationAvailability !== "available") return;
       setTranslatingBlockIds((current) => new Set(current).add(block.id));
       const request: ConversationCardTranslationRequest = {
-        promptTemplate: translationSettings.promptTemplate,
+        promptTemplate: translationSettings.customInstructions ?? undefined,
         provider: translationSettings.provider,
         targetLanguage: translationSettings.targetLanguage,
         text: block.text,
@@ -306,7 +305,7 @@ export function useConversationContentController({
       taskController,
       translationAvailability,
       translationSaver,
-      translationSettings.promptTemplate,
+      translationSettings.customInstructions,
       translationSettings.provider,
       translationSettings.targetLanguage,
       translator,

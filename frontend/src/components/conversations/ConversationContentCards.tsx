@@ -39,7 +39,6 @@ import {
 } from "../../types";
 import {
   DEFAULT_CONVERSATION_CONTENT_CARD_COLORS,
-  DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
   DEFAULT_RESULT_PREVIEW_LINE_LIMIT,
   normalizeConversationTranslationTargetLanguage,
@@ -936,7 +935,7 @@ function ConversationExecutionContent({
 }
 
 const DEFAULT_TRANSLATION_SETTINGS: ResolvedConversationTranslationSettings = {
-  promptTemplate: DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
+  customInstructions: null,
   provider: "cli",
   targetLanguage: DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
 };

@@ -208,13 +208,17 @@ fn prompt_optimization_has_a_dedicated_public_contract() {
     let required = contract["params_schema"]["required"]
         .as_array()
         .expect("prompt optimization required fields");
-    for field in ["provider", "prompt"] {
-        assert!(required.contains(&json!(field)), "missing field {field}");
-    }
+    assert!(required.contains(&json!("text")), "missing field text");
     let properties = contract["params_schema"]["properties"]
         .as_object()
         .expect("prompt optimization properties");
-    for retired in ["cli", "model", "agent_id"] {
+    for field in ["text", "customInstructions", "context"] {
+        assert!(
+            properties.contains_key(field),
+            "missing property {field}"
+        );
+    }
+    for retired in ["cli", "model", "agent_id", "provider"] {
         assert!(
             !properties.contains_key(retired),
             "retired prompt optimization parameter {retired} must be gone from the contract"

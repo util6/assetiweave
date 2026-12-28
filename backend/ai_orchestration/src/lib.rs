@@ -9,15 +9,23 @@ mod engine;
 mod params;
 mod runtime;
 mod service;
+#[cfg(test)]
+mod test_support;
 mod types;
 
+pub use capabilities::{
+    PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
+    PROMPT_OPTIMIZATION_CAPABILITY_ID,
+};
 pub use cli_policy::CliPolicyRegistry;
 pub use engine::{
     execute_single_shot, is_repair_forbidden_error, is_repair_forbidden_response,
-    resolve_slot_binding, ApprovalHandler, CapabilityContract, CapabilityExecContext,
-    CapabilityRegistry, DefaultFollowAccountPolicy, DenyAllApprovalHandler, OutputContract,
-    PermissionPolicy, PermissionVerdict, PreparedDispatch, RegisteredCapability,
-    SingleShotCapability, VerificationOutcome,
+    parse_json_payload, protect_markdown, resolve_capability_binding, resolve_slot_binding,
+    verify_and_restore, ApprovalHandler, CapabilityContract, CapabilityExecContext,
+    CapabilityRegistry, DefaultFollowAccountPolicy, DenyAllApprovalHandler, MarkdownChunk,
+    OutputContract, PermissionPolicy, PermissionVerdict, PreparedDispatch, ProtectedMarkdown,
+    RegisteredCapability, ReturnedSegment, SingleShotCapability, TranslatableSegment,
+    VerificationOutcome,
 };
 pub use params::{CapabilityRunParams, CapabilitySchemaParams};
 pub use runtime::AiOrchestrationRuntime;
