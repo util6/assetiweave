@@ -15,8 +15,11 @@ mod types;
 
 pub use capabilities::{
     CardTranslationCapability, CardTranslationInput, CardTranslationOutput,
+    ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput,
     PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
-    CARD_TRANSLATION_CAPABILITY_ID, PROMPT_OPTIMIZATION_CAPABILITY_ID,
+    SessionTitleCapability, SessionTitleInput, SessionTitleOutput,
+    CARD_TRANSLATION_CAPABILITY_ID, CONTEXT_HANDOFF_CAPABILITY_ID,
+    PROMPT_OPTIMIZATION_CAPABILITY_ID, SESSION_TITLE_CAPABILITY_ID,
 };
 pub use cli_policy::CliPolicyRegistry;
 pub use engine::{

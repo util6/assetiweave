@@ -1,28 +1,43 @@
 //! Capability registrations populated progressively across Waves 2–4 (T04–T11).
 
+mod context_handoff;
 mod prompt_optimization;
+mod session_title;
 mod translation;
 
 use std::sync::Arc;
 
 use crate::engine::CapabilityRegistry;
 
+pub use context_handoff::{
+    ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput,
+    CONTEXT_HANDOFF_CAPABILITY_ID,
+};
 pub use prompt_optimization::{
     PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
     PROMPT_OPTIMIZATION_CAPABILITY_ID,
 };
+pub use session_title::{
+    SessionTitleCapability, SessionTitleInput, SessionTitleOutput, SESSION_TITLE_CAPABILITY_ID,
+};
+pub(crate) use translation::persist_translation;
 pub use translation::{
     CardTranslationCapability, CardTranslationInput, CardTranslationOutput,
     CARD_TRANSLATION_CAPABILITY_ID,
 };
-pub(crate) use translation::persist_translation;
 
 /// Builds the default immutable capability registry for this release.
 pub(crate) fn build_default_registry() -> CapabilityRegistry {
     let mut registry = CapabilityRegistry::new();
     registry
+        .register(Arc::new(ContextHandoffCapability::new()))
+        .expect("register context.handoff");
+    registry
         .register(Arc::new(PromptOptimizationCapability::new()))
         .expect("register prompt.optimization");
+    registry
+        .register(Arc::new(SessionTitleCapability::new()))
+        .expect("register session.title");
     registry
         .register(Arc::new(CardTranslationCapability::new()))
         .expect("register translation.card");

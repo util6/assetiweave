@@ -20,7 +20,9 @@ use skills::SkillsService;
 
 use crate::capabilities::{
     persist_translation, CardTranslationCapability, CardTranslationInput, CardTranslationOutput,
+    ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput,
     PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
+    SessionTitleCapability, SessionTitleInput, SessionTitleOutput,
 };
 use crate::cli_policy::CliPolicyRegistry;
 use crate::engine::{protect_markdown, resolve_slot_binding, CapabilityExecContext, CapabilityRegistry};
@@ -150,6 +152,24 @@ impl AiOrchestrationService {
     ) -> AppResult<PromptOptimizationOutput> {
         let ctx = self.build_exec_context(ExecutionCancellation::new());
         PromptOptimizationCapability::new().run(&ctx, input).await
+    }
+
+    /// Runs `session.title` to generate a concise single-line title (ADR-0031 T06).
+    pub async fn run_session_title(
+        &self,
+        input: SessionTitleInput,
+    ) -> AppResult<SessionTitleOutput> {
+        let ctx = self.build_exec_context(ExecutionCancellation::new());
+        SessionTitleCapability::new().run(&ctx, input).await
+    }
+
+    /// Runs `context.handoff` to produce a structured handoff summary (ADR-0031 T06).
+    pub async fn run_context_handoff(
+        &self,
+        input: ContextHandoffInput,
+    ) -> AppResult<ContextHandoffOutput> {
+        let ctx = self.build_exec_context(ExecutionCancellation::new());
+        ContextHandoffCapability::new().run(&ctx, input).await
     }
 
     /// Runs `translation.card` directly (optionally committing to `*_translations`).

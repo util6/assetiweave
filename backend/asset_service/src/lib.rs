@@ -28,13 +28,15 @@ pub mod ai_orchestration {
         CapabilityContract, CapabilityExecContext, CapabilityId, CapabilityRegistry,
         CapabilityRunParams, CapabilitySchemaParams, CapabilitySchemaView, CapabilitySummaryView,
         CardTranslationCapability, CardTranslationInput, CardTranslationOutput, CliPolicyRegistry,
+        ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput,
         DefaultFollowAccountPolicy, DenyAllApprovalHandler, ExecutionShape, MarkdownChunk,
         OrchestrationExecutionMeta, OutputContract, PermissionPolicy, PermissionVerdict,
         PreparedDispatch, PromptOptimizationCapability, PromptOptimizationInput,
         PromptOptimizationOutput, ProtectedMarkdown, RegisteredCapability, ReturnedSegment,
-        SingleShotCapability, TranslatableSegment, VerificationOutcome,
-        AI_BINDING_NEEDS_REPAIR_CODE, CARD_TRANSLATION_CAPABILITY_ID,
-        PROMPT_OPTIMIZATION_CAPABILITY_ID,
+        SessionTitleCapability, SessionTitleInput, SessionTitleOutput, SingleShotCapability,
+        TranslatableSegment, VerificationOutcome, AI_BINDING_NEEDS_REPAIR_CODE,
+        CARD_TRANSLATION_CAPABILITY_ID, CONTEXT_HANDOFF_CAPABILITY_ID,
+        PROMPT_OPTIMIZATION_CAPABILITY_ID, SESSION_TITLE_CAPABILITY_ID,
     };
 }
 

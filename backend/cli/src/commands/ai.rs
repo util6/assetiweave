@@ -2,8 +2,9 @@ use std::io::Read;
 
 use agent_contracts::{AiBusinessSlot, AiWorkloadClass};
 use anyhow::Result;
+use asset_service::ai_orchestration::{CapabilityRunParams, CapabilitySchemaParams};
 
-use crate::args::ai::{AiArgs, AiCommand};
+use crate::args::ai::{AiArgs, AiCapabilityCommand, AiCommand};
 use crate::args::OutputFormat;
 use crate::error::CliError;
 use crate::service::CliService;
@@ -55,6 +56,56 @@ fn resolve_prompt(input: Option<String>, reader: &mut impl Read) -> Result<Strin
     Ok(prompt)
 }
 
+fn resolve_capability_input(
+    input: Option<String>,
+    reader: &mut impl Read,
+) -> Result<serde_json::Value> {
+    let raw = match input {
+        Some(spec) => {
+            if let Some(file_path) = spec.strip_prefix('@') {
+                if file_path.trim().is_empty() {
+                    return Err(CliError::new_with_hint(
+                        "INVALID_PARAMETER",
+                        "capability input file path after '@' is empty",
+                        "pass --input @path/to/input.json",
+                    )
+                    .into());
+                }
+                std::fs::read_to_string(file_path).map_err(|error| {
+                    CliError::new_with_hint(
+                        "INVALID_PARAMETER",
+                        format!("failed to read capability input file '{file_path}': {error}"),
+                        "check that the path exists and is readable UTF-8 JSON",
+                    )
+                })?
+            } else {
+                spec
+            }
+        }
+        None => {
+            let mut buffer = String::new();
+            reader.read_to_string(&mut buffer)?;
+            buffer
+        }
+    };
+    if raw.trim().is_empty() {
+        return Err(CliError::new_with_hint(
+            "INVALID_PARAMETER",
+            "capability JSON input is empty",
+            "pass --input '<JSON>', --input @file.json, or pipe JSON via stdin",
+        )
+        .into());
+    }
+    serde_json::from_str::<serde_json::Value>(&raw).map_err(|error| {
+        CliError::new_with_hint(
+            "INVALID_PARAMETER",
+            format!("invalid capability JSON input: {error}"),
+            "run `aiwc ai capability schema <id>` to inspect the required input shape",
+        )
+        .into()
+    })
+}
+
 pub async fn handle_ai(args: AiArgs, service: &CliService, format: OutputFormat) -> Result<()> {
     match args.command {
         AiCommand::Run(run_args) => {
@@ -76,6 +127,82 @@ pub async fn handle_ai(args: AiArgs, service: &CliService, format: OutputFormat)
                     println!("{}", serde_json::to_string_pretty(&payload)?);
                 }
             }
+            Ok(())
+        }
+        AiCommand::Capability(cap_args) => handle_capability(cap_args.command, service, format).await,
+    }
+}
+
+async fn handle_capability(
+    command: AiCapabilityCommand,
+    service: &CliService,
+    format: OutputFormat,
+) -> Result<()> {
+    let orch = service.app_service().ai_orchestration();
+    match command {
+        AiCapabilityCommand::List => {
+            let summaries = orch.list_capabilities();
+            match format {
+                OutputFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&summaries)?);
+                }
+                OutputFormat::Table => {
+                    for item in summaries {
+                        let tools = if item.allowed_tools.is_empty() {
+                            "none".to_string()
+                        } else {
+                            item.allowed_tools
+                                .iter()
+                                .map(|rule| rule.prefix.join(" "))
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        };
+                        println!(
+                            "{}\t{:?}\t{}\t{}\t{}",
+                            item.id,
+                            item.shape,
+                            item.default_slot.as_str(),
+                            item.guidance_version,
+                            tools
+                        );
+                    }
+                }
+            }
+            Ok(())
+        }
+        AiCapabilityCommand::Schema { capability_id } => {
+            let schema = orch.get_capability_schema(CapabilitySchemaParams { capability_id })?;
+            match format {
+                OutputFormat::Json => {
+                    println!("{}", serde_json::to_string_pretty(&schema)?);
+                }
+                OutputFormat::Table => {
+                    println!(
+                        "{} (guidance {}, output {})",
+                        schema.capability_id, schema.guidance_version, schema.output_schema_name
+                    );
+                    println!("input_schema:\n{}", serde_json::to_string_pretty(&schema.input_schema)?);
+                    println!(
+                        "output_schema:\n{}",
+                        serde_json::to_string_pretty(&schema.output_schema)?
+                    );
+                }
+            }
+            Ok(())
+        }
+        AiCapabilityCommand::Run {
+            capability_id,
+            input,
+        } => {
+            let mut stdin = std::io::stdin().lock();
+            let parsed_input = resolve_capability_input(input, &mut stdin)?;
+            let output = orch
+                .run_capability(CapabilityRunParams {
+                    capability_id,
+                    input: parsed_input,
+                })
+                .await?;
+            println!("{}", serde_json::to_string_pretty(&output)?);
             Ok(())
         }
     }

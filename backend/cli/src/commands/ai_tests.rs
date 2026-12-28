@@ -1,6 +1,7 @@
 use std::io::Cursor;
 
-use clap::CommandFactory;
+use asset_service::ai_orchestration::{AiOrchestrationRuntime, CapabilityId};
+use clap::{CommandFactory, Parser};
 
 use super::*;
 use crate::args::CliArgs;
@@ -51,4 +52,100 @@ fn ai_run_exposes_no_provider_model_or_protocol_flags() {
             "aiwc ai run must not expose --{forbidden}"
         );
     }
+}
+
+#[test]
+fn parses_ai_capability_subcommands() {
+    let list = CliArgs::try_parse_from(["aiwc", "ai", "capability", "list"]).expect("list");
+    assert!(matches!(
+        list.command,
+        Some(crate::args::Commands::Ai(AiArgs {
+            command: AiCommand::Capability(crate::args::ai::AiCapabilityArgs {
+                command: AiCapabilityCommand::List
+            })
+        }))
+    ));
+
+    let schema = CliArgs::try_parse_from(["aiwc", "ai", "capability", "schema", "session.title"])
+        .expect("schema");
+    assert!(matches!(
+        schema.command,
+        Some(crate::args::Commands::Ai(AiArgs {
+            command: AiCommand::Capability(crate::args::ai::AiCapabilityArgs {
+                command: AiCapabilityCommand::Schema { ref capability_id }
+            })
+        })) if capability_id == "session.title"
+    ));
+
+    let run = CliArgs::try_parse_from([
+        "aiwc",
+        "ai",
+        "capability",
+        "run",
+        "context.handoff",
+        "--input",
+        "@snap.json",
+    ])
+    .expect("run");
+    assert!(matches!(
+        run.command,
+        Some(crate::args::Commands::Ai(AiArgs {
+            command: AiCommand::Capability(crate::args::ai::AiCapabilityArgs {
+                command: AiCapabilityCommand::Run { ref capability_id, ref input }
+            })
+        })) if capability_id == "context.handoff" && input.as_deref() == Some("@snap.json")
+    ));
+}
+
+#[test]
+fn resolves_capability_input_from_literal_file_or_stdin_and_rejects_bad_json() {
+    let mut empty = Cursor::new(b"");
+    let lit = resolve_capability_input(Some(r#"{"text":"hi"}"#.to_string()), &mut empty)
+        .expect("literal json");
+    assert_eq!(lit["text"], "hi");
+
+    let mut piped = Cursor::new(br#"{"firstPrompt":"demo"}"#);
+    let from_stdin = resolve_capability_input(None, &mut piped).expect("stdin json");
+    assert_eq!(from_stdin["firstPrompt"], "demo");
+
+    let tmp = tempfile::NamedTempFile::new().expect("temp file");
+    std::fs::write(tmp.path(), r#"{"sessionSnapshot":"done"}"#).expect("write json");
+    let from_file = resolve_capability_input(
+        Some(format!("@{}", tmp.path().display())),
+        &mut empty,
+    )
+    .expect("file json");
+    assert_eq!(from_file["sessionSnapshot"], "done");
+
+    assert!(resolve_capability_input(Some("{bad".to_string()), &mut empty).is_err());
+    assert!(resolve_capability_input(Some("@".to_string()), &mut empty).is_err());
+    assert!(resolve_capability_input(Some("@/does/not/exist.json".to_string()), &mut empty).is_err());
+}
+
+#[test]
+fn default_registry_exposes_all_four_wave2_capabilities_with_schemas() {
+    let runtime = AiOrchestrationRuntime::new();
+    let registry = runtime.registry();
+    let ids: Vec<String> = registry.list_summaries().into_iter().map(|s| s.id).collect();
+    assert_eq!(
+        ids,
+        vec![
+            "context.handoff",
+            "prompt.optimization",
+            "session.title",
+            "translation.card"
+        ]
+    );
+    for id in &ids {
+        let view = registry
+            .schema_view(&CapabilityId::parse(id).expect("valid id"))
+            .expect("schema view");
+        assert_eq!(view.capability_id, *id);
+        assert_eq!(view.input_schema["type"], "object");
+        assert_eq!(view.output_schema["type"], "object");
+    }
+    let missing = registry
+        .schema_view(&CapabilityId::parse("no.such.capability").expect("valid id"))
+        .expect_err("unknown id must fail");
+    assert_eq!(missing.code(), "not_found");
 }
