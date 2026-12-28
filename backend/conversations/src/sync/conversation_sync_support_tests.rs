@@ -14,15 +14,8 @@ use std::fs;
 use std::path::Path;
 
 fn write_test_script(dir: &Path, name: &str, body: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-
     let path = dir.join(name);
-    fs::write(&path, body).expect("write executable script");
-    let mut permissions = fs::metadata(&path)
-        .expect("read script metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&path, permissions).expect("set script permissions");
+    fs::write(&path, body).expect("write embedded JS driver");
     path
 }
 
@@ -50,38 +43,51 @@ async fn install_fixture(service: &AppService, label: &str) -> Fixture {
     install_fixture_with_script(service, label, FAST_SCRIPT).await
 }
 
-/// 每轮读取睡 1s 的慢适配器：用于验证预算到点后的取消/超时语义。
+/// 每轮读取忙等超过测试预算的慢适配器：用于验证预算到点后的取消/超时语义。
 async fn install_slow_fixture(service: &AppService, label: &str) -> Fixture {
     install_fixture_with_script(service, label, SLOW_SCRIPT).await
 }
 
-const FAST_SCRIPT: &str = r#"#!/bin/sh
-request=$(cat)
-case "$request" in
-  *list_sessions*)
-    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"presync-1","version_token":"v1"}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1,"snapshot_complete":true}}'
-    ;;
-  *)
-    printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"presync-1","source_fingerprint":"v1","turns":[{"external_id":"turn-1","turn_index":0,"user_text":"hello","model":"presync-probe-model","parts":[]}]}}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
-    ;;
-esac
+const FAST_SCRIPT: &str = r#"
+export function listSessions() {
+  return {
+    descriptors: [{ external_id: "presync-1", version_token: "v1" }],
+    snapshot_complete: true,
+  };
+}
+export function readSession() {
+  return {
+    sessions: [
+      {
+        external_id: "presync-1",
+        source_fingerprint: "v1",
+        turns: [{ external_id: "turn-1", turn_index: 0, user_text: "hello", model: "presync-probe-model", parts: [] }],
+      },
+    ],
+  };
+}
 "#;
 
-const SLOW_SCRIPT: &str = r#"#!/bin/sh
-request=$(cat)
-case "$request" in
-  *list_sessions*)
-    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"presync-slow-1","version_token":"v1"}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1,"snapshot_complete":true}}'
-    ;;
-  *)
-    sleep 4
-    printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"presync-slow-1","source_fingerprint":"v1","turns":[{"external_id":"turn-1","turn_index":0,"user_text":"hello","parts":[]}]}}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
-    ;;
-esac
+const SLOW_SCRIPT: &str = r#"
+export function listSessions() {
+  return {
+    descriptors: [{ external_id: "presync-slow-1", version_token: "v1" }],
+    snapshot_complete: true,
+  };
+}
+export function readSession() {
+  const end = Date.now() + 4000;
+  while (Date.now() < end) {}
+  return {
+    sessions: [
+      {
+        external_id: "presync-slow-1",
+        source_fingerprint: "v1",
+        turns: [{ external_id: "turn-1", turn_index: 0, user_text: "hello", parts: [] }],
+      },
+    ],
+  };
+}
 "#;
 
 async fn install_fixture_with_script(
@@ -92,7 +98,7 @@ async fn install_fixture_with_script(
     let root = std::env::temp_dir().join(format!("assetiweave-{label}-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&root).unwrap();
 
-    let script = write_test_script(&root, "adapter.sh", script_content);
+    let script = write_test_script(&root, "driver.mjs", script_content);
     let script_entry = script
         .strip_prefix(&root)
         .unwrap_or(&script)
@@ -110,7 +116,7 @@ async fn install_fixture_with_script(
             "name": "Presync fixture adapter",
             "version": "0.1.0",
             "protocol_version": 1,
-            "command": [script_entry],
+            "runtime": { "type": "embedded_js", "entry": script_entry },
             "capabilities": ["list_sessions", "read_session"],
             "input_kinds": ["directory"]
         })

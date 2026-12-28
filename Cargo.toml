@@ -85,9 +85,22 @@ dbg_macro = "deny"
 debug = "line-tables-only"
 # 注意：不要对 `[profile.dev.package."*"]` 设置 `debug = false`，否则 macOS Apple ld 会为 `sqlx-macros` 生成 4 字节对齐的 `LC_SYMTAB.stroff` 触发 `mis-aligned LINKEDIT string pool` 加载失败。
 
+[profile.dev.package.rquickjs-sys]
+opt-level = 2
+
+[profile.dev.package.rquickjs-core]
+opt-level = 2
+
+[profile.dev.package.zstd-sys]
+opt-level = 2
+
 [profile.test]
 inherits = "dev"
 
 [profile.release]
 lto = "thin"
 strip = true
+
+[profile.release.build-override]
+debug = "line-tables-only"
+strip = false

@@ -417,23 +417,6 @@ const SURFACE_CONTRACT_FILES = new Set([
 const ADAPTER_TEST_SCRIPTS = new Set([
   "scripts/conversation-adapter-packages.mjs",
   "scripts/conversation-adapter-packages.test.mjs",
-  "scripts/conversation-adapter-isolation.test.mjs",
-  "scripts/conversation-adapter-t3code-consistency.test.mjs",
-  "scripts/conversation-payload-policy.test.mjs",
-  "scripts/internal-execution-path-ignore.test.mjs",
-  "scripts/antigravity-aionui-overlay.test.mjs",
-  "scripts/antigravity-conversation-adapter.test.mjs",
-  "scripts/antigravity-t3code-host.test.mjs",
-  "scripts/claude-code-conversation-adapter.test.mjs",
-  "scripts/claude-code-t3code-host.test.mjs",
-  "scripts/codebuddy-conversation-adapter.test.mjs",
-  "scripts/codebuddy-t3code-host.test.mjs",
-  "scripts/codex-conversation-adapter.test.mjs",
-  "scripts/codex-t3code-host.test.mjs",
-  "scripts/opencode-conversation-adapter.test.mjs",
-  "scripts/opencode-t3code-host.test.mjs",
-  "scripts/web-conversation-adapter.test.mjs",
-  "scripts/zcode-conversation-adapter.test.mjs",
   "scripts/verify-adapter-live.mjs",
   "scripts/verify-adapter-live.test.mjs",
   "scripts/export-plugins-repo.mjs",
@@ -895,20 +878,21 @@ function classifySinglePath(rawPath) {
     };
   }
 
-  if (filePath.startsWith("builtin-assets/adapters/common/")) {
-    const fileName = path.posix.basename(filePath);
-    const embeddedByConversations = [
-      "payload-policy.mjs",
-      "reproject-runner.mjs",
-      "shell-projector.cjs",
-      "projector-adapter.cjs",
-      "projector-manifest.json",
-    ].includes(fileName);
+  if (filePath.startsWith("builtin-assets/adapters/cleaning/")) {
     return {
       path: filePath,
       category: "adapters",
-      crates: embeddedByConversations ? ["conversations"] : [],
-      rule: embeddedByConversations ? "embedded-adapter-common-runtime" : "adapter-common-script",
+      crates: ["conversations"],
+      rule: "embedded-adapter-cleaning-core",
+    };
+  }
+
+  if (filePath.startsWith("builtin-assets/adapters/wrappers/")) {
+    return {
+      path: filePath,
+      category: "adapters",
+      crates: ["conversations"],
+      rule: "embedded-adapter-wrapper",
     };
   }
 

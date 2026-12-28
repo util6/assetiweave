@@ -17,12 +17,10 @@ impl ConversationsService {
         let adapters = self.list_conversation_adapters().await?;
         let mut packages = self.load_conversation_adapter_packages().await?;
         if params.catalog_url.is_none() {
-            let catalog_v2_source =
-                crate::adapters::conversation_adapter_catalog_v2::resolve_catalog_v2_source(
-                    None, None,
-                )?;
+            let adapter_catalog_source =
+                crate::adapters::adapter_catalog::resolve_adapter_catalog_source(None, None)?;
             let mut cached_releases = self
-                .load_cached_conversation_adapter_catalog_releases(&catalog_v2_source, None)
+                .load_cached_conversation_adapter_catalog_releases(&adapter_catalog_source, None)
                 .await?;
             if cached_releases.is_empty() {
                 cached_releases =
@@ -144,7 +142,7 @@ fn catalog_items_from_cached_releases(
     releases: Vec<crate::model::ConversationAdapterCatalogRelease>,
     packages: &[ConversationAdapterPackage],
 ) -> Vec<ConversationScriptCatalogItem> {
-    use crate::adapters::conversation_adapter_catalog_v2::{
+    use crate::adapters::adapter_catalog::{
         release_is_core_compatible, sort_releases_newest_first,
     };
     use crate::model::{

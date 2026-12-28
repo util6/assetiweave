@@ -80,8 +80,6 @@ impl Drop for TempHome {
 /// have to declare `read_session` so the `session` record-kind filter keeps the
 /// `codex-live` stream and lets sync report the plugin-level skip.
 fn write_adapter_package(dir: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-
     fs::create_dir_all(dir).expect("create package dir");
     fs::write(
         dir.join("conversation-adapter-package.json"),
@@ -95,7 +93,7 @@ fn write_adapter_package(dir: &Path) {
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "list_sessions", "read_session"],
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
         ),
@@ -110,24 +108,22 @@ fn write_adapter_package(dir: &Path) {
   "name": "Review Fix Fixture",
   "version": "1.0.0",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": ["probe", "list_sessions", "read_session"],
   "input_kinds": ["directory"]
 }}"#
         ),
     )
     .expect("write adapter manifest");
-    let executable = dir.join("adapter.sh");
+    let executable = dir.join("driver.mjs");
     fs::write(
         &executable,
-        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"session_count\":0,\"snapshot_complete\":true}}'\n",
+        r#"export function probe() { return { ok: true }; }
+export function listSessions() { return { descriptors: [], snapshot_complete: true }; }
+export function readSession() { return { sessions: [] }; }
+"#,
     )
     .expect("write adapter script");
-    let mut permissions = fs::metadata(&executable)
-        .expect("adapter metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).expect("make adapter executable");
 }
 
 async fn open_service(db_path: PathBuf) -> AppService {

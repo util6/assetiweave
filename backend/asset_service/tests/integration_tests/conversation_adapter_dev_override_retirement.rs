@@ -62,12 +62,9 @@ impl Drop for TempHome {
     }
 }
 
-const PROBE: &str =
-    "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":1}}'\n";
+const PROBE: &str = "export function probe() { return { revision: 1 }; }\n";
 
 fn write_package_dir(dir: &Path, package_id: &str, adapter_id: &str, version: &str, script: &str) {
-    use std::os::unix::fs::PermissionsExt;
-
     fs::create_dir_all(dir).expect("create package dir");
     fs::write(
         dir.join("conversation-adapter-package.json"),
@@ -81,7 +78,7 @@ fn write_package_dir(dir: &Path, package_id: &str, adapter_id: &str, version: &s
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "read_session"],
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
         ),
@@ -96,20 +93,15 @@ fn write_package_dir(dir: &Path, package_id: &str, adapter_id: &str, version: &s
   "name": "Legacy Dev Fixture",
   "version": "{version}",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": ["probe", "read_session"],
   "input_kinds": ["directory"]
 }}"#
         ),
     )
     .expect("write adapter manifest");
-    let executable = dir.join("adapter.sh");
+    let executable = dir.join("driver.mjs");
     fs::write(&executable, script).expect("write adapter script");
-    let mut permissions = fs::metadata(&executable)
-        .expect("adapter metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).expect("make adapter executable");
 }
 
 /// A row exactly as the retired `register_conversation_adapter_dev` wrote it:
@@ -136,7 +128,7 @@ fn legacy_dev_override_package(
             .join("conversation-adapter.json")
             .to_string_lossy()
             .to_string(),
-        runtime_protocol: "stdio-ndjson-v1".to_string(),
+        runtime_protocol: "embedded-js".to_string(),
         runtime_ready: true,
         origin: ConversationAdapterPackageOrigin::DevOverride,
         source_url: None,
@@ -249,7 +241,7 @@ async fn startup_migrates_legacy_dev_override_into_managed_snapshot() {
         .is_file());
 
     assert!(
-        source_dir.join("adapter.sh").is_file(),
+        source_dir.join("driver.mjs").is_file(),
         "migration must never delete the user's source directory"
     );
 
@@ -499,8 +491,8 @@ async fn tampering_with_a_promoted_snapshot_fails_the_trust_gate() {
         .expect("registered package");
     let install_dir = expand_path(&package.install_dir).expect("expand install dir");
     fs::write(
-        install_dir.join("adapter.sh"),
-        "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{\"type\":\"complete\",\"item\":{\"revision\":2}}'\n",
+        install_dir.join("driver.mjs"),
+        "export function probe() { return { revision: 2 }; }\n",
     )
     .expect("tamper snapshot script");
 

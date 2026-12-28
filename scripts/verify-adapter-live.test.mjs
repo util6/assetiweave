@@ -134,20 +134,20 @@ test("parseArgs 支持 --all 与 --no-t3-check 并拒绝未知参数", () => {
   assert.throws(() => parseArgs(["--require-t3", "--no-t3-check"]), /不能同时使用/);
 });
 
-test("detectChangedAdapters 识别单适配器、多适配器、重命名及 common 扩散", () => {
+test("detectChangedAdapters 识别驱动、wrappers、cleaning 扩散", () => {
   assert.deepEqual(detectChangedAdapters("", AVAILABLE_ADAPTERS), []);
 
   assert.deepEqual(
-    detectChangedAdapters(" M builtin-assets/adapters/codex/adapter.mjs\n", AVAILABLE_ADAPTERS),
+    detectChangedAdapters(" M builtin-assets/adapters/drivers/codex/driver.mjs\n", AVAILABLE_ADAPTERS),
     ["codex"],
   );
 
   assert.deepEqual(
     detectChangedAdapters(
       [
-        " M builtin-assets/adapters/antigravity/adapter.mjs",
-        "R  builtin-assets/adapters/old-name/x.mjs -> builtin-assets/adapters/opencode/src/x.mjs",
-        "?? builtin-assets/adapters/zcode/src/new.mjs",
+        " M builtin-assets/adapters/drivers/antigravity/driver.mjs",
+        "R  builtin-assets/adapters/old-name/x.mjs -> builtin-assets/adapters/drivers/opencode/src/x.mjs",
+        "?? builtin-assets/adapters/drivers/zcode/src/new.mjs",
       ].join("\n"),
       AVAILABLE_ADAPTERS,
     ),
@@ -156,18 +156,26 @@ test("detectChangedAdapters 识别单适配器、多适配器、重命名及 com
 
   assert.deepEqual(
     detectChangedAdapters(
-      " M builtin-assets/adapters/common/payload-policy.mjs\n",
+      " M builtin-assets/adapters/cleaning/pipeline.mjs\n",
       AVAILABLE_ADAPTERS,
     ),
-    [...LOCAL_SESSION_ADAPTERS].sort(),
+    [...LOCAL_SESSION_ADAPTERS, ...WEB_ADAPTERS].sort(),
   );
 
   assert.deepEqual(
     detectChangedAdapters(
-      " M builtin-assets/adapters/common/shell-projector.cjs\n",
+      " M builtin-assets/adapters/wrappers/t3code/wrapper.mjs\n",
       AVAILABLE_ADAPTERS,
     ),
-    [...LOCAL_SESSION_ADAPTERS, ...WEB_ADAPTERS].sort(),
+    ["antigravity", "claude-code", "codebuddy", "codex", "opencode"],
+  );
+
+  assert.deepEqual(
+    detectChangedAdapters(
+      " M builtin-assets/adapters/wrappers/web/wrapper.mjs\n",
+      AVAILABLE_ADAPTERS,
+    ),
+    [...WEB_ADAPTERS].sort(),
   );
 });
 

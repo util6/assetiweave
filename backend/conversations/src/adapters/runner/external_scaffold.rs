@@ -1,8 +1,12 @@
+//! Pure-JS zero-build conversation adapter scaffold generator (ADR-0030).
+//!
+//! Only generates readable `embedded_js` `driver` or `wrapper` plugins.
+//! Legacy Python/Bash/Executable/`stdio-ndjson-v1`/`new URL(...)` templates are retired.
+
 use crate::adapters::runner::io_utils::resolve_command_path;
-use crate::adapters::runner::runtime_requirements::validate_runtime_version_constraint;
 use crate::adapters::runner::types::{
-    ConversationAdapterManifest, ConversationAdapterRuntime, ConversationAdapterRuntimeKind,
-    ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult,
+    ConversationAdapterManifest, ConversationAdapterPluginKind, ConversationAdapterRuntime,
+    ConversationAdapterRuntimeKind, ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult,
     EXTERNAL_ADAPTER_PROTOCOL_VERSION,
 };
 use crate::model::ConversationSourceKind;
@@ -11,49 +15,87 @@ use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::external_manifest::validate_adapter_entry_path;
-use super::external_parser::example_session_detail;
+use super::external_manifest::{
+    ensure_not_wrapper_stream_adapter_id, is_valid_driver_id, validate_adapter_entry_path,
+    RESERVED_WRAPPER_ADAPTER_IDS,
+};
+
+const SCAFFOLD_MIN_CORE_VERSION: &str = "0.7.0";
+const RAW_SESSION_SCHEMA_VERSION: u32 = 1;
 
 pub fn scaffold_external_adapter(
     params: ExternalAdapterScaffoldParams,
 ) -> InfraResult<ExternalAdapterScaffoldResult> {
+    let plugin_kind = resolve_plugin_kind(&params)?;
+    let id = params.id.trim().to_string();
+    if !is_valid_driver_id(&id) {
+        return Err(InfraError::Validation(format!(
+            "invalid adapter id {id:?}: use lowercase ASCII letters, digits, '-', '_', or '.'"
+        )));
+    }
+    let name = params.name.trim().to_string();
+    if name.is_empty() {
+        return Err(InfraError::Validation(
+            "adapter name must not be empty".to_string(),
+        ));
+    }
+
+    let wraps = validate_scaffold_target_and_wraps(plugin_kind, &id, &params.wraps)?;
+    let runtime = scaffold_adapter_runtime(plugin_kind, &params)?;
+
     let target_dir = asset_core::host::path_utils::expand_path(&params.directory)?;
     let manifest_path = target_dir.join("conversation-adapter.json");
-    let request_fixture_path = target_dir
-        .join("fixtures")
-        .join("read-session.request.json");
+    let package_manifest_path = target_dir.join("conversation-adapter-package.json");
+    let sample_fixture_name = match plugin_kind {
+        ConversationAdapterPluginKind::Wrapper => "sample-wrapper.json",
+        _ => "sample-session.json",
+    };
+    let request_fixture_path = target_dir.join("fixtures").join(sample_fixture_name);
     let response_fixture_path = target_dir
         .join("fixtures")
-        .join("read-session.response.ndjson");
-    let export_request_fixture_path = target_dir
-        .join("fixtures")
-        .join("export-markdown.request.json");
-    let export_response_fixture_path = target_dir
-        .join("fixtures")
-        .join("export-markdown.response.ndjson");
+        .join("expected-card-contract.json");
+    let entry_path = resolve_command_path(&target_dir, &runtime.entry);
+
     if params.dry_run {
         return Ok(ExternalAdapterScaffoldResult {
             dry_run: true,
             manifest_path: manifest_path.to_string_lossy().to_string(),
             request_fixture_path: request_fixture_path.to_string_lossy().to_string(),
             response_fixture_path: response_fixture_path.to_string_lossy().to_string(),
-            export_request_fixture_path: export_request_fixture_path.to_string_lossy().to_string(),
-            export_response_fixture_path: export_response_fixture_path
-                .to_string_lossy()
-                .to_string(),
+            export_request_fixture_path: package_manifest_path.to_string_lossy().to_string(),
+            export_response_fixture_path: entry_path.to_string_lossy().to_string(),
         });
     }
 
-    fs::create_dir_all(request_fixture_path.parent().unwrap()).map_err(InfraError::external)?;
-    let runtime = scaffold_adapter_runtime(&params)?;
-    let entry_path = write_scaffold_adapter_entrypoint(&target_dir, &runtime)?;
-    write_scaffold_protocol_profile(&target_dir, &entry_path, &runtime.kind, &params.id)?;
-    let fixture_answer_kind_json =
-        serde_json::to_string(&format!("{}.answer", params.id)).map_err(InfraError::external)?;
+    fs::create_dir_all(target_dir.join("fixtures")).map_err(InfraError::external)?;
+    if let Some(parent) = entry_path.parent() {
+        fs::create_dir_all(parent).map_err(InfraError::external)?;
+    }
+
+    write_if_missing(
+        &entry_path,
+        &render_entrypoint_template(plugin_kind, &id, &name),
+    )?;
+    if plugin_kind == ConversationAdapterPluginKind::Driver {
+        write_scaffold_protocol_profile(&target_dir, &entry_path, &id)?;
+    }
+
+    let input_kinds = match plugin_kind {
+        ConversationAdapterPluginKind::Wrapper => vec![
+            ConversationSourceKind::Directory,
+            ConversationSourceKind::File,
+            ConversationSourceKind::Sqlite,
+        ],
+        _ => vec![
+            ConversationSourceKind::Directory,
+            ConversationSourceKind::File,
+        ],
+    };
+
     let manifest = ConversationAdapterManifest {
         schema_version: 1,
-        id: params.id,
-        name: params.name,
+        id: id.clone(),
+        name: name.clone(),
         version: "0.1.0".to_string(),
         protocol_version: EXTERNAL_ADAPTER_PROTOCOL_VERSION,
         command: Vec::new(),
@@ -62,200 +104,274 @@ pub fn scaffold_external_adapter(
             "probe".to_string(),
             "list_sessions".to_string(),
             "read_session".to_string(),
-            "export_markdown".to_string(),
         ],
-        input_kinds: vec![
-            ConversationSourceKind::Directory,
-            ConversationSourceKind::File,
-        ],
+        input_kinds,
         card_contract_version: Some(1),
         projection_version: Some(1),
         app_kind: None,
         card_kinds: Vec::new(),
         target_domains: Vec::new(),
         site_url: None,
+        kind: Some(plugin_kind),
+        wraps,
+        raw_session_schema: Some(RAW_SESSION_SCHEMA_VERSION),
+        read_roots: Vec::new(),
     };
     fs::write(
         &manifest_path,
         serde_json::to_string_pretty(&manifest).map_err(InfraError::external)?,
     )
     .map_err(InfraError::external)?;
+
+    let package_manifest = json!({
+        "schema_version": 1,
+        "package_id": format!("com.local.{id}"),
+        "adapter_id": id,
+        "name": name,
+        "version": "0.1.0",
+        "min_core_version": SCAFFOLD_MIN_CORE_VERSION,
+        "record_kind": "session",
+        "adapter_manifest": "conversation-adapter.json",
+        "capabilities": ["probe", "list_sessions", "read_session"],
+        "runtime": { "protocol": "embedded-js" },
+        "changelog": []
+    });
     fs::write(
-        &request_fixture_path,
-        serde_json::to_string_pretty(&json!({
-            "protocol_version": EXTERNAL_ADAPTER_PROTOCOL_VERSION,
-            "request_id": "fixture-read-session",
-            "method": "read_session",
-            "source": { "location": "/path/to/source", "config": null },
-            "params": { "session_id": "example-session" }
-        }))
-        .map_err(InfraError::external)?,
+        &package_manifest_path,
+        serde_json::to_string_pretty(&package_manifest).map_err(InfraError::external)?,
     )
     .map_err(InfraError::external)?;
-    let response_fixture = format!(
-        r#"{{"type":"item","item":{{"kind":"session","session":{{"external_id":"example-session","title":"Example session","project_path":null,"started_at":null,"updated_at":null,"source_locator":null,"source_fingerprint":null,"turns":[{{"external_id":"turn-1","turn_index":0,"prompt":"Example question","title":null,"started_at":null,"ended_at":null,"parts":[{{"role":"assistant","kind":"text","text":"Example answer","language":null,"command":null,"cwd":null,"status":null,"exit_code":null,"content_card":{{"schema_version":1,"kind":{fixture_answer_kind_json},"semantic_role":"answer","renderer":"markdown"}},"metadata_json":{{"is_final_answer":true}}}}]}}]}}}}}}
-{{"type":"complete","item":{{"session_count":1,"turn_count":1}}}}
-"#
-    );
-    fs::write(&response_fixture_path, response_fixture).map_err(InfraError::external)?;
-    fs::write(
-        &export_request_fixture_path,
-        serde_json::to_string_pretty(&json!({
-            "protocol_version": EXTERNAL_ADAPTER_PROTOCOL_VERSION,
-            "request_id": "fixture-export-markdown",
-            "method": "export_markdown",
-            "source": { "location": "/path/to/source", "config": null },
-            "params": {
-                "session_detail": example_session_detail(),
-                "question_ids": [],
-                "content_filter": {
-                    "answer": true,
-                    "tool": true,
-                    "command": true,
-                    "code": true,
-                    "result": true
-                },
-                "record_kind": "session",
-                "default_relative_path": "example/Example-session.md"
-            }
-        }))
-        .map_err(InfraError::external)?,
-    )
-    .map_err(InfraError::external)?;
-    fs::write(
-        &export_response_fixture_path,
-        r##"{"type":"item","item":{"kind":"markdown_export","content":"# Example session\n\n## 1. Example question\n\n### Answer\n\n```markdown\nExample answer\n```\n","relative_path":"example/Example-session.md"}}
-{"type":"complete","item":{"export_count":1}}
-"##,
-    )
-    .map_err(InfraError::external)?;
+
+    match plugin_kind {
+        ConversationAdapterPluginKind::Wrapper => {
+            write_if_missing(
+                &request_fixture_path,
+                &serde_json::to_string_pretty(&json!({
+                    "claimed_native_ids": [],
+                    "threads": []
+                }))
+                .map_err(InfraError::external)?,
+            )?;
+            write_if_missing(
+                &response_fixture_path,
+                &serde_json::to_string_pretty(&json!({
+                    "schema_version": 1,
+                    "kind": "wrapper",
+                    "note": "Wrappers claim native session IDs and delegate raw extraction to target drivers; they never own independent session attribution."
+                }))
+                .map_err(InfraError::external)?,
+            )?;
+        }
+        _ => {
+            write_if_missing(
+                &request_fixture_path,
+                &serde_json::to_string_pretty(&json!({
+                    "external_id": format!("{id}-sample-1"),
+                    "title": format!("{name} sample session"),
+                    "project_path": null,
+                    "started_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-01T00:00:05Z",
+                    "source_fingerprint": format!("{id}:sample:v1"),
+                    "turns": [
+                        {
+                            "external_id": "turn-1",
+                            "turn_index": 0,
+                            "user_text": "Hello from fixture",
+                            "title": null,
+                            "started_at": "2026-01-01T00:00:00Z",
+                            "ended_at": "2026-01-01T00:00:05Z",
+                            "parts": [
+                                {
+                                    "role": "assistant",
+                                    "kind": "text",
+                                    "text": "Sample answer parsed by embedded JS driver.",
+                                    "language": null,
+                                    "command": null,
+                                    "cwd": null,
+                                    "status": null,
+                                    "exit_code": null,
+                                    "content_card": {
+                                        "schema_version": 1,
+                                        "kind": format!("{id}.answer"),
+                                        "semantic_role": "answer",
+                                        "renderer": "markdown"
+                                    },
+                                    "metadata_json": "{\"is_final_answer\":true}"
+                                }
+                            ]
+                        }
+                    ]
+                }))
+                .map_err(InfraError::external)?,
+            )?;
+            write_if_missing(
+                &response_fixture_path,
+                &serde_json::to_string_pretty(&json!({
+                    "raw_session_schema": 1,
+                    "card_contract_version": 1,
+                    "allowed_renderers": [
+                        "markdown",
+                        "plain",
+                        "path",
+                        "json",
+                        "code",
+                        "command",
+                        "terminal_output",
+                        "diff",
+                        "compact_action",
+                        "subagent_tree",
+                        "accordion"
+                    ],
+                    "allowed_icon_hints": super::embedded_js::self_test::ALLOWED_ICON_HINTS
+                }))
+                .map_err(InfraError::external)?,
+            )?;
+        }
+    }
 
     Ok(ExternalAdapterScaffoldResult {
         dry_run: false,
         manifest_path: manifest_path.to_string_lossy().to_string(),
         request_fixture_path: request_fixture_path.to_string_lossy().to_string(),
         response_fixture_path: response_fixture_path.to_string_lossy().to_string(),
-        export_request_fixture_path: export_request_fixture_path.to_string_lossy().to_string(),
-        export_response_fixture_path: export_response_fixture_path.to_string_lossy().to_string(),
+        export_request_fixture_path: package_manifest_path.to_string_lossy().to_string(),
+        export_response_fixture_path: entry_path.to_string_lossy().to_string(),
     })
 }
 
-fn write_scaffold_adapter_entrypoint(
-    target_dir: &Path,
-    runtime: &ConversationAdapterRuntime,
-) -> InfraResult<PathBuf> {
-    let entry_path = resolve_command_path(target_dir, &runtime.entry);
-    if entry_path.exists() {
-        return Ok(entry_path);
+fn resolve_plugin_kind(
+    params: &ExternalAdapterScaffoldParams,
+) -> InfraResult<ConversationAdapterPluginKind> {
+    match params.kind.unwrap_or(ConversationAdapterPluginKind::Driver) {
+        ConversationAdapterPluginKind::Driver => Ok(ConversationAdapterPluginKind::Driver),
+        ConversationAdapterPluginKind::Wrapper => Ok(ConversationAdapterPluginKind::Wrapper),
+        ConversationAdapterPluginKind::CleaningCore => Err(InfraError::Validation(
+            "scaffold only supports --kind driver or --kind wrapper".to_string(),
+        )),
     }
-    if let Some(parent) = entry_path.parent() {
+}
+
+fn validate_scaffold_target_and_wraps(
+    plugin_kind: ConversationAdapterPluginKind,
+    id: &str,
+    raw_wraps: &[String],
+) -> InfraResult<Vec<String>> {
+    match plugin_kind {
+        ConversationAdapterPluginKind::Driver => {
+            ensure_not_wrapper_stream_adapter_id(id)?;
+            if !raw_wraps.is_empty() {
+                return Err(InfraError::Validation(
+                    "--wraps is only valid when --kind wrapper".to_string(),
+                ));
+            }
+            Ok(Vec::new())
+        }
+        ConversationAdapterPluginKind::Wrapper => {
+            if raw_wraps.is_empty() {
+                return Err(InfraError::Validation(
+                    "wrapper scaffold requires at least one target driver via --wraps <driver-id>"
+                        .to_string(),
+                ));
+            }
+            let mut out = Vec::new();
+            let mut seen = std::collections::BTreeSet::new();
+            for item in raw_wraps {
+                let target = item.trim();
+                if !is_valid_driver_id(target) {
+                    return Err(InfraError::Validation(format!(
+                        "invalid target driver id in --wraps: {item:?}"
+                    )));
+                }
+                if target == id {
+                    return Err(InfraError::Validation(format!(
+                        "wrapper plugin {id} must not wrap itself"
+                    )));
+                }
+                if RESERVED_WRAPPER_ADAPTER_IDS.contains(&target.to_ascii_lowercase().as_str()) {
+                    return Err(InfraError::Validation(format!(
+                        "wrapper plugin {id} must not target reserved wrapper id: {target}"
+                    )));
+                }
+                if seen.insert(target.to_string()) {
+                    out.push(target.to_string());
+                }
+            }
+            Ok(out)
+        }
+        ConversationAdapterPluginKind::CleaningCore => Err(InfraError::Validation(
+            "scaffold only supports --kind driver or --kind wrapper".to_string(),
+        )),
+    }
+}
+
+fn scaffold_adapter_runtime(
+    plugin_kind: ConversationAdapterPluginKind,
+    params: &ExternalAdapterScaffoldParams,
+) -> InfraResult<ConversationAdapterRuntime> {
+    let default_entry = match plugin_kind {
+        ConversationAdapterPluginKind::Wrapper => "wrapper.mjs",
+        _ => "driver.mjs",
+    };
+    let entry = match params.runtime_entry.as_deref() {
+        Some(raw) if raw.trim().is_empty() => {
+            return Err(InfraError::Validation(
+                "adapter runtime entry must not be empty".to_string(),
+            ));
+        }
+        Some(raw) => raw.trim().to_string(),
+        None => default_entry.to_string(),
+    };
+    validate_adapter_entry_path("adapter runtime entry", &entry)?;
+    Ok(ConversationAdapterRuntime {
+        kind: ConversationAdapterRuntimeKind::EmbeddedJs,
+        entry,
+        args: Vec::new(),
+        version: None,
+    })
+}
+
+fn write_if_missing(path: &Path, content: &str) -> InfraResult<()> {
+    if path.exists() {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(InfraError::external)?;
     }
-    fs::write(
-        &entry_path,
-        scaffold_adapter_entrypoint_template(&runtime.kind),
-    )
-    .map_err(InfraError::external)?;
-    #[cfg(unix)]
-    if matches!(
-        runtime.kind,
-        ConversationAdapterRuntimeKind::Bash | ConversationAdapterRuntimeKind::Executable
-    ) {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = fs::metadata(&entry_path)
-            .map_err(InfraError::external)?
-            .permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&entry_path, permissions).map_err(InfraError::external)?;
-    }
-    Ok(entry_path)
+    fs::write(path, content).map_err(InfraError::external)
 }
 
 fn write_scaffold_protocol_profile(
     target_dir: &Path,
     entry_path: &Path,
-    kind: &ConversationAdapterRuntimeKind,
     adapter_id: &str,
 ) -> InfraResult<()> {
-    if !matches!(kind, ConversationAdapterRuntimeKind::Node) {
-        return Ok(());
-    }
     let profile_dir = entry_path.parent().unwrap_or(target_dir);
-    let profile_path = profile_dir.join("protocol-profile.json");
+    let profile_path: PathBuf = profile_dir.join("protocol-profile.json");
     if profile_path.exists() {
         return Ok(());
     }
     fs::create_dir_all(profile_dir).map_err(InfraError::external)?;
     let host_json = serde_json::to_string(adapter_id).map_err(InfraError::external)?;
-    let content = NODE_PROTOCOL_PROFILE_EXAMPLE.replace("\"example-host\"", &host_json);
+    let content = PROTOCOL_PROFILE_TEMPLATE.replace("\"example-host\"", &host_json);
     fs::write(&profile_path, content).map_err(InfraError::external)
 }
 
-fn scaffold_adapter_entrypoint_template(kind: &ConversationAdapterRuntimeKind) -> &'static str {
-    match kind {
-        ConversationAdapterRuntimeKind::Node => NODE_ADAPTER_STARTER,
-        ConversationAdapterRuntimeKind::Python => PYTHON_ADAPTER_STARTER,
-        ConversationAdapterRuntimeKind::Bash => BASH_ADAPTER_STARTER,
-        ConversationAdapterRuntimeKind::Executable => EXECUTABLE_ADAPTER_STARTER,
+fn render_entrypoint_template(
+    plugin_kind: ConversationAdapterPluginKind,
+    id: &str,
+    name: &str,
+) -> String {
+    match plugin_kind {
+        ConversationAdapterPluginKind::Wrapper => WRAPPER_STARTER
+            .replace("__ADAPTER_ID__", id)
+            .replace("__ADAPTER_NAME__", name),
+        _ => DRIVER_STARTER
+            .replace("__ADAPTER_ID__", id)
+            .replace("__ADAPTER_NAME__", name),
     }
 }
 
-fn scaffold_adapter_runtime(
-    params: &ExternalAdapterScaffoldParams,
-) -> InfraResult<ConversationAdapterRuntime> {
-    let kind = params
-        .runtime_type
-        .clone()
-        .unwrap_or(ConversationAdapterRuntimeKind::Node);
-    let entry = match params.runtime_entry.as_deref() {
-        Some(entry) if entry.trim().is_empty() => {
-            return Err(InfraError::external(
-                "adapter runtime entry must not be empty".to_string(),
-            ));
-        }
-        Some(entry) => entry.trim().to_string(),
-        None => default_scaffold_runtime_entry(&kind).to_string(),
-    };
-    validate_adapter_entry_path("adapter runtime entry", &entry)?;
-    let version = match params.runtime_version.as_deref() {
-        Some(version) if version.trim().is_empty() => {
-            return Err(InfraError::external(
-                "adapter runtime version must not be empty".to_string(),
-            ));
-        }
-        Some(version) => {
-            let version = version.trim().to_string();
-            validate_runtime_version_constraint(&version)?;
-            Some(version)
-        }
-        None => default_scaffold_runtime_version(&kind).map(str::to_string),
-    };
-    Ok(ConversationAdapterRuntime {
-        kind,
-        entry,
-        args: Vec::new(),
-        version,
-    })
-}
-
-fn default_scaffold_runtime_entry(kind: &ConversationAdapterRuntimeKind) -> &'static str {
-    match kind {
-        ConversationAdapterRuntimeKind::Node => "adapter.mjs",
-        ConversationAdapterRuntimeKind::Python => "adapter.py",
-        ConversationAdapterRuntimeKind::Bash => "adapter.sh",
-        ConversationAdapterRuntimeKind::Executable => "adapter-executable",
-    }
-}
-
-fn default_scaffold_runtime_version(kind: &ConversationAdapterRuntimeKind) -> Option<&'static str> {
-    match kind {
-        ConversationAdapterRuntimeKind::Node => Some(">=20"),
-        ConversationAdapterRuntimeKind::Python => Some(">=3.10"),
-        ConversationAdapterRuntimeKind::Bash | ConversationAdapterRuntimeKind::Executable => None,
-    }
-}
-
-const NODE_PROTOCOL_PROFILE_EXAMPLE: &str = r##"{
+const PROTOCOL_PROFILE_TEMPLATE: &str = r##"{
   "schema_version": 1,
   "host": "example-host",
   "wireRules": [
@@ -291,192 +407,171 @@ const NODE_PROTOCOL_PROFILE_EXAMPLE: &str = r##"{
 }
 "##;
 
-const NODE_ADAPTER_STARTER: &str = r##"#!/usr/bin/env node
-// 零外部依赖、零仓库内部共享目录依赖的自包含起步模板。
-// 仅允许 Node 内置模块与同目录相对资源：禁止使用 createRequire、动态 require/import 与外部绝对导入。
-import fs from "node:fs";
+const DRIVER_STARTER: &str = r##"/**
+ * @file Pure-source embedded JS driver for __ADAPTER_NAME__ (__ADAPTER_ID__).
+ *
+ * ADR-0030 contract:
+ * - Zero Node built-in imports, zero `cleaning/` imports, zero cross-driver imports.
+ * - All I/O goes through the Rust-injected `host` capability object:
+ *   `host.fs`, `host.sqlite`, `host.proto`, `host.sha256`, `host.path`,
+ *   `host.progress`, `host.warn`.
+ * - Verify offline with:
+ *   `aiwc conversation adapter test <plugin_dir> --source ./fixtures/sample-session.json --json`
+ */
 
-// 声明式配置与脚本同目录：统一使用 URL + fs.readFileSync + JSON.parse 读取。
-const profile = JSON.parse(fs.readFileSync(new URL("./protocol-profile.json", import.meta.url), "utf8"));
-const host = typeof profile.host === "string" && profile.host.trim() ? profile.host.trim() : "example-host";
+const ADAPTER_ID = "__ADAPTER_ID__";
 
-const chunks = [];
-for await (const chunk of process.stdin) chunks.push(chunk);
-const request = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
-const method = request.method;
-const location = typeof request.source?.location === "string" ? request.source.location : null;
-
-function write(item) {
-  process.stdout.write(`${JSON.stringify(item)}\n`);
+function resolveSourceFiles(host, source) {
+  const location = typeof source?.location === "string" ? source.location.trim() : "";
+  if (!location) return [];
+  const info = host.fs.stat(location);
+  if (!info || !info.exists) return [];
+  if (info.isFile) return [location];
+  if (info.isDir) {
+    return host.fs
+      .listDir(location)
+      .filter((entry) => entry.isFile && entry.name.endsWith(".json"))
+      .map((entry) => entry.path);
+  }
+  return [];
 }
 
-if (method === "list_sessions") {
-  // 增量同步水位：同一 external_id 的 version_token 未变化时无需重复 read_session。
-  write({
-    type: "item",
-    item: {
-      kind: "session_descriptor",
-      external_id: `${host}-example-session`,
-      updated_at: null,
-      source_locator: location,
-      version_token: `${host}:v1`,
-    },
+function loadRawSessionsFromFile(host, filePath) {
+  const raw = host.fs.readText(filePath);
+  const parsed = JSON.parse(raw);
+  const items = Array.isArray(parsed?.sessions)
+    ? parsed.sessions
+    : parsed && typeof parsed === "object" && typeof parsed.external_id === "string"
+      ? [parsed]
+      : [];
+  return items.map((session) => ({
+    ...session,
+    source_locator: session.source_locator ?? host.path.toPortable(filePath),
+    source_fingerprint:
+      session.source_fingerprint ?? `${ADAPTER_ID}:${host.sha256(raw).slice(0, 16)}`,
+  }));
+}
+
+function loadAllSessions(host, source) {
+  const out = [];
+  for (const filePath of resolveSourceFiles(host, source)) {
+    out.push(...loadRawSessionsFromFile(host, filePath));
+  }
+  return out;
+}
+
+/**
+ * Optional driver-specific normalization hook executed before shared `cleaning/pipeline.mjs`.
+ * Use this for agent-specific card convergence without modifying shared cleaning code.
+ */
+export function beforeClean(session, _ctx) {
+  return session;
+}
+
+/**
+ * Optional driver-specific post-processing hook executed after shared `cleaning/pipeline.mjs`.
+ */
+export function afterClean(session, _ctx) {
+  return session;
+}
+
+export function probe(host, context) {
+  const sessions = loadAllSessions(host, context?.source ?? null);
+  return { session_count: sessions.length };
+}
+
+export function listSessions(host, source, _context) {
+  const sessions = loadAllSessions(host, source);
+  const descriptors = sessions.map((session) => ({
+    external_id: session.external_id,
+    updated_at: session.updated_at ?? null,
+    source_locator: session.source_locator ?? null,
+    version_token: session.source_fingerprint ?? `${ADAPTER_ID}:v1`,
+  }));
+  return {
+    descriptors,
+    snapshot_complete: true,
+    append_policy_fingerprint: true,
+  };
+}
+
+export function readSession(host, source, params, _context) {
+  const requestedId =
+    typeof params?.session_id === "string" && params.session_id.trim()
+      ? params.session_id.trim()
+      : null;
+  const skipIds = new Set(
+    Array.isArray(params?.claimed_native_ids)
+      ? params.claimed_native_ids.filter((id) => typeof id === "string" && id.trim())
+      : [],
+  );
+  const sessions = loadAllSessions(host, source).filter((session) => {
+    if (skipIds.has(session.external_id)) return false;
+    if (requestedId && session.external_id !== requestedId) return false;
+    return true;
   });
-  write({ type: "complete", item: { snapshot_complete: true, session_count: 1 } });
-} else if (method === "read_session") {
-  const sessionId = request.params?.session_id ?? `${host}-example-session`;
-  // source_fingerprint 参与漂移检测：变化时宿主整包替换该会话快照。
-  write({
-    type: "item",
-    item: {
-      kind: "session",
-      session: {
-        external_id: sessionId,
-        title: "Example session",
-        project_path: null,
-        started_at: null,
-        updated_at: null,
-        source_locator: location,
-        source_fingerprint: `${host}:v1`,
-        turns: [
-          {
-            external_id: "turn-1",
-            turn_index: 0,
-            prompt: "Example question",
-            title: null,
-            started_at: null,
-            ended_at: null,
-            parts: [
-              {
-                role: "assistant",
-                kind: "text",
-                text: "Example answer",
-                language: null,
-                command: null,
-                cwd: null,
-                status: null,
-                exit_code: null,
-                // 结构化卡片：kind 使用「<适配器前缀>.<卡片名>」，answer 轮次骨架不得写进 manifest 的 card_kinds[]。
-                content_card: {
-                  schema_version: 1,
-                  kind: `${host}.answer`,
-                  semantic_role: "answer",
-                  renderer: "markdown",
-                },
-                // 显式最终回答声明：即使其后还有工具/命令/结果，Rust 拆分仍把它锁定为 response。
-                metadata_json: { is_final_answer: true },
-              },
-            ],
-          },
-          {
-            // 系统触发轮：仅 prompt_kind = "system" 时附带 prompt_tag；普通人类轮与子代理委派轮保持缺省。
-            external_id: "turn-2",
-            turn_index: 1,
-            prompt: "Example system notification",
-            prompt_kind: "system",
-            prompt_tag: "task-notification",
-            title: null,
-            started_at: null,
-            ended_at: null,
-            parts: [
-              {
-                role: "assistant",
-                kind: "text",
-                text: "System notification acknowledged",
-                language: null,
-                command: null,
-                cwd: null,
-                status: null,
-                exit_code: null,
-                content_card: {
-                  schema_version: 1,
-                  kind: `${host}.answer`,
-                  semantic_role: "answer",
-                  renderer: "markdown",
-                },
-                metadata_json: { is_final_answer: true },
-              },
-            ],
-          },
-        ],
-      },
-    },
-  });
-  write({ type: "complete", item: { session_count: 1, turn_count: 2 } });
-} else if (method === "export_markdown") {
-  write({
-    type: "item",
-    item: {
-      kind: "markdown_export",
-      content: "# Example session\n\n## 1. Example question\n\nExample answer\n",
-      relative_path: request.params?.default_relative_path ?? "example/Example-session.md",
-    },
-  });
-  write({ type: "complete", item: { export_count: 1 } });
-} else {
-  write({ type: "complete", item: {} });
+  return {
+    sessions,
+    skipped_sessions: [],
+    append_policy_fingerprint: true,
+  };
 }
 "##;
 
-const PYTHON_ADAPTER_STARTER: &str = r##"#!/usr/bin/env python3
-import json
-import sys
+const WRAPPER_STARTER: &str = r##"/**
+ * @file Pure-source embedded JS ADE wrapper for __ADAPTER_NAME__ (__ADAPTER_ID__).
+ *
+ * ADR-0030 contract:
+ * - Zero Node built-in imports, zero `cleaning/` imports, zero direct driver imports.
+ * - Wrappers NEVER own independent session attribution; sessions remain owned by
+ *   their underlying native driver ID declared in `wraps`.
+ * - Verify offline with:
+ *   `aiwc conversation adapter test <plugin_dir> --source ./fixtures/sample-wrapper.json --json`
+ */
 
-request = json.loads(sys.stdin.read() or "{}")
-method = request.get("method")
+function readWrapperFixture(host, source) {
+  const location = typeof source?.location === "string" ? source.location.trim() : "";
+  if (!location) return null;
+  const info = host.fs.stat(location);
+  if (!info || !info.exists || !info.isFile) return null;
+  try {
+    return JSON.parse(host.fs.readText(location));
+  } catch (err) {
+    host.warn(`failed reading wrapper source: ${String(err)}`);
+    return null;
+  }
+}
 
-def write(item):
-    sys.stdout.write(json.dumps(item, separators=(",", ":")) + "\n")
+export function probe(host, context) {
+  const fixture = readWrapperFixture(host, context?.source ?? null);
+  const threadCount = Array.isArray(fixture?.threads) ? fixture.threads.length : 0;
+  return { thread_count: threadCount };
+}
 
-if method == "export_markdown":
-    write({
-        "type": "item",
-        "item": {
-            "kind": "markdown_export",
-            "content": "# Example session\n\n## 1. Example question\n\nExample answer\n",
-            "relative_path": request.get("params", {}).get("default_relative_path", "example/Example-session.md"),
-        },
-    })
-    write({"type": "complete", "item": {"export_count": 1}})
-elif method == "read_session":
-    write({
-        "type": "item",
-        "item": {
-            "kind": "session",
-            "session": {
-                "external_id": request.get("params", {}).get("session_id") or "example-session",
-                "title": "Example session",
-                "project_path": None,
-                "started_at": None,
-                "updated_at": None,
-                "source_locator": None,
-                "source_fingerprint": None,
-                "turns": [],
-            },
-        },
-    })
-    write({"type": "complete", "item": {"session_count": 1, "turn_count": 0}})
-else:
-    write({"type": "complete", "item": {}})
+/**
+ * Return native session IDs claimed by this wrapper so native drivers skip duplicates.
+ */
+export function collectClaimedNativeIds(host, _targetDriverId, source) {
+  const fixture = readWrapperFixture(host, source);
+  if (!Array.isArray(fixture?.claimed_native_ids)) return [];
+  return fixture.claimed_native_ids.filter(
+    (id) => typeof id === "string" && id.trim().length > 0,
+  );
+}
+
+export function listSessions(_host, _source, _delegate, _context) {
+  return {
+    descriptors: [],
+    snapshot_complete: true,
+    append_policy_fingerprint: true,
+  };
+}
+
+export function readSession(_host, _source, _params, _delegate, _context) {
+  return {
+    sessions: [],
+    skipped_sessions: [],
+    append_policy_fingerprint: true,
+  };
+}
 "##;
-
-const BASH_ADAPTER_STARTER: &str = r##"#!/usr/bin/env bash
-set -euo pipefail
-
-request="$(cat)"
-case "$request" in
-  *'"method":"export_markdown"'*)
-    printf '%s\n' '{"type":"item","item":{"kind":"markdown_export","content":"# Example session\n\n## 1. Example question\n\nExample answer\n","relative_path":"example/Example-session.md"}}'
-    printf '%s\n' '{"type":"complete","item":{"export_count":1}}'
-    ;;
-  *'"method":"read_session"'*)
-    printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"example-session","title":"Example session","project_path":null,"started_at":null,"updated_at":null,"source_locator":null,"source_fingerprint":null,"turns":[]}}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1,"turn_count":0}}'
-    ;;
-  *)
-    printf '%s\n' '{"type":"complete","item":{}}'
-    ;;
-esac
-"##;
-
-const EXECUTABLE_ADAPTER_STARTER: &str = BASH_ADAPTER_STARTER;

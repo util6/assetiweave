@@ -28,7 +28,7 @@ const USAGE_TEXT = `用法:
 
 选项:
   --adapter <id>     指定待验证的 adapter ID（可重复或逗号分隔）
-  --all              验证 builtin-assets/adapters/ 下全部非 common 适配器
+  --all              验证 builtin-assets/adapters/drivers/ 下全部驱动适配器
   --thread-id <id>   覆盖 T3 线程 ID（默认读取环境变量 T3CODE_THREAD_ID）
   --dry-run          向 aiwc conversation adapter upgrade / conversation sync 透传 --dry-run，不改动运行时与数据库
   --require-t3       强制校验当前 T3 线程是否存在于同步/可读会话中
@@ -181,15 +181,37 @@ export function detectChangedAdapters(porcelainOutput, availableAdapters) {
     const topDir = match[1];
     const subPath = match[2] ?? "";
 
-    if (topDir === "common") {
+    if (topDir === "cleaning") {
+      for (const adapterId of [...LOCAL_SESSION_ADAPTERS, ...WEB_ADAPTERS]) {
+        if (availableSet.has(adapterId)) {
+          selected.add(adapterId);
+        }
+      }
+      continue;
+    }
+
+    if (topDir === "wrappers") {
+      const wrapperId = subPath.split("/")[0] ?? "";
       const targets =
-        subPath === "shell-projector.cjs"
-          ? [...LOCAL_SESSION_ADAPTERS, ...WEB_ADAPTERS]
-          : LOCAL_SESSION_ADAPTERS;
+        wrapperId === "t3code"
+          ? T3_CAPABLE_ADAPTERS
+          : wrapperId === "aionui"
+            ? ["antigravity"]
+            : wrapperId === "web"
+              ? WEB_ADAPTERS
+              : LOCAL_SESSION_ADAPTERS;
       for (const adapterId of targets) {
         if (availableSet.has(adapterId)) {
           selected.add(adapterId);
         }
+      }
+      continue;
+    }
+
+    if (topDir === "drivers") {
+      const driverId = subPath.split("/")[0] ?? "";
+      if (availableSet.has(driverId)) {
+        selected.add(driverId);
       }
       continue;
     }
@@ -859,9 +881,9 @@ export function verifyAdaptersLive({
 }
 
 function discoverAvailableAdapters(repoRoot) {
-  const adaptersRoot = path.join(repoRoot, "builtin-assets", "adapters");
-  return readdirSync(adaptersRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name !== "common" && !entry.name.startsWith("."))
+  const driversRoot = path.join(repoRoot, "builtin-assets", "adapters", "drivers");
+  return readdirSync(driversRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
     .map((entry) => entry.name)
     .sort();
 }

@@ -66,59 +66,53 @@ impl Drop for TempHome {
 
 const PACKAGE_ID: &str = "com.assetiweave.test-skill-t04";
 const ADAPTER_ID: &str = "skill-t04-fixture";
-const ADAPTER_SCRIPT: &str = r#"#!/usr/bin/env node
-import fs from "node:fs";
-const reqRaw = fs.readFileSync(0, "utf8").trim();
-const req = reqRaw ? JSON.parse(reqRaw) : {};
-const method = req.method || "";
-const params = req.params || {};
-const statePath = process.env.SKILL_T04_STATE;
-const state = statePath && fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, "utf8")) : { sessions: [] };
-if (method === "probe") {
-  process.stdout.write(JSON.stringify({ type: "complete", item: { revision: 1 } }) + "\n");
-} else if (method === "list_sessions") {
-  for (const s of state.sessions ?? []) {
-    process.stdout.write(JSON.stringify({ type: "item", item: { kind: "session_descriptor", external_id: s.external_id, title: s.title, version_token: s.source_fingerprint ?? "v1" } }) + "\n");
-  }
-  process.stdout.write(JSON.stringify({ type: "complete", item: { session_count: (state.sessions ?? []).length, snapshot_complete: true } }) + "\n");
-} else if (method === "read_session") {
-  const matched = (state.sessions ?? []).filter((s) => !params.session_id || s.external_id === params.session_id);
-  for (const s of matched) {
-    process.stdout.write(JSON.stringify({ type: "item", item: { kind: "session", session: s } }) + "\n");
-  }
-  process.stdout.write(JSON.stringify({ type: "complete", item: { session_count: matched.length } }) + "\n");
-} else {
-  process.stdout.write(JSON.stringify({ type: "complete", item: {} }) + "\n");
+const ADAPTER_SCRIPT: &str = r#"function loadState(host, source) {
+  const location = source && typeof source.location === "string" ? source.location.trim() : "";
+  if (!location) return { sessions: [] };
+  const candidate = location.endsWith(".json") ? location : location + "/state.json";
+  const st = host.fs.stat(candidate);
+  if (!st || !st.exists || !st.isFile) return { sessions: [] };
+  return JSON.parse(host.fs.readText(candidate));
+}
+export function probe() { return { revision: 1 }; }
+export function listSessions(host, source) {
+  const state = loadState(host, source);
+  const sessions = state.sessions || [];
+  return {
+    descriptors: sessions.map((s) => ({
+      external_id: s.external_id,
+      title: s.title,
+      version_token: s.source_fingerprint || "v1",
+    })),
+    snapshot_complete: true,
+  };
+}
+export function readSession(host, source, params) {
+  const state = loadState(host, source);
+  const wanted = params && params.session_id ? params.session_id : null;
+  const matched = (state.sessions || []).filter((s) => !wanted || s.external_id === wanted);
+  return { sessions: matched };
 }
 "#;
 
 fn write_adapter_package(package_dir: &Path) {
-    #[cfg(unix)]
-    use std::os::unix::fs::PermissionsExt;
-
     fs::create_dir_all(package_dir).unwrap();
     fs::write(
         package_dir.join("conversation-adapter-package.json"),
         format!(
-            r#"{{"schema_version":1,"package_id":"{PACKAGE_ID}","name":"Skill T04 Fixture","version":"1.0.0","min_core_version":"0.1.0","record_kind":"session","adapter_manifest":"conversation-adapter.json","capabilities":["probe","list_sessions","read_session"],"runtime":{{"protocol":"stdio-ndjson-v1"}},"changelog":[]}}"#
+            r#"{{"schema_version":1,"package_id":"{PACKAGE_ID}","name":"Skill T04 Fixture","version":"1.0.0","min_core_version":"0.1.0","record_kind":"session","adapter_manifest":"conversation-adapter.json","capabilities":["probe","list_sessions","read_session"],"runtime":{{"protocol":"embedded-js"}},"changelog":[]}}"#
         ),
     )
     .unwrap();
     fs::write(
         package_dir.join("conversation-adapter.json"),
         format!(
-            r#"{{"schema_version":1,"id":"{ADAPTER_ID}","name":"Codex","version":"1.0.0","protocol_version":1,"projection_version":1,"command":["adapter.mjs"],"capabilities":["probe","list_sessions","read_session"],"input_kinds":["directory"]}}"#
+            r#"{{"schema_version":1,"id":"{ADAPTER_ID}","name":"Codex","version":"1.0.0","protocol_version":1,"projection_version":1,"runtime":{{"type":"embedded_js","entry":"driver.mjs"}},"capabilities":["probe","list_sessions","read_session"],"input_kinds":["directory"]}}"#
         ),
     )
     .unwrap();
-    let executable = package_dir.join("adapter.mjs");
+    let executable = package_dir.join("driver.mjs");
     fs::write(&executable, ADAPTER_SCRIPT).unwrap();
-    #[cfg(unix)]
-    {
-        let mut perms = fs::metadata(&executable).unwrap().permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(&executable, perms).unwrap();
-    }
 }
 
 async fn insert_skill(
@@ -188,7 +182,7 @@ async fn skills_stats_port_matches_conversations_overview_exactly() {
             adapter_id: ADAPTER_ID.to_string(),
             name: "T04 Fixture".to_string(),
             kind: ConversationSourceKind::Directory,
-            location: source_dir.to_string_lossy().to_string(),
+            location: state_path.to_string_lossy().to_string(),
             config_json: None,
             created_at: "2026-12-26T00:00:00Z".to_string(),
             updated_at: "2026-12-26T00:00:00Z".to_string(),

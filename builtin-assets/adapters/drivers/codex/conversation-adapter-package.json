@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "package_id": "com.assetiweave.codex-session",
+  "adapter_id": "codex",
+  "name": "Codex Session Parser",
+  "version": "2.0.0",
+  "min_core_version": "0.7.0",
+  "record_kind": "session",
+  "adapter_manifest": "conversation-adapter.json",
+  "capabilities": [
+    "probe",
+    "list_sessions",
+    "read_session"
+  ],
+  "runtime": {
+    "protocol": "embedded-js"
+  },
+  "changelog": [
+    {
+      "version": "2.0.0",
+      "date": "2026-12-27",
+      "notes": [
+        "Migrated to zero-copy pure-source embedded JS driver for ADR-0030.",
+        "Moved plan-convergence into Codex beforeClean hook as the ADR-0030 Scene 2 reference sample.",
+        "Read state_5.sqlite via host.sqlite, .jsonl.zst via host.fs.decompressZstd, and stream rollouts via host.fs.forEachJsonlLine.",
+        "Retired legacy codex.skill card splitting in favor of shared cleaning/ Pass 06 skill_mentions UTF-16 offsets.",
+        "Delegated T3 Code orchestration to shared wrappers/t3code/."
+      ]
+    }
+  ]
+}

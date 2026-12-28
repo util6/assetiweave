@@ -1,6 +1,6 @@
 # ADR-0030: Rust 内嵌 JS 执行器与四层可插拔会话适配器架构
 
-- **状态**: Proposed（架构共识已定稿，待后续 Spec 细化接口契约与分期落地）
+- **状态**: Accepted（2026-12-27 随 Spec #541 / T01–T10 全部落地并收口）
 - **日期**: 2026-12-27
 - **修订关系**:
   - 演进并部分取代 [ADR-0007](./0007-decoupled-adapter-and-card-contract.md) 中的外部 Node `stdio-ndjson-v1` 子进程执行模型、多语言外部脚本支持与「每包复制公共策略副本」实现；**完整保留**其外部插件化解析、声明式卡片契约与受控渲染器注册表（禁止插件注入自定义前端 UI）的核心原则。
@@ -151,4 +151,9 @@ JS 侧收口为四个平级职责层，取消所有包内公共副本与压缩�
 - `Wrapper <-> Driver` 的认领去重与委托解析协议细节；
 - `cleaning/pipeline.mjs` 8 个 Pass 的输入输出结构与上下文契约；
 - `aiwc conversation adapter scaffold` / `test` 的 CLI 参数、退出码与结构化诊断 JSON 格式；
-- 面向 AI 的插件开发规则 Skill 重写与分期迁移工单（建议先以最轻量的 `zcode` + `cleaning` 跑通最小垂直切片，再迁移其余 8 个适配器）。
+- **后续 Spec 实施与收口证据（Spec #541 / T01–T10）**：
+  - **执行引擎与目录收口**：已切换为 Rust 内嵌 `rquickjs`（QuickJS-NG）零 Node 执行器；`builtin-assets/adapters/` 收口为 `cleaning/`、`wrappers/`（`t3code`、`aionui`、`web`）、`drivers/`（9 个原生宿主驱动）三目录四层架构（含 Rust 原生注入 `host`）。
+  - **规模与去冗余实测**：JS 源码由改造前 **113,161 行**（含 `common/` 机械副本与多宿主重复实现）收敛至 **24,143 非空 JS 行 / 25,975 原始行**；T09 退役外部 Node 执行器、206 份副本、`official_runtime.rs` 手工嵌入与旧 Node 测试（共 **530 个文件、-124,301 行**）。
+  - **AI 零构建闭环**：已交付 `aiwc conversation adapter scaffold` / `test` / `upgrade` 与对应内置 Skill 规则；仓库回归测试与本地自检统一走同一个内嵌 JS 引擎。
+  - **命名清理与迁移红线**：已清理 Adapter 域 `conversation_adapter_catalog_v2*.rs` -> `adapter_catalog*.rs`、`CatalogV2*` 与 `legacy_catalog.rs` -> `local_catalog.rs`；`backend/asset_core/migrations/` 零改动。
+  - **结构性防漂移守卫**：`scripts/check-plugin-architecture-guards.mjs` 与 `scripts/conversation-adapter-packages.mjs` 已上线四层单向依赖、禁止 `node:*`/`child_process`/`sqlite3`/`createRequire`/`process.env`、唯一真相源（零 `generatedCopies` 与跨目录重复大文件）、1,000 行硬上限（取消 500 行告警）、禁非入口纯透传薄壳、跨驱动重复顶层 helper 只减不增棘轮（当前记录 T03–T07 历史孤立包 baseline 84 项，待后续按需下沉 `host`）、以及 ADE 归属与渲染器安全红线。

@@ -88,32 +88,31 @@ async fn default_app_services_use_independent_runtime_snapshots() {
 
 #[test]
 fn runtime_doctor_ignores_unavailable_unrequired_runtimes() {
-    let statuses = vec![
-        runtime_status(ConversationAdapterRuntimeKind::Node, false, None),
-        runtime_status(ConversationAdapterRuntimeKind::Python, true, Some(">=3.10")),
-        runtime_status(ConversationAdapterRuntimeKind::Bash, true, None),
-    ];
+    let statuses = vec![runtime_status(
+        ConversationAdapterRuntimeKind::EmbeddedJs,
+        false,
+        None,
+    )];
 
     let (status, message) = conversation_runtime_doctor_summary(&statuses);
 
     assert_eq!(status, "pass");
     assert!(message.contains("all required conversation plugin runtimes available"));
-    assert!(!message.contains("node runtime missing"));
 }
 
 #[test]
 fn runtime_doctor_warns_for_unavailable_required_runtimes() {
-    let statuses = vec![
-        runtime_status(ConversationAdapterRuntimeKind::Node, false, Some(">=20")),
-        runtime_status(ConversationAdapterRuntimeKind::Python, true, None),
-        runtime_status(ConversationAdapterRuntimeKind::Bash, true, None),
-    ];
+    let statuses = vec![runtime_status(
+        ConversationAdapterRuntimeKind::EmbeddedJs,
+        false,
+        Some(">=0.7.0"),
+    )];
 
     let (status, message) = conversation_runtime_doctor_summary(&statuses);
 
     assert_eq!(status, "warn");
     assert!(message.contains("missing required conversation plugin runtimes"));
-    assert!(message.contains("node >=20"));
+    assert!(message.contains("embeddedjs >=0.7.0"));
 }
 
 fn runtime_status(
@@ -123,7 +122,7 @@ fn runtime_status(
 ) -> ConversationAdapterRuntimeStatus {
     ConversationAdapterRuntimeStatus {
         kind,
-        program: "runtime".to_string(),
+        program: "rquickjs".to_string(),
         available,
         version: None,
         required_version: required_version.map(str::to_string),
@@ -147,7 +146,6 @@ async fn doctor_reports_conversation_adapter_runtime_statuses() {
     let service = AppService::open_with_db_path(root.join("app.db"))
         .await
         .expect("open application service");
-    // #346: doctor derives runtime requirements from declared/enabled plugins.
     service
         .conversations()
         .set_conversation_adapter_enabled("codex", true)
@@ -167,22 +165,15 @@ async fn doctor_reports_conversation_adapter_runtime_statuses() {
         .iter()
         .filter_map(|detail| detail["kind"].as_str())
         .collect::<Vec<_>>();
-    let node_available = details
+    let embedded_available = details
         .iter()
-        .find(|detail| detail["kind"].as_str() == Some("node"))
+        .find(|detail| detail["kind"].as_str() == Some("embedded_js"))
         .and_then(|detail| detail["available"].as_bool())
         .unwrap_or(false);
-    let node_required_version = details
-        .iter()
-        .find(|detail| detail["kind"].as_str() == Some("node"))
-        .and_then(|detail| detail["required_version"].as_str());
 
-    assert_eq!(
-        runtime_check["status"].as_str(),
-        Some(if node_available { "pass" } else { "warn" })
-    );
-    assert_eq!(kinds, vec!["node", "python", "bash"]);
-    assert_eq!(node_required_version, Some(">=20"));
+    assert_eq!(runtime_check["status"].as_str(), Some("pass"));
+    assert!(embedded_available);
+    assert_eq!(kinds, vec!["embedded_js"]);
     assert!(runtime_check["message"]
         .as_str()
         .expect("runtime message")

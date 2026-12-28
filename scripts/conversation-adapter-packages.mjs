@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -6,78 +7,43 @@ import { pathToFileURL } from "node:url";
 
 const root = path.resolve(import.meta.dirname, "..");
 const catalogRoot = path.join(root, "builtin-assets");
+const adaptersRoot = path.join(catalogRoot, "adapters");
+const cleaningRoot = path.join(adaptersRoot, "cleaning");
+const wrappersRoot = path.join(adaptersRoot, "wrappers");
+const driversRoot = path.join(adaptersRoot, "drivers");
 const indexPath = path.join(catalogRoot, "index.json");
 const legacyCatalogPath = path.join(catalogRoot, "catalog.json");
 const outputRoot = path.join(root, "target", "conversation-adapter-packages");
-const LINE_LIMIT_WARN = 500;
 const LINE_LIMIT_HARD = 1000;
 const TEMPORARY_LINE_LIMIT_EXEMPTIONS = {};
 const IGNORED_PACKAGE_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
-const PAYLOAD_POLICY_ADAPTERS = [
-  "antigravity", "claude-code", "codebuddy", "codex", "opencode", "zcode",
-];
-const WEB_ADAPTERS = [
-  "chatgpt-web", "gemini-web", "qwen-web",
-];
-const T3CODE_ADAPTERS = [
-  "antigravity", "claude-code", "codebuddy", "codex", "opencode",
-];
-const generatedCopies = [
-  ...[
-    "antigravity", "chatgpt-web", "claude-code", "codebuddy", "codex",
-    "gemini-web", "opencode", "qwen-web", "zcode",
-  ].map((adapterId) => [
-    "builtin-assets/adapters/common/shell-projector.cjs",
-    `builtin-assets/adapters/${adapterId}/shell-projector.cjs`,
-  ]),
-  ...PAYLOAD_POLICY_ADAPTERS.flatMap((adapterId) => [
-    [
-      "builtin-assets/adapters/common/payload-policy.mjs",
-      `builtin-assets/adapters/${adapterId}/payload-policy.mjs`,
-    ],
-    [
-      "builtin-assets/adapters/common/payload-policy",
-      `builtin-assets/adapters/${adapterId}/payload-policy`,
-    ],
-    [
-      "builtin-assets/adapters/common/protocol-frames",
-      `builtin-assets/adapters/${adapterId}/protocol-frames`,
-    ],
-    [
-      "builtin-assets/adapters/common/sqlite.mjs",
-      `builtin-assets/adapters/${adapterId}/sqlite.mjs`,
-    ],
-    [
-      "builtin-assets/adapters/common/stable-read.mjs",
-      `builtin-assets/adapters/${adapterId}/stable-read.mjs`,
-    ],
-    [
-      "builtin-assets/adapters/common/jsonl-reader.mjs",
-      `builtin-assets/adapters/${adapterId}/jsonl-reader.mjs`,
-    ],
-  ]),
-  ...WEB_ADAPTERS.flatMap((adapterId) => [
-    [
-      "builtin-assets/adapters/common/web-adapter-runtime.mjs",
-      `builtin-assets/adapters/${adapterId}/web-adapter-runtime.mjs`,
-    ],
-    [
-      "builtin-assets/adapters/common/web-session-stream.mjs",
-      `builtin-assets/adapters/${adapterId}/web-session-stream.mjs`,
-    ],
-    [
-      "builtin-assets/adapters/common/payload-policy.mjs",
-      `builtin-assets/adapters/${adapterId}/payload-policy.mjs`,
-    ],
-    [
-      "builtin-assets/adapters/common/payload-policy",
-      `builtin-assets/adapters/${adapterId}/payload-policy`,
-    ],
-  ]),
-  ...T3CODE_ADAPTERS.map((adapterId) => [
-    "builtin-assets/adapters/common/t3code-alignment.mjs",
-    `builtin-assets/adapters/${adapterId}/t3code-alignment.mjs`,
-  ]),
+const ALLOWED_BARREL_ENTRY_FILENAMES = new Set([
+  "index.mjs",
+  "index.js",
+  "driver.mjs",
+  "wrapper.mjs",
+  "pipeline.mjs",
+  "reproject.mjs",
+  "shell-projector.mjs",
+]);
+const FORBIDDEN_UI_MANIFEST_FIELDS = new Set([
+  "renderer_script",
+  "ui_bundle",
+  "component",
+  "html",
+  "custom_renderer",
+]);
+const FORBIDDEN_LEGACY_ADAPTER_DIRS = [
+  "common",
+  "antigravity",
+  "chatgpt-web",
+  "claude-code",
+  "codebuddy",
+  "codex",
+  "gemini-web",
+  "opencode",
+  "qwen-web",
+  "zcode",
 ];
 const crc32Table = Array.from({ length: 256 }, (_, index) => {
   let value = index;
@@ -89,9 +55,6 @@ const crc32Table = Array.from({ length: 256 }, (_, index) => {
 
 /**
  * 受控图标池：与前端 `ConversationCardKindRegistry.tsx` 的 `iconHints` 键一一对应。
- *
- * 池外的 `icon_hint` 不会报错但会退化成 renderer 图标，于是「同语义角色同图标」
- * 在多宿主之间失效；因此清单侧直接收口到池内键。
  */
 export const CONTROLLED_CARD_ICON_HINTS = new Set([
   "accordion",
@@ -156,8 +119,10 @@ export function runCli(argv = process.argv) {
   }
 
   assertCanonicalAssetLayout();
-  syncOrCheckGeneratedCopies(command, update);
-  selfTestGeneratedCopyDriftDetection();
+  const allMjsFiles = [];
+  allMjsFiles.push(...validateCleaningLayer());
+  const { wrapperCount, mjsFiles: wrapperMjsFiles } = validateWrappersLayer();
+  allMjsFiles.push(...wrapperMjsFiles);
 
   const index = readJson(indexPath);
   const legacyCatalog = readJson(legacyCatalogPath);
@@ -171,6 +136,9 @@ export function runCli(argv = process.argv) {
 
   const seenPackageVersions = new Set();
   const cardKindEntries = [];
+  const driverDirNames = listSubdirectories(driversRoot);
+  const catalogAdapterIds = new Set();
+
   for (const packageIndex of index.packages) {
     validatePackageId(packageIndex.package_id);
     const historyPath = resolveCatalogPath(packageIndex.history_url);
@@ -178,19 +146,26 @@ export function runCli(argv = process.argv) {
     assert(history.schema_version === 2, `history schema_version must be 2: ${packageIndex.package_id}`);
     assert(history.package_id === packageIndex.package_id, `history package_id mismatch: ${packageIndex.package_id}`);
     assert(Array.isArray(history.releases) && history.releases.length > 0, `history releases are required: ${packageIndex.package_id}`);
+    catalogAdapterIds.add(history.adapter_id);
 
-    const adapterDir = adapterDirectoryFromHistory(history);
-    assertGuardedAdapterArchitecture(history.adapter_id, adapterDir);
+    const adapterDir = driverDirectoryForId(history.adapter_id);
+    const driverGuard = assertGuardedAdapterArchitecture(history.adapter_id, adapterDir, { layer: "driver" });
+    allMjsFiles.push(...driverGuard.mjsFiles);
     const packageManifestPath = path.join(adapterDir, history.package_manifest_file ?? "conversation-adapter-package.json");
     const adapterManifestPath = path.join(adapterDir, history.adapter_manifest_file ?? "conversation-adapter.json");
     const packageManifest = readJson(packageManifestPath);
     const adapterManifest = readJson(adapterManifestPath);
     assert(packageManifest.package_id === history.package_id, `package manifest id mismatch: ${history.package_id}`);
     assert(adapterManifest.id === history.adapter_id, `adapter manifest id mismatch: ${history.package_id}`);
+    assert(adapterManifest.kind !== "wrapper", `wrapper manifest must live under wrappers/, not drivers/: ${history.adapter_id}`);
+    assert(adapterManifest.id !== "t3code" && packageManifest.adapter_id !== "t3code",
+      `ADE attribution red-line: driver manifest must never register adapter_id="t3code"`);
+    assertNoForbiddenUiFields(adapterManifest, `drivers/${history.adapter_id}/conversation-adapter.json`);
     cardKindEntries.push(...cardKindDeclarations(history.adapter_id, adapterManifest.card_kinds ?? []));
     assert(adapterManifest.version === packageManifest.version, `adapter/package version mismatch: ${history.package_id}`);
     assert(packageManifest.adapter_manifest === path.basename(adapterManifestPath), `adapter manifest path mismatch: ${history.package_id}`);
-    assert(packageManifest.runtime?.protocol === "stdio-ndjson-v1", `unsupported runtime protocol: ${history.package_id}`);
+    assert(packageManifest.runtime?.protocol === "embedded-js", `unsupported runtime protocol: ${history.package_id} (expected embedded-js)`);
+    assert(adapterManifest.runtime?.type === "embedded_js", `unsupported adapter runtime type: ${history.package_id} (expected embedded_js)`);
     assertVersion(packageManifest.version, `package manifest version: ${history.package_id}`);
     assertVersion(packageManifest.min_core_version, `minimum Core version: ${history.package_id}`);
 
@@ -202,6 +177,12 @@ export function runCli(argv = process.argv) {
     assert(release, `history is missing active package version: ${history.package_id}@${packageManifest.version}`);
     if (update) {
       packageIndex.stable_version = release.version;
+      release.runtime_protocol = packageManifest.runtime.protocol;
+      release.core_compatibility = `>=${packageManifest.min_core_version}, <1.0.0`;
+      release.source = {
+        type: "github",
+        url: `https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/${history.adapter_id}`,
+      };
       release.artifact_url = buildReleaseArtifactUrl(history.package_id, release.version, releaseOptions);
       if (rewriteAllUrls) {
         for (const entry of history.releases) {
@@ -226,6 +207,13 @@ export function runCli(argv = process.argv) {
       legacyItem.version = packageManifest.version;
       legacyItem.expected_package_hash = contentHash;
       legacyItem.expected_content_hash = adapterContentHash;
+      legacyItem.source = {
+        type: "github",
+        url: `https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/${history.adapter_id}`,
+      };
+      if (Array.isArray(legacyItem.tags)) {
+        legacyItem.tags = legacyItem.tags.map((tag) => (tag === "node" ? "embedded-js" : tag));
+      }
     } else {
       assert(legacyItem.expected_package_hash === contentHash,
         `package content hash mismatch: ${history.package_id}; run pnpm conversation-adapters:build --update`);
@@ -233,6 +221,8 @@ export function runCli(argv = process.argv) {
         assert(legacyItem.expected_content_hash === adapterContentHash,
           `adapter content hash mismatch: ${history.package_id}; run pnpm conversation-adapters:build --update`);
       }
+      assert(legacyItem.source?.url?.endsWith(`/builtin-assets/adapters/drivers/${history.adapter_id}`),
+        `catalog source url must point to drivers/${history.adapter_id}: ${history.package_id}`);
     }
 
     const artifactName = `${history.package_id}-${release.version}-universal.zip`;
@@ -263,7 +253,15 @@ export function runCli(argv = process.argv) {
     }
   }
 
+  for (const dirName of driverDirNames) {
+    assert(catalogAdapterIds.has(dirName), `driver directory is missing from catalog index.json: drivers/${dirName}`);
+  }
+
   assertCardKindNamingConsistency(cardKindEntries);
+
+  assertAdapterEsmSyntax(allMjsFiles, {
+    validateCleaningPipelinePath: path.join(cleaningRoot, "pipeline.mjs"),
+  });
 
   if (update) {
     index.updated_at = `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
@@ -273,16 +271,82 @@ export function runCli(argv = process.argv) {
   }
 
   const verb = command === "build" ? "built" : "checked";
-  console.log(`${verb} ${index.packages.length} conversation adapter packages${update ? " and updated hashes" : ""}`);
+  console.log(`${verb} ${index.packages.length} drivers, ${wrapperCount} wrappers, and cleaning core${update ? " and updated hashes" : ""}`);
+}
+
+function validateCleaningLayer() {
+  assert(fs.existsSync(cleaningRoot) && fs.statSync(cleaningRoot).isDirectory(),
+    "missing builtin-assets/adapters/cleaning directory");
+  const pkgPath = path.join(cleaningRoot, "cleaning-package.json");
+  assert(fs.existsSync(pkgPath) && fs.statSync(pkgPath).isFile(),
+    "missing builtin-assets/adapters/cleaning/cleaning-package.json");
+  const pkg = readJson(pkgPath);
+  assert(pkg.kind === "cleaning_core", "cleaning-package.json kind must be cleaning_core");
+  assert(pkg.entry && fs.existsSync(path.join(cleaningRoot, pkg.entry)),
+    `cleaning entry file not found: ${pkg.entry}`);
+  const result = assertGuardedAdapterArchitecture("cleaning", cleaningRoot, { layer: "cleaning" });
+  return result.mjsFiles;
+}
+
+function validateWrappersLayer() {
+  assert(fs.existsSync(wrappersRoot) && fs.statSync(wrappersRoot).isDirectory(),
+    "missing builtin-assets/adapters/wrappers directory");
+  const wrapperDirs = listSubdirectories(wrappersRoot);
+  assert(wrapperDirs.length > 0, "no wrapper plugins found under builtin-assets/adapters/wrappers");
+  const mjsFiles = [];
+  for (const wrapperId of wrapperDirs) {
+    const dir = path.join(wrappersRoot, wrapperId);
+    const pkg = readJson(path.join(dir, "conversation-adapter-package.json"));
+    const manifest = readJson(path.join(dir, "conversation-adapter.json"));
+    assert(manifest.id === wrapperId, `wrapper manifest id mismatch: ${wrapperId}`);
+    assert(manifest.kind === "wrapper", `wrapper manifest kind must be 'wrapper': ${wrapperId}`);
+    assert(Array.isArray(manifest.wraps) && manifest.wraps.length > 0,
+      `wrapper must declare non-empty wraps: ${wrapperId}`);
+    assert(!manifest.wraps.includes(wrapperId) && !manifest.wraps.includes("t3code"),
+      `wrapper wraps must not reference itself or ADE wrapper 't3code': ${wrapperId}`);
+    assertNoForbiddenUiFields(manifest, `wrappers/${wrapperId}/conversation-adapter.json`);
+    assert(manifest.runtime?.type === "embedded_js", `wrapper runtime.type must be embedded_js: ${wrapperId}`);
+    assert(pkg.runtime?.protocol === "embedded-js", `wrapper package runtime.protocol must be embedded-js: ${wrapperId}`);
+    const result = assertGuardedAdapterArchitecture(wrapperId, dir, { layer: "wrapper" });
+    mjsFiles.push(...result.mjsFiles);
+  }
+  return { wrapperCount: wrapperDirs.length, mjsFiles };
+}
+
+function isAllowedMatchingWrapperTarget(driverId, targetPath) {
+  const canonicalWrappers = path.resolve(wrappersRoot);
+  if (!targetPath.startsWith(`${canonicalWrappers}${path.sep}`)) {
+    return false;
+  }
+  const rel = path.relative(canonicalWrappers, targetPath).split(path.sep);
+  const wrapperId = rel[0];
+  if (!wrapperId) return false;
+  const manifestPath = path.join(canonicalWrappers, wrapperId, "conversation-adapter.json");
+  if (!fs.existsSync(manifestPath)) return false;
+  try {
+    const manifest = readJson(manifestPath);
+    return manifest.kind === "wrapper" && Array.isArray(manifest.wraps) && manifest.wraps.includes(driverId);
+  } catch {
+    return false;
+  }
+}
+
+function listSubdirectories(parent) {
+  return fs.readdirSync(parent, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b));
+}
+
+function driverDirectoryForId(adapterId) {
+  const dir = path.join(driversRoot, adapterId);
+  assert(fs.existsSync(dir) && fs.statSync(dir).isDirectory(),
+    `driver directory does not exist: builtin-assets/adapters/drivers/${adapterId}`);
+  return dir;
 }
 
 /**
  * 校验单个适配器的卡片声明，并归一化成可跨宿主比对的命名条目。
- *
- * 规则全部来自 #369 的卡片声明契约：
- * - `*.answer` 与 `semantic_role: "answer"` 一律禁止（Answer 是轮次骨架）；
- * - 每张过程卡片必须有可打印 `label`，且同时给出 `labels.zh` / `labels.en`；
- * - `icon_hint` 必须落在受控图标池内，未知键会静默退化成 renderer 图标。
  */
 export function cardKindDeclarations(adapterId, cardKinds) {
   assert(Array.isArray(cardKinds) && cardKinds.length > 0,
@@ -329,12 +393,6 @@ export function cardKindDeclarations(adapterId, cardKinds) {
   return entries;
 }
 
-/**
- * 跨宿主比对命名：
- * - 同一 `semantic_role` + `default_renderer` 组合必须中英文标签一致（
- *   `codex.skill` 与 `codex.skill-content` 就是靠这层区分「同一角色、不同渲染」）；
- * - 同一 `semantic_role` 必须全宿主同一个图标键，聚合分组才有一致图标。
- */
 export function assertCardKindNamingConsistency(entries) {
   const byCard = new Map();
   const byRole = new Map();
@@ -375,32 +433,13 @@ export function extractModuleSpecifiers(sourceText) {
   return specifiers;
 }
 
-// Matches `createRequire(<arg>)` optionally followed by the actual load call,
-// tolerating one level of nested parentheses such as `(path.trim())`.
 const CREATE_REQUIRE_CALL_RE = /\bcreateRequire\b\s*\((?:[^()]|\([^()]*\))*\)(?:\s*\((?:[^()]|\([^()]*\))*\))?/;
 
-/**
- * Finds every module resolution that cannot be verified statically:
- *
- * - `require(...)` / `import(...)` with a non-literal argument, including the
- *   `const p = process.env.X; require(p)` indirection;
- * - any `createRequire` usage at all, because `createRequire(__filename)(p)` is a
- *   call-expression loader that resolves whatever the outer call returns. That
- *   also covers member-access (`module.createRequire(...)`) and destructured or
- *   renamed bindings (`const { createRequire: load } = require("node:module")`),
- *   which a detector keyed on the callee name `require` alone cannot see.
- *
- * The architecture guard fails closed on every entry so an out-of-package SDK
- * escape hatch (previously `process.env.ASSETIWEAVE_WEB_PLUGIN_SDK`) cannot be
- * reintroduced silently.
- */
 export function findDynamicModuleCalls(sourceText) {
   const withoutComments = stripComments(sourceText);
   const envNames = [...withoutComments.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*process\.env\b/g)]
     .map((match) => match[1]);
   const calls = [];
-  // Strings are intentionally not stripped: a `createRequire` mention inside a
-  // literal is a false positive we accept to keep the check bypass-proof.
   const createRequireFindings = [];
   for (const line of withoutComments.split(/\r?\n/)) {
     if (!/\bcreateRequire\b/.test(line)) continue;
@@ -411,7 +450,6 @@ export function findDynamicModuleCalls(sourceText) {
       viaEnv: /process\.env/.test(line),
     });
   }
-  // Report the loader call itself rather than the import line that binds it.
   const reported = createRequireFindings.some((finding) => finding.isCall)
     ? createRequireFindings.filter((finding) => finding.isCall)
     : createRequireFindings;
@@ -436,43 +474,136 @@ function stripComments(sourceText) {
     .replace(/^\s*\/\/.*$/gm, "");
 }
 
+function assertNoForbiddenUiFields(manifest, label) {
+  for (const field of FORBIDDEN_UI_MANIFEST_FIELDS) {
+    assert(!(field in manifest), `renderer red-line: ${label} must not declare '${field}'`);
+  }
+}
+
+function stripExtensionRegexes(sourceText) {
+  return sourceText.replace(/\/[^/\n]*sqlite\|sqlite3\|db[^/\n]*\/[a-z]*/gi, "");
+}
+
+function isPassThroughBarrelFile(relativePath, sourceText) {
+  const base = path.posix.basename(relativePath);
+  if (ALLOWED_BARREL_ENTRY_FILENAMES.has(base)) return false;
+  const statements = stripComments(sourceText)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (statements.length === 0) return false;
+  return statements.every((line) =>
+    /^export\s+(?:\*|\{[^}]*\})\s+from\s+['"][^'"]+['"];?$/.test(line),
+  );
+}
+
+export function assertAdapterEsmSyntax(
+  mjsFiles,
+  { validateCleaningPipelinePath = null } = {},
+) {
+  const uniqueFiles = [...new Set(mjsFiles)];
+  if (uniqueFiles.length === 0 && !validateCleaningPipelinePath) {
+    return { checkedCount: 0 };
+  }
+  const runnerScript = [
+    'import fs from "node:fs";',
+    'import vm from "node:vm";',
+    'import { pathToFileURL } from "node:url";',
+    'const payload = JSON.parse(fs.readFileSync(0, "utf8"));',
+    'for (const file of payload.files) {',
+    '  const source = fs.readFileSync(file, "utf8");',
+    '  try {',
+    '    new vm.SourceTextModule(source, { identifier: file });',
+    '  } catch (err) {',
+    '    console.error(`[ESM_SYNTAX_ERROR] ${file}: ${err?.name ?? "Error"}: ${err?.message ?? String(err)}`);',
+    '    process.exit(1);',
+    '  }',
+    '}',
+    'if (payload.validateCleaningPipelinePath) {',
+    '  try {',
+    '    const mod = await import(pathToFileURL(payload.validateCleaningPipelinePath).href);',
+    '    mod.validatePipelineOrder(mod.PIPELINE_STEPS);',
+    '  } catch (err) {',
+    '    console.error(`[PIPELINE_ORDER_ERROR] ${payload.validateCleaningPipelinePath}: ${err?.message ?? String(err)}`);',
+    '    process.exit(1);',
+    '  }',
+    '}',
+  ].join("\n");
+
+  const result = spawnSync(
+    process.execPath,
+    ["--experimental-vm-modules", "--no-warnings", "--input-type=module", "-e", runnerScript],
+    {
+      input: JSON.stringify({ files: uniqueFiles, validateCleaningPipelinePath }),
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
+  if (result.error) {
+    throw new Error(`failed to execute adapter ESM syntax check: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    const detail = (result.stderr || result.stdout || "").trim() || `exit code ${result.status}`;
+    throw new Error(`adapter ESM syntax / pipeline check failed:\n${detail}`);
+  }
+  return { checkedCount: uniqueFiles.length };
+}
+
 export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options = {}) {
-  const warn = options.warn ?? ((msg) => console.warn(msg));
   if (options.allowlist && !options.allowlist.has(adapterId)) {
-    return { guarded: false, checkedFiles: 0, warnings: [] };
+    return { guarded: false, checkedFiles: 0, warnings: [], mjsFiles: [] };
   }
   const canonicalDir = path.resolve(adapterDir);
   const exemptions = options.exemptions ?? TEMPORARY_LINE_LIMIT_EXEMPTIONS[adapterId] ?? new Set();
+  const layer = options.layer ?? "driver";
   const warnings = [];
+  const mjsFiles = [];
   let checkedFiles = 0;
 
   for (const file of listFiles(canonicalDir)) {
     if (!/\.(?:mjs|cjs|js|ts|py)$/i.test(file)) continue;
     checkedFiles += 1;
+    if (file.endsWith(".mjs")) mjsFiles.push(file);
     const relative = path.relative(canonicalDir, file).split(path.sep).join("/");
     const text = fs.readFileSync(file, "utf8");
+    const withoutComments = stripComments(text);
 
     if (!exemptions.has(relative)) {
       const lineCount = text.length === 0 ? 0 : text.replace(/\r?\n$/, "").split(/\r?\n/).length;
       if (lineCount > LINE_LIMIT_HARD) {
         throw new Error(`[${adapterId}] ${relative} has ${lineCount} lines, exceeding hard limit (${LINE_LIMIT_HARD})`);
       }
-      if (lineCount > LINE_LIMIT_WARN) {
-        const message = `[${adapterId}] warning: ${relative} has ${lineCount} lines (attention threshold ${LINE_LIMIT_WARN})`;
-        warnings.push(message);
-        warn(message);
-      }
+    }
+
+    if (isPassThroughBarrelFile(relative, text)) {
+      throw new Error(`[${adapterId}] ${relative} is a non-entry pass-through barrel file (only export ... from)`);
+    }
+
+    if (layer === "cleaning" && /\bhost\.(?:fs|sqlite|proto|http|exec|hash|path|progress|warn)\b/.test(withoutComments)) {
+      throw new Error(`[${adapterId}] ${relative} must not access host I/O inside cleaning layer`);
+    }
+
+    if (/\bchild_process\b/.test(withoutComments)) {
+      throw new Error(`[${adapterId}] ${relative} references disallowed child_process in embedded JS runtime`);
     }
 
     for (const specifier of extractModuleSpecifiers(text)) {
-      if (specifier.startsWith("node:")) continue;
+      if (specifier.startsWith("node:")) {
+        throw new Error(`[${adapterId}] ${relative} imports disallowed Node built-in in embedded JS runtime: ${specifier}`);
+      }
       if (specifier.startsWith("/")) {
         throw new Error(`[${adapterId}] ${relative} imports absolute path outside package boundary: ${specifier}`);
       }
       if (specifier.startsWith(".")) {
         const target = path.resolve(path.dirname(file), specifier);
-        if (target !== canonicalDir && !target.startsWith(`${canonicalDir}${path.sep}`)) {
+        const insidePackage = target === canonicalDir || target.startsWith(`${canonicalDir}${path.sep}`);
+        const allowedSiblingWrapper =
+          layer === "driver" && isAllowedMatchingWrapperTarget(adapterId, target);
+        if (!insidePackage && !allowedSiblingWrapper) {
           throw new Error(`[${adapterId}] ${relative} imports outside package boundary: ${specifier}`);
+        }
+        if (file.endsWith(".mjs") && (!fs.existsSync(target) || !fs.statSync(target).isFile())) {
+          throw new Error(`[${adapterId}] ${relative} imports missing relative module '${specifier}' (resolved: ${target})`);
         }
       }
     }
@@ -487,24 +618,21 @@ export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options 
       }
       throw new Error(`[${adapterId}] ${relative} resolves a module dynamically, so it cannot be verified as in-package: ${argument}`);
     }
+
+    if (/\bprocess\.env\b/.test(withoutComments)) {
+      throw new Error(`[${adapterId}] ${relative} accesses disallowed process.env in embedded JS runtime`);
+    }
+
+    const withoutExtRegexes = stripExtensionRegexes(withoutComments);
+    if (/\bsqlite3\b/.test(withoutExtRegexes)) {
+      throw new Error(`[${adapterId}] ${relative} references disallowed sqlite3 CLI/module in embedded JS runtime`);
+    }
   }
 
-  return { guarded: true, checkedFiles, warnings };
+  return { guarded: true, checkedFiles, warnings, mjsFiles };
 }
 
-function adapterDirectoryFromHistory(history) {
-  const source = history.releases[0]?.source;
-  assert(source?.type === "github", `a GitHub source is required to build ${history.package_id}`);
-  const marker = "/builtin-assets/adapters/";
-  const markerIndex = source.url.indexOf(marker);
-  assert(markerIndex >= 0, `source URL must point into builtin-assets/adapters: ${history.package_id}`);
-  const relative = source.url.slice(markerIndex + 1);
-  const directory = path.join(root, relative);
-  assert(fs.statSync(directory).isDirectory(), `adapter directory does not exist: ${directory}`);
-  return directory;
-}
-
-/** Resolves every catalog package to its adapter directory and active release. */
+/** Resolves every catalog package to its driver directory and active release. */
 export function collectPackageAdapters() {
   const index = readJson(indexPath);
   return index.packages.map((packageIndex) => {
@@ -515,7 +643,7 @@ export function collectPackageAdapters() {
     return {
       packageId: history.package_id,
       adapterId: history.adapter_id,
-      adapterDir: adapterDirectoryFromHistory(history),
+      adapterDir: driverDirectoryForId(history.adapter_id),
       version: release.version,
       artifactName: `${history.package_id}-${release.version}-universal.zip`,
     };
@@ -530,6 +658,19 @@ function assertCanonicalAssetLayout() {
     "builtin-assets/skills/assetiweave-conversation-organizer/scripts/zcode-conversation-adapter",
   ]) {
     assert(!fs.existsSync(path.join(root, relative)), `legacy duplicate asset path still exists: ${relative}`);
+  }
+  for (const legacyDir of FORBIDDEN_LEGACY_ADAPTER_DIRS) {
+    assert(
+      !fs.existsSync(path.join(adaptersRoot, legacyDir)),
+      `legacy flat adapter directory still exists: builtin-assets/adapters/${legacyDir}`,
+    );
+  }
+  const actualTopLevel = listSubdirectories(adaptersRoot);
+  for (const entry of actualTopLevel) {
+    assert(
+      ["cleaning", "drivers", "wrappers"].includes(entry),
+      `unexpected directory under builtin-assets/adapters/: ${entry} (only cleaning, wrappers, drivers allowed)`,
+    );
   }
 }
 
@@ -548,79 +689,13 @@ function releaseFromPackageManifest(history, packageManifest, releaseOptions) {
     artifact_size: 0,
     artifact_sha256: "",
     changelog_markdown: `## ${packageManifest.version}\n\n${changelog.notes.map((note) => `- ${note}`).join("\n")}`,
-    breaking_change: false,
+    breaking_change: previous.runtime_protocol !== packageManifest.runtime.protocol,
+    runtime_protocol: packageManifest.runtime.protocol,
+    source: {
+      type: "github",
+      url: `https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/${history.adapter_id}`,
+    },
   };
-}
-
-function syncOrCheckGeneratedCopies(command, update) {
-  for (const [sourceRelative, targetRelative] of generatedCopies) {
-    const source = path.join(root, sourceRelative);
-    const target = path.join(root, targetRelative);
-    assert(fs.existsSync(source), `canonical Adapter source is missing: ${sourceRelative}`);
-    if (command === "build" && update) {
-      fs.rmSync(target, { force: true, recursive: true });
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.cpSync(source, target, {
-        recursive: true,
-        filter: (src) => !IGNORED_PACKAGE_FILES.has(path.basename(src)),
-      });
-      continue;
-    }
-    assert(fs.existsSync(target), `generated Adapter copy is missing: ${targetRelative}; run pnpm conversation-adapters:build --update`);
-    assert(pathsEqual(source, target),
-      `generated Adapter copy drifted: ${targetRelative}; run pnpm conversation-adapters:build --update`);
-  }
-}
-
-export function pathsEqual(left, right) {
-  const leftStat = fs.lstatSync(left);
-  const rightStat = fs.lstatSync(right);
-  if (leftStat.isSymbolicLink() || rightStat.isSymbolicLink()) return false;
-  if (leftStat.isDirectory() !== rightStat.isDirectory()) return false;
-  if (leftStat.isDirectory()) {
-    const leftEntries = fs.readdirSync(left).filter((name) => !IGNORED_PACKAGE_FILES.has(name)).sort();
-    const rightEntries = fs.readdirSync(right).filter((name) => !IGNORED_PACKAGE_FILES.has(name)).sort();
-    if (leftEntries.length !== rightEntries.length) return false;
-    return leftEntries.every((entry, index) => entry === rightEntries[index]
-      && pathsEqual(path.join(left, entry), path.join(right, entry)));
-  }
-  if (!leftStat.isFile() || !rightStat.isFile()) return false;
-  return fs.readFileSync(left).equals(fs.readFileSync(right));
-}
-
-export function selfTestGeneratedCopyDriftDetection() {
-  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "assetiweave-adapter-drift-"));
-  try {
-    const source = path.join(fixture, "canonical.txt");
-    const target = path.join(fixture, "generated.txt");
-    fs.writeFileSync(source, "canonical\n");
-    fs.copyFileSync(source, target);
-    assert(pathsEqual(source, target), "generated-copy verifier rejected an identical fixture");
-    fs.appendFileSync(target, "drift\n");
-    assert(!pathsEqual(source, target), "generated-copy verifier did not detect fixture drift");
-
-    const sourceDir = path.join(fixture, "canonical-dir");
-    const targetDir = path.join(fixture, "generated-dir");
-    fs.mkdirSync(path.join(sourceDir, "nested"), { recursive: true });
-    fs.writeFileSync(path.join(sourceDir, "a.mjs"), "export const a = 1;\n");
-    fs.writeFileSync(path.join(sourceDir, "nested", "b.mjs"), "export const b = 2;\n");
-    fs.cpSync(sourceDir, targetDir, { recursive: true });
-    fs.writeFileSync(path.join(targetDir, ".DS_Store"), "ignored");
-    assert(pathsEqual(sourceDir, targetDir), "generated-copy verifier rejected an identical nested directory");
-
-    fs.writeFileSync(path.join(targetDir, "nested", "b.mjs"), "export const b = 999;\n");
-    assert(!pathsEqual(sourceDir, targetDir), "generated-copy verifier did not detect modified nested file");
-
-    fs.writeFileSync(path.join(targetDir, "nested", "b.mjs"), "export const b = 2;\n");
-    fs.writeFileSync(path.join(targetDir, "nested", "orphan.mjs"), "export const orphan = true;\n");
-    assert(!pathsEqual(sourceDir, targetDir), "generated-copy verifier did not detect extra orphan file in directory");
-
-    fs.rmSync(path.join(targetDir, "nested", "orphan.mjs"));
-    fs.rmSync(path.join(targetDir, "nested", "b.mjs"));
-    assert(!pathsEqual(sourceDir, targetDir), "generated-copy verifier did not detect missing nested file in directory");
-  } finally {
-    fs.rmSync(fixture, { force: true, recursive: true });
-  }
 }
 
 export function buildZip(directory, artifactPath) {
@@ -703,13 +778,7 @@ function computeAdapterContentHash(adapterDir, adapterManifestPath, adapterManif
   const executableHash = executablePath && fs.existsSync(executablePath) && fs.statSync(executablePath).isFile()
     ? sha256(fs.readFileSync(executablePath))
     : "";
-  let contentHash = sha256(Buffer.from(`manifest:${manifestHash}\nexecutable:${executableHash}`, "utf8"));
-  const policyPath = path.join(adapterDir, "payload-policy.mjs");
-  if (fs.existsSync(policyPath) && fs.statSync(policyPath).isFile()) {
-    const policyHash = sha256(fs.readFileSync(policyPath));
-    contentHash = sha256(Buffer.from(`${contentHash}\npolicy:${policyHash}`, "utf8"));
-  }
-  return contentHash;
+  return sha256(Buffer.from(`manifest:${manifestHash}\nexecutable:${executableHash}`, "utf8"));
 }
 
 function hashDirectory(directory) {

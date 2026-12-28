@@ -38,7 +38,7 @@ function makeEntry(
       install_dir: "/tmp/example/versions/1.1.0",
       manifest_path: "/tmp/example/conversation-adapter-package.json",
       adapter_manifest_path: "/tmp/example/conversation-adapter.json",
-      runtime_protocol: "stdio-ndjson-v1",
+      runtime_protocol: "embedded-js",
       runtime_ready: true,
       origin: "local_directory",
       update_policy: "manual",

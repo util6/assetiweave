@@ -4,16 +4,13 @@ use crate::model::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
-use serde_json::Value;
 
 pub(super) const EXTERNAL_ADAPTER_PROTOCOL_VERSION: u32 = 1;
 pub(super) const DEFAULT_PROBE_TIMEOUT_MS: u64 = 10_000;
-pub(super) const DEFAULT_LIST_TIMEOUT_MS: u64 = 30_000;
+pub(super) const DEFAULT_LIST_TIMEOUT_MS: u64 = 60_000;
 pub(super) const DEFAULT_READ_TIMEOUT_MS: u64 = 120_000;
 pub(super) const DEFAULT_PROJECT_TIMEOUT_MS: u64 = 30_000;
 pub(super) const DEFAULT_MAX_CONTROL_LINE_BYTES: usize = 8 * 1024 * 1024;
-pub(super) const DEFAULT_MAX_ITEM_LINE_BYTES: usize = 64 * 1024 * 1024;
-pub(super) const DEFAULT_MAX_TOTAL_BYTES: usize = 256 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ConversationAdapterManifest {
@@ -50,6 +47,22 @@ pub struct ConversationAdapterManifest {
     pub target_domains: Vec<String>,
     #[serde(default, alias = "siteUrl", skip_serializing_if = "Option::is_none")]
     pub site_url: Option<String>,
+    /// ADR-0030 插件角色分类（可选）：`driver` / `wrapper` / `cleaning_core`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ConversationAdapterPluginKind>,
+    /// ADR-0030 Wrapper 适配的目标原生驱动 ID 列表（仅 `kind == Wrapper` 时非空）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wraps: Vec<String>,
+    /// ADR-0030 RawSession 主版本契约（如 `1`）。
+    #[serde(
+        default,
+        alias = "rawSessionSchema",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub raw_session_schema: Option<u32>,
+    /// Declarative read-only host directories allowed inside the QuickJS sandbox (`~/`-rooted).
+    #[serde(default, alias = "readRoots", skip_serializing_if = "Vec::is_empty")]
+    pub read_roots: Vec<String>,
 }
 
 impl ConversationAdapterManifest {
@@ -84,16 +97,7 @@ impl ConversationAdapterManifest {
         let (kind, entry, args, version_req) = match self.runtime.as_ref() {
             Some(runtime) => (
                 match runtime.kind {
-                    ConversationAdapterRuntimeKind::Node => {
-                        asset_core::extensions::RuntimeProgramKind::Node
-                    }
-                    ConversationAdapterRuntimeKind::Python => {
-                        asset_core::extensions::RuntimeProgramKind::Python
-                    }
-                    ConversationAdapterRuntimeKind::Bash => {
-                        asset_core::extensions::RuntimeProgramKind::Bash
-                    }
-                    ConversationAdapterRuntimeKind::Executable => {
+                    ConversationAdapterRuntimeKind::EmbeddedJs => {
                         asset_core::extensions::RuntimeProgramKind::Executable
                     }
                 },
@@ -142,13 +146,18 @@ pub struct ConversationAdapterRuntime {
     pub version: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationAdapterPluginKind {
+    Driver,
+    Wrapper,
+    CleaningCore,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ConversationAdapterRuntimeKind {
-    Node,
-    Python,
-    Bash,
-    Executable,
+    EmbeddedJs,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -177,6 +186,10 @@ pub struct ExternalAdapterScaffoldParams {
     pub directory: String,
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub kind: Option<ConversationAdapterPluginKind>,
+    #[serde(default)]
+    pub wraps: Vec<String>,
     #[serde(default, alias = "runtimeType")]
     pub runtime_type: Option<ConversationAdapterRuntimeKind>,
     #[serde(default, alias = "runtimeEntry")]
@@ -288,6 +301,10 @@ pub struct ConversationSessionDescriptor {
     pub updated_at: Option<String>,
     pub source_locator: Option<String>,
     pub version_token: String,
+    /// Optional hint that this descriptor represents a child/subagent session so root
+    /// sessions are scheduled first and inline-bundled children are not re-parsed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_subagent: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -299,32 +316,6 @@ pub struct ExternalMarkdownExport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExternalAdapterProgress {
-    #[serde(default)]
-    pub stage: Option<String>,
-    #[serde(default)]
-    pub operation: Option<String>,
-    #[serde(default)]
-    pub path: Option<String>,
-    #[serde(default)]
-    pub current: Option<u64>,
-    #[serde(default)]
-    pub total: Option<u64>,
-    #[serde(default)]
-    pub worker: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ExternalAdapterLine {
-    #[serde(rename = "type")]
-    pub kind: String,
-    #[serde(default)]
-    pub item: Option<Value>,
-    #[serde(default)]
-    pub message: Option<String>,
-    #[serde(default)]
-    pub error: Option<Value>,
-    #[serde(default)]
-    pub progress: Option<Value>,
     #[serde(default)]
     pub stage: Option<String>,
     #[serde(default)]

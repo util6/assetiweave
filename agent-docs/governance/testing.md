@@ -40,3 +40,8 @@
 - `backend/asset_core/src/runtime/config.rs` 的 `ensure_test_filesystem_mutation_isolated` 已在测试进程下对所有软链接、挂载目标准备/清理、manifest/projection 写删边界实施写前熔断。
 - 在 Windows 上，`std::env::temp_dir()` 位于 `%USERPROFILE%\AppData\Local\Temp` 之下，守卫会优先放行 `temp_dir` 内部路径。
 - 测试若调用 `rehydrate_skills`、`reconcile_all_targets` 等会扫描启用目标的方法，必须在测试库中先禁用默认宿主机 `skill_mount_targets` 并清理默认 `skill_sources`，或把目标路径全部指向 `temp_dir`。
+
+## 5. 适配器与老库升级隔离影子验收
+
+- **老库升级与适配器全量影子重扫**：涉及 `builtin-assets/adapters/`、`cleaning/`、`wrappers/` 或 `backend/asset_core/migrations/` 的重大变更在合入 `main` 前，使用只读 SQLite 在线备份（`.backup()` + `PRAGMA integrity_check == ok`）将 `~/.assetiweave/app.db` 克隆至独立临时目录（隔离 `ASSETIWEAVE_HOME`、`ASSETIWEAVE_DB_PATH`、`ASSETIWEAVE_LOG_DIR`、`ASSETIWEAVE_MEMORY_ROOT`），再执行 `aiwc conversation adapter upgrade --developer`、全量重扫及桌面端人工验收，严禁直接污染生产目录。
+- **本机代理环境与 `127.0.0.1` Mock 测试**：宿主机配置 HTTP 代理时，运行依赖本地 mock server 的后端测试（如 `conversations` 目录拉取测试）显式携带 `NO_PROXY=127.0.0.1,localhost` 与隔离 `ASSETIWEAVE_HOME`。

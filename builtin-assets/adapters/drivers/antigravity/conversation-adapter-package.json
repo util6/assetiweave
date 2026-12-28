@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "package_id": "com.assetiweave.antigravity-session",
+  "adapter_id": "antigravity",
+  "name": "Antigravity Session Parser",
+  "version": "2.0.0",
+  "min_core_version": "0.7.0",
+  "record_kind": "session",
+  "adapter_manifest": "conversation-adapter.json",
+  "capabilities": [
+    "probe",
+    "list_sessions",
+    "read_session"
+  ],
+  "runtime": {
+    "protocol": "embedded-js"
+  },
+  "changelog": [
+    {
+      "version": "2.0.0",
+      "date": "2026-12-27",
+      "notes": [
+        "Migrate Antigravity to pure-source embedded JS driver under ADR-0030 (zero node:* imports, zero vendored copies).",
+        "Replace JS Protobuf varint decoding and SQL hex(step_payload) workarounds with Rust native host.sqlite BLOB + host.proto.decode.",
+        "Extract AionUI overlay into standalone wrapper wrappers/aionui/ and integrate with shared wrappers/t3code/."
+      ]
+    }
+  ]
+}

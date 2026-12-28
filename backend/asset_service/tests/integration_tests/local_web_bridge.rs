@@ -67,7 +67,7 @@ impl Drop for TempHome {
 
 /// 仓库里的真实 `gemini-web` 适配器包目录。
 fn gemini_web_package_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../builtin-assets/adapters/gemini-web")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../builtin-assets/adapters/drivers/gemini-web")
 }
 
 async fn free_port() -> u16 {

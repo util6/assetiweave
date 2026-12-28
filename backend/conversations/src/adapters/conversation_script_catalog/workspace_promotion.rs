@@ -7,9 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::adapters::runner::{
-    snapshot_conversation_adapter_package, COMMON_RUNTIME_DIR_NAME, COMMON_RUNTIME_FILES,
-};
+use crate::adapters::runner::snapshot_conversation_adapter_package;
 use crate::model::{
     ConversationAdapterPackageChangeAction, ConversationAdapterPackageOrigin,
     ConversationAdapterPackageRecordKind, ConversationAdapterRuntimeGateStatus,
@@ -17,44 +15,6 @@ use crate::model::{
 };
 use crate::service::ConversationsService;
 use semver::Version;
-
-/// 把当前生效的 `common/` 助手覆盖到待晋升的副本上。
-///
-/// 只替换包本身已经携带的助手，因此晋升捕获的正是快照时刻生效的外部脚本，
-/// 绝不会把宿主独有的文件塞进插件包。
-pub fn overlay_effective_common_scripts(package_dir: &Path, managed_root: &Path) -> AppResult<()> {
-    let common_dir = managed_root.join(COMMON_RUNTIME_DIR_NAME);
-    crate::adapters::runner::ensure_common_runtime_scripts_at(&common_dir)
-        .map_err(AppError::external)?;
-    overlay_common_scripts(package_dir, &common_dir)
-}
-
-/// 只覆盖**已经存在**的 `common/` 助手，绝不创建任何目录或文件。
-///
-/// `--dry-run` 必须严格零写盘，因此不能走会补齐公共脚本的
-/// [`overlay_effective_common_scripts`]。
-pub fn overlay_existing_common_scripts(package_dir: &Path, managed_root: &Path) -> AppResult<()> {
-    overlay_common_scripts(package_dir, &managed_root.join(COMMON_RUNTIME_DIR_NAME))
-}
-
-fn overlay_common_scripts(package_dir: &Path, common_dir: &Path) -> AppResult<()> {
-    for name in COMMON_RUNTIME_FILES {
-        let target = package_dir.join(name);
-        if !target.is_file() {
-            continue;
-        }
-        let source = common_dir.join(name);
-        if !source.is_file() {
-            continue;
-        }
-        let effective = fs::read(&source).map_err(AppError::external)?;
-        if fs::read(&target).map_err(AppError::external)? == effective {
-            continue;
-        }
-        fs::copy(&source, &target).map_err(AppError::external)?;
-    }
-    Ok(())
-}
 
 pub fn find_developer_conversation_adapter_root(start: &Path) -> AppResult<PathBuf> {
     for ancestor in start.ancestors() {
@@ -112,21 +72,37 @@ pub fn discover_conversation_adapter_workspace_dirs(root: &Path) -> AppResult<Ve
             root.display()
         )));
     }
-    let mut package_dirs = fs::read_dir(root)
+    let mut package_dirs = Vec::new();
+    let drivers_dir = root.join("drivers");
+    if drivers_dir.is_dir() {
+        for entry in fs::read_dir(&drivers_dir)
+            .map_err(AppError::external)?
+            .filter_map(Result::ok)
+        {
+            let path = entry.path();
+            if entry.file_type().ok().is_some_and(|ft| ft.is_dir())
+                && path.join("conversation-adapter-package.json").is_file()
+            {
+                package_dirs.push(path);
+            }
+        }
+    }
+    for entry in fs::read_dir(root)
         .map_err(AppError::external)?
         .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if is_reserved_managed_entry(&name) {
-                return None;
-            }
-            let path = entry.path();
-            (entry.file_type().ok()?.is_dir()
-                && path.join("conversation-adapter-package.json").is_file())
-            .then_some(path)
-        })
-        .collect::<Vec<_>>();
+    {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if is_reserved_managed_entry(&name) {
+            continue;
+        }
+        let path = entry.path();
+        if entry.file_type().ok().is_some_and(|ft| ft.is_dir())
+            && path.join("conversation-adapter-package.json").is_file()
+        {
+            package_dirs.push(path);
+        }
+    }
     package_dirs.sort();
     Ok(package_dirs)
 }
@@ -153,11 +129,8 @@ pub struct WorkspacePromotionOptions {
     /// 工作区升级需要受管工作区与源保持一致；本地注册只签一份不可变快照，
     /// 故意不物化受管工作区，否则注销后会留下可被重新发现的残留包。
     pub sync_managed_workspace: bool,
-    /// #320：开发模式下用于阶段 A 叠加的仓库 `common/` 目录。
-    ///
-    /// 留空时读取受管 `managed_root/common`；设置后在阶段 A（含 `--dry-run`）
-    /// 直接从仓库 `common/` 叠加，避免预检前污染受管工作区。
-    pub common_source_dir: Option<PathBuf>,
+    /// Developer upgrade stage-A probe root containing fresh `cleaning/` and `wrappers/`.
+    pub probe_shared_runtime_root: Option<PathBuf>,
 }
 
 impl Default for WorkspacePromotionOptions {
@@ -170,7 +143,7 @@ impl Default for WorkspacePromotionOptions {
             git_commit: None,
             strict_version_gate: true,
             sync_managed_workspace: false,
-            common_source_dir: None,
+            probe_shared_runtime_root: None,
         }
     }
 }
@@ -354,13 +327,6 @@ pub async fn prepare_workspace_promotion(
             StagedWorkspace::adopt(path)
         }
     };
-    if let Some(common_dir) = options.common_source_dir.as_deref() {
-        overlay_common_scripts(staged.path(), common_dir)?;
-    } else if dry_run {
-        overlay_existing_common_scripts(staged.path(), managed_root)?;
-    } else {
-        overlay_effective_common_scripts(staged.path(), managed_root)?;
-    }
 
     let effective =
         snapshot_conversation_adapter_package(staged.path()).map_err(AppError::external)?;
@@ -525,16 +491,18 @@ pub async fn prepare_workspace_promotion(
         crate::adapters::runner::validate_conversation_adapter_package_dir(&version_dir)
             .map_err(AppError::external)?;
     // 注册是显式的信任动作：先对不可变快照做 probe 冒烟，通过后才为其内容哈希签名。
-    let preview = crate::adapters::runner::register_external_adapter_with_settings(
-        crate::adapters::runner::ExternalAdapterRegisterParams {
-            manifest_path: validation.adapter_manifest_path.clone(),
-            dry_run: false,
-            yes: true,
-        },
-        &settings,
-    )
-    .await
-    .map_err(AppError::external)?;
+    let preview =
+        crate::adapters::runner::external::register_external_adapter_with_shared_runtime_root(
+            crate::adapters::runner::ExternalAdapterRegisterParams {
+                manifest_path: validation.adapter_manifest_path.clone(),
+                dry_run: false,
+                yes: true,
+            },
+            &settings,
+            options.probe_shared_runtime_root.as_deref(),
+        )
+        .await
+        .map_err(AppError::external)?;
     let adapter = crate::adapters::runner::adapter_from_registration_preview(preview)
         .map_err(AppError::external)?;
 
@@ -669,19 +637,7 @@ pub fn discover_local_conversation_adapter_packages(
     if !adapter_root.is_dir() {
         return Ok(Vec::new());
     }
-    let mut package_dirs = fs::read_dir(adapter_root)
-        .map_err(AppError::external)?
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let file_name = entry.file_name();
-            let file_name = file_name.to_string_lossy();
-            if is_reserved_managed_entry(&file_name) {
-                return None;
-            }
-            entry.file_type().ok()?.is_dir().then(|| entry.path())
-        })
-        .collect::<Vec<_>>();
-    package_dirs.sort();
+    let package_dirs = discover_conversation_adapter_workspace_dirs(adapter_root)?;
 
     Ok(package_dirs
         .into_iter()

@@ -246,7 +246,7 @@ async fn persist_failed_conversation_adapter_package(
             .join(spec.manifest_file_name().map_err(AppError::external)?)
             .to_string_lossy()
             .to_string(),
-        runtime_protocol: "stdio-ndjson-v1".to_string(),
+        runtime_protocol: "embedded-js".to_string(),
         runtime_ready: false,
         origin: ConversationAdapterPackageOrigin::ManagedRelease,
         source_url: Some(spec.source.url.clone()),
@@ -294,10 +294,10 @@ pub fn validate_installed_package_for_spec(
         )));
     }
     if validation.manifest.runtime.protocol
-        != crate::adapters::runner::ConversationAdapterPackageRuntimeProtocol::StdioNdjsonV1
+        != crate::adapters::runner::ConversationAdapterPackageRuntimeProtocol::EmbeddedJs
     {
         return Err(AppError::Validation(format!(
-            "conversation adapter package {} only supports stdio-ndjson-v1 in this release",
+            "conversation adapter package {} only supports embedded-js in this release",
             spec.id
         )));
     }

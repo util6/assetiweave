@@ -14,15 +14,8 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 fn write_test_script(dir: &Path, name: &str, body: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-
     let path = dir.join(name);
-    fs::write(&path, body).expect("write executable script");
-    let mut permissions = fs::metadata(&path)
-        .expect("read script metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&path, permissions).expect("set script permissions");
+    fs::write(&path, body).expect("write embedded JS driver");
     path
 }
 
@@ -49,27 +42,35 @@ async fn conversation_sync_records_failures_once_across_sync_and_persist_stages(
         .await
         .unwrap();
 
-    let script_content = r#"#!/bin/sh
-request=$(cat)
-case "$request" in
-  *list_sessions*)
-    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"s-bad","version_token":"v1"}}'
-    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"s-ok","version_token":"v1"}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":2,"snapshot_complete":true}}'
-    ;;
-  *s-bad*)
-    exit 1
-    ;;
-  *s-ok*)
-    printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"s-ok","source_fingerprint":"v1","turns":[{"external_id":"turn-1","turn_index":0,"user_text":"Hello","parts":[]}]}}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
-    ;;
-  *)
-    exit 1
-    ;;
-esac
+    let script_content = r#"
+export function probe() {
+  return { ok: true };
+}
+export function listSessions() {
+  return {
+    descriptors: [
+      { external_id: "s-bad", version_token: "v1" },
+      { external_id: "s-ok", version_token: "v1" },
+    ],
+    snapshot_complete: true,
+  };
+}
+export function readSession(_host, _source, params) {
+  if (params && params.session_id === "s-bad") {
+    throw new Error("simulated session read failure");
+  }
+  return {
+    sessions: [
+      {
+        external_id: "s-ok",
+        source_fingerprint: "v1",
+        turns: [{ external_id: "turn-1", turn_index: 0, user_text: "Hello", parts: [] }],
+      },
+    ],
+  };
+}
 "#;
-    let script = write_test_script(&root, "adapter.sh", script_content);
+    let script = write_test_script(&root, "driver.mjs", script_content);
     let script_entry = script
         .strip_prefix(&root)
         .unwrap_or(&script)
@@ -87,7 +88,7 @@ esac
             "name": "Sync failure dedup adapter",
             "version": "0.1.0",
             "protocol_version": 1,
-            "command": [script_entry],
+            "runtime": { "type": "embedded_js", "entry": script_entry },
             "capabilities": ["list_sessions", "read_session"],
             "input_kinds": ["directory"]
         })

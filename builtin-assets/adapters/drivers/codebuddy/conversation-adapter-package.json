@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "package_id": "com.assetiweave.codebuddy-session",
+  "adapter_id": "codebuddy",
+  "name": "CodeBuddy Session Parser",
+  "version": "2.0.0",
+  "min_core_version": "0.7.0",
+  "record_kind": "session",
+  "adapter_manifest": "conversation-adapter.json",
+  "capabilities": [
+    "probe",
+    "list_sessions",
+    "read_session"
+  ],
+  "runtime": {
+    "protocol": "embedded-js"
+  },
+  "changelog": [
+    {
+      "version": "2.0.0",
+      "date": "2026-12-27",
+      "notes": [
+        "Migrated to zero-copy pure-source embedded JS driver for ADR-0030.",
+        "Preserved teammate-message title derivation, empty skipRun drop hook, WorkBuddy SQLite title index, and Cockpit instance discovery; delegated cleaning and T3 Code orchestration to shared cleaning/ and wrappers/t3code/."
+      ]
+    }
+  ]
+}

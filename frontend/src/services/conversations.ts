@@ -89,8 +89,7 @@ export interface ConversationAdapterManifest {
   card_kinds?: import("../types").ConversationCardKindDefinition[];
 }
 
-export type ConversationAdapterRuntimeKind =
-  "node" | "python" | "bash" | "executable";
+export type ConversationAdapterRuntimeKind = "embedded_js";
 
 export interface ConversationAdapterRuntime {
   type: ConversationAdapterRuntimeKind;
@@ -531,26 +530,8 @@ export async function listConversationAdapterRuntimeStatuses(): Promise<
   if (!isTauriRuntime()) {
     return [
       {
-        kind: "node",
-        program: "node",
-        available: true,
-        version: "preview",
-        required_version: ">=20",
-        error: null,
-        hint: null,
-      },
-      {
-        kind: "python",
-        program: "python3",
-        available: false,
-        version: null,
-        required_version: null,
-        error: "Not available in browser preview.",
-        hint: "Install Python 3.10 or newer, or set an absolute runtime path in Settings.",
-      },
-      {
-        kind: "bash",
-        program: "bash",
+        kind: "embedded_js",
+        program: "rquickjs",
         available: true,
         version: "preview",
         required_version: null,
@@ -2120,14 +2101,14 @@ function fallbackConversationScriptCatalogEntries(): ConversationScriptCatalogEn
       description:
         "Reads local Codex session records and exports normalized conversation turns.",
       repository_url: "https://github.com/util6/assetiweave",
-      tags: ["session", "codex", "node"],
+      tags: ["session", "codex", "embedded-js"],
       expected_package_hash:
         "9289a6e3da31a0f0b5d1880921e0237efdecf8fcadd6a96f439e60209ce42f78",
       expected_content_hash:
         "7cc193fcb5db8f7536792fd7480e376a9ca1acbca9c201736744304b599db094",
       source: {
         type: "github",
-        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex",
+        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/codex",
       },
     },
     {
@@ -2140,14 +2121,14 @@ function fallbackConversationScriptCatalogEntries(): ConversationScriptCatalogEn
       description:
         "Reads OpenCode SQLite state and converts sessions into conversation records.",
       repository_url: "https://github.com/util6/assetiweave",
-      tags: ["session", "opencode", "sqlite", "node"],
+      tags: ["session", "opencode", "sqlite", "embedded-js"],
       expected_package_hash:
         "6ed55931a1e4f43506ac27838543a1fa2d045a63f395f00ea8a0a2d8dd63c344",
       expected_content_hash:
         "7402082acd6351b771383f98988bf0a88ae1c5093b278ecce5d946df6884bd7e",
       source: {
         type: "github",
-        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode",
+        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/opencode",
       },
     },
     {
@@ -2160,14 +2141,14 @@ function fallbackConversationScriptCatalogEntries(): ConversationScriptCatalogEn
       description:
         "Reads Claude Code project conversations and emits the shared external adapter protocol.",
       repository_url: "https://github.com/util6/assetiweave",
-      tags: ["session", "claude-code", "node"],
+      tags: ["session", "claude-code", "embedded-js"],
       expected_package_hash:
         "f1ca450d6936012f6cbf8cc1e0046b625fcfa7175025a08d3fe5c5bd82be2a97",
       expected_content_hash:
         "84768c83036672f6a6569f9b22914352f58dc677ca4764a7387788376d64a475",
       source: {
         type: "github",
-        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code",
+        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/claude-code",
       },
     },
     {
@@ -2180,12 +2161,12 @@ function fallbackConversationScriptCatalogEntries(): ConversationScriptCatalogEn
       description:
         "Reads CodeBuddy CLI and WorkBuddy GUI conversations, exporting normalized turns.",
       repository_url: "https://github.com/util6/assetiweave",
-      tags: ["session", "codebuddy", "workbuddy", "sqlite", "node"],
+      tags: ["session", "codebuddy", "workbuddy", "sqlite", "embedded-js"],
       expected_package_hash: "",
       expected_content_hash: "",
       source: {
         type: "github",
-        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy",
+        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/codebuddy",
       },
     },
     {
@@ -2196,16 +2177,16 @@ function fallbackConversationScriptCatalogEntries(): ConversationScriptCatalogEn
       provider: "zcode",
       adapter_id: "zcode",
       description:
-        "Reads ZCode SQLite conversation records using the existing external adapter script.",
+        "Reads ZCode SQLite conversation records using the embedded JS driver.",
       repository_url: "https://github.com/util6/assetiweave",
-      tags: ["session", "zcode", "sqlite", "python"],
+      tags: ["session", "zcode", "sqlite", "embedded-js"],
       expected_package_hash:
         "e81a32d1266f199faf37b267691de5b6c12e6dd9acc99b44e384b6bc7630abe5",
       expected_content_hash:
         "5a50814a30a7894ee5243873bce8cb175ffdce9fab8d6a75324b5d446837c044",
       source: {
         type: "github",
-        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode",
+        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/zcode",
       },
     },
     {
@@ -2218,14 +2199,14 @@ function fallbackConversationScriptCatalogEntries(): ConversationScriptCatalogEn
       description:
         "Collects ChatGPT web conversations and exposes normalized web records through the adapter protocol.",
       repository_url: "https://github.com/util6/assetiweave",
-      tags: ["web", "chatgpt", "node", "browser-cookie-auth"],
+      tags: ["web", "chatgpt", "embedded-js", "browser-cookie-auth"],
       expected_package_hash:
         "9d76886074b7835a3ce60e2a9081e3962d4a1681ad67724ed20f0137b4b6e90b",
       expected_content_hash:
         "1b00dd931991ecfbe19954b4dd59cb92513fc28f43a0d8d1f129f275e737aa31",
       source: {
         type: "github",
-        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/chatgpt-web",
+        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/chatgpt-web",
       },
     },
     {
@@ -2238,14 +2219,14 @@ function fallbackConversationScriptCatalogEntries(): ConversationScriptCatalogEn
       description:
         "Collects Qwen web conversations and exposes normalized web records through the adapter protocol.",
       repository_url: "https://github.com/util6/assetiweave",
-      tags: ["web", "qwen", "node", "browser-cookie-auth"],
+      tags: ["web", "qwen", "embedded-js", "browser-cookie-auth"],
       expected_package_hash:
         "e4540023a6f615f79d5653bf166d1381fb5b779e083a8d11defdbea02e255770",
       expected_content_hash:
         "3c485df513a682713de1a946e69c19ddf2d6ed86e68e926e7af4f81338971756",
       source: {
         type: "github",
-        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/qwen-web",
+        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/qwen-web",
       },
     },
     {
@@ -2258,14 +2239,14 @@ function fallbackConversationScriptCatalogEntries(): ConversationScriptCatalogEn
       description:
         "Collects Gemini web conversations and exposes normalized web records through the adapter protocol.",
       repository_url: "https://github.com/util6/assetiweave",
-      tags: ["web", "gemini", "node", "browser-cookie-auth"],
+      tags: ["web", "gemini", "embedded-js", "browser-cookie-auth"],
       expected_package_hash:
         "e0fd8d5c0add44370c3e3aef249e6cedd1eda20d87c389ddaefb86f3f83856ea",
       expected_content_hash:
         "20f277c789a111d06f87b30be7523905826d9cb63b7194f5bd18fcf6bc8bfd76",
       source: {
         type: "github",
-        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/gemini-web",
+        url: "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/gemini-web",
       },
     },
   ];

@@ -94,8 +94,6 @@ async fn declared_plugins(service: &AppService) -> Vec<String> {
 }
 
 fn write_adapter_package(dir: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-
     fs::create_dir_all(dir).expect("create package dir");
     fs::write(
         dir.join("conversation-adapter-package.json"),
@@ -109,7 +107,7 @@ fn write_adapter_package(dir: &Path) {
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "list_sessions", "read_session"],
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
         ),
@@ -124,36 +122,35 @@ fn write_adapter_package(dir: &Path) {
   "name": "Plugins Truth Fixture",
   "version": "1.0.0",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": ["probe", "list_sessions", "read_session"],
   "input_kinds": ["directory"]
 }}"#
         ),
     )
     .expect("write adapter manifest");
-    let executable = dir.join("adapter.sh");
+    let executable = dir.join("driver.mjs");
     fs::write(
         &executable,
-        r#"#!/bin/sh
-request=$(cat)
-case "$request" in
-  *list_sessions*)
-    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"truth-session","version_token":"v1"}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1,"snapshot_complete":true}}'
-    ;;
-  *)
-    printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"truth-session","source_fingerprint":"v1","turns":[{"external_id":"turn-1","turn_index":0,"user_text":"hello truth","parts":[]}]}}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
-    ;;
-esac
+        r#"export function probe() { return { ok: true }; }
+export function listSessions() {
+  return {
+    descriptors: [{ external_id: "truth-session", version_token: "v1" }],
+    snapshot_complete: true,
+  };
+}
+export function readSession() {
+  return {
+    sessions: [{
+      external_id: "truth-session",
+      source_fingerprint: "v1",
+      turns: [{ external_id: "turn-1", turn_index: 0, user_text: "hello truth", parts: [] }],
+    }],
+  };
+}
 "#,
     )
     .expect("write adapter script");
-    let mut permissions = fs::metadata(&executable)
-        .expect("adapter metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).expect("make adapter executable");
 }
 
 async fn open_service(db_path: PathBuf) -> AppService {

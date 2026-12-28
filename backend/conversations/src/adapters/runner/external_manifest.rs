@@ -1,15 +1,13 @@
-use super::external_process::{prepare_adapter_invocation, run_prepared_adapter};
+use super::embedded_js::{run_embedded_js_driver, EmbeddedJsRequest};
+use super::external_reader::ExternalAdapterProgressListener;
 use crate::adapters::adapter_path::{
     validate_conversation_adapter_entry_path, ConversationAdapterEntryPathError,
 };
 use crate::adapters::runner::io_utils::{hash_bytes, hash_file, resolve_adapter_entry_path};
-use crate::adapters::runner::runtime_probe::list_adapter_runtime_statuses_with_settings;
-use crate::adapters::runner::runtime_requirements::{
-    adapter_runtime_requirements, validate_runtime_version_constraint,
-};
 use crate::adapters::runner::types::{
-    ConversationAdapterManifest, ConversationAdapterRuntimeStatus, ExternalAdapterRunResult,
-    ExternalAdapterValidationResult, EXTERNAL_ADAPTER_PROTOCOL_VERSION,
+    ConversationAdapterManifest, ConversationAdapterPluginKind, ConversationAdapterRuntimeKind,
+    ConversationAdapterRuntimeStatus, ExternalAdapterRunResult, ExternalAdapterValidationResult,
+    EXTERNAL_ADAPTER_PROTOCOL_VERSION,
 };
 use crate::model::{
     ConversationAdapter, ConversationAdapterKind, ConversationAdapterTrustState, ConversationStream,
@@ -19,11 +17,41 @@ use serde_json::Value;
 use std::fs;
 use std::time::Duration;
 
+/// Forbidden standalone stream adapter IDs reserved for ADE wrappers (ADR-0024 / ADR-0030).
+pub const RESERVED_WRAPPER_ADAPTER_IDS: &[&str] = &["t3code"];
+
+pub fn is_valid_driver_id(id: &str) -> bool {
+    let trimmed = id.trim();
+    if trimmed.is_empty() || trimmed != id {
+        return false;
+    }
+    let mut chars = trimmed.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_ascii_lowercase() && !first.is_ascii_digit() {
+        return false;
+    }
+    chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.'))
+}
+
+pub fn ensure_not_wrapper_stream_adapter_id(adapter_id: &str) -> InfraResult<()> {
+    let normalized = adapter_id.trim().to_ascii_lowercase();
+    if RESERVED_WRAPPER_ADAPTER_IDS.contains(&normalized.as_str()) {
+        return Err(InfraError::Validation(format!(
+            "wrapper {adapter_id} must not be registered or executed as an independent conversation stream adapter"
+        )));
+    }
+    Ok(())
+}
+
 pub fn validate_external_adapter_for_method(
     adapter: &ConversationAdapter,
     source: &ConversationStream,
     method: &str,
 ) -> InfraResult<()> {
+    ensure_not_wrapper_stream_adapter_id(&adapter.id)?;
+    ensure_not_wrapper_stream_adapter_id(&source.adapter_id)?;
     if adapter.kind != ConversationAdapterKind::External {
         return Err(InfraError::external(format!(
             "conversation adapter {} is not a built-in or external adapter",
@@ -75,6 +103,12 @@ pub fn validate_external_adapter_manifest_for_method(
             validation.manifest.id, adapter.id
         )));
     }
+    if validation.manifest.kind == Some(ConversationAdapterPluginKind::Wrapper) {
+        return Err(InfraError::Validation(format!(
+            "wrapper plugin {} cannot be executed as a standalone driver stream",
+            validation.manifest.id
+        )));
+    }
     if !validation
         .manifest
         .capabilities
@@ -115,12 +149,47 @@ pub fn adapter_from_registration_preview(value: Value) -> InfraResult<Conversati
 }
 
 pub async fn list_conversation_adapter_runtime_statuses_with_settings(
-    adapters: &[ConversationAdapter],
+    _adapters: &[ConversationAdapter],
     _sources: &[ConversationStream],
-    settings: &Value,
+    _settings: &Value,
 ) -> InfraResult<Vec<ConversationAdapterRuntimeStatus>> {
-    let requirements = adapter_runtime_requirements(adapters);
-    Ok(list_adapter_runtime_statuses_with_settings(&requirements, settings).await)
+    Ok(vec![ConversationAdapterRuntimeStatus {
+        kind: ConversationAdapterRuntimeKind::EmbeddedJs,
+        program: "rquickjs".to_string(),
+        available: true,
+        version: Some(env!("CARGO_PKG_VERSION").to_string()),
+        required_version: None,
+        error: None,
+        hint: None,
+    }])
+}
+
+fn reject_retired_adapter_runtime_json(raw: &str, path: &std::path::Path) -> InfraResult<()> {
+    let Ok(value) = serde_json::from_str::<Value>(raw) else {
+        return Ok(());
+    };
+    if let Some(runtime_type) = value
+        .get("runtime")
+        .and_then(|runtime| runtime.get("type"))
+        .and_then(Value::as_str)
+    {
+        if matches!(runtime_type, "node" | "python" | "bash" | "executable") {
+            return Err(InfraError::Validation(format!(
+                "adapter manifest {} declares retired runtime type '{runtime_type}' (ADR-0030); only 'embedded_js' is supported — upgrade via the marketplace or `aiwc conversation adapter upgrade`",
+                path.display()
+            )));
+        }
+    } else if value
+        .get("command")
+        .and_then(Value::as_array)
+        .is_some_and(|command| !command.is_empty())
+    {
+        return Err(InfraError::Validation(format!(
+            "adapter manifest {} uses retired external command execution (ADR-0030); only 'embedded_js' is supported — upgrade via the marketplace or `aiwc conversation adapter upgrade`",
+            path.display()
+        )));
+    }
+    Ok(())
 }
 
 pub fn validate_external_adapter_manifest(
@@ -134,6 +203,7 @@ pub fn validate_external_adapter_manifest(
         )));
     }
     let manifest_text = fs::read_to_string(&path).map_err(InfraError::external)?;
+    reject_retired_adapter_runtime_json(&manifest_text, &path)?;
     let manifest: ConversationAdapterManifest =
         serde_json::from_str(&manifest_text).map_err(InfraError::external)?;
     validate_manifest_shape(&manifest)?;
@@ -147,16 +217,7 @@ pub fn validate_external_adapter_manifest(
         None
     };
     let manifest_hash = hash_bytes(manifest_text.as_bytes());
-    let policy_path = manifest_dir.join("payload-policy.mjs");
-    let policy_hash = if policy_path.is_file() {
-        Some(hash_file(&policy_path)?)
-    } else {
-        None
-    };
-    let mut content_hash = adapter_content_hash(&manifest_hash, executable_hash.as_deref());
-    if let Some(policy_hash) = policy_hash {
-        content_hash = hash_bytes(format!("{content_hash}\npolicy:{policy_hash}").as_bytes());
-    }
+    let content_hash = adapter_content_hash(&manifest_hash, executable_hash.as_deref());
     let mut warnings = Vec::new();
     if executable_hash.is_none() {
         warnings.push(format!(
@@ -211,6 +272,11 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
     }
     match manifest.runtime.as_ref() {
         Some(runtime) => {
+            if runtime.kind != ConversationAdapterRuntimeKind::EmbeddedJs {
+                return Err(InfraError::Validation(
+                    "only embedded_js adapter runtime is supported (ADR-0030)".to_string(),
+                ));
+            }
             if runtime.entry.trim().is_empty() {
                 return Err(InfraError::external(
                     "adapter runtime entry is required".to_string(),
@@ -226,17 +292,15 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
                     "adapter runtime version must not be empty".to_string(),
                 ));
             }
-            if let Some(version) = runtime.version.as_deref() {
-                validate_runtime_version_constraint(version)?;
-            }
         }
-        None if manifest.command.is_empty() || manifest.command[0].trim().is_empty() => {
-            return Err(InfraError::external(
-                "adapter command must include an executable".to_string(),
+        None => {
+            return Err(InfraError::Validation(
+                "adapter manifest must declare runtime.type = \"embedded_js\" (legacy external command execution is retired per ADR-0030)".to_string(),
             ));
         }
-        None => validate_adapter_entry_path("adapter command", &manifest.command[0])?,
     }
+    validate_manifest_wraps(manifest)?;
+    validate_manifest_read_roots(manifest)?;
     for capability in &manifest.capabilities {
         let supported = matches!(
             capability.as_str(),
@@ -258,6 +322,67 @@ pub fn validate_manifest_shape(manifest: &ConversationAdapterManifest) -> InfraR
     Ok(())
 }
 
+fn validate_manifest_wraps(manifest: &ConversationAdapterManifest) -> InfraResult<()> {
+    let is_wrapper = manifest.kind == Some(ConversationAdapterPluginKind::Wrapper);
+    if !is_wrapper {
+        if !manifest.wraps.is_empty() {
+            return Err(InfraError::Validation(format!(
+                "adapter {} declares wraps but kind is not wrapper",
+                manifest.id
+            )));
+        }
+        return Ok(());
+    }
+    if manifest.wraps.is_empty() {
+        return Err(InfraError::Validation(format!(
+            "wrapper plugin {} must declare a non-empty wraps list",
+            manifest.id
+        )));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for target in &manifest.wraps {
+        let trimmed = target.trim();
+        if !is_valid_driver_id(target) {
+            return Err(InfraError::Validation(format!(
+                "wrapper plugin {} declares invalid driver id in wraps: {target:?}",
+                manifest.id
+            )));
+        }
+        if trimmed == manifest.id.trim() {
+            return Err(InfraError::Validation(format!(
+                "wrapper plugin {} must not wrap itself",
+                manifest.id
+            )));
+        }
+        if RESERVED_WRAPPER_ADAPTER_IDS.contains(&trimmed.to_ascii_lowercase().as_str()) {
+            return Err(InfraError::Validation(format!(
+                "wrapper plugin {} must not target reserved wrapper id in wraps: {trimmed}",
+                manifest.id
+            )));
+        }
+        if !seen.insert(trimmed.to_string()) {
+            return Err(InfraError::Validation(format!(
+                "wrapper plugin {} declares duplicate target in wraps: {trimmed}",
+                manifest.id
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_manifest_read_roots(manifest: &ConversationAdapterManifest) -> InfraResult<()> {
+    for raw in &manifest.read_roots {
+        let trimmed = raw.trim();
+        super::embedded_js::read_roots::validate_declared_read_root(trimmed).map_err(|reason| {
+            InfraError::Validation(format!(
+                "adapter {} declares invalid read_roots entry {raw:?}: {reason}",
+                manifest.id
+            ))
+        })?;
+    }
+    Ok(())
+}
+
 pub fn validate_adapter_entry_path(field: &str, raw: &str) -> InfraResult<()> {
     validate_conversation_adapter_entry_path(raw).map_err(|error| match error {
         ConversationAdapterEntryPathError::Rooted => InfraError::external(format!(
@@ -269,22 +394,66 @@ pub fn validate_adapter_entry_path(field: &str, raw: &str) -> InfraResult<()> {
     })
 }
 
+pub(super) async fn run_embedded_js_from_validation(
+    validation: &ExternalAdapterValidationResult,
+    method: &str,
+    request: Value,
+    timeout: Duration,
+    cancellation: Option<&tokio_util::sync::CancellationToken>,
+    progress_listener: Option<ExternalAdapterProgressListener>,
+) -> InfraResult<ExternalAdapterRunResult> {
+    run_embedded_js_from_validation_with_shared_root(
+        validation,
+        method,
+        request,
+        timeout,
+        cancellation,
+        progress_listener,
+        None,
+    )
+    .await
+}
+
+pub(super) async fn run_embedded_js_from_validation_with_shared_root(
+    validation: &ExternalAdapterValidationResult,
+    method: &str,
+    request: Value,
+    timeout: Duration,
+    cancellation: Option<&tokio_util::sync::CancellationToken>,
+    progress_listener: Option<ExternalAdapterProgressListener>,
+    shared_runtime_root: Option<&std::path::Path>,
+) -> InfraResult<ExternalAdapterRunResult> {
+    let manifest_dir = std::path::Path::new(&validation.manifest_path)
+        .parent()
+        .ok_or_else(|| InfraError::external("adapter manifest path has no parent directory"))?
+        .to_path_buf();
+    let entry = validation
+        .manifest
+        .runtime
+        .as_ref()
+        .map(|runtime| runtime.entry.clone())
+        .ok_or_else(|| InfraError::external("embedded_js manifest missing runtime entry"))?;
+    let source = request.get("source").cloned().unwrap_or(Value::Null);
+    let params = request.get("params").cloned().unwrap_or(Value::Null);
+    let js_request = EmbeddedJsRequest::for_driver_with_shared_root(
+        manifest_dir,
+        entry,
+        method.to_string(),
+        source,
+        params,
+        Some(validation.manifest.clone()),
+        timeout,
+        shared_runtime_root,
+    );
+    run_embedded_js_driver(js_request, cancellation, progress_listener).await
+}
+
 pub async fn run_external_adapter_with_settings(
     validation: &ExternalAdapterValidationResult,
     method: &str,
     request: Value,
     timeout: Duration,
-    settings: &Value,
+    _settings: &Value,
 ) -> InfraResult<ExternalAdapterRunResult> {
-    let invocation = prepare_adapter_invocation(validation, settings).await?;
-    run_prepared_adapter(
-        validation,
-        &invocation,
-        method,
-        request,
-        timeout,
-        None,
-        None,
-    )
-    .await
+    run_embedded_js_from_validation(validation, method, request, timeout, None, None).await
 }

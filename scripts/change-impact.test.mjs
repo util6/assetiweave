@@ -144,11 +144,11 @@ test("conversation adapter script changes trigger adapter suite, guards, and Win
   assert.equal(adapterScript.run_windows, true);
   assert.equal(adapterScript.run_frontend, false);
 
-  // common embedded scripts are include_str! in asset_core, so asset_core chain is affected
-  const commonScript = analyzeImpact(["builtin-assets/adapters/common/payload-policy.mjs"]);
-  assert.equal(commonScript.run_conversation_adapters, true);
-  assert.equal(commonScript.run_rust, true);
-  assert.deepEqual(commonScript.affected_crates, ["conversations", "conversation_search", "memory", "web_bridge", "ai_orchestration", "asset_service", "cli", "assetiweave"]);
+  // cleaning/ is compile-time bundled in conversations via build.rs, so conversations chain is affected
+  const cleaningScript = analyzeImpact(["builtin-assets/adapters/cleaning/pipeline.mjs"]);
+  assert.equal(cleaningScript.run_conversation_adapters, true);
+  assert.equal(cleaningScript.run_rust, true);
+  assert.deepEqual(cleaningScript.affected_crates, ["conversations", "conversation_search", "memory", "web_bridge", "ai_orchestration", "asset_service", "cli", "assetiweave"]);
 });
 
 test("pure frontend and docs changes on pull_request skip the Windows fast track", () => {
@@ -274,7 +274,7 @@ test("sensitive path fast track preserves existing Rust and adapter flags on pul
   assert.equal(adapter.run_guards, true);
   assert.equal(adapter.run_rust, false);
 
-  const adapterScript = analyzeImpact(["scripts/codex-conversation-adapter.test.mjs"], {
+  const adapterScript = analyzeImpact(["scripts/conversation-adapter-packages.test.mjs"], {
     event: "pull_request",
   });
   assert.equal(adapterScript.run_conversation_adapters, true);
