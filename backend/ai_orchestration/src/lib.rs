@@ -15,6 +15,7 @@ mod test_support;
 mod types;
 
 pub use capabilities::{
+    builtin_capability_contracts, get_builtin_capability_schema, list_builtin_capabilities,
     CardTranslationCapability, CardTranslationInput, CardTranslationOutput,
     ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput,
     MemoryCognitionBatchPreview, MemoryCognitionCapability, MemoryCognitionInput,

@@ -189,7 +189,7 @@ async fn load_existing_topics_summary(
 
 pub(super) fn build_batch_prompt(batch: &PlannedBatch) -> String {
     let mut out = format!(
-        "Project slug: {}\nBatch key: {}\n\nExisting topic trees:\n{}\n\nSessions to analyze (L1 overview; drill down with read-only conversation outline/card/block commands before concluding):\n",
+        "Project slug: {}\nBatch key: {}\n\nExisting topic trees:\n{}\n\nSessions to analyze (L1 overview; drill down with read-only conversation outline/card commands before concluding):\n",
         batch.project_slug, batch.batch_key, batch.existing_topics_summary
     );
     for s in &batch.sessions {

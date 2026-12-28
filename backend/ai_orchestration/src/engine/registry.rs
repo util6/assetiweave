@@ -43,6 +43,13 @@ impl CapabilityRegistry {
             .collect()
     }
 
+    pub fn list_contracts(&self) -> Vec<crate::engine::CapabilityContract> {
+        self.entries
+            .values()
+            .map(|cap| cap.contract().clone())
+            .collect()
+    }
+
     pub fn schema_view(&self, id: &CapabilityId) -> AppResult<CapabilitySchemaView> {
         let cap = self.get(id).ok_or_else(|| {
             AppError::NotFound(format!("unknown AI capability '{}'", id.as_str()))

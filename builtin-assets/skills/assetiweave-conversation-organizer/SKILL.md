@@ -56,8 +56,8 @@ aiwc conversation sync --source codex-live
 ### 3. 找到 session
 
 ```bash
-aiwc conversation session list --query "<keyword>" --limit 20
-aiwc conversation session get <session-id>
+aiwc conversation list --query "<keyword>" --limit 20
+aiwc conversation outline <session-id> --layer outline
 ```
 
 优先选择项目、标题、时间或用户描述主题匹配的 session。
@@ -82,7 +82,7 @@ aiwc conversation outline <turn-id>
 每个 session 导出一个 Markdown 文件：
 
 ```bash
-aiwc conversation session export <session-id> --output-root <directory>
+aiwc api call conversation.session.export --json '{"session_id":"<session-id>","output_root":"<directory>"}'
 ```
 
 如果用户给了目录，使用用户指定目录。未指定时，使用清晰命名的本地导出目录，例如 `~/Desktop/assetiweave-conversations`。
@@ -94,9 +94,9 @@ aiwc conversation session export <session-id> --output-root <directory>
 先只读检查新 App 的真实存储位置、schema 和少量结构样本。不要修改来源数据库。然后在产品仓库之外创建 adapter：
 
 ```bash
-aiwc conversation adapter scaffold --directory <dir> --id <id> --name "<name>"
-aiwc conversation adapter validate <manifest>
-aiwc conversation adapter try-run <manifest> --method read_session --location <source> --yes
+aiwc conversation adapter list
+aiwc conversation adapter inspect <adapter-id>
+aiwc conversation adapter upgrade <manifest> --dry-run
 aiwc conversation adapter upgrade <manifest> --yes
 aiwc conversation sync --adapter <adapter-id> --dry-run
 aiwc conversation sync --adapter <adapter-id>

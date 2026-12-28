@@ -22,9 +22,10 @@ pub mod workbench;
 /// Unified internal AI orchestration vertical slice (ADR-0031).
 pub mod ai_orchestration {
     pub use ::ai_orchestration::{
-        create_automation, evaluate_automation_precheck, execute_exploration,
-        execute_in_process_cli, execute_single_shot, get_automation, is_repair_forbidden_error,
-        is_repair_forbidden_response, list_automations, parse_json_payload, protect_markdown,
+        builtin_capability_contracts, create_automation, evaluate_automation_precheck,
+        execute_exploration, execute_in_process_cli, execute_single_shot, get_automation,
+        get_builtin_capability_schema, is_repair_forbidden_error, is_repair_forbidden_response,
+        list_automations, list_builtin_capabilities, parse_json_payload, protect_markdown,
         record_automation_check, resolve_capability_binding, resolve_slot_binding,
         select_exploration_channel, set_automation_enabled, trigger_automation, verify_and_restore,
         AiOrchestrationRuntime, AiOrchestrationService, ApprovalHandler, AutomationListParams,

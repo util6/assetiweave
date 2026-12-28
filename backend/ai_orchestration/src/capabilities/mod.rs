@@ -11,9 +11,10 @@ mod translation;
 use std::sync::Arc;
 
 use agent_contracts::{InferenceStopReason, StructuredOutputMode};
-use asset_core::contracts::CliCommandRule;
+use asset_core::contracts::{AppResult, CliCommandRule};
 
-use crate::engine::CapabilityRegistry;
+use crate::engine::{CapabilityContract, CapabilityRegistry};
+use crate::types::{CapabilityId, CapabilitySchemaView, CapabilitySummaryView};
 
 /// Shared read-only `aiwc` allowlist used by `memory.cognition` and `memory.recall`.
 pub(crate) fn read_only_memory_tools() -> Vec<CliCommandRule> {
@@ -102,4 +103,20 @@ pub(crate) fn build_default_registry() -> CapabilityRegistry {
         .register(Arc::new(CardTranslationCapability::new()))
         .expect("register translation.card");
     registry
+}
+
+/// Returns all built-in capability contracts in deterministic ID order (zero DB access).
+pub fn builtin_capability_contracts() -> Vec<CapabilityContract> {
+    build_default_registry().list_contracts()
+}
+
+/// Lists summary metadata for all built-in capabilities in deterministic ID order (zero DB access).
+pub fn list_builtin_capabilities() -> Vec<CapabilitySummaryView> {
+    build_default_registry().list_summaries()
+}
+
+/// Returns input/output JSON Schemas for one built-in capability (zero DB access).
+pub fn get_builtin_capability_schema(capability_id: &str) -> AppResult<CapabilitySchemaView> {
+    let id = CapabilityId::parse(capability_id)?;
+    build_default_registry().schema_view(&id)
 }
