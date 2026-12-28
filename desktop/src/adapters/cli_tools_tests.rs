@@ -58,7 +58,6 @@ fn installed_status_requires_the_short_cli_shim() {
     ));
     fs::create_dir_all(&root).expect("create install dir");
     fs::write(shim_path(&root, CLI_NAME), "").expect("write cli shim");
-    fs::write(shim_path(&root, ENGINE_NAME), "").expect("write engine shim");
     assert!(!cli_tools_installed(&root));
 
     fs::write(shim_path(&root, CLI_ALIAS), "").expect("write alias shim");
@@ -80,8 +79,7 @@ fn status_detects_tauri_resource_layout() {
     ));
     let tool_dir = root.join("bundled-cli").join("cli");
     fs::create_dir_all(&tool_dir).expect("create tool dir");
-    fs::write(tool_dir.join(executable_name(CLI_NAME)), "").expect("write cli");
-    fs::write(tool_dir.join(executable_name(ENGINE_NAME)), "").expect("write engine");
+    fs::write(tool_dir.join(executable_name(CLI_ALIAS)), "").expect("write cli");
 
     let status = build_status(
         &root,
@@ -93,6 +91,7 @@ fn status_detects_tauri_resource_layout() {
         ),
     );
     assert!(status.bundled);
+    assert!(status.bundled_engine_path.is_none());
     assert!(status
         .bundled_cli_path
         .as_deref()

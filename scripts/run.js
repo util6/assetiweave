@@ -26,11 +26,7 @@ function findBinary(name, envName, required = true) {
 const cli =
   findBinary("aiwc", "ASSETIWEAVE_CLI", false) ||
   findBinary("assetiweave-cli", "ASSETIWEAVE_CLI");
-const engine = findBinary("assetiweave-engine", "ASSETIWEAVE_ENGINE", false);
 const env = { ...process.env };
-if (!env.ASSETIWEAVE_ENGINE && engine) {
-  env.ASSETIWEAVE_ENGINE = engine;
-}
 const args = process.argv.slice(2);
 if (args[0] === "--") {
   args.shift();

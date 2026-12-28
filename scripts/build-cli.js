@@ -5,17 +5,9 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const exe = process.platform === "win32" ? ".exe" : "";
-const output = process.env.ASSETIWEAVE_CLI_OUTPUT
-  ? resolve(root, process.env.ASSETIWEAVE_CLI_OUTPUT)
-  : join(root, "target", "debug", `assetiweave-cli${exe}`);
+const cliArgs = process.argv.slice(2);
+const profile = resolveProfile(cliArgs, process.env);
 
-mkdirSync(dirname(output), { recursive: true });
-
-const profile =
-  process.env.CARGO_PROFILE === "release" ||
-  process.env.NODE_ENV === "production"
-    ? "release"
-    : "debug";
 const cargoArgs = ["build", "-p", "cli", "--bin", "aiwc"];
 if (profile === "release") {
   cargoArgs.push("--release");
@@ -35,21 +27,24 @@ if (result.status !== 0) {
 }
 
 const builtAiwc = join(root, "target", profile, `aiwc${exe}`);
-if (output !== builtAiwc) {
-  rmSync(output, { force: true });
-  try {
-    linkSync(builtAiwc, output);
-  } catch {
-    copyFileSync(builtAiwc, output);
+if (process.env.ASSETIWEAVE_CLI_OUTPUT) {
+  const output = resolve(root, process.env.ASSETIWEAVE_CLI_OUTPUT);
+  if (output !== builtAiwc) {
+    mkdirSync(dirname(output), { recursive: true });
+    rmSync(output, { force: true });
+    try {
+      linkSync(builtAiwc, output);
+    } catch {
+      copyFileSync(builtAiwc, output);
+    }
   }
 }
 
-const aliasOutput = join(dirname(output), `aiwc${exe}`);
-if (aliasOutput !== output && aliasOutput !== builtAiwc) {
-  rmSync(aliasOutput, { force: true });
-  try {
-    linkSync(builtAiwc, aliasOutput);
-  } catch {
-    copyFileSync(builtAiwc, aliasOutput);
-  }
+function resolveProfile(args, env) {
+  if (args.includes("--release")) return "release";
+  if (args.includes("--debug")) return "debug";
+  const fromEnv = env.CARGO_PROFILE?.trim().toLowerCase();
+  if (fromEnv === "release" || fromEnv === "debug") return fromEnv;
+  if (env.NODE_ENV === "production") return "release";
+  return "debug";
 }

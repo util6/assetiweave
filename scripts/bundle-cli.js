@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,9 +6,7 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const exe = process.platform === "win32" ? ".exe" : "";
 const bundleDir = join(root, "desktop", "bundled-cli", "cli");
-const cliOutput = join(bundleDir, `assetiweave-cli${exe}`);
-const engineOutput = join(bundleDir, `assetiweave-engine${exe}`);
-const releaseEngine = join(root, "target", "release", `assetiweave-engine${exe}`);
+const cliOutput = join(bundleDir, `aiwc${exe}`);
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
@@ -35,11 +33,9 @@ for (const entry of readdirSync(bundleDir)) {
   }
 }
 
-run("cargo", ["build", "--release", "-p", "assetiweave", "--bin", "assetiweave-engine"]);
-run("node", ["scripts/build-cli.js"], {
+run(process.execPath, [join(root, "scripts", "build-cli.js"), "--release"], {
   env: {
     ASSETIWEAVE_CLI_OUTPUT: cliOutput,
     CARGO_PROFILE: "release",
   },
 });
-copyFileSync(releaseEngine, engineOutput);

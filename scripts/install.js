@@ -8,13 +8,14 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const cliArgs = process.argv.slice(2);
+const profile = resolveProfile(cliArgs, process.env);
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
@@ -36,34 +37,35 @@ function run(command, args, options = {}) {
 
 const exe = process.platform === "win32" ? ".exe" : "";
 const installDir = resolveInstallDir();
-const cliName = `assetiweave-cli${exe}`;
-const engineName = `assetiweave-engine${exe}`;
-const cliSource = existsSync(join(root, "target", "debug", `aiwc${exe}`))
-  ? join(root, "target", "debug", `aiwc${exe}`)
-  : join(root, "target", "debug", cliName);
-const engineSource = join(root, "target", "debug", engineName);
+const aiwcName = `aiwc${exe}`;
+const legacyCliName = `assetiweave-cli${exe}`;
+const cliSource = join(root, "target", profile, aiwcName);
 
 if (process.env.ASSETIWEAVE_INSTALL_SKIP_BUILD !== "1") {
-  run("cargo", ["build", "-p", "assetiweave", "--bin", "assetiweave-engine"]);
-  run(process.execPath, [join(root, "scripts", "build-cli.js")]);
+  run(process.execPath, [join(root, "scripts", "build-cli.js"), `--${profile}`], {
+    env: { CARGO_PROFILE: profile },
+  });
 }
 
 if (!existsSync(cliSource)) {
-  throw new Error(`built CLI is missing under ${join(root, "target", "debug")}`);
+  throw new Error(`built CLI is missing at ${cliSource}`);
 }
 
 mkdirSync(installDir, { recursive: true });
-installExecutable(cliSource, join(installDir, cliName));
-if (existsSync(engineSource)) {
-  installExecutable(engineSource, join(installDir, engineName));
-}
-if (process.platform === "win32") {
-  installTextFile(join(installDir, "aiwc.cmd"), `@echo off\r\n"%~dp0${cliName}" %*\r\n`);
-} else {
-  installSymlink(cliName, join(installDir, "aiwc"));
+installExecutable(cliSource, join(installDir, aiwcName));
+if (process.platform !== "win32") {
+  installSymlink(aiwcName, join(installDir, legacyCliName));
 }
 
-console.log(`Installed ${cliName}, aiwc, and ${engineName} to ${installDir}`);
+console.log(`Installed aiwc (${profile}) to ${installDir}`);
+
+function resolveProfile(args, env) {
+  if (args.includes("--release")) return "release";
+  if (args.includes("--debug")) return "debug";
+  const fromEnv = env.CARGO_PROFILE?.trim().toLowerCase();
+  if (fromEnv === "release" || fromEnv === "debug") return fromEnv;
+  return "release";
+}
 
 function resolveInstallDir() {
   const override = process.env.ASSETIWEAVE_INSTALL_DIR?.trim();
@@ -82,13 +84,6 @@ function installExecutable(source, target) {
   removeInstallTarget(temporary);
   copyFileSync(source, temporary);
   if (process.platform !== "win32") chmodSync(temporary, 0o755);
-  replaceInstallTarget(temporary, target);
-}
-
-function installTextFile(target, contents) {
-  const temporary = `${target}.tmp-${process.pid}`;
-  removeInstallTarget(temporary);
-  writeFileSync(temporary, contents, { mode: 0o755 });
   replaceInstallTarget(temporary, target);
 }
 

@@ -20,12 +20,10 @@ use std::os::unix::fs::PermissionsExt;
 
 /// 附带 CLI 工具在资源目录下的相对路径
 const TOOL_DIR: &str = "bundled-cli/cli";
-/// CLI 主程序名称
+/// CLI 主程序兼容入口名称
 const CLI_NAME: &str = "assetiweave-cli";
-/// CLI 简写入口名称
+/// CLI 简写与打包主入口名称
 const CLI_ALIAS: &str = "aiwc";
-/// Engine 引擎程序名称
-const ENGINE_NAME: &str = "assetiweave-engine";
 
 /// CLI 工具在系统中的状态快照
 #[derive(Debug, Clone, Serialize)]
@@ -68,7 +66,7 @@ pub(crate) fn install(app: &AppHandle) -> AppResult<CliToolsStatus> {
         .map_err(|error| format!("resolve app resource directory: {error}"))
         .map_err(AppError::external)?;
     let tools = bundled_tools(&resource_dir);
-    if !tools.cli_path.is_file() || !tools.engine_path.is_file() {
+    if !tools.cli_path.is_file() {
         return Err(AppError::External(format!(
             "bundled CLI tools are missing from {}",
             tools.dir.display()
@@ -86,7 +84,6 @@ pub(crate) fn install(app: &AppHandle) -> AppResult<CliToolsStatus> {
         .map_err(AppError::external)?;
     write_shim(&install_dir, CLI_NAME, &tools.cli_path)?;
     write_shim(&install_dir, CLI_ALIAS, &tools.cli_path)?;
-    write_shim(&install_dir, ENGINE_NAME, &tools.engine_path)?;
     configure_user_path(&install_dir)?;
 
     let mut next = build_status(&resource_dir, current_path_env());
@@ -100,8 +97,8 @@ pub(crate) fn install(app: &AppHandle) -> AppResult<CliToolsStatus> {
 fn build_status(resource_dir: &Path, path_env: Option<String>) -> CliToolsStatus {
     let tools = bundled_tools(resource_dir);
     let install_dir = default_install_dir().unwrap_or_else(|_| fallback_install_dir());
-    let primary_shim_path = shim_path(&install_dir, CLI_NAME);
-    let bundled = tools.cli_path.is_file() && tools.engine_path.is_file();
+    let primary_shim_path = shim_path(&install_dir, CLI_ALIAS);
+    let bundled = tools.cli_path.is_file();
     let installed = cli_tools_installed(&install_dir);
     let path_configured = path_env
         .as_deref()
@@ -131,31 +128,24 @@ fn build_status(resource_dir: &Path, path_env: Option<String>) -> CliToolsStatus
             .cli_path
             .is_file()
             .then(|| tools.cli_path.to_string_lossy().to_string()),
-        bundled_engine_path: tools
-            .engine_path
-            .is_file()
-            .then(|| tools.engine_path.to_string_lossy().to_string()),
+        bundled_engine_path: None,
         message,
     }
 }
 
 fn cli_tools_installed(install_dir: &Path) -> bool {
-    shim_path(install_dir, CLI_NAME).is_file()
-        && shim_path(install_dir, CLI_ALIAS).is_file()
-        && shim_path(install_dir, ENGINE_NAME).is_file()
+    shim_path(install_dir, CLI_ALIAS).is_file()
 }
 
 struct BundledTools {
     dir: PathBuf,
     cli_path: PathBuf,
-    engine_path: PathBuf,
 }
 
 fn bundled_tools(resource_dir: &Path) -> BundledTools {
     let dir = resource_dir.join(TOOL_DIR);
     BundledTools {
-        cli_path: dir.join(executable_name(CLI_NAME)),
-        engine_path: dir.join(executable_name(ENGINE_NAME)),
+        cli_path: dir.join(executable_name(CLI_ALIAS)),
         dir,
     }
 }

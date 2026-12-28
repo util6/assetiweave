@@ -7,12 +7,13 @@ import { tmpdir } from "node:os";
 
 const root = path.resolve(import.meta.dirname, "..");
 const installScript = path.join(root, "scripts", "install.js");
-const executableName = (name) => process.platform === "win32" ? `${name}.exe` : name;
+const executableName = (name) => (process.platform === "win32" ? `${name}.exe` : name);
 
-test("cli installer refreshes the canonical CLI, aiwc alias, and Engine used by the upgrade chain", () => {
+test("cli installer installs standalone aiwc without assetiweave-engine", () => {
   const fixtureRoot = mkdtempSync(path.join(tmpdir(), "assetiweave-cli-install-"));
   const installDir = path.join(fixtureRoot, "bin");
   const appHome = path.join(fixtureRoot, "home");
+  const profile = process.env.CARGO_PROFILE?.trim() || "release";
   const pathEnv = [installDir, process.env.PATH].filter(Boolean).join(path.delimiter);
   try {
     const install = spawnSync(process.execPath, [installScript], {
@@ -20,28 +21,40 @@ test("cli installer refreshes the canonical CLI, aiwc alias, and Engine used by 
       encoding: "utf8",
       env: {
         ...process.env,
+        CARGO_PROFILE: profile,
         ASSETIWEAVE_INSTALL_DIR: installDir,
         ASSETIWEAVE_INSTALL_SKIP_BUILD: "1",
       },
     });
     assert.equal(install.status, 0, `${install.stdout}\n${install.stderr}`);
 
-    const cliPath = path.join(installDir, executableName("assetiweave-cli"));
+    const aiwcPath = path.join(installDir, executableName("aiwc"));
+    const legacyAliasPath = path.join(installDir, executableName("assetiweave-cli"));
     const enginePath = path.join(installDir, executableName("assetiweave-engine"));
-    const aliasPath = process.platform === "win32"
-      ? path.join(installDir, "aiwc.cmd")
-      : path.join(installDir, "aiwc");
-    assert.ok(existsSync(cliPath));
-    if (existsSync(path.join(root, "target", "debug", executableName("assetiweave-engine")))) {
-      assert.ok(existsSync(enginePath));
-    }
-    assert.ok(existsSync(aliasPath));
+    const cmdShimPath = path.join(installDir, "aiwc.cmd");
+    assert.ok(existsSync(aiwcPath), `expected ${aiwcPath} to exist`);
+    assert.equal(existsSync(enginePath), false, "assetiweave-engine must not be installed");
+    assert.equal(existsSync(cmdShimPath), false, "aiwc.cmd shim must not be installed");
     if (process.platform !== "win32") {
-      assert.equal(lstatSync(aliasPath).isSymbolicLink(), true);
-      assert.equal(readlinkSync(aliasPath), "assetiweave-cli");
+      assert.equal(lstatSync(legacyAliasPath).isSymbolicLink(), true);
+      assert.equal(readlinkSync(legacyAliasPath), "aiwc");
     }
 
-    const command = spawnSync(process.platform === "win32" ? "aiwc.cmd" : "aiwc", [
+    const testEnv = {
+      ...process.env,
+      ASSETIWEAVE_HOME: appHome,
+      ASSETIWEAVE_DB_PATH: path.join(fixtureRoot, "app.db"),
+      PATH: pathEnv,
+    };
+    // Initialize the isolated DB first because `c adapter list` is strictly read-only (#487).
+    const bootstrap = spawnSync(executableName("aiwc"), ["doctor", "--format", "json"], {
+      cwd: root,
+      encoding: "utf8",
+      env: testEnv,
+    });
+    assert.equal(bootstrap.status, 0, `${bootstrap.stdout}\n${bootstrap.stderr}`);
+
+    const command = spawnSync(executableName("aiwc"), [
       "c",
       "adapter",
       "list",
@@ -50,12 +63,7 @@ test("cli installer refreshes the canonical CLI, aiwc alias, and Engine used by 
     ], {
       cwd: root,
       encoding: "utf8",
-      env: {
-        ...process.env,
-        ASSETIWEAVE_HOME: appHome,
-        ASSETIWEAVE_DB_PATH: path.join(fixtureRoot, "app.db"),
-        PATH: pathEnv,
-      },
+      env: testEnv,
     });
     assert.equal(command.status, 0, `${command.stdout}\n${command.stderr}`);
     const response = JSON.parse(command.stdout);

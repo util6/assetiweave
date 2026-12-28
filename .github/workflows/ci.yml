@@ -299,10 +299,14 @@ jobs:
 
       - name: Build CLI and Engine
         if: needs.changes.outputs.run_cli_e2e == 'true'
+        env:
+          CARGO_PROFILE: debug
         run: pnpm cli:install
 
       - name: Verify CLI install packaging
         if: needs.changes.outputs.run_cli_e2e == 'true'
+        env:
+          CARGO_PROFILE: debug
         run: pnpm cli:install:test
 
       - name: Test CLI crate when skipped from scoped Rust tests
