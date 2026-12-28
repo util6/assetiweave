@@ -306,3 +306,39 @@ test(
     assert.doesNotMatch(combinedOutput, /\[FAIL\] verify/);
   },
 );
+
+test("failure proof: hakari preflight rejects workspace with desktop/Cargo.toml missing assetiweave exclusion (#566)", (t) => {
+  const root = createHakariWorkspaceFixture();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  writeFile(root, "desktop/Cargo.toml", '[package]\nname = "assetiweave"\nversion = "0.1.0"\n');
+
+  const failing = runWorkspaceHackChecks({ root, spawn: fakeSpawn() });
+  assert.equal(failing.ok, false);
+  const excludeCheck = failing.checks.find((check) => check.id === "hakari-excludes-desktop");
+  assert.ok(excludeCheck, "expected hakari-excludes-desktop preflight check");
+  assert.equal(excludeCheck.ok, false);
+  assert.match(excludeCheck.message, /assetiweave/);
+  assert.match(excludeCheck.message, /traversal-excludes/);
+
+  writeFile(
+    root,
+    ".config/hakari.toml",
+    [
+      'hakari-package = "workspace-hack"',
+      'dep-format-version = "4"',
+      'resolver = "2"',
+      "platforms = []",
+      "",
+      "[traversal-excludes]",
+      'workspace-members = ["assetiweave"]',
+      "",
+    ].join("\n"),
+  );
+  const passing = runWorkspaceHackChecks({ root, spawn: fakeSpawn() });
+  assert.equal(passing.ok, true, formatWorkspaceHackReport(passing));
+  assert.equal(
+    passing.checks.find((check) => check.id === "hakari-excludes-desktop")?.ok,
+    true,
+  );
+});

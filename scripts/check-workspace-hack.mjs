@@ -82,6 +82,16 @@ function clipOutput(output) {
   return `${output.slice(0, OUTPUT_LIMIT_CHARS)}\n... (output truncated to ${OUTPUT_LIMIT_CHARS} characters)`;
 }
 
+function hasHakariTraversalExclude(tomlText, memberName) {
+  const sectionMatch = tomlText.match(/^\[traversal-excludes\]\s*$([\s\S]*?)(?=^\[|$(?![\r\n]))/m);
+  if (!sectionMatch) return false;
+  const membersMatch = sectionMatch[1].match(/\bworkspace-members\s*=\s*\[([\s\S]*?)\]/);
+  if (!membersMatch) return false;
+  const stripped = membersMatch[1].replace(/#.*$/gm, "");
+  const escaped = memberName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`["']${escaped}["']`).test(stripped);
+}
+
 function preflightChecks(root) {
   const checks = [];
   const configPath = path.join(root, HAKARI_CONFIG_RELATIVE_PATH);
@@ -92,6 +102,19 @@ function preflightChecks(root) {
       ok: true,
       message: `${HAKARI_CONFIG_RELATIVE_PATH} is present`,
     });
+    const desktopCargoPath = path.join(root, "desktop/Cargo.toml");
+    if (fs.existsSync(desktopCargoPath)) {
+      const configText = fs.readFileSync(configPath, "utf8");
+      const excludesDesktop = hasHakariTraversalExclude(configText, "assetiweave");
+      checks.push({
+        id: "hakari-excludes-desktop",
+        file: HAKARI_CONFIG_RELATIVE_PATH,
+        ok: excludesDesktop,
+        message: excludesDesktop
+          ? `${HAKARI_CONFIG_RELATIVE_PATH} excludes desktop crate "assetiweave"`
+          : `${HAKARI_CONFIG_RELATIVE_PATH} must list "assetiweave" under [traversal-excludes] workspace-members so desktop GUI dependencies cannot contaminate cli/backend crates (ADR-0032)`,
+      });
+    }
   } else {
     checks.push({
       id: "hakari-config",

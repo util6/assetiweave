@@ -359,5 +359,15 @@
     "cli": [
       "sqlx"
     ]
+  },
+  "requiredFeatureConstraints": {
+    "cli": {
+      "asset_service": {
+        "defaultFeatures": false,
+        "forbiddenFeatures": [
+          "desktop-slices"
+        ]
+      }
+    }
   }
 }

@@ -31,6 +31,8 @@ export function loadWorkspaceDepPolicy(policyPath = DEFAULT_POLICY_PATH) {
     parsed.allowedWorkspaceDeps ?? parsed.allowed_workspace_deps ?? null;
   const allowedWorkspaceDevDeps =
     parsed.allowedWorkspaceDevDeps ?? parsed.allowed_workspace_dev_deps ?? {};
+  const requiredFeatureConstraints =
+    parsed.requiredFeatureConstraints ?? parsed.required_feature_constraints ?? {};
   return {
     reservedCrateNames: Array.isArray(reservedCrateNames) ? reservedCrateNames : [],
     allowedWorkspaceDeps:
@@ -46,6 +48,10 @@ export function loadWorkspaceDepPolicy(policyPath = DEFAULT_POLICY_PATH) {
     productionOnlyForbiddenDeps:
       productionOnlyForbiddenDeps && typeof productionOnlyForbiddenDeps === "object"
         ? productionOnlyForbiddenDeps
+        : {},
+    requiredFeatureConstraints:
+      requiredFeatureConstraints && typeof requiredFeatureConstraints === "object"
+        ? requiredFeatureConstraints
         : {},
   };
 }
@@ -76,7 +82,74 @@ export function loadWorkspaceMetadata(
   return JSON.parse(result.stdout);
 }
 
-export function evaluateWorkspaceDepPolicy(metadata, policy) {
+function parseWorkspaceDepsFromRootCargo(rootCargoToml) {
+  const keys = new Set();
+  let inSection = false;
+  for (const rawLine of rootCargoToml.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    const headerMatch = line.match(/^\[([^\]]+)\]$/);
+    if (headerMatch) {
+      inSection = headerMatch[1].trim() === "workspace.dependencies";
+      continue;
+    }
+    if (!inSection) continue;
+    const m = line.match(/^([A-Za-z0-9_-]+)\s*=/);
+    if (m) keys.add(m[1]);
+  }
+  return keys;
+}
+
+function isDependencySectionHeader(header) {
+  return /^(?:dependencies|dev-dependencies|build-dependencies|target\..+\.(?:dependencies|dev-dependencies|build-dependencies))$/.test(
+    header,
+  );
+}
+
+function memberDepUsesWorkspace(manifestText, depName) {
+  const keyPattern = new RegExp(`^${depName.replace(/[-_]/g, "[-_]")}\\s*=\\s*(.+)$`);
+  const subtablePattern = new RegExp(
+    `^(?:dependencies|dev-dependencies|build-dependencies|target\\..+\\.(?:dependencies|dev-dependencies|build-dependencies))\\.${depName.replace(/[-_]/g, "[-_]")}$`,
+  );
+  let section = "";
+  let found = false;
+  let allWorkspace = true;
+  for (const rawLine of manifestText.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    const headerMatch = line.match(/^\[([^\]]+)\]$/);
+    if (headerMatch) {
+      section = headerMatch[1].trim();
+      if (subtablePattern.test(section)) {
+        found = true;
+      }
+      continue;
+    }
+    if (isDependencySectionHeader(section)) {
+      const m = line.match(keyPattern);
+      if (m) {
+        found = true;
+        if (!/\bworkspace\s*=\s*true\b/.test(m[1])) {
+          allWorkspace = false;
+        }
+      }
+    } else if (subtablePattern.test(section) && /^workspace\s*=\s*true\b/.test(line)) {
+      found = true;
+    }
+  }
+  return found ? allWorkspace : null;
+}
+
+function hasWorkspaceDepKey(wsDeps, depName) {
+  if (wsDeps.has(depName)) return true;
+  const normalized = depName.replace(/_/g, "-");
+  for (const key of wsDeps) {
+    if (key.replace(/_/g, "-") === normalized) return true;
+  }
+  return false;
+}
+
+export function evaluateWorkspaceDepPolicy(metadata, policy, options = {}) {
   const packages = Array.isArray(metadata?.packages) ? metadata.packages : [];
   const reserved = new Set(policy?.reservedCrateNames ?? []);
   const forbiddenMap = policy?.forbiddenDirectDeps ?? {};
@@ -278,6 +351,96 @@ export function evaluateWorkspaceDepPolicy(metadata, policy) {
     }
   }
 
+  const featureConstraintsMap = policy?.requiredFeatureConstraints ?? {};
+  for (const [crateName, depMap] of Object.entries(featureConstraintsMap)) {
+    const pkg = packages.find((candidate) => candidate.name === crateName);
+    if (!pkg) continue;
+    for (const [depName, constraint] of Object.entries(depMap ?? {})) {
+      if (!constraint || typeof constraint !== "object") continue;
+      for (const dep of pkg.dependencies ?? []) {
+        if (String(dep.name ?? "") !== depName) continue;
+        const kind = dep.kind ?? "normal";
+        if (constraint.defaultFeatures === false && dep.uses_default_features !== false) {
+          violations.push({
+            rule: "forbidden-dep-feature",
+            crate: crateName,
+            dependency: depName,
+            kind,
+            message: `crate "${crateName}" must depend on "${depName}" (${kind}) with \`default-features = false\` in its Cargo.toml (scripts/workspace-dep-policy.json requiredFeatureConstraints; ADR-0032)`,
+          });
+        }
+        const enabledFeatures = new Set(Array.isArray(dep.features) ? dep.features : []);
+        for (const forbiddenFeature of constraint.forbiddenFeatures ?? []) {
+          if (enabledFeatures.has(forbiddenFeature)) {
+            violations.push({
+              rule: "forbidden-dep-feature",
+              crate: crateName,
+              dependency: depName,
+              feature: forbiddenFeature,
+              kind,
+              message: `crate "${crateName}" must not enable feature "${forbiddenFeature}" on "${depName}" (${kind}); remove "${forbiddenFeature}" from ${crateName}'s Cargo.toml (ADR-0032)`,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  let rootCargoToml = options.rootCargoToml ?? null;
+  if (rootCargoToml === null && options.rootDir) {
+    const rootCargoPath = path.join(options.rootDir, "Cargo.toml");
+    if (fs.existsSync(rootCargoPath)) {
+      rootCargoToml = fs.readFileSync(rootCargoPath, "utf8");
+    }
+  }
+  if (typeof rootCargoToml === "string") {
+    const wsDeps = parseWorkspaceDepsFromRootCargo(rootCargoToml);
+    const memberManifests = options.memberManifests ?? null;
+    const usage = new Map();
+    for (const pkg of packages) {
+      const crateName = String(pkg.name ?? "");
+      if (!crateName || crateName === "workspace-hack") continue;
+      const seenDeps = new Set();
+      for (const dep of pkg.dependencies ?? []) {
+        if (dep.path) continue;
+        const depName = String(dep.name ?? "");
+        if (!depName || seenDeps.has(depName)) continue;
+        seenDeps.add(depName);
+        const list = usage.get(depName) ?? [];
+        list.push({ crateName, manifestPath: pkg.manifest_path });
+        usage.set(depName, list);
+      }
+    }
+    for (const [depName, consumers] of [...usage.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      if (consumers.length < 2) continue;
+      const consumerNames = consumers.map((c) => c.crateName).sort().join(", ");
+      if (!hasWorkspaceDepKey(wsDeps, depName)) {
+        violations.push({
+          rule: "shared-third-party-dep-not-workspace",
+          dependency: depName,
+          consumers: consumers.map((c) => c.crateName).sort(),
+          message: `shared third-party dependency "${depName}" is used by >=2 crates (${consumerNames}) but missing from root Cargo.toml [workspace.dependencies]; hoist it to Cargo.toml and switch members to \`${depName} = { workspace = true }\``,
+        });
+      }
+      for (const consumer of consumers) {
+        let manifestText = memberManifests?.[consumer.crateName] ?? null;
+        if (manifestText === null && consumer.manifestPath && fs.existsSync(consumer.manifestPath)) {
+          manifestText = fs.readFileSync(consumer.manifestPath, "utf8");
+        }
+        if (typeof manifestText !== "string") continue;
+        const usesWs = memberDepUsesWorkspace(manifestText, depName);
+        if (usesWs === false) {
+          violations.push({
+            rule: "shared-third-party-dep-not-workspace",
+            crate: consumer.crateName,
+            dependency: depName,
+            message: `crate "${consumer.crateName}" pins shared third-party dependency "${depName}" directly instead of \`${depName} = { workspace = true }\` (shared by: ${consumerNames})`,
+          });
+        }
+      }
+    }
+  }
+
   return {
     scannedPackages: packages.length,
     violations,
@@ -290,7 +453,7 @@ export function checkWorkspaceDepPolicy(
 ) {
   const policy = loadWorkspaceDepPolicy(policyPath);
   const resolvedMetadata = metadata ?? loadWorkspaceMetadata(rootDir, metadataOptions);
-  return evaluateWorkspaceDepPolicy(resolvedMetadata, policy);
+  return evaluateWorkspaceDepPolicy(resolvedMetadata, policy, { rootDir });
 }
 
 function main() {

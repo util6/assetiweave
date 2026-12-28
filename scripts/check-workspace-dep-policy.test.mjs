@@ -200,3 +200,98 @@ test("failure proof: rejects contradictory allowedWorkspaceDeps and forbiddenDir
     ],
   );
 });
+
+test("failure proof: cli enabling default features or desktop-slices on asset_service is rejected (#566)", () => {
+  const policy = loadWorkspaceDepPolicy();
+  const badDefault = evaluateWorkspaceDepPolicy(
+    {
+      packages: [
+        {
+          name: "cli",
+          dependencies: [
+            {
+              name: "asset_service",
+              kind: null,
+              uses_default_features: true,
+              features: [],
+            },
+          ],
+        },
+        { name: "asset_service", dependencies: [] },
+      ],
+    },
+    { ...policy, allowedWorkspaceDeps: null },
+  );
+  assert.ok(
+    badDefault.violations.some(
+      (v) =>
+        v.rule === "forbidden-dep-feature" &&
+        v.crate === "cli" &&
+        v.dependency === "asset_service",
+    ),
+    "cli with default-features=true on asset_service must fail",
+  );
+
+  const badFeature = evaluateWorkspaceDepPolicy(
+    {
+      packages: [
+        {
+          name: "cli",
+          dependencies: [
+            {
+              name: "asset_service",
+              kind: "dev",
+              uses_default_features: false,
+              features: ["test-support", "desktop-slices"],
+            },
+          ],
+        },
+        { name: "asset_service", dependencies: [] },
+      ],
+    },
+    { ...policy, allowedWorkspaceDeps: null },
+  );
+  assert.ok(
+    badFeature.violations.some(
+      (v) =>
+        v.rule === "forbidden-dep-feature" &&
+        v.crate === "cli" &&
+        v.feature === "desktop-slices",
+    ),
+    "cli enabling desktop-slices feature must fail",
+  );
+});
+
+test("failure proof: shared third-party dependency not declared in [workspace.dependencies] is rejected (#571 tar)", () => {
+  const metadata = {
+    packages: [
+      { name: "plugin_manager", dependencies: [{ name: "tar", path: null }] },
+      { name: "cli", dependencies: [{ name: "tar", path: null }] },
+    ],
+  };
+  const basePolicy = { reservedCrateNames: [], forbiddenDirectDeps: {} };
+
+  const bad = evaluateWorkspaceDepPolicy(metadata, basePolicy, {
+    rootCargoToml: '[workspace.dependencies]\nanyhow = "1"\n',
+    memberManifests: {
+      plugin_manager: '[dependencies]\ntar = "0.4"\n',
+      cli: '[target.\'cfg(not(windows))\'.dependencies]\ntar = "0.4"\n',
+    },
+  });
+  const sharedViolations = bad.violations.filter(
+    (v) => v.rule === "shared-third-party-dep-not-workspace" && v.dependency === "tar",
+  );
+  assert.equal(sharedViolations.length, 3, JSON.stringify(sharedViolations));
+
+  const good = evaluateWorkspaceDepPolicy(metadata, basePolicy, {
+    rootCargoToml: '[workspace.dependencies]\ntar = "0.4"\n',
+    memberManifests: {
+      plugin_manager: '[dependencies]\ntar = { workspace = true }\n',
+      cli: '[target.\'cfg(not(windows))\'.dependencies]\ntar = { workspace = true }\n',
+    },
+  });
+  assert.deepEqual(
+    good.violations.filter((v) => v.rule === "shared-third-party-dep-not-workspace"),
+    [],
+  );
+});
