@@ -115,6 +115,7 @@ export function ConversationDetailToolbar({
   const exportText = t("toolbar.export");
 
   const plan = useMemo(() => {
+    void measureVersion;
     const chipWidths = options.map(
       (option) =>
         measuredChipWidthsRef.current.get(option.key) ??
@@ -136,7 +137,6 @@ export function ConversationDetailToolbar({
       filterTriggerWidth: measuredControlsRef.current.filterTrigger ?? 92,
       chipWidths,
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     backText,
     browserText,

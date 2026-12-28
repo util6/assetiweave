@@ -152,55 +152,51 @@ export function ResponsiveDataToolbar({
     containerWidthOverride,
   );
 
-  const controlSpecs = useMemo<ToolbarSolverControlSpec[]>(
-    () =>
-      controls.map((control) => ({
-        id: control.id,
-        width:
-          measuredControlWidthsRef.current.get(control.id) ??
-          estimateControlWidth(control),
-        canOverflow: control.canOverflow,
-        overflowGroup: control.overflowGroup,
-        overflowPriority: control.overflowPriority,
-      })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [controls, measureVersion],
-  );
+  const controlSpecs = useMemo<ToolbarSolverControlSpec[]>(() => {
+    void measureVersion;
+    return controls.map((control) => ({
+      id: control.id,
+      width:
+        measuredControlWidthsRef.current.get(control.id) ??
+        estimateControlWidth(control),
+      canOverflow: control.canOverflow,
+      overflowGroup: control.overflowGroup,
+      overflowPriority: control.overflowPriority,
+    }));
+  }, [controls, measureVersion]);
 
-  const actionSpecs = useMemo<ToolbarSolverActionSpec[]>(
-    () =>
-      actions.map((action, index) => {
-        const role = resolveActionRole(action);
-        const isPrimary = role === "primary";
-        const isDialog = role === "dialog";
-        return {
-          id: action.id,
-          groupIndex: resolveActionGroupIndex(action),
-          fullWidth:
-            measuredActionWidthsRef.current.get(action.id) ??
-            estimateActionFullWidth(action),
-          iconWidth: DEFAULT_ICON_ACTION_WIDTH,
-          hasLabel: Boolean(action.text),
-          primary: isPrimary,
-          canCollapseLabel: action.canCollapseLabel ?? !isPrimary,
-          canOverflow: action.canOverflow ?? !isPrimary,
-          collapsePriority:
-            action.collapsePriority ??
-            (action.text
-              ? isDialog
-                ? 60 + index
-                : isPrimary
-                  ? 0
-                  : 70 + index
-              : 0),
-          overflowPriority:
-            action.overflowPriority ??
-            (isDialog ? 45 + index : isPrimary ? 0 : 55 + index),
-        };
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [actions, measureVersion],
-  );
+  const actionSpecs = useMemo<ToolbarSolverActionSpec[]>(() => {
+    void measureVersion;
+    return actions.map((action, index) => {
+      const role = resolveActionRole(action);
+      const isPrimary = role === "primary";
+      const isDialog = role === "dialog";
+      return {
+        id: action.id,
+        groupIndex: resolveActionGroupIndex(action),
+        fullWidth:
+          measuredActionWidthsRef.current.get(action.id) ??
+          estimateActionFullWidth(action),
+        iconWidth: DEFAULT_ICON_ACTION_WIDTH,
+        hasLabel: Boolean(action.text),
+        primary: isPrimary,
+        canCollapseLabel: action.canCollapseLabel ?? !isPrimary,
+        canOverflow: action.canOverflow ?? !isPrimary,
+        collapsePriority:
+          action.collapsePriority ??
+          (action.text
+            ? isDialog
+              ? 60 + index
+              : isPrimary
+                ? 0
+                : 70 + index
+            : 0),
+        overflowPriority:
+          action.overflowPriority ??
+          (isDialog ? 45 + index : isPrimary ? 0 : 55 + index),
+      };
+    });
+  }, [actions, measureVersion]);
 
   const plan = useMemo(() => {
     const leadingGap = compact ? 8 : 12;
