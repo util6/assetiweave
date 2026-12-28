@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "package_id": "com.assetiweave.doubao-web",
+  "adapter_id": "doubao-web",
+  "name": "Doubao Web Harvester",
+  "publisher": "util6",
+  "record_kind": "web",
+  "releases": [
+    {
+      "version": "0.7.0",
+      "channel": "stable",
+      "released_at": "2026-12-28T00:00:00Z",
+      "core_compatibility": ">=0.7.0, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.doubao-web-0.7.0-universal.zip",
+      "artifact_size": 3321,
+      "artifact_sha256": "bd70d0960ec981c5ea8d2622cf042d2ae5831f45d018fad367205ec31e678b06",
+      "changelog_markdown": "## 0.7.0\n\n- Migrate Doubao Web to pure-source embedded JS driver under ADR-0030 (zero node:* imports, zero vendored copies).\n- Share web orchestration via standalone wrappers/web/ and cleaning/ pipeline, supporting doubao-web.reasoning cards.",
+      "breaking_change": false,
+      "runtime_protocol": "embedded-js",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/doubao-web"
+      }
+    }
+  ]
+}

@@ -24,6 +24,7 @@ fn default_profile_ids_match_the_builtin_app_kinds() {
     assert_eq!(actual.len(), 13);
     assert!(!is_default_profile_id("chatgpt"));
     assert!(!is_default_profile_id("qwen"));
+    assert!(!is_default_profile_id("doubao"));
     assert!(!is_default_profile_id("custom"));
 }
 
@@ -35,6 +36,7 @@ fn normalize_app_kind_resolves_aliases_and_separator_variants() {
     assert_eq!(normalize_app_kind("open-claw"), Some("openclaw"));
     assert_eq!(normalize_app_kind("gemini-web"), Some("gemini"));
     assert_eq!(normalize_app_kind("chatgpt-web"), Some("chatgpt"));
+    assert_eq!(normalize_app_kind("doubao-web"), Some("doubao"));
     assert_eq!(normalize_app_kind("tongyi"), Some("qwen"));
     assert_eq!(normalize_app_kind("work_buddy"), Some("workbuddy"));
     assert_eq!(normalize_app_kind("unknown-app"), None);
@@ -52,6 +54,7 @@ fn display_name_returns_the_canonical_brand_name() {
     assert_eq!(display_name("claude-code"), Some("Claude Code"));
     assert_eq!(display_name("gemini-web"), Some("Gemini"));
     assert_eq!(display_name("chatgpt"), Some("ChatGPT"));
+    assert_eq!(display_name("doubao-web"), Some("Doubao"));
     assert_eq!(display_name("work_buddy"), Some("WorkBuddy"));
     assert_eq!(display_name("nope"), None);
 }
@@ -89,4 +92,5 @@ fn default_shortcuts_preserve_the_previous_seed_order_and_skip_web_brands() {
     );
     assert!(!ids.contains(&"chatgpt"));
     assert!(!ids.contains(&"qwen"));
+    assert!(!ids.contains(&"doubao"));
 }

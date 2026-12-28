@@ -68,6 +68,7 @@ fn provider_inference_maps_known_web_sites() {
     assert_eq!(provider_for_site_id("chatgpt-web"), "openai");
     assert_eq!(provider_for_site_id("gemini-web"), "google");
     assert_eq!(provider_for_site_id("qwen-web"), "qwen");
+    assert_eq!(provider_for_site_id("doubao-web"), "doubao");
     assert_eq!(provider_for_site_id("claude-web"), "claude");
     assert_eq!(provider_for_site_id("my-custom-site"), "my-custom-site");
 }

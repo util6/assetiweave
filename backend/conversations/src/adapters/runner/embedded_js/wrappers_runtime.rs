@@ -14,7 +14,7 @@ use crate::adapters::runner::types::{
 };
 use asset_core::contracts::infra_error::{InfraError, InfraResult};
 use asset_core::runtime::app_settings::conversation_adapter_dir;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -48,12 +48,46 @@ pub fn ensure_wrappers_runtime_scripts_at(root: &Path) -> InfraResult<PathBuf> {
     materialize_wrappers_runtime_scripts_at(root)
 }
 
-/// Release missing bundled `wrappers/` files into `root` without overwriting existing files.
+fn parse_manifest_version(bytes: &[u8]) -> Option<semver::Version> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let version = value.get("version")?.as_str()?.trim();
+    semver::Version::parse(version).ok()
+}
+
+/// Release missing bundled `wrappers/` files into `root`, and upgrade wrapper
+/// directories whose on-disk manifest semver is strictly older than the bundled copy.
+/// Existing files with equal, newer, or unparseable versions remain untouched so
+/// user/developer hot-updates stay authoritative.
 pub fn materialize_wrappers_runtime_scripts_at(root: &Path) -> InfraResult<PathBuf> {
     fs::create_dir_all(root)?;
+
+    let mut bundled_versions: HashMap<&str, semver::Version> = HashMap::new();
+    for (rel_path, bytes) in BUNDLED_WRAPPERS_FILES {
+        if let Some((wrapper_id, "conversation-adapter.json")) = rel_path.split_once('/') {
+            if let Some(version) = parse_manifest_version(bytes) {
+                bundled_versions.insert(wrapper_id, version);
+            }
+        }
+    }
+
+    let mut upgrade_wrappers: HashSet<&str> = HashSet::new();
+    for (wrapper_id, bundled_ver) in &bundled_versions {
+        let disk_manifest = root.join(wrapper_id).join("conversation-adapter.json");
+        if let Ok(disk_bytes) = fs::read(&disk_manifest) {
+            if let Some(disk_ver) = parse_manifest_version(&disk_bytes) {
+                if disk_ver < *bundled_ver {
+                    upgrade_wrappers.insert(wrapper_id);
+                }
+            }
+        }
+    }
+
     for (rel_path, bytes) in BUNDLED_WRAPPERS_FILES {
         let target = root.join(rel_path);
-        if target.exists() {
+        let should_upgrade = rel_path
+            .split_once('/')
+            .is_some_and(|(wrapper_id, _)| upgrade_wrappers.contains(wrapper_id));
+        if target.exists() && !should_upgrade {
             continue;
         }
         if let Some(parent) = target.parent() {

@@ -40,6 +40,7 @@ const FORBIDDEN_LEGACY_ADAPTER_DIRS = [
   "claude-code",
   "codebuddy",
   "codex",
+  "doubao-web",
   "gemini-web",
   "opencode",
   "qwen-web",

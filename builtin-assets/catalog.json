@@ -155,6 +155,28 @@
       }
     },
     {
+      "id": "com.assetiweave.doubao-web",
+      "name": "Doubao Web Harvester",
+      "version": "0.7.0",
+      "record_kind": "web",
+      "provider": "doubao",
+      "adapter_id": "doubao-web",
+      "description": "Collects Doubao web conversations and exposes normalized web records through the adapter protocol.",
+      "repository_url": "https://github.com/util6/assetiweave",
+      "tags": [
+        "web",
+        "doubao",
+        "embedded-js",
+        "browser-cookie-auth"
+      ],
+      "expected_package_hash": "d42bda037407314bed792c1f663ae043e3b8e4df4dc3cd2a1d67beeb55f091fe",
+      "expected_content_hash": "eed0ddb512fec9382889db8d524ece5a364447bd675f8be146b939e21162d80f",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/doubao-web"
+      }
+    },
+    {
       "id": "com.assetiweave.antigravity-session",
       "name": "Antigravity Session Parser",
       "version": "2.0.0",

@@ -105,7 +105,8 @@ describe("conversation services", () => {
     ).resolves.toHaveLength(0);
   });
 
-  it("reports preview runtime diagnostics without calling Tauri", async () => {    vi.stubGlobal("window", {});
+  it("reports preview runtime diagnostics without calling Tauri", async () => {
+    vi.stubGlobal("window", {});
 
     await expect(listConversationAdapterRuntimeStatuses()).resolves.toEqual([
       expect.objectContaining({
@@ -373,12 +374,13 @@ describe("conversation services", () => {
       "chatgpt-web",
       "qwen-web",
       "gemini-web",
+      "doubao-web",
     ]);
     expect(
       entries
         .filter((entry) => entry.item.record_kind === "web")
         .map((entry) => entry.item.adapter_id),
-    ).toEqual(["chatgpt-web", "qwen-web", "gemini-web"]);
+    ).toEqual(["chatgpt-web", "qwen-web", "gemini-web", "doubao-web"]);
   });
 
   it("starts conversation script installs as background tasks", async () => {

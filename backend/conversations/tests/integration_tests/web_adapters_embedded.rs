@@ -1,12 +1,12 @@
-//! Integration tests for ADR-0030 unified `wrappers/web/` and the 3 thin declarative Web drivers
-//! (`chatgpt-web`, `gemini-web`, `qwen-web`), mirroring every behavioral assertion from
+//! Integration tests for ADR-0030 unified `wrappers/web/` and the 4 thin declarative Web drivers
+//! (`chatgpt-web`, `doubao-web`, `gemini-web`, `qwen-web`), mirroring every behavioral assertion from
 //! `scripts/web-conversation-adapter.test.mjs` plus `read_source_sessions_with_adapter_with_settings`.
 
 use conversations::{
     materialize_cleaning_runtime_scripts_at, read_source_sessions_with_adapter_with_settings,
-    run_embedded_js_driver, ConversationAdapter, ConversationAdapterKind,
-    ConversationAdapterManifest, ConversationAdapterTrustState, ConversationSourceKind,
-    ConversationStream, EmbeddedJsRequest,
+    run_embedded_js_driver, run_embedded_js_self_test, AdapterSelfTestParams, ConversationAdapter,
+    ConversationAdapterKind, ConversationAdapterManifest, ConversationAdapterTrustState,
+    ConversationSourceKind, ConversationStream, EmbeddedJsRequest,
 };
 use serde_json::{json, Value};
 use std::fs;
@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tempfile::TempDir;
 
-const WEB_ADAPTER_IDS: [&str; 3] = ["chatgpt-web", "gemini-web", "qwen-web"];
+const WEB_ADAPTER_IDS: [&str; 4] = ["chatgpt-web", "doubao-web", "gemini-web", "qwen-web"];
 
 fn adapters_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../builtin-assets/adapters")
@@ -394,4 +394,180 @@ async fn web_adapter_runs_through_web_bridge_reader_entry_point() {
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].external_id, "web-bridge-s1");
     assert_eq!(sessions[0].turns[0].skill_mentions[0].slug, "demo-skill");
+}
+
+#[tokio::test]
+async fn doubao_web_projects_companion_reasoning_code_result_and_answer_cards() {
+    let cleaning_dir = TempDir::new().unwrap();
+    materialize_cleaning_runtime_scripts_at(cleaning_dir.path()).unwrap();
+
+    let fixture = TempDir::new().unwrap();
+    let sessions_path = fixture.path().join("sessions.json");
+    fs::write(
+        &sessions_path,
+        json!({
+            "sessions": [{
+                "external_id": "doubao-s1",
+                "title": "Doubao companion payload",
+                "updated_at": "2026-12-28T01:00:00Z",
+                "source_fingerprint": "doubao-fp-1",
+                "turns": [{
+                    "external_id": "turn-1",
+                    "turn_index": 0,
+                    "user_text": "解释 Rust 所有权并给出示例",
+                    "model": "doubao-1.5-pro",
+                    "parts": [
+                        {
+                            "role": "assistant",
+                            "kind": "text",
+                            "text": "先梳理所有权三条规则，再给出移动语义代码。",
+                            "metadata_json": json!({
+                                "content_card": {
+                                    "type": "reasoning",
+                                    "format": "markdown",
+                                    "semantic_role": "reasoning"
+                                }
+                            }).to_string()
+                        },
+                        {
+                            "role": "assistant",
+                            "kind": "code_block",
+                            "text": "fn main() { let s = String::from(\"hi\"); println!(\"{s}\"); }",
+                            "language": "rust",
+                            "metadata_json": json!({
+                                "content_card": { "type": "code", "language": "rust" }
+                            }).to_string()
+                        },
+                        {
+                            "role": "tool",
+                            "kind": "tool",
+                            "text": "Doubao search references:\n- [The Rust Book](https://doc.rust-lang.org/book/)",
+                            "status": "completed",
+                            "metadata_json": json!({
+                                "content_card": { "type": "result", "format": "markdown" }
+                            }).to_string()
+                        },
+                        {
+                            "role": "assistant",
+                            "kind": "text",
+                            "text": "每个值在任意时刻只能有一个所有者。",
+                            "metadata_json": json!({
+                                "content_card": { "type": "answer", "format": "markdown" }
+                            }).to_string()
+                        }
+                    ]
+                }]
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let (driver_dir, manifest) = load_driver_manifest("doubao-web");
+    let mut req = EmbeddedJsRequest::for_driver(
+        driver_dir.clone(),
+        "driver.mjs".to_string(),
+        "read_session".to_string(),
+        json!({ "location": fixture.path() }),
+        json!({ "session_id": "doubao-s1" }),
+        Some(manifest.clone()),
+        Duration::from_secs(15),
+    );
+    req.cleaning_dir = Some(cleaning_dir.path().to_path_buf());
+
+    let result = run_embedded_js_driver(req, None, None)
+        .await
+        .expect("doubao-web read_session must succeed");
+    assert_eq!(result.sessions.len(), 1);
+    let parts = &result.sessions[0].turns[0].parts;
+    assert_eq!(parts.len(), 4);
+
+    let kinds: Vec<&str> = parts
+        .iter()
+        .map(|p| p.content_card.as_ref().expect("content_card").kind.as_str())
+        .collect();
+    assert_eq!(
+        kinds,
+        vec![
+            "doubao-web.reasoning",
+            "doubao-web.code",
+            "doubao-web.result",
+            "doubao-web.answer",
+        ]
+    );
+    for part in parts {
+        if let Some(meta_raw) = part.metadata_json.as_deref() {
+            let meta: Value = serde_json::from_str(meta_raw).expect("valid metadata_json");
+            assert!(
+                meta.get("content_card").is_none() && meta.get("contentCard").is_none(),
+                "legacy metadata.content_card must be stripped by cleaning pipeline: {meta_raw}"
+            );
+        }
+    }
+
+    // Verify web_bridge reader entry point
+    let adapter = ConversationAdapter {
+        id: manifest.id.clone(),
+        name: manifest.name.clone(),
+        kind: ConversationAdapterKind::External,
+        version: manifest.version.clone(),
+        enabled: true,
+        manifest_path: Some(
+            driver_dir
+                .join("conversation-adapter.json")
+                .to_string_lossy()
+                .to_string(),
+        ),
+        executable_path: Some(driver_dir.join("driver.mjs").to_string_lossy().to_string()),
+        content_hash: None,
+        trusted_hash: None,
+        trust_state: ConversationAdapterTrustState::BuiltIn,
+        protocol_version: Some(manifest.protocol_version),
+        capabilities: manifest.capabilities.clone(),
+        input_kinds: manifest.input_kinds.clone(),
+        card_contract_version: manifest.card_contract_version,
+        card_kinds: manifest.card_kinds.clone(),
+        projection_version: manifest.projection_version,
+        app_kind: manifest.app_kind.clone(),
+        created_at: "2026-12-28T00:00:00Z".to_string(),
+        updated_at: "2026-12-28T00:00:00Z".to_string(),
+    };
+    let source = ConversationStream {
+        id: "src-doubao-web".to_string(),
+        adapter_id: "doubao-web".to_string(),
+        name: "Doubao Web".to_string(),
+        kind: ConversationSourceKind::Directory,
+        location: fixture.path().to_string_lossy().to_string(),
+        config_json: None,
+        created_at: "2026-12-28T00:00:00Z".to_string(),
+        updated_at: "2026-12-28T00:00:00Z".to_string(),
+    };
+    let bridged =
+        read_source_sessions_with_adapter_with_settings(Some(&adapter), &source, &json!({}))
+            .await
+            .expect("web_bridge reader entry point must work for embedded_js doubao-web");
+    assert_eq!(bridged.len(), 1);
+    assert_eq!(bridged[0].external_id, "doubao-s1");
+
+    // Verify ADR-0030 offline self-test engine
+    let report = run_embedded_js_self_test(AdapterSelfTestParams {
+        plugin_dir: driver_dir,
+        source: Some(sessions_path),
+        session_id: Some("doubao-s1".to_string()),
+        cleaning_dir: Some(cleaning_dir.path().to_path_buf()),
+        timeout: Some(Duration::from_secs(15)),
+    });
+    assert!(report.ok, "doubao-web self-test failed: {:?}", report);
+    for expected in [
+        "doubao-web.answer",
+        "doubao-web.code",
+        "doubao-web.reasoning",
+        "doubao-web.result",
+    ] {
+        assert!(
+            report.card_kinds_seen.iter().any(|k| k == expected),
+            "expected {expected} in card_kinds_seen: {:?}",
+            report.card_kinds_seen
+        );
+    }
 }

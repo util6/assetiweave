@@ -33,6 +33,7 @@ for (const { adapterId, minCheckedFiles, maxWarnings = 3 } of [
   { adapterId: "opencode", minCheckedFiles: 5 },
   { adapterId: "zcode", minCheckedFiles: 4 },
   { adapterId: "chatgpt-web", minCheckedFiles: 1 },
+  { adapterId: "doubao-web", minCheckedFiles: 1 },
   { adapterId: "gemini-web", minCheckedFiles: 1 },
   { adapterId: "qwen-web", minCheckedFiles: 1 },
 ]) {
@@ -259,7 +260,7 @@ test("Brand: shipped adapter catalogs and manifests use only the com.assetiweave
 
   const index = readJson(path.join(catalogRoot, "index.json"));
   const legacyCatalog = readJson(path.join(catalogRoot, "catalog.json"));
-  assert.equal(index.packages.length, 9, "expected exactly nine packaged adapters");
+  assert.equal(index.packages.length, 10, "expected exactly ten packaged adapters");
 
   const indexIds = new Set(index.packages.map((entry) => entry.package_id));
   for (const entry of index.packages) {
@@ -278,7 +279,7 @@ test("Brand: shipped adapter catalogs and manifests use only the com.assetiweave
   }
   assert.deepEqual([...catalogIds].sort(), [...indexIds].sort(), "legacy catalog ids must match the v2 index");
 
-  const adapterDirs = ["antigravity", "chatgpt-web", "claude-code", "codebuddy", "codex", "gemini-web", "opencode", "qwen-web", "zcode"];
+  const adapterDirs = ["antigravity", "chatgpt-web", "claude-code", "codebuddy", "codex", "doubao-web", "gemini-web", "opencode", "qwen-web", "zcode"];
   for (const adapterId of adapterDirs) {
     const manifest = readJson(path.join(catalogRoot, "adapters", "drivers", adapterId, "conversation-adapter-package.json"));
     assert.match(manifest.package_id, brandPattern, `manifest package id not rebranded: ${adapterId}`);
@@ -303,7 +304,7 @@ test("buildReleaseArtifactUrl formats util6/assetiweave-plugins release download
 
 const BUILTIN_ADAPTER_IDS = [
   "antigravity", "chatgpt-web", "claude-code", "codebuddy", "codex",
-  "gemini-web", "opencode", "qwen-web", "zcode",
+  "doubao-web", "gemini-web", "opencode", "qwen-web", "zcode",
 ];
 
 // 逐宿主比对的卡片清单（去掉适配器前缀的叶子键），是本票改动的验收快照。
@@ -313,6 +314,7 @@ const EXPECTED_CARD_KIND_LEAVES = {
   "claude-code": ["ambient", "command", "file-change", "reasoning", "result", "subagent", "tool"],
   codebuddy: ["ambient", "command", "file-change", "reasoning", "result", "subagent", "tool"],
   codex: ["ambient", "command", "file-change", "plan", "result", "subagent", "tool"],
+  "doubao-web": ["command", "file-change", "reasoning", "result", "tool"],
   "gemini-web": ["command", "file-change", "reasoning", "result", "tool"],
   opencode: ["ambient", "command", "file-change", "result", "subagent", "tool"],
   "qwen-web": ["command", "file-change", "result", "tool"],

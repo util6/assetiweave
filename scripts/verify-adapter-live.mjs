@@ -21,7 +21,7 @@ export const LOCAL_SESSION_ADAPTERS = [
   "zcode",
 ];
 
-export const WEB_ADAPTERS = ["chatgpt-web", "gemini-web", "qwen-web"];
+export const WEB_ADAPTERS = ["chatgpt-web", "doubao-web", "gemini-web", "qwen-web"];
 
 const USAGE_TEXT = `用法:
   pnpm conversation-adapters:verify-live -- [选项]
@@ -586,6 +586,7 @@ export function verifyAdaptersLive({
     const activatedHash = assertUpgradeEntry(upgradeEntry, adapterId, dryRun);
 
     let inspectInfo = null;
+    let adapterEnabled = false;
     if (!dryRun) {
       const inspectRes = runAiwc([
         "conversation",
@@ -601,6 +602,7 @@ export function verifyAdaptersLive({
       const trustState = inspectRes.data?.adapter?.trust_state;
       const runtimeReady = inspectRes.data?.package?.runtime_ready;
       const installedHash = inspectRes.data?.package?.installed_content_hash;
+      adapterEnabled = inspectRes.data?.adapter?.enabled === true;
       if (trustState !== "trusted") {
         throw new Error(
           `[${adapterId}] 期望 trust_state="trusted"，实际为 ${JSON.stringify(trustState)}`,
@@ -619,6 +621,7 @@ export function verifyAdaptersLive({
       inspectInfo = {
         trustState,
         runtimeReady,
+        enabled: adapterEnabled,
         installedHash: installedHash ?? null,
       };
     }
@@ -636,17 +639,34 @@ export function verifyAdaptersLive({
       "--format",
       "json",
     ];
-    const syncRes = runAiwc(syncArgs);
-    if (syncRes?.ok !== true) {
-      throw new Error(`[${adapterId}] conversation sync 返回失败`);
+    const syncRes = isWebAdapter
+      ? runAiwc(syncArgs, { allowFailure: true })
+      : runAiwc(syncArgs);
+    let syncErrors;
+    let syncResults;
+    if (isWebAdapter && syncRes?.ok !== true) {
+      const errorMessage = String(syncRes?.error?.message ?? "");
+      const noSourcesYet = errorMessage.includes("no matching conversation sources");
+      if ((dryRun || adapterEnabled) && noSourcesYet) {
+        syncErrors = [];
+        syncResults = [];
+      } else {
+        throw new Error(
+          `[${adapterId}] conversation sync 返回失败: ${JSON.stringify(syncRes?.error ?? syncRes)}`,
+        );
+      }
+    } else {
+      if (syncRes?.ok !== true) {
+        throw new Error(`[${adapterId}] conversation sync 返回失败`);
+      }
+      syncErrors = syncRes.data?.errors;
+      syncResults = syncRes.data?.results;
     }
-    const syncErrors = syncRes.data?.errors;
     if (!Array.isArray(syncErrors) || syncErrors.length > 0) {
       throw new Error(
         `[${adapterId}] conversation sync 存在错误: ${JSON.stringify(syncErrors)}`,
       );
     }
-    const syncResults = syncRes.data?.results;
     if (!Array.isArray(syncResults) || (!isWebAdapter && syncResults.length === 0)) {
       throw new Error(`[${adapterId}] conversation sync 未返回任何数据源结果`);
     }

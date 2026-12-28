@@ -45,6 +45,12 @@
       "history_url": "history/com.assetiweave.gemini-web.json"
     },
     {
+      "package_id": "com.assetiweave.doubao-web",
+      "stable_version": "0.7.0",
+      "beta_version": null,
+      "history_url": "history/com.assetiweave.doubao-web.json"
+    },
+    {
       "package_id": "com.assetiweave.antigravity-session",
       "stable_version": "2.0.0",
       "beta_version": null,

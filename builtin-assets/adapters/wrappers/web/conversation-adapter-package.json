@@ -3,7 +3,7 @@
   "package_id": "com.assetiweave.wrapper.web",
   "adapter_id": "web",
   "name": "Web Companion Wrapper",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "min_core_version": "0.7.0",
   "record_kind": "web",
   "adapter_manifest": "conversation-adapter.json",
@@ -16,6 +16,13 @@
     "protocol": "embedded-js"
   },
   "changelog": [
+    {
+      "version": "0.2.0",
+      "date": "2026-12-28",
+      "notes": [
+        "Add doubao-web to wraps list for ADR-0030 embedded JS web driver support."
+      ]
+    },
     {
       "version": "0.1.0",
       "date": "2026-12-27",

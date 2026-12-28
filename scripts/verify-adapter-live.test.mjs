@@ -799,6 +799,84 @@ test("verifyAdaptersLive 支持无本地快照的 web 适配器（离线重投 +
   assert.ok(calls.some((args) => args[0] === "account" && args[1] === "verify"));
 });
 
+test("verifyAdaptersLive 允许已启用的 web 适配器在尚无伴侣数据源时继续完成核验", () => {
+  const summaries = verifyAdaptersLive({
+    adapters: ["doubao-web"],
+    dryRun: false,
+    noT3Check: true,
+    logger: { log() {}, warn() {} },
+    runAiwc: (args) => {
+      if (args[2] === "upgrade") {
+        return makeUpgradeResponse("doubao-web");
+      }
+      if (args[2] === "inspect") {
+        return makeInspectResponse({
+          adapter: { id: "doubao-web", trust_state: "trusted", enabled: true },
+        });
+      }
+      if (args[0] === "conversation" && args[1] === "sync") {
+        return {
+          ok: false,
+          error: {
+            code: "SYNC_FAILED",
+            message:
+              "failed to synchronize conversations: no matching conversation sources for adapter 'doubao-web'; install or enable the plugin first",
+          },
+        };
+      }
+      if (args[0] === "conversation" && args[1] === "list") {
+        return { ok: true, data: { sessions: [] } };
+      }
+      if (args[0] === "account" && args[1] === "list") {
+        return { ok: true, data: [] };
+      }
+      throw new Error(`unexpected command: ${args.join(" ")}`);
+    },
+  });
+
+  assert.equal(summaries[0].adapterId, "doubao-web");
+  assert.deepEqual(summaries[0].webVerification, {
+    mode: "companion_offline_reprojection",
+    cachedSources: 0,
+    companionAccountCount: 0,
+    verifiedAccountCount: 0,
+  });
+});
+
+test("verifyAdaptersLive 对未启用的 web 适配器遇到 no matching conversation sources 时仍 fail-closed 报错", () => {
+  assert.throws(
+    () =>
+      verifyAdaptersLive({
+        adapters: ["doubao-web"],
+        dryRun: false,
+        noT3Check: true,
+        logger: { log() {}, warn() {} },
+        runAiwc: (args) => {
+          if (args[2] === "upgrade") {
+            return makeUpgradeResponse("doubao-web");
+          }
+          if (args[2] === "inspect") {
+            return makeInspectResponse({
+              adapter: { id: "doubao-web", trust_state: "trusted", enabled: false },
+            });
+          }
+          if (args[0] === "conversation" && args[1] === "sync") {
+            return {
+              ok: false,
+              error: {
+                code: "SYNC_FAILED",
+                message:
+                  "failed to synchronize conversations: no matching conversation sources for adapter 'doubao-web'; install or enable the plugin first",
+              },
+            };
+          }
+          throw new Error(`unexpected command: ${args.join(" ")}`);
+        },
+      }),
+    /conversation sync 返回失败/,
+  );
+});
+
 test("verifyAdapterToggleContract disable 失败时直接暴露错误且不写回", () => {
   const calls = [];
   assert.throws(
