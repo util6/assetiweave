@@ -598,9 +598,7 @@ async fn test_legacy_unfolded_slug_state_merges_into_canonical_slug() {
         .memory_storage()
         .with_legacy_slug_prefix(Some("users-fixture-user".to_string()));
 
-    let canonical_slug = crate::model::slug::project_path_to_slug(
-        "~/code-space/demo-project",
-    );
+    let canonical_slug = crate::model::slug::project_path_to_slug("~/code-space/demo-project");
     let legacy_slug = format!("users-fixture-user-{canonical_slug}");
     assert_eq!(canonical_slug, "code-space-demo-project");
 

@@ -157,7 +157,10 @@ fn maps_command_approval_request() {
             assert_eq!(tool_name.as_deref(), Some("command_execution"));
             assert_eq!(command.as_deref(), Some("rm -rf build"));
             assert_eq!(
-                raw_input.as_ref().and_then(|v| v.get("reason")).and_then(Value::as_str),
+                raw_input
+                    .as_ref()
+                    .and_then(|v| v.get("reason"))
+                    .and_then(Value::as_str),
                 Some("cleanup")
             );
             assert_eq!(options.len(), 4);

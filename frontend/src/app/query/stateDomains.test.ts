@@ -144,12 +144,10 @@ describe("stateDomains", () => {
   });
 
   it("matches prefixes structurally without matching sibling domains", () => {
-    expect(
-      queryKeyMatchesPrefix(["accounts", "list"], ["accounts"]),
-    ).toBe(true);
-    expect(
-      queryKeyMatchesPrefix(["accounts2"], ["accounts"]),
-    ).toBe(false);
+    expect(queryKeyMatchesPrefix(["accounts", "list"], ["accounts"])).toBe(
+      true,
+    );
+    expect(queryKeyMatchesPrefix(["accounts2"], ["accounts"])).toBe(false);
     expect(queryKeyMatchesPrefix(["catalog"], ["catalog", "assets"])).toBe(
       false,
     );
@@ -196,7 +194,10 @@ describe("conversation detail Skill pill resolution cache", () => {
         STATE_DOMAIN_PREFIXES.skills(),
       ),
     ).toBe(false);
-    const skillOverviewKey = conversationKeys.skillInvocationOverview("", "all");
+    const skillOverviewKey = conversationKeys.skillInvocationOverview(
+      "",
+      "all",
+    );
     expect(
       queryKeyMatchesStateDomain(
         skillOverviewKey,

@@ -1,9 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "./appUpdater";
-import {
-  normalizeTaskView,
-  type TaskView,
-} from "../types/taskCenter";
+import { normalizeTaskView, type TaskView } from "../types/taskCenter";
 import type { ConversationRecordKind } from "../types";
 import type { ConversationTranslationTargetLanguage } from "../store/settings/settingsSchema";
 
@@ -26,11 +23,7 @@ export interface ConversationTranslationResult {
 }
 
 export type TranslationPhase =
-  | "queued"
-  | "initializing"
-  | "prompting"
-  | "cleaning_up"
-  | "cancelling";
+  "queued" | "initializing" | "prompting" | "cleaning_up" | "cancelling";
 
 /**
  * 卡片翻译请求（ADR-0031 T05）。

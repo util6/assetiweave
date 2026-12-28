@@ -2,10 +2,7 @@
 
 mod in_process_router;
 
-use std::{
-    collections::HashMap,
-    sync::RwLock,
-};
+use std::{collections::HashMap, sync::RwLock};
 
 use asset_core::contracts::{
     is_command_allowed_at, is_sealed_policy_token, is_valid_policy_token_format, seal_policy_token,

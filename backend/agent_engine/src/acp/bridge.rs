@@ -183,18 +183,13 @@ impl AcpBridge {
             .unwrap_or_else(|| request.tool_call.tool_call_id.to_string());
         let raw_input = request.tool_call.fields.raw_input.clone();
         let reason = raw_input.as_ref().map(summarize_json);
-        let tool_name = request
-            .tool_call
-            .fields
-            .title
-            .clone()
-            .or_else(|| {
-                request
-                    .tool_call
-                    .fields
-                    .kind
-                    .map(|kind| format!("{kind:?}").to_ascii_lowercase())
-            });
+        let tool_name = request.tool_call.fields.title.clone().or_else(|| {
+            request
+                .tool_call
+                .fields
+                .kind
+                .map(|kind| format!("{kind:?}").to_ascii_lowercase())
+        });
         let command = extract_acp_command(raw_input.as_ref());
         let (tx, rx) = oneshot::channel();
         if let Ok(mut pending) = self.permissions.lock() {
@@ -574,10 +569,8 @@ fn extract_acp_command(raw_input: Option<&serde_json::Value>) -> Option<String> 
                 }
             }
             if let Some(parts) = value.as_array() {
-                let tokens: Vec<&str> = parts
-                    .iter()
-                    .filter_map(serde_json::Value::as_str)
-                    .collect();
+                let tokens: Vec<&str> =
+                    parts.iter().filter_map(serde_json::Value::as_str).collect();
                 if !tokens.is_empty() {
                     return Some(tokens.join(" "));
                 }
@@ -585,10 +578,7 @@ fn extract_acp_command(raw_input: Option<&serde_json::Value>) -> Option<String> 
         }
     }
     if let Some(parts) = obj.get("argv").and_then(serde_json::Value::as_array) {
-        let tokens: Vec<&str> = parts
-            .iter()
-            .filter_map(serde_json::Value::as_str)
-            .collect();
+        let tokens: Vec<&str> = parts.iter().filter_map(serde_json::Value::as_str).collect();
         if !tokens.is_empty() {
             return Some(tokens.join(" "));
         }

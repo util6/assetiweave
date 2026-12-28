@@ -96,9 +96,14 @@ fn missing_key_empty_and_tampered_tokens_fail_closed_without_creating_key() {
     let tampered = format!("{token}0");
 
     assert_eq!(
-        enforce_policy_token(Some(""), &args(&["conversation", "list"]), key_dir.path(), 100)
-            .expect_err("empty")
-            .code,
+        enforce_policy_token(
+            Some(""),
+            &args(&["conversation", "list"]),
+            key_dir.path(),
+            100
+        )
+        .expect_err("empty")
+        .code,
         "POLICY_DENIED"
     );
     assert_eq!(

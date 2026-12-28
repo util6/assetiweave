@@ -213,7 +213,8 @@ impl TopicGroupingCapability {
             )
             .await?;
 
-        let candidate_ids: HashSet<String> = sessions.iter().map(|s| s.session.id.clone()).collect();
+        let candidate_ids: HashSet<String> =
+            sessions.iter().map(|s| s.session.id.clone()).collect();
         let mut clue_lines = Vec::new();
         clue_lines.push("Persisted Skill Invocation Traces:".to_string());
         if overview.skills.is_empty() {
@@ -291,7 +292,10 @@ impl TopicGroupingCapability {
                 stop_reason: meta.stop_reason.map(|_| "stop"),
                 repair_count: i64::from(meta.repair_attempts),
                 elapsed_ms: Some(i64::try_from(meta.elapsed_ms).unwrap_or(i64::MAX)),
-                usage_json: meta.usage.as_ref().and_then(|u| serde_json::to_value(u).ok()),
+                usage_json: meta
+                    .usage
+                    .as_ref()
+                    .and_then(|u| serde_json::to_value(u).ok()),
                 error_code: None,
                 error_message: None,
             },

@@ -20,9 +20,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{
     execute_single_shot, parse_json_payload, protect_markdown, verify_and_restore,
-    CapabilityContract, CapabilityExecContext, OutputContract, PreparedDispatch,
-    ProtectedMarkdown, RegisteredCapability, ReturnedSegment, SingleShotCapability,
-    VerificationOutcome,
+    CapabilityContract, CapabilityExecContext, OutputContract, PreparedDispatch, ProtectedMarkdown,
+    RegisteredCapability, ReturnedSegment, SingleShotCapability, VerificationOutcome,
 };
 use crate::types::{CapabilityId, ExecutionShape, OrchestrationExecutionMeta};
 
@@ -150,15 +149,11 @@ impl CardTranslationCapability {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| {
-                    AppError::Validation(
-                        "translation persist=true requires partId".to_string(),
-                    )
+                    AppError::Validation("translation persist=true requires partId".to_string())
                 })?
                 .to_string();
             let record_kind = input.record_kind.ok_or_else(|| {
-                AppError::Validation(
-                    "translation persist=true requires recordKind".to_string(),
-                )
+                AppError::Validation("translation persist=true requires recordKind".to_string())
             })?;
             Some((part_id, record_kind))
         } else {
@@ -273,7 +268,9 @@ impl SingleShotCapability for CardTranslationRunner<'_> {
         input: &Self::Input,
     ) -> AppResult<PreparedDispatch> {
         let segments_json = serde_json::to_string(&input.protected.translatable_segments())
-            .map_err(|error| AppError::External(format!("serialize translation segments: {error}")))?;
+            .map_err(|error| {
+                AppError::External(format!("serialize translation segments: {error}"))
+            })?;
         let target_language_json = serde_json::to_string(&input.target_language)
             .map_err(|error| AppError::External(format!("serialize target language: {error}")))?;
 

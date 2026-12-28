@@ -10,7 +10,9 @@ use asset_core::contracts::{AppError, AppResult, InfraError};
 use asset_core::runtime::app_settings::BackendSettings;
 use asset_core::runtime::KernelRuntime;
 use asset_core::tasks::task_view::TaskView;
-use asset_core::tasks::{stages, PipelineDescriptor, TaskCapabilities, TaskKind, TaskOutput, TaskSpec};
+use asset_core::tasks::{
+    stages, PipelineDescriptor, TaskCapabilities, TaskKind, TaskOutput, TaskSpec,
+};
 use conversation_search::ConversationSearchService;
 use conversations::{
     ActionAvailability, ConversationTranslationModelsResult, ConversationsService,
@@ -20,25 +22,26 @@ use skills::SkillsService;
 
 use crate::capabilities::{
     persist_translation, CardTranslationCapability, CardTranslationInput, CardTranslationOutput,
-    ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput,
-    MemoryCognitionCapability, MemoryCognitionInput, MemoryCognitionOutput, MemoryRecallCapability,
+    ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput, MemoryCognitionCapability,
+    MemoryCognitionInput, MemoryCognitionOutput, MemoryRecallCapability,
     PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
     SessionTitleCapability, SessionTitleInput, SessionTitleOutput, TopicGroupingCapability,
     TopicGroupingInput, TopicGroupingOutput,
 };
 use crate::cli_policy::CliPolicyRegistry;
-use crate::engine::{protect_markdown, resolve_slot_binding, CapabilityExecContext, CapabilityRegistry};
+use crate::engine::{
+    protect_markdown, resolve_slot_binding, CapabilityExecContext, CapabilityRegistry,
+};
 use crate::params::{CapabilityRunParams, CapabilitySchemaParams};
 use crate::runs::{
     cancel_run as store_cancel_run, create_automation as store_create_automation,
     decide_gate as store_decide_gate, get_run_detail as store_get_run_detail,
     list_automations as store_list_automations, list_gates as store_list_gates,
     list_runs as store_list_runs, set_automation_enabled as store_set_automation_enabled,
-    trigger_automation as store_trigger_automation, AutomationListParams,
-    AutomationToggleParams, AutomationTriggerOutcome, AutomationTriggerParams,
-    CapabilityAutomationRecord, CapabilityRunDetail, CapabilityRunGateRecord,
-    CapabilityRunRecord, CreateAutomationParams, GateDecideParams, GateDecisionOutcome,
-    GateListParams, RunIdParams, RunListParams,
+    trigger_automation as store_trigger_automation, AutomationListParams, AutomationToggleParams,
+    AutomationTriggerOutcome, AutomationTriggerParams, CapabilityAutomationRecord,
+    CapabilityRunDetail, CapabilityRunGateRecord, CapabilityRunRecord, CreateAutomationParams,
+    GateDecideParams, GateDecisionOutcome, GateListParams, RunIdParams, RunListParams,
 };
 use crate::runtime::AiOrchestrationRuntime;
 use crate::types::{CapabilityId, CapabilitySchemaView, CapabilitySummaryView};
@@ -195,10 +198,7 @@ impl AiOrchestrationService {
     }
 
     /// Schedules a 3-stage ADR-0017 `TaskPipeline` for `memory.cognition`.
-    pub fn start_memory_cognition_task(
-        &self,
-        input: MemoryCognitionInput,
-    ) -> AppResult<TaskView> {
+    pub fn start_memory_cognition_task(&self, input: MemoryCognitionInput) -> AppResult<TaskView> {
         let pipeline = PipelineDescriptor::builder()
             .stage(stages::MEMORY_COGNITION_PREPARE, "扫描未处理会话")
             .stage(stages::MEMORY_COGNITION_EXPLORE, "探索并验证记忆演进")
@@ -215,44 +215,46 @@ impl AiOrchestrationService {
         });
 
         let service = self.clone();
-        let handle = self.kernel.spawn_pipeline_task(spec, move |cx| async move {
-            let execution_cancel = ExecutionCancellation::new();
-            let cancel_token = cx.cancellation().clone();
-            let exec_cancel_for_watch = execution_cancel.clone();
-            let watcher = tokio::spawn(async move {
-                cancel_token.cancelled().await;
-                exec_cancel_for_watch.cancel();
-            });
-            let ctx = service.build_exec_context(execution_cancel);
-            let outcome = async {
-                {
-                    let _stage = cx.enter_stage(stages::MEMORY_COGNITION_PREPARE);
-                    if cx.is_cancelled() {
-                        return Err(InfraError::external("cancelled".to_string()));
+        let handle = self
+            .kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                let execution_cancel = ExecutionCancellation::new();
+                let cancel_token = cx.cancellation().clone();
+                let exec_cancel_for_watch = execution_cancel.clone();
+                let watcher = tokio::spawn(async move {
+                    cancel_token.cancelled().await;
+                    exec_cancel_for_watch.cancel();
+                });
+                let ctx = service.build_exec_context(execution_cancel);
+                let outcome = async {
+                    {
+                        let _stage = cx.enter_stage(stages::MEMORY_COGNITION_PREPARE);
+                        if cx.is_cancelled() {
+                            return Err(InfraError::external("cancelled".to_string()));
+                        }
                     }
-                }
-                let result = {
-                    let _stage = cx.enter_stage(stages::MEMORY_COGNITION_EXPLORE);
-                    MemoryCognitionCapability::new()
-                        .run(&ctx, input)
-                        .await
-                        .map_err(|err| InfraError::external(err.to_string()))?
-                };
-                {
-                    let _stage = cx.enter_stage(stages::MEMORY_COGNITION_COMMIT);
-                    if result.batches_failed > 0 && result.batches_succeeded == 0 {
-                        return Err(InfraError::external(format!(
-                            "memory.cognition failed for {} batch(es)",
-                            result.batches_failed
-                        )));
+                    let result = {
+                        let _stage = cx.enter_stage(stages::MEMORY_COGNITION_EXPLORE);
+                        MemoryCognitionCapability::new()
+                            .run(&ctx, input)
+                            .await
+                            .map_err(|err| InfraError::external(err.to_string()))?
+                    };
+                    {
+                        let _stage = cx.enter_stage(stages::MEMORY_COGNITION_COMMIT);
+                        if result.batches_failed > 0 && result.batches_succeeded == 0 {
+                            return Err(InfraError::external(format!(
+                                "memory.cognition failed for {} batch(es)",
+                                result.batches_failed
+                            )));
+                        }
                     }
+                    Ok(TaskOutput::new(result))
                 }
-                Ok(TaskOutput::new(result))
-            }
-            .await;
-            watcher.abort();
-            outcome
-        })?;
+                .await;
+                watcher.abort();
+                outcome
+            })?;
 
         let snapshot = self
             .kernel
@@ -287,7 +289,10 @@ impl AiOrchestrationService {
             ));
         }
 
-        if matches!(params.reason, Some(memory::MemoryRebuildReason::ProjectionRepair)) {
+        if matches!(
+            params.reason,
+            Some(memory::MemoryRebuildReason::ProjectionRepair)
+        ) {
             let storage = self.memory.memory_storage();
             let _ = self.memory.reproject_memory_views(&storage).await?;
             return Ok(memory::MemoryRebuildResult {
@@ -327,10 +332,7 @@ impl AiOrchestrationService {
 
     /// Starts a silent (`user_visible: false`) 3-stage ADR-0017 `TaskPipeline` for
     /// `translation.card` so switching pages never drops the persisted translation.
-    pub fn start_card_translation_task(
-        &self,
-        input: CardTranslationInput,
-    ) -> AppResult<TaskView> {
+    pub fn start_card_translation_task(&self, input: CardTranslationInput) -> AppResult<TaskView> {
         let settings = BackendSettings::from_value(&self.kernel.app_settings_value())?;
         let validated = CardTranslationCapability::validate_input(&settings, &input)?;
 
@@ -352,65 +354,67 @@ impl AiOrchestrationService {
         });
 
         let service = self.clone();
-        let handle = self.kernel.spawn_pipeline_task(spec, move |cx| async move {
-            let execution_cancel = ExecutionCancellation::new();
-            let cancel_token = cx.cancellation().clone();
-            let exec_cancel_for_watch = execution_cancel.clone();
-            let watcher = tokio::spawn(async move {
-                cancel_token.cancelled().await;
-                exec_cancel_for_watch.cancel();
-            });
+        let handle = self
+            .kernel
+            .spawn_pipeline_task(spec, move |cx| async move {
+                let execution_cancel = ExecutionCancellation::new();
+                let cancel_token = cx.cancellation().clone();
+                let exec_cancel_for_watch = execution_cancel.clone();
+                let watcher = tokio::spawn(async move {
+                    cancel_token.cancelled().await;
+                    exec_cancel_for_watch.cancel();
+                });
 
-            let ctx = service.build_exec_context(execution_cancel);
-            let outcome = async {
-                let protected = {
-                    let _stage = cx.enter_stage(stages::TRANSLATION_PREPARE);
-                    if cx.is_cancelled() {
-                        return Err(InfraError::external("cancelled".to_string()));
-                    }
-                    protect_markdown(&validated.text)
-                };
+                let ctx = service.build_exec_context(execution_cancel);
+                let outcome = async {
+                    let protected = {
+                        let _stage = cx.enter_stage(stages::TRANSLATION_PREPARE);
+                        if cx.is_cancelled() {
+                            return Err(InfraError::external("cancelled".to_string()));
+                        }
+                        protect_markdown(&validated.text)
+                    };
 
-                let translated_text = {
-                    let _stage = cx.enter_stage(stages::TRANSLATION_DISPATCH);
-                    if cx.is_cancelled() {
-                        return Err(InfraError::external("cancelled".to_string()));
-                    }
-                    CardTranslationCapability::new()
-                        .dispatch_prepared(
-                            &ctx,
-                            protected,
-                            validated.target_language,
-                            validated.custom_instructions,
-                        )
-                        .await
-                        .map_err(|err| InfraError::external(err.to_string()))?
-                };
-
-                let mut persisted = false;
-                {
-                    let _stage = cx.enter_stage(stages::TRANSLATION_COMMIT);
-                    if cx.is_cancelled() {
-                        return Err(InfraError::external("cancelled".to_string()));
-                    }
-                    if let Some((part_id, record_kind)) = validated.persist_target {
-                        persist_translation(&ctx, part_id, record_kind, &translated_text)
+                    let translated_text = {
+                        let _stage = cx.enter_stage(stages::TRANSLATION_DISPATCH);
+                        if cx.is_cancelled() {
+                            return Err(InfraError::external("cancelled".to_string()));
+                        }
+                        CardTranslationCapability::new()
+                            .dispatch_prepared(
+                                &ctx,
+                                protected,
+                                validated.target_language,
+                                validated.custom_instructions,
+                            )
                             .await
-                            .map_err(|err| InfraError::external(err.to_string()))?;
-                        persisted = true;
+                            .map_err(|err| InfraError::external(err.to_string()))?
+                    };
+
+                    let mut persisted = false;
+                    {
+                        let _stage = cx.enter_stage(stages::TRANSLATION_COMMIT);
+                        if cx.is_cancelled() {
+                            return Err(InfraError::external("cancelled".to_string()));
+                        }
+                        if let Some((part_id, record_kind)) = validated.persist_target {
+                            persist_translation(&ctx, part_id, record_kind, &translated_text)
+                                .await
+                                .map_err(|err| InfraError::external(err.to_string()))?;
+                            persisted = true;
+                        }
                     }
+
+                    Ok(TaskOutput::new(CardTranslationOutput {
+                        translated_text,
+                        persisted,
+                    }))
                 }
+                .await;
 
-                Ok(TaskOutput::new(CardTranslationOutput {
-                    translated_text,
-                    persisted,
-                }))
-            }
-            .await;
-
-            watcher.abort();
-            outcome
-        })?;
+                watcher.abort();
+                outcome
+            })?;
 
         let snapshot = self
             .kernel
@@ -435,7 +439,10 @@ impl AiOrchestrationService {
     }
 
     /// Runs a registered capability with JSON input using the live execution port from `kernel`.
-    pub async fn run_capability(&self, params: CapabilityRunParams) -> AppResult<serde_json::Value> {
+    pub async fn run_capability(
+        &self,
+        params: CapabilityRunParams,
+    ) -> AppResult<serde_json::Value> {
         let id = CapabilityId::parse(params.capability_id)?;
         let capability = self.runtime.registry().get(&id).ok_or_else(|| {
             AppError::NotFound(format!("unknown AI capability '{}'", id.as_str()))

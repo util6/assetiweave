@@ -2243,7 +2243,9 @@ describe("ConversationContentCards", () => {
     // 10 regular + 1 ambient_group(5) = 11 groups <= 12: all render in one intact page!
     expect(screen.getByText("Regular message 9")).toBeDefined();
     expect(screen.getByText("5 次只读探查与检索")).toBeDefined();
-    expect(screen.queryByRole("button", { name: "继续加载活动记录" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "继续加载活动记录" }),
+    ).toBeNull();
   });
 
   it("paginates by 12 grouped display items and reveals remaining groups cleanly on Load More", () => {
@@ -2462,10 +2464,7 @@ function TaskTranslationHarness({
 
   return (
     <>
-      <button
-        onClick={() => setTasks([aiTask("running", null)])}
-        type="button"
-      >
+      <button onClick={() => setTasks([aiTask("running", null)])} type="button">
         模拟翻译中
       </button>
       <button

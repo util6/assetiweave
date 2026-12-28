@@ -114,8 +114,10 @@ fn shell_command_parser_accepts_safe_aiwc_and_blocks_red_team_payloads() {
         args(&["conversation", "list"])
     );
     assert_eq!(
-        parse_and_validate_aiwc_shell_command("/opt/bin/aiwc -f json conversation search \"hello world\"")
-            .expect("valid abs path"),
+        parse_and_validate_aiwc_shell_command(
+            "/opt/bin/aiwc -f json conversation search \"hello world\""
+        )
+        .expect("valid abs path"),
         args(&["conversation", "search", "hello world"])
     );
 

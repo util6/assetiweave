@@ -16,10 +16,7 @@ import {
   cancelPublicTask,
   subscribeTaskUpdated,
 } from "../../services/taskCenterService";
-import {
-  isActiveTaskState,
-  type TaskView,
-} from "../../types/taskCenter";
+import { isActiveTaskState, type TaskView } from "../../types/taskCenter";
 import type { ConversationContentBlock } from "./ConversationContentCards";
 import type { ConversationRecordKind } from "../../types";
 import type { ResolvedConversationTranslationSettings } from "../../store/settings/settingsSchema";
@@ -361,7 +358,12 @@ export function useConversationContentController({
         );
       }
     },
-    [onTranslationError, t, translationTaskController, translationTaskByBlockId],
+    [
+      onTranslationError,
+      t,
+      translationTaskController,
+      translationTaskByBlockId,
+    ],
   );
 
   const toggleExpanded = useCallback((blockId: string) => {

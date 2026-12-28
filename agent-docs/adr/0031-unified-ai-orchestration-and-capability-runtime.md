@@ -1,6 +1,6 @@
 # ADR-0031: 统一内部 AI 过程编排底座（ai_orchestration）与能力运行时架构
 
-- **状态**: Proposed（2026-12-28 架构评审定稿，按 Wave 1–4 分期落地）
+- **状态**: Accepted（2026-12-28，Spec #552 Wave 1–4 全部落地：#553–#564）
 - **日期**: 2026-12-28
 - **修订关系**:
   - 延续并演进 [ADR-0029](./0029-pure-kernel-vertical-slices-and-asset-service.md)（纯内核 `asset_core`、纵切多 Crate DAG 与 `asset_service` 组合根；在全部纯资产切片之上新增独立上层纵切编排 Crate `backend/ai_orchestration`）。

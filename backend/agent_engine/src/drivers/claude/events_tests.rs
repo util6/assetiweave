@@ -201,7 +201,10 @@ fn tool_control_requests_become_approvals_and_questions() {
             assert_eq!(tool_name.as_deref(), Some("Bash"));
             assert_eq!(command.as_deref(), Some("rm -rf build"));
             assert_eq!(
-                raw_input.as_ref().and_then(|v| v.get("command")).and_then(Value::as_str),
+                raw_input
+                    .as_ref()
+                    .and_then(|v| v.get("command"))
+                    .and_then(Value::as_str),
                 Some("rm -rf build")
             );
             assert_eq!(options.len(), 4);

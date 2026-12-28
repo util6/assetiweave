@@ -109,7 +109,8 @@ impl MemoryRecallCapability {
             self.contract.tools.clone(),
             DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES,
         );
-        let exploration = execute_exploration(ctx, &self.contract, spec, verify_recall_shape).await?;
+        let exploration =
+            execute_exploration(ctx, &self.contract, spec, verify_recall_shape).await?;
         // Async DB-backed truth check: every cited session/turn/block must exist inside `session.scope`.
         ctx.memory()
             .validate_memory_recall_output(&session.scope, &exploration.output)

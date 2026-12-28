@@ -509,9 +509,7 @@ function normalizeConversationTranslationSettings(
   value: unknown,
   legacyConversationSettings: unknown,
 ): ConversationTranslationSettings {
-  const stored = isRecord(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  const stored = isRecord(value) ? (value as Record<string, unknown>) : {};
   const legacy = isRecord(legacyConversationSettings)
     ? (legacyConversationSettings as { translationTargetLanguage?: unknown })
     : {};
@@ -532,9 +530,7 @@ function normalizeConversationTranslationSettings(
 function normalizePromptOptimizationSettings(
   value: unknown,
 ): PromptOptimizationSettings {
-  const stored = isRecord(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  const stored = isRecord(value) ? (value as Record<string, unknown>) : {};
   return {
     customInstructions: migrateLegacyPromptTemplate(
       stored.customInstructions,

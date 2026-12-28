@@ -110,23 +110,27 @@ fn resolves_capability_input_from_literal_file_or_stdin_and_rejects_bad_json() {
 
     let tmp = tempfile::NamedTempFile::new().expect("temp file");
     std::fs::write(tmp.path(), r#"{"sessionSnapshot":"done"}"#).expect("write json");
-    let from_file = resolve_capability_input(
-        Some(format!("@{}", tmp.path().display())),
-        &mut empty,
-    )
-    .expect("file json");
+    let from_file =
+        resolve_capability_input(Some(format!("@{}", tmp.path().display())), &mut empty)
+            .expect("file json");
     assert_eq!(from_file["sessionSnapshot"], "done");
 
     assert!(resolve_capability_input(Some("{bad".to_string()), &mut empty).is_err());
     assert!(resolve_capability_input(Some("@".to_string()), &mut empty).is_err());
-    assert!(resolve_capability_input(Some("@/does/not/exist.json".to_string()), &mut empty).is_err());
+    assert!(
+        resolve_capability_input(Some("@/does/not/exist.json".to_string()), &mut empty).is_err()
+    );
 }
 
 #[test]
 fn default_registry_exposes_all_four_wave2_capabilities_with_schemas() {
     let runtime = AiOrchestrationRuntime::new();
     let registry = runtime.registry();
-    let ids: Vec<String> = registry.list_summaries().into_iter().map(|s| s.id).collect();
+    let ids: Vec<String> = registry
+        .list_summaries()
+        .into_iter()
+        .map(|s| s.id)
+        .collect();
     assert_eq!(
         ids,
         vec![
@@ -203,16 +207,7 @@ fn parses_ai_runs_and_gate_subcommands() {
     ));
 
     let list_gates = CliArgs::try_parse_from([
-        "aiwc",
-        "ai",
-        "gate",
-        "list",
-        "--run-id",
-        "run-123",
-        "--status",
-        "pending",
-        "--limit",
-        "5",
+        "aiwc", "ai", "gate", "list", "--run-id", "run-123", "--status", "pending", "--limit", "5",
     ])
     .expect("gate list");
     assert!(matches!(
@@ -258,9 +253,13 @@ fn parses_ai_runs_and_gate_subcommands() {
         })) if gate_id == "gate-2" && note.is_none()
     ));
 
-    assert!(parse_run_status(Some("awaiting_gate".to_string())).expect("valid").is_some());
+    assert!(parse_run_status(Some("awaiting_gate".to_string()))
+        .expect("valid")
+        .is_some());
     assert!(parse_run_status(Some("bogus".to_string())).is_err());
-    assert!(parse_gate_status(Some("pending".to_string())).expect("valid").is_some());
+    assert!(parse_gate_status(Some("pending".to_string()))
+        .expect("valid")
+        .is_some());
     assert!(parse_gate_status(Some("bogus".to_string())).is_err());
 }
 
@@ -310,15 +309,9 @@ fn parses_ai_automation_subcommands() {
         })) if automation_id == "auto-1"
     ));
 
-    let trigger = CliArgs::try_parse_from([
-        "aiwc",
-        "ai",
-        "automation",
-        "trigger",
-        "auto-1",
-        "--force",
-    ])
-    .expect("trigger");
+    let trigger =
+        CliArgs::try_parse_from(["aiwc", "ai", "automation", "trigger", "auto-1", "--force"])
+            .expect("trigger");
     assert!(matches!(
         trigger.command,
         Some(crate::args::Commands::Ai(AiArgs {

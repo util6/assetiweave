@@ -26,12 +26,12 @@ pub use model::{
     compute_global_consolidation_fingerprint, compute_project_consolidation_fingerprint,
     is_node_ablated, legacy_project_slug_prefix, lookup_watermark_in_index,
     normalize_legacy_recall_block_id, normalize_legacy_recall_turn_id, project_path_to_slug,
-    redact_memory_text, BoundedMemoryBudgetPolicy,
-    CandidateSession, CandidateSessionCoverage, CandidateSessionSummary, ContinuableMemoryItemView,
-    GlobalConsolidationInput, GlobalConsolidationOperation, GlobalConsolidationResult,
-    GlobalMemory, GlobalMemoryJob, GlobalMemoryJobStatus, GlobalMemorySource, GlobalMemoryVersion,
-    GlobalMemoryVersionStatus, L2CandidateReferenceView, L2MemoryItemView, L2ProjectMemoryView,
-    L2PromotionCandidate, L2SourceAvailabilityItem, L2SourceReferenceView, L2SupersededIndexItem,
+    redact_memory_text, BoundedMemoryBudgetPolicy, CandidateSession, CandidateSessionCoverage,
+    CandidateSessionSummary, ContinuableMemoryItemView, GlobalConsolidationInput,
+    GlobalConsolidationOperation, GlobalConsolidationResult, GlobalMemory, GlobalMemoryJob,
+    GlobalMemoryJobStatus, GlobalMemorySource, GlobalMemoryVersion, GlobalMemoryVersionStatus,
+    L2CandidateReferenceView, L2MemoryItemView, L2ProjectMemoryView, L2PromotionCandidate,
+    L2SourceAvailabilityItem, L2SourceReferenceView, L2SupersededIndexItem,
     L3CandidateReferenceView, L3GlobalMemoryView, L3MemoryItemView, L3PromotionCandidate,
     L3SourceReferenceView, L3SupersededIndexItem, LastSyncNodeAction, LastSyncNodeEntry,
     LastSyncReceipt, MemoryCommitResult, MemoryExecutionWorkOrder, MemoryGenerationCoverage,
@@ -75,11 +75,11 @@ pub use params::{
     MemoryRecentRefreshParams, MemoryReferenceRepairParams, MemoryScopeRebuildParams,
     MemoryTaskGetParams, MemoryTaskListParams, MemoryTaskRetryParams,
 };
+pub use recall::memory_recall_prompt::build_recall_prompt;
 pub use recall::memory_recall_query_repo::{
     filter_valid_recall_sessions_sqlx, list_memory_recall_turn_refs_sqlx,
     load_recall_parts_for_turns_sqlx, RecallPartFacts,
 };
-pub use recall::memory_recall_prompt::build_recall_prompt;
 pub use recall::memory_recall_workflow::{
     MAX_RECALL_ANSWER_CHARS, MAX_RECALL_QUERY_CHARS, MAX_RECALL_REFERENCES, RECALL_ADAPTER_ID,
     RECALL_SOURCE_ID,

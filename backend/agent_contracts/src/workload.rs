@@ -159,10 +159,7 @@ impl AiWorkloadClass {
     pub const fn required_capabilities(self) -> &'static [Capability] {
         match self {
             Self::StatelessEphemeral => &[Capability::TextGeneration, Capability::EphemeralSession],
-            Self::StatefulToolSession => &[
-                Capability::AgentSession,
-                Capability::NativeResume,
-            ],
+            Self::StatefulToolSession => &[Capability::AgentSession, Capability::NativeResume],
             Self::SpecializedInteractive => &[],
         }
     }

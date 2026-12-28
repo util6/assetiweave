@@ -163,10 +163,12 @@ async fn dry_run_performs_zero_llm_calls_and_invalid_binding_records_failed_run(
     assert_eq!(dry.sessions_discovered, 1);
     assert_eq!(dry.previews[0].session_ids, vec![sid.clone()]);
     assert!(port.requests.lock().expect("lock").is_empty());
-    assert!(list_runs(ctx.kernel().read_pool(), &RunListParams::default())
-        .await
-        .expect("runs")
-        .is_empty());
+    assert!(
+        list_runs(ctx.kernel().read_pool(), &RunListParams::default())
+            .await
+            .expect("runs")
+            .is_empty()
+    );
 
     // Without binding, run MUST return Err and persist Failed ledger record (never Ok).
     let err = MemoryCognitionCapability::new()
@@ -182,12 +184,17 @@ async fn dry_run_performs_zero_llm_calls_and_invalid_binding_records_failed_run(
 }
 
 #[tokio::test]
-async fn happy_path_repairs_once_commits_node_and_advances_watermark_while_failed_batch_preserves_watermark() {
+async fn happy_path_repairs_once_commits_node_and_advances_watermark_while_failed_batch_preserves_watermark(
+) {
     let port = FakePort::with_ok_responses(vec![
         // First response rejected for topic_id="general"
-        ok_resp(r#"{"action":"final","payload":{"commits":[{"session_id":"PLACEHOLDER","topic_id":"general","status":"completed","summary":"bad"}]}}"#),
+        ok_resp(
+            r#"{"action":"final","payload":{"commits":[{"session_id":"PLACEHOLDER","topic_id":"general","status":"completed","summary":"bad"}]}}"#,
+        ),
         // Second response valid
-        ok_resp(r#"{"action":"final","payload":{"commits":[{"session_id":"PLACEHOLDER","topic_id":"sqlite-wal","topic_name":"SQLite WAL","status":"completed","turn_index":1,"summary":"Switched storage to WAL mode"}]}}"#),
+        ok_resp(
+            r#"{"action":"final","payload":{"commits":[{"session_id":"PLACEHOLDER","topic_id":"sqlite-wal","topic_name":"SQLite WAL","status":"completed","turn_index":1,"summary":"Switched storage to WAL mode"}]}}"#,
+        ),
     ]);
     let (_dir, ctx) = test_ctx(
         port.clone(),

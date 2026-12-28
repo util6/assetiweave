@@ -6,8 +6,8 @@ use asset_core::contracts::{CliCommandRule, DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES}
 
 use super::*;
 use crate::engine::OutputContract;
-use crate::types::ExecutionShape;
 use crate::test_support::{ok_resp, test_ctx, FakePort};
+use crate::types::ExecutionShape;
 
 fn sample_contract() -> CapabilityContract {
     CapabilityContract {
@@ -30,7 +30,11 @@ fn sample_contract() -> CapabilityContract {
     }
 }
 
-fn candidate_with_caps(id: &str, driver: DriverKind, caps: ProviderCapabilities) -> AgentBindingCandidate {
+fn candidate_with_caps(
+    id: &str,
+    driver: DriverKind,
+    caps: ProviderCapabilities,
+) -> AgentBindingCandidate {
     AgentBindingCandidate {
         target_id: id.to_string(),
         provider_instance_id: Some(ProviderInstanceId::parse(id).expect("id")),
@@ -151,8 +155,11 @@ async fn channel_a_hook_enforces_allowlist_red_team_rules_and_revocation() {
         RuntimeRequestKind::McpElicitation,
     ] {
         assert_eq!(
-            hook.decide_approval(&approval_event(non_cmd, Some("aiwc conversation outline s1")))
-                .await,
+            hook.decide_approval(&approval_event(
+                non_cmd,
+                Some("aiwc conversation outline s1")
+            ))
+            .await,
             Some(ApprovalDecision::Decline)
         );
     }
@@ -202,16 +209,19 @@ async fn channel_a_injects_sealed_env_and_revokes_token_after_run() {
     );
     spec.aiwc_bin_override = Some(PathBuf::from("/opt/assetiweave/aiwc"));
 
-    let result = execute_exploration(&ctx, &sample_contract(), spec, |raw| {
-        match parse_json_payload::<serde_json::Value>(raw) {
+    let result = execute_exploration(
+        &ctx,
+        &sample_contract(),
+        spec,
+        |raw| match parse_json_payload::<serde_json::Value>(raw) {
             Ok(v) if v.get("summary").and_then(|s| s.as_str()) == Some("done") => {
                 VerificationOutcome::Valid("done".to_string())
             }
             _ => VerificationOutcome::NeedsRepair {
                 diagnostics: vec!["expected summary=done".to_string()],
             },
-        }
-    })
+        },
+    )
     .await
     .expect("channel a succeeds");
 
@@ -249,8 +259,12 @@ async fn channel_b_routes_call_cli_feeds_policy_denied_and_repairs_once() {
     let port = FakePort::new(
         vec![candidate_with_caps("inst-a", DriverKind::DirectHttp, caps)],
         vec![
-            Ok(ok_resp(r#"{"action":"call_cli","argv":["conversation","list"]}"#)),
-            Ok(ok_resp(r#"{"action":"call_cli","argv":["memory","commit"]}"#)),
+            Ok(ok_resp(
+                r#"{"action":"call_cli","argv":["conversation","list"]}"#,
+            )),
+            Ok(ok_resp(
+                r#"{"action":"call_cli","argv":["memory","commit"]}"#,
+            )),
             Ok(ok_resp(r#"{"action":"final","payload":{"summary":""}}"#)),
             Ok(ok_resp(r#"{"action":"final","payload":{"summary":"ok"}}"#)),
         ],
@@ -273,8 +287,11 @@ async fn channel_b_routes_call_cli_feeds_policy_denied_and_repairs_once() {
         vec![CliCommandRule::read(&["conversation", "list"])],
         DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES,
     );
-    let result = execute_exploration(&ctx, &sample_contract(), spec, |raw| {
-        match parse_json_payload::<serde_json::Value>(raw) {
+    let result = execute_exploration(
+        &ctx,
+        &sample_contract(),
+        spec,
+        |raw| match parse_json_payload::<serde_json::Value>(raw) {
             Ok(v) => match v.get("summary").and_then(|s| s.as_str()) {
                 Some(s) if !s.trim().is_empty() => VerificationOutcome::Valid(s.to_string()),
                 _ => VerificationOutcome::NeedsRepair {
@@ -284,8 +301,8 @@ async fn channel_b_routes_call_cli_feeds_policy_denied_and_repairs_once() {
             Err(e) => VerificationOutcome::NeedsRepair {
                 diagnostics: vec![e],
             },
-        }
-    })
+        },
+    )
     .await
     .expect("channel b succeeds");
 

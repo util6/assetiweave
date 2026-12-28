@@ -11,7 +11,8 @@ async fn prompt_optimization_layers_custom_instructions_and_repairs_dropped_plac
         "segments": [{ "id": "s0", "text": "Refine prompt keeping __AIW_PH_0__ and __AIW_PH_1__" }]
     })
     .to_string();
-    let port = FakePort::with_ok_responses(vec![ok_resp(&dropped_first), ok_resp(&repaired_second)]);
+    let port =
+        FakePort::with_ok_responses(vec![ok_resp(&dropped_first), ok_resp(&repaired_second)]);
     let (_dir, ctx) = test_ctx(
         port.clone(),
         serde_json::json!({
@@ -44,9 +45,9 @@ async fn prompt_optimization_layers_custom_instructions_and_repairs_dropped_plac
         .system_instruction
         .as_deref()
         .is_some_and(|s| s.contains("IMMUTABLE CONTRACT")));
-    assert!(reqs[0].prompt.contains(
-        "<user_custom_instructions>\nAlways be concise.\n</user_custom_instructions>"
-    ));
+    assert!(reqs[0]
+        .prompt
+        .contains("<user_custom_instructions>\nAlways be concise.\n</user_custom_instructions>"));
     assert!(reqs[0].prompt.contains("<context>\nCLI tool\n</context>"));
     assert!(reqs[1].prompt.contains("dropped placeholder"));
 }

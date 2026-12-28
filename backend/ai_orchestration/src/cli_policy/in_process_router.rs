@@ -177,7 +177,12 @@ async fn dispatch_read_only_command(
         }
         ["conversation", "outline", ..] => {
             let tail = &argv[2..];
-            let id = require_arg(tail, &["--session", "--id"], &["--session", "--id"], "session id")?;
+            let id = require_arg(
+                tail,
+                &["--session", "--id"],
+                &["--session", "--id"],
+                "session id",
+            )?;
             let outline = ctx
                 .conversations()
                 .get_conversation_session_outline(ConversationSessionOutlineParams::new(id))
@@ -210,7 +215,12 @@ async fn dispatch_read_only_command(
         }
         ["conversation", "block", "get", ..] => {
             let tail = &argv[3..];
-            let block_id = require_arg(tail, &["--id", "--block-id"], &["--id", "--block-id"], "block id")?;
+            let block_id = require_arg(
+                tail,
+                &["--id", "--block-id"],
+                &["--id", "--block-id"],
+                "block id",
+            )?;
             let detail = ctx
                 .conversations()
                 .get_conversation_block(ConversationBlockGetParams { block_id })
@@ -304,8 +314,9 @@ async fn dispatch_read_only_command(
 }
 
 fn to_value<T: Serialize>(value: T) -> AppResult<serde_json::Value> {
-    serde_json::to_value(value)
-        .map_err(|err| AppError::External(format!("failed to convert proxy payload to JSON: {err}")))
+    serde_json::to_value(value).map_err(|err| {
+        AppError::External(format!("failed to convert proxy payload to JSON: {err}"))
+    })
 }
 
 #[cfg(test)]

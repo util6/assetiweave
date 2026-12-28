@@ -135,7 +135,9 @@ pub async fn handle_ai(args: AiArgs, service: &CliService, format: OutputFormat)
             }
             Ok(())
         }
-        AiCommand::Capability(cap_args) => handle_capability(cap_args.command, service, format).await,
+        AiCommand::Capability(cap_args) => {
+            handle_capability(cap_args.command, service, format).await
+        }
         AiCommand::Runs(runs_args) => handle_runs(runs_args.command, service, format).await,
         AiCommand::Gate(gate_args) => handle_gate(gate_args.command, service, format).await,
         AiCommand::Automation(auto_args) => {
@@ -223,12 +225,7 @@ async fn handle_runs(
                     println!("{}", serde_json::to_string_pretty(&run)?);
                 }
                 OutputFormat::Table => {
-                    println!(
-                        "{}\t{}\t{}",
-                        run.id,
-                        run.capability_id,
-                        run.status.as_str()
-                    );
+                    println!("{}\t{}\t{}", run.id, run.capability_id, run.status.as_str());
                 }
             }
             Ok(())
@@ -369,7 +366,10 @@ async fn handle_automation(
             match format {
                 OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&item)?),
                 OutputFormat::Table => {
-                    println!("{}\t{}\tenabled={}", item.id, item.capability_id, item.enabled);
+                    println!(
+                        "{}\t{}\tenabled={}",
+                        item.id, item.capability_id, item.enabled
+                    );
                 }
             }
             Ok(())
@@ -384,7 +384,10 @@ async fn handle_automation(
             match format {
                 OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&item)?),
                 OutputFormat::Table => {
-                    println!("{}\t{}\tenabled={}", item.id, item.capability_id, item.enabled);
+                    println!(
+                        "{}\t{}\tenabled={}",
+                        item.id, item.capability_id, item.enabled
+                    );
                 }
             }
             Ok(())
@@ -465,7 +468,10 @@ async fn handle_capability(
                         "{} (guidance {}, output {})",
                         schema.capability_id, schema.guidance_version, schema.output_schema_name
                     );
-                    println!("input_schema:\n{}", serde_json::to_string_pretty(&schema.input_schema)?);
+                    println!(
+                        "input_schema:\n{}",
+                        serde_json::to_string_pretty(&schema.input_schema)?
+                    );
                     println!(
                         "output_schema:\n{}",
                         serde_json::to_string_pretty(&schema.output_schema)?

@@ -151,7 +151,10 @@ impl SingleShotCapability for SessionTitleRunner<'_> {
         _ctx: &CapabilityExecContext,
         input: &Self::Input,
     ) -> AppResult<PreparedDispatch> {
-        let mut user_prompt = format!("max_chars: {}\n\n<first_prompt>\n{}\n</first_prompt>", input.max_chars, input.first_prompt);
+        let mut user_prompt = format!(
+            "max_chars: {}\n\n<first_prompt>\n{}\n</first_prompt>",
+            input.max_chars, input.first_prompt
+        );
         if let Some(summary) = &input.summary {
             user_prompt.push_str("\n\n<summary>\n");
             user_prompt.push_str(summary);

@@ -185,8 +185,8 @@ impl MemoryService {
         &self,
         turn_id: &str,
     ) -> AppResult<Option<MemoryRecallTurn>> {
-        let mut turn = crate::recall::load_memory_recall_turn_sqlx(self.kernel.pool(), turn_id)
-            .await?;
+        let mut turn =
+            crate::recall::load_memory_recall_turn_sqlx(self.kernel.pool(), turn_id).await?;
         if let Some(ref mut t) = turn {
             crate::service::hydrate_recall_turn_prompt(self.kernel.pool(), t).await;
         }

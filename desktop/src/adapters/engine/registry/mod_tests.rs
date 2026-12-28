@@ -221,10 +221,7 @@ fn prompt_optimization_has_a_dedicated_public_contract() {
         .as_object()
         .expect("prompt optimization properties");
     for field in ["text", "customInstructions", "context"] {
-        assert!(
-            properties.contains_key(field),
-            "missing property {field}"
-        );
+        assert!(properties.contains_key(field), "missing property {field}");
     }
     for retired in ["cli", "model", "agent_id", "provider"] {
         assert!(

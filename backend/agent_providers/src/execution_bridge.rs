@@ -51,7 +51,8 @@ const EXECUTION_PERMISSION_MODE: PermissionMode = PermissionMode::Supervised;
 pub struct AssetCoreExecutionBridge {
     service: Arc<ProviderService>,
     persistent: Arc<AsyncMutex<HashMap<String, Arc<AsyncMutex<PersistentEntry>>>>>,
-    scoped_ephemeral: Arc<AsyncMutex<HashMap<String, Arc<AsyncMutex<scoped::ScopedEphemeralEntry>>>>>,
+    scoped_ephemeral:
+        Arc<AsyncMutex<HashMap<String, Arc<AsyncMutex<scoped::ScopedEphemeralEntry>>>>>,
     cache: RwLock<Vec<CachedTarget>>,
     cancelled: AtomicBool,
 }
@@ -238,13 +239,17 @@ impl AssetCoreExecutionBridge {
             .map_err(port_error)?;
         // Memory-only injection: never persisted to control_plane.sqlite.
         for (name, value) in extra_env {
-            effective_config.env_overrides.retain(|var| var.name != *name);
-            effective_config.env_overrides.push(agent_contracts::ProviderEnvVar {
-                name: name.clone(),
-                value: value.clone(),
-                sensitive: true,
-                secret_ref: None,
-            });
+            effective_config
+                .env_overrides
+                .retain(|var| var.name != *name);
+            effective_config
+                .env_overrides
+                .push(agent_contracts::ProviderEnvVar {
+                    name: name.clone(),
+                    value: value.clone(),
+                    sensitive: true,
+                    secret_ref: None,
+                });
         }
         notify_phase(observer, AgentExecutionPhase::Spawning);
         let request = OpenSessionRequest {

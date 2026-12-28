@@ -14,9 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{
     execute_single_shot, parse_json_payload, protect_markdown, verify_and_restore,
-    CapabilityContract, CapabilityExecContext, OutputContract, PreparedDispatch,
-    ProtectedMarkdown, RegisteredCapability, ReturnedSegment, SingleShotCapability,
-    VerificationOutcome,
+    CapabilityContract, CapabilityExecContext, OutputContract, PreparedDispatch, ProtectedMarkdown,
+    RegisteredCapability, ReturnedSegment, SingleShotCapability, VerificationOutcome,
 };
 use crate::types::{CapabilityId, ExecutionShape};
 

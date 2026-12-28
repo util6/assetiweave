@@ -1,6 +1,6 @@
+use crate::model::slug::legacy_project_slug_prefix;
 use crate::runtime::MemoryRuntime;
 use crate::storage::storage::MemoryStorage;
-use crate::model::slug::legacy_project_slug_prefix;
 use agent_contracts::{AgentExecutionPort, AiBusinessSlot};
 use asset_core::contracts::agents::{resolve_binding, MemoryAgentSessionPort, ResolvedAiBinding};
 use asset_core::contracts::generation_skill::GenerationSkillLibraryPort;

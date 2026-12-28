@@ -135,7 +135,10 @@ fn contract(max_repair_attempts: u8) -> CapabilityContract {
         shape: ExecutionShape::SingleShotTransform,
         tools: Vec::new(),
         guidance_version: "v1".to_string(),
-        output_contract: OutputContract::json_schema("prompt_out", serde_json::json!({ "type": "object" })),
+        output_contract: OutputContract::json_schema(
+            "prompt_out",
+            serde_json::json!({ "type": "object" }),
+        ),
         max_repair_attempts,
         requires_run_ledger: false,
     }
@@ -147,12 +150,10 @@ async fn test_kernel(
 ) -> (tempfile::TempDir, Arc<KernelRuntime>) {
     let dir = tempfile::tempdir().expect("tempdir");
     let db_path = dir.path().join("app.db");
-    let db = asset_core::db::open_migrated_database(
-        &db_path,
-        asset_core::db::DatabasePoolProfile::Cli,
-    )
-    .await
-    .expect("open db");
+    let db =
+        asset_core::db::open_migrated_database(&db_path, asset_core::db::DatabasePoolProfile::Cli)
+            .await
+            .expect("open db");
     let raw_settings = match bound_instance {
         Some(instance_id) => serde_json::json!({
             "aiBusinessBindings": {
@@ -211,9 +212,15 @@ async fn repair_once_reuses_scoped_ephemeral_session_and_closes_on_success_and_e
     assert_eq!(port.close_count(), 1);
     let reqs = port.requests();
     assert_eq!(reqs[0].mode, reqs[1].mode);
-    assert!(matches!(reqs[0].mode, AgentExecutionMode::ScopedEphemeral { .. }));
+    assert!(matches!(
+        reqs[0].mode,
+        AgentExecutionMode::ScopedEphemeral { .. }
+    ));
     assert_eq!(
-        reqs[0].structured_input.as_ref().and_then(|i| i.temperature),
+        reqs[0]
+            .structured_input
+            .as_ref()
+            .and_then(|i| i.temperature),
         None
     );
 
@@ -333,7 +340,10 @@ async fn invalid_binding_returns_ai_binding_needs_repair_without_fallback() {
 #[tokio::test]
 async fn capability_override_wins_while_enforcing_default_slot_gate() {
     let port = ScriptedPort::new(
-        vec![ready_candidate("slot-inst"), ready_candidate("override-inst")],
+        vec![
+            ready_candidate("slot-inst"),
+            ready_candidate("override-inst"),
+        ],
         vec![Ok(ok_response("ok", InferenceStopReason::Stop))],
     );
     let (_dir, kernel) = test_kernel(port.clone(), Some("slot-inst")).await;

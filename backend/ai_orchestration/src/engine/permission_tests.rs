@@ -5,7 +5,10 @@ use agent_contracts::{RuntimeRequestId, RuntimeRequestKind, ThreadId};
 async fn default_policy_and_deny_all_approval_handler_behave_explicitly() {
     let cap = CapabilityId::parse("translation.card").expect("valid cap");
     let policy = DefaultFollowAccountPolicy;
-    assert_eq!(policy.evaluate(&cap, "aiwc conversation outline"), PermissionVerdict::AutoAllow);
+    assert_eq!(
+        policy.evaluate(&cap, "aiwc conversation outline"),
+        PermissionVerdict::AutoAllow
+    );
     assert_eq!(policy.evaluate(&cap, "   "), PermissionVerdict::AutoDeny);
 
     let handler = DenyAllApprovalHandler;

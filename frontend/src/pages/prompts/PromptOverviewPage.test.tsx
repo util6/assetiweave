@@ -753,8 +753,7 @@ describe("PromptOverviewPage", () => {
   });
 
   it("uses the configured prompt optimization custom instructions", async () => {
-    const customInstructions =
-      "Turn this into a concrete engineering plan.";
+    const customInstructions = "Turn this into a concrete engineering plan.";
     appSettingsState.settings = {
       ...defaultSettings,
       promptOptimization: { customInstructions },

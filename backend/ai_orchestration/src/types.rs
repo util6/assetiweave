@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 pub const AI_BINDING_NEEDS_REPAIR_CODE: &str = "ai_binding_needs_repair";
 
 /// Stable machine-readable identifier for an internal AI capability (e.g. `translation.card`).
-#[derive(Clone, Debug, Deserialize, Eq, Hash, JsonSchema, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(
+    Clone, Debug, Deserialize, Eq, Hash, JsonSchema, Ord, PartialEq, PartialOrd, Serialize,
+)]
 #[serde(transparent)]
 pub struct CapabilityId(String);
 

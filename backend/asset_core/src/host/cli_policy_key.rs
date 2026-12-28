@@ -27,7 +27,9 @@ pub fn load_cli_policy_key(home_dir: &Path) -> InfraResult<Option<[u8; KEY_LEN]>
     let bytes = fs::read(&path)
         .map_err(|err| InfraError::external(format!("failed to read cli policy key: {err}")))?;
     let key: [u8; KEY_LEN] = bytes.try_into().map_err(|_| {
-        InfraError::external("cli policy key file has invalid length (expected 32 bytes)".to_string())
+        InfraError::external(
+            "cli policy key file has invalid length (expected 32 bytes)".to_string(),
+        )
     })?;
     Ok(Some(key))
 }
@@ -75,7 +77,9 @@ pub fn load_or_create_cli_policy_key(home_dir: &Path) -> InfraResult<[u8; KEY_LE
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600)).map_err(|err| {
             let _ = fs::remove_file(&tmp_path);
-            InfraError::external(format!("failed to restrict cli policy key permissions: {err}"))
+            InfraError::external(format!(
+                "failed to restrict cli policy key permissions: {err}"
+            ))
         })?;
     }
 

@@ -187,16 +187,17 @@ impl AssetCoreExecutionBridge {
             .await
             .ok()
             .flatten()
-            .and_then(|snapshot| snapshot.models.into_iter().find(|entry| entry.slug == model));
+            .and_then(|snapshot| {
+                snapshot
+                    .models
+                    .into_iter()
+                    .find(|entry| entry.slug == model)
+            });
         let effective_native_json_schema = cached_model
             .as_ref()
             .and_then(|entry| entry.structured_json_schema)
             .unwrap_or(declared.supports_native_structured_output);
-        if cached_model
-            .as_ref()
-            .and_then(|entry| entry.temperature)
-            == Some(false)
-        {
+        if cached_model.as_ref().and_then(|entry| entry.temperature) == Some(false) {
             input.temperature = None;
         }
 

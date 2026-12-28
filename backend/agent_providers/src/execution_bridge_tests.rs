@@ -911,8 +911,8 @@ async fn stateless_inference_adapter_executes_without_opening_session_and_reject
 }
 
 #[tokio::test]
-async fn stateless_inference_forwards_structured_input_strips_unconfirmed_json_schema_and_propagates_length()
-{
+async fn stateless_inference_forwards_structured_input_strips_unconfirmed_json_schema_and_propagates_length(
+) {
     struct CapturingInferenceFake {
         captured: std::sync::Mutex<Vec<agent_contracts::InferenceRequest>>,
         supports_native_structured_output: bool,
@@ -1078,9 +1078,10 @@ async fn scoped_ephemeral_reuses_one_session_and_cleans_up_on_close_error_and_ca
 
     let mut turn1 = execution_request(AgentExecutionTarget::for_instance(id.clone()), "turn 1");
     turn1.mode = guard.mode();
-    turn1
-        .extra_env
-        .insert("AIWC_POLICY_TOKEN".to_string(), "tok-ephemeral-123".to_string());
+    turn1.extra_env.insert(
+        "AIWC_POLICY_TOKEN".to_string(),
+        "tok-ephemeral-123".to_string(),
+    );
     let debug = format!("{turn1:?}");
     assert!(!debug.contains("tok-ephemeral-123"));
     bridge.execute(turn1).await.expect("turn 1");
@@ -1101,7 +1102,9 @@ async fn scoped_ephemeral_reuses_one_session_and_cleans_up_on_close_error_and_ca
         .instance_config
         .env_overrides
         .iter()
-        .any(|var| var.name == "AIWC_POLICY_TOKEN" && var.value == "tok-ephemeral-123" && var.sensitive));
+        .any(|var| var.name == "AIWC_POLICY_TOKEN"
+            && var.value == "tok-ephemeral-123"
+            && var.sensitive));
     let persisted = service
         .repository()
         .get_instance(&id)
@@ -1144,7 +1147,10 @@ async fn scoped_ephemeral_reuses_one_session_and_cleans_up_on_close_error_and_ca
     cancelled.mode = AgentExecutionMode::ScopedEphemeral {
         scope_key: "scope-cancel".to_string(),
     };
-    bridge3.execute(cancelled).await.expect_err("cancelled turn");
+    bridge3
+        .execute(cancelled)
+        .await
+        .expect_err("cancelled turn");
     assert_eq!(adapter3.closed_sessions(), 1);
     let cancel_cwd = std::path::PathBuf::from(adapter3.last_open_request().expect("open").cwd);
     assert!(!cancel_cwd.exists());

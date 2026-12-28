@@ -20,10 +20,7 @@ impl CapabilityRegistry {
     }
 
     /// Registers a capability, failing fast on duplicate capability IDs.
-    pub fn register(
-        &mut self,
-        capability: Arc<dyn RegisteredCapability>,
-    ) -> AppResult<()> {
+    pub fn register(&mut self, capability: Arc<dyn RegisteredCapability>) -> AppResult<()> {
         let id = capability.contract().id.clone();
         if self.entries.contains_key(&id) {
             return Err(AppError::Conflict(format!(

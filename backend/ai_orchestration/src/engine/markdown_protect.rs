@@ -251,7 +251,10 @@ pub fn verify_and_restore(
             diagnostics.push(format!("unexpected extra segment id '{}'", seg.id));
             continue;
         }
-        if returned_map.insert(seg.id.as_str(), seg.text.as_str()).is_some() {
+        if returned_map
+            .insert(seg.id.as_str(), seg.text.as_str())
+            .is_some()
+        {
             diagnostics.push(format!("duplicate segment id '{}'", seg.id));
         }
     }
@@ -454,10 +457,7 @@ fn push_placeholder(
 
 fn match_placeholder_token(rest: &str) -> Option<usize> {
     let after_prefix = rest.strip_prefix(PLACEHOLDER_PREFIX)?;
-    let digit_len = after_prefix
-        .bytes()
-        .take_while(u8::is_ascii_digit)
-        .count();
+    let digit_len = after_prefix.bytes().take_while(u8::is_ascii_digit).count();
     if digit_len == 0 {
         return None;
     }
@@ -540,11 +540,7 @@ fn match_url(rest: &str) -> Option<usize> {
 fn match_file_path(rest: &str) -> Option<usize> {
     // Windows absolute path: e.g. `C:\Users\foo\bar.rs`
     let bytes = rest.as_bytes();
-    if bytes.len() >= 4
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && bytes[2] == b'\\'
-    {
+    if bytes.len() >= 4 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\' {
         let raw_end = rest
             .char_indices()
             .find(|(_, c)| is_span_terminator(*c) || matches!(c, '|' | '?' | '*'))
@@ -574,17 +570,16 @@ fn match_file_path(rest: &str) -> Option<usize> {
         let inner = &trimmed[1..];
         let has_slash = inner.contains('/');
         let has_ext = inner.contains('.') && inner.len() >= 3;
-        if (has_slash || has_ext)
-            && inner
-                .chars()
-                .all(|c| is_path_segment_char(c) || c == '/')
-        {
+        if (has_slash || has_ext) && inner.chars().all(|c| is_path_segment_char(c) || c == '/') {
             return Some(trimmed.len());
         }
     }
 
     // Relative multi-segment repo path with a file extension, e.g. `backend/src/lib.rs`
-    if bytes.first().is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_') {
+    if bytes
+        .first()
+        .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+    {
         let raw_end = rest
             .char_indices()
             .find(|(_, c)| is_span_terminator(*c))
@@ -613,8 +608,24 @@ fn is_url_or_path_boundary(c: char) -> bool {
     c.is_whitespace()
         || matches!(
             c,
-            '(' | '[' | '<' | '"' | '\'' | ':' | ';' | ',' | '，' | '。' | '；' | '：' | '（'
-                | '【' | '「' | '『' | '、' | '=' | '`'
+            '(' | '['
+                | '<'
+                | '"'
+                | '\''
+                | ':'
+                | ';'
+                | ','
+                | '，'
+                | '。'
+                | '；'
+                | '：'
+                | '（'
+                | '【'
+                | '「'
+                | '『'
+                | '、'
+                | '='
+                | '`'
         )
 }
 

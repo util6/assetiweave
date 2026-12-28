@@ -170,9 +170,7 @@ pub enum AgentExecutionMode {
     OneShot,
     /// Task-scoped traceless multi-turn session: reuses one ephemeral ACP session
     /// across turns inside a single task/batch, then tears it down unconditionally.
-    ScopedEphemeral {
-        scope_key: String,
-    },
+    ScopedEphemeral { scope_key: String },
     Persistent {
         context_key: String,
         #[serde(default)]

@@ -269,15 +269,8 @@ impl MemoryCognitionCapability {
                 continue;
             }
 
-            let _ = transition_run_task(
-                pool,
-                task_id,
-                RunTaskStatus::Running,
-                None,
-                None,
-                None,
-            )
-            .await;
+            let _ =
+                transition_run_task(pool, task_id, RunTaskStatus::Running, None, None, None).await;
 
             let prompt = prepare::build_batch_prompt(batch);
             let spec = ExplorationSpec::new(
@@ -310,7 +303,9 @@ impl MemoryCognitionCapability {
                                 .map(|_| "prompt_json_fallback"),
                             stop_reason: res.meta.stop_reason.map(|_| "stop"),
                             repair_count: i64::from(res.meta.repair_attempts),
-                            elapsed_ms: Some(i64::try_from(res.meta.elapsed_ms).unwrap_or(i64::MAX)),
+                            elapsed_ms: Some(
+                                i64::try_from(res.meta.elapsed_ms).unwrap_or(i64::MAX),
+                            ),
                             usage_json: res
                                 .meta
                                 .usage
@@ -459,8 +454,9 @@ impl RegisteredCapability for MemoryCognitionCapability {
         ctx: &CapabilityExecContext,
         input: serde_json::Value,
     ) -> AppResult<serde_json::Value> {
-        let parsed: MemoryCognitionInput = serde_json::from_value(input)
-            .map_err(|err| AppError::Validation(format!("invalid memory.cognition input: {err}")))?;
+        let parsed: MemoryCognitionInput = serde_json::from_value(input).map_err(|err| {
+            AppError::Validation(format!("invalid memory.cognition input: {err}"))
+        })?;
         let output = self.run(ctx, parsed).await?;
         serde_json::to_value(output)
             .map_err(|err| AppError::External(format!("failed to serialize output: {err}")))

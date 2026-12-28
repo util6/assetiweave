@@ -61,7 +61,9 @@ fn registry_lists_deterministically_exports_schema_and_rejects_duplicates() {
         .expect("register handoff");
     assert_eq!(reg.len(), 2);
 
-    let dup = reg.register(stub("session.title")).expect_err("duplicate rejected");
+    let dup = reg
+        .register(stub("session.title"))
+        .expect_err("duplicate rejected");
     assert_eq!(dup.code(), "conflict");
 
     let ids: Vec<String> = reg.list_summaries().into_iter().map(|s| s.id).collect();

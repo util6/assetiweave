@@ -80,9 +80,8 @@ fn decode_run_row(row: &SqliteRow) -> AppResult<CapabilityRunRecord> {
         capability_id: row.try_get("capability_id").map_err(db_err)?,
         status: RunStatus::parse(&status_raw)
             .ok_or_else(|| AppError::External(format!("unknown run status '{status_raw}'")))?,
-        trigger_kind: RunTriggerKind::parse(&trigger_raw).ok_or_else(|| {
-            AppError::External(format!("unknown trigger_kind '{trigger_raw}'"))
-        })?,
+        trigger_kind: RunTriggerKind::parse(&trigger_raw)
+            .ok_or_else(|| AppError::External(format!("unknown trigger_kind '{trigger_raw}'")))?,
         provider_instance_id: row.try_get("provider_instance_id").map_err(db_err)?,
         model_id: row.try_get("model_id").map_err(db_err)?,
         summary_json: parse_json(&summary_raw),
@@ -103,9 +102,8 @@ fn decode_task_row(row: &SqliteRow) -> AppResult<CapabilityRunTaskRecord> {
         run_id: row.try_get("run_id").map_err(db_err)?,
         task_key: row.try_get("task_key").map_err(db_err)?,
         ordinal: row.try_get("ordinal").map_err(db_err)?,
-        status: RunTaskStatus::parse(&status_raw).ok_or_else(|| {
-            AppError::External(format!("unknown run task status '{status_raw}'"))
-        })?,
+        status: RunTaskStatus::parse(&status_raw)
+            .ok_or_else(|| AppError::External(format!("unknown run task status '{status_raw}'")))?,
         cursor_json: cursor_raw.as_deref().map(parse_json),
         payload_json: parse_json(&payload_raw),
         error_code: row.try_get("error_code").map_err(db_err)?,
@@ -402,11 +400,12 @@ pub async fn insert_run_gate_tx(
     conn: &mut SqliteConnection,
     input: &NewRunGateInput<'_>,
 ) -> AppResult<CapabilityRunGateRecord> {
-    if let Some(existing) = sqlx::query("SELECT * FROM capability_run_gates WHERE idempotency_key = ?1")
-        .bind(input.idempotency_key)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db_err)?
+    if let Some(existing) =
+        sqlx::query("SELECT * FROM capability_run_gates WHERE idempotency_key = ?1")
+            .bind(input.idempotency_key)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db_err)?
     {
         return decode_gate_row(&existing);
     }
@@ -615,7 +614,8 @@ pub async fn cancel_run(pool: &SqlitePool, run_id: &str) -> AppResult<Capability
     if current.status == RunStatus::Cancelled {
         return Ok(current);
     }
-    let updated = update_run_status_tx(&mut tx, run_id, RunStatus::Cancelled, None, None, None).await?;
+    let updated =
+        update_run_status_tx(&mut tx, run_id, RunStatus::Cancelled, None, None, None).await?;
     let now = Utc::now().to_rfc3339();
     sqlx::query(
         "UPDATE capability_run_tasks SET status = 'cancelled', updated_at = ?1 WHERE run_id = ?2 AND status IN ('pending', 'running')",
@@ -702,13 +702,12 @@ pub async fn get_run_detail(pool: &SqlitePool, run_id: &str) -> AppResult<Capabi
         .map_err(db_err)?
         .ok_or_else(|| AppError::NotFound(format!("capability run not found: {run_id}")))?;
     let run = decode_run_row(&run_row)?;
-    let task_rows = sqlx::query(
-        "SELECT * FROM capability_run_tasks WHERE run_id = ?1 ORDER BY ordinal ASC",
-    )
-    .bind(run_id)
-    .fetch_all(pool)
-    .await
-    .map_err(db_err)?;
+    let task_rows =
+        sqlx::query("SELECT * FROM capability_run_tasks WHERE run_id = ?1 ORDER BY ordinal ASC")
+            .bind(run_id)
+            .fetch_all(pool)
+            .await
+            .map_err(db_err)?;
     let attempt_rows = sqlx::query(
         "SELECT * FROM capability_run_attempts WHERE run_id = ?1 ORDER BY attempt_no ASC, created_at ASC",
     )
@@ -716,22 +715,27 @@ pub async fn get_run_detail(pool: &SqlitePool, run_id: &str) -> AppResult<Capabi
     .fetch_all(pool)
     .await
     .map_err(db_err)?;
-    let gate_rows = sqlx::query(
-        "SELECT * FROM capability_run_gates WHERE run_id = ?1 ORDER BY created_at ASC",
-    )
-    .bind(run_id)
-    .fetch_all(pool)
-    .await
-    .map_err(db_err)?;
+    let gate_rows =
+        sqlx::query("SELECT * FROM capability_run_gates WHERE run_id = ?1 ORDER BY created_at ASC")
+            .bind(run_id)
+            .fetch_all(pool)
+            .await
+            .map_err(db_err)?;
 
     Ok(CapabilityRunDetail {
         run,
-        tasks: task_rows.iter().map(decode_task_row).collect::<AppResult<_>>()?,
+        tasks: task_rows
+            .iter()
+            .map(decode_task_row)
+            .collect::<AppResult<_>>()?,
         attempts: attempt_rows
             .iter()
             .map(decode_attempt_row)
             .collect::<AppResult<_>>()?,
-        gates: gate_rows.iter().map(decode_gate_row).collect::<AppResult<_>>()?,
+        gates: gate_rows
+            .iter()
+            .map(decode_gate_row)
+            .collect::<AppResult<_>>()?,
     })
 }
 

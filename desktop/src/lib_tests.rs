@@ -61,7 +61,11 @@ fn silent_ai_execution_snapshots_emit_while_other_silent_tasks_stay_suppressed()
     hidden_ai.kind = TaskKind::AiExecution;
     hidden_ai.user_visible = false;
     hidden_ai.change_class = TaskChangeClass::Structural;
-    assert!(should_emit_task_snapshot(&hidden_ai, &mut last_emitted, now));
+    assert!(should_emit_task_snapshot(
+        &hidden_ai,
+        &mut last_emitted,
+        now
+    ));
 }
 
 /// T13 / ADR-0029: desktop consumes the web bridge only through the curated

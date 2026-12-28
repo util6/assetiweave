@@ -66,10 +66,12 @@ async fn automation_crud_toggle_and_zero_cost_precheck_short_circuit() {
     assert!(skipped.automation.last_checked_at.is_some());
     assert!(skipped.automation.last_triggered_at.is_none());
     assert!(port.requests.lock().expect("lock").is_empty());
-    assert!(list_runs(ctx.kernel().read_pool(), &RunListParams::default())
-        .await
-        .expect("runs")
-        .is_empty());
+    assert!(
+        list_runs(ctx.kernel().read_pool(), &RunListParams::default())
+            .await
+            .expect("runs")
+            .is_empty()
+    );
 
     let after_rev = load_state_revisions_sqlx(pool)
         .await

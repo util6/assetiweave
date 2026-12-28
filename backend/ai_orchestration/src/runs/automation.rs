@@ -104,8 +104,7 @@ fn db_err(error: impl std::fmt::Display) -> AppError {
 
 fn decode_automation_row(row: &SqliteRow) -> AppResult<CapabilityAutomationRecord> {
     let config_raw: String = row.try_get("config_json").map_err(db_err)?;
-    let config_json = serde_json::from_str(&config_raw)
-        .unwrap_or_else(|_| serde_json::json!({}));
+    let config_json = serde_json::from_str(&config_raw).unwrap_or_else(|_| serde_json::json!({}));
     let enabled_int: i64 = row.try_get("enabled").map_err(db_err)?;
     Ok(CapabilityAutomationRecord {
         id: row.try_get("id").map_err(db_err)?,

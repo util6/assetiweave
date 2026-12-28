@@ -1,7 +1,7 @@
 use super::*;
+use crate::runtime::AiOrchestrationRuntime;
 use crate::service::AiOrchestrationService;
 use crate::test_support::{ok_resp, test_ctx, FakePort};
-use crate::runtime::AiOrchestrationRuntime;
 use asset_core::tasks::TaskKind;
 
 #[tokio::test]
@@ -44,12 +44,17 @@ async fn card_translation_protects_placeholders_and_repairs_once() {
         )
         .await
         .expect("repaired translation");
-    assert_eq!(output.translated_text, "运行 `pnpm test`\n\n```sh\necho ok\n```");
+    assert_eq!(
+        output.translated_text,
+        "运行 `pnpm test`\n\n```sh\necho ok\n```"
+    );
     assert!(!output.persisted);
 
     let reqs = port.requests.lock().expect("lock");
     assert_eq!(reqs.len(), 2);
-    assert!(reqs[0].prompt.contains("<target_language_json>\"简体中文\"</target_language_json>"));
+    assert!(reqs[0]
+        .prompt
+        .contains("<target_language_json>\"简体中文\"</target_language_json>"));
     assert!(reqs[0].prompt.contains("Keep CLI flags unchanged."));
     assert!(reqs[1].prompt.contains("dropped placeholder"));
 }
@@ -116,7 +121,10 @@ async fn start_card_translation_task_uses_silent_three_stage_pipeline() {
         .expect("start task");
 
     assert!(!view.user_visible);
-    assert_eq!(view.kind, format!("{:?}", TaskKind::AiExecution).to_ascii_lowercase());
+    assert_eq!(
+        view.kind,
+        format!("{:?}", TaskKind::AiExecution).to_ascii_lowercase()
+    );
     let stage_ids: Vec<&str> = view.stages.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(
         stage_ids,

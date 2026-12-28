@@ -63,7 +63,9 @@ export function migrateLegacyPromptTemplate(
     if (typeof explicitCustomInstructions !== "string") {
       return null;
     }
-    const normalized = explicitCustomInstructions.replace(/\r\n?/g, "\n").trim();
+    const normalized = explicitCustomInstructions
+      .replace(/\r\n?/g, "\n")
+      .trim();
     return normalized ? normalized.slice(0, maxLength) : null;
   }
   if (typeof legacyPromptTemplate !== "string") {

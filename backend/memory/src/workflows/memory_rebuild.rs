@@ -23,7 +23,9 @@ impl MemoryService {
         &self,
         storage: &MemoryStorage,
     ) -> AppResult<MemoryReprojectReport> {
-        storage.init_dirs().map_err(asset_core::contracts::AppError::from)?;
+        storage
+            .init_dirs()
+            .map_err(asset_core::contracts::AppError::from)?;
         let states = load_all_project_states(storage)?;
         let mut sessions_tracked = 0usize;
         for state in &states {

@@ -124,12 +124,10 @@ pub(crate) async fn test_ctx(
 ) -> (tempfile::TempDir, CapabilityExecContext) {
     let dir = tempfile::tempdir().expect("tempdir");
     let db_path = dir.path().join("app.db");
-    let db = asset_core::db::open_migrated_database(
-        &db_path,
-        asset_core::db::DatabasePoolProfile::Cli,
-    )
-    .await
-    .expect("open db");
+    let db =
+        asset_core::db::open_migrated_database(&db_path, asset_core::db::DatabasePoolProfile::Cli)
+            .await
+            .expect("open db");
     let settings = canonicalize_settings(settings_json).expect("settings");
     let kernel = KernelRuntime::new(
         db_path.clone(),

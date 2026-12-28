@@ -519,12 +519,10 @@ async fn retired_rules_profiles_and_prompt_stubs_are_removed_idempotently() {
         assert_eq!(after_first.active_header_tab_id, expected_tab);
         assert_eq!(after_first.active_sub_nav_id, expected_sub);
         assert!(!after_first.header_tabs.iter().any(|tab| tab.id == "rules"));
-        assert!(
-            !after_first
-                .header_tabs
-                .iter()
-                .any(|tab| tab.id == "profiles")
-        );
+        assert!(!after_first
+            .header_tabs
+            .iter()
+            .any(|tab| tab.id == "profiles"));
         assert!(!after_first.sub_nav_items.contains_key("rules"));
         assert!(!after_first.sub_nav_items.contains_key("profiles"));
         assert!(after_first.header_tabs.iter().any(|tab| tab.id == "mcp"));

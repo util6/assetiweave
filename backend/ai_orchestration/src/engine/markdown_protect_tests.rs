@@ -21,7 +21,11 @@ fn freezes_fenced_and_indented_code_blocks_and_roundtrips_verbatim() {
     assert!(segments[1].id == "s1");
 
     // Inline spans replaced with placeholders.
-    let ph_values: Vec<&str> = protected.placeholders.values().map(String::as_str).collect();
+    let ph_values: Vec<&str> = protected
+        .placeholders
+        .values()
+        .map(String::as_str)
+        .collect();
     for expected in [
         "`cargo test`",
         "{{user_name}}",
@@ -174,7 +178,11 @@ fn detects_code_only_input_as_all_frozen_and_handles_literal_placeholder_text() 
 fn strips_chinese_and_ascii_trailing_punctuation_from_urls_and_paths() {
     let input = "参考 https://a.dev/b。还有 (https://c.dev/d) 和 src/lib/app.ts！";
     let protected = protect_markdown(input);
-    let vals: Vec<&str> = protected.placeholders.values().map(String::as_str).collect();
+    let vals: Vec<&str> = protected
+        .placeholders
+        .values()
+        .map(String::as_str)
+        .collect();
     assert!(vals.contains(&"https://a.dev/b"), "{vals:?}");
     assert!(vals.contains(&"https://c.dev/d"), "{vals:?}");
     assert!(vals.contains(&"src/lib/app.ts"), "{vals:?}");

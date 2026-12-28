@@ -14,8 +14,8 @@ use std::time::Instant;
 
 use agent_contracts::{
     AgentExecutionApprovalHook, AgentExecutionLimits, AgentExecutionMode, AgentExecutionRequest,
-    AgentExecutionResponse, AgentExecutionTarget, AiBusinessSlot, ApprovalDecision,
-    InferenceInput, InferenceMessage, ProviderCapabilities, ProviderEvent, RuntimeRequestKind,
+    AgentExecutionResponse, AgentExecutionTarget, AiBusinessSlot, ApprovalDecision, InferenceInput,
+    InferenceMessage, ProviderCapabilities, ProviderEvent, RuntimeRequestKind,
     ScopedEphemeralGuard,
 };
 use asset_core::contracts::{
@@ -175,7 +175,10 @@ impl AgentExecutionApprovalHook for PolicyCliApprovalHook {
             return Some(ApprovalDecision::Decline);
         }
         let action = argv.join(" ");
-        match self.permission_policy.evaluate(&self.capability_id, &action) {
+        match self
+            .permission_policy
+            .evaluate(&self.capability_id, &action)
+        {
             PermissionVerdict::AutoAllow => Some(ApprovalDecision::Accept),
             PermissionVerdict::AskUser | PermissionVerdict::AutoDeny => {
                 Some(ApprovalDecision::Decline)
@@ -210,11 +213,17 @@ fn resolve_default_aiwc_bin() -> Option<PathBuf> {
 fn build_channel_a_env(token: &str, aiwc_bin: &Path) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
     env.insert(AIWC_POLICY_TOKEN_ENV.to_string(), token.to_string());
-    env.insert(AIWC_BIN_ENV.to_string(), aiwc_bin.to_string_lossy().to_string());
+    env.insert(
+        AIWC_BIN_ENV.to_string(),
+        aiwc_bin.to_string_lossy().to_string(),
+    );
     if let Some(updated_path) =
         build_path_with_binary_dir(aiwc_bin, std::env::var_os("PATH").as_deref())
     {
-        env.insert("PATH".to_string(), updated_path.to_string_lossy().to_string());
+        env.insert(
+            "PATH".to_string(),
+            updated_path.to_string_lossy().to_string(),
+        );
     }
     env
 }
@@ -310,7 +319,11 @@ where
     let scope_guard = capabilities.supports_ephemeral_session.then(|| {
         ScopedEphemeralGuard::new(
             port.clone(),
-            format!("ai-explore-{}-{}", spec.capability_id.as_str(), uuid::Uuid::new_v4()),
+            format!(
+                "ai-explore-{}-{}",
+                spec.capability_id.as_str(),
+                uuid::Uuid::new_v4()
+            ),
         )
     });
 
@@ -432,7 +445,11 @@ where
             }
             VerificationOutcome::NeedsRepair { diagnostics } => {
                 if repair_attempts >= spec.max_repair_attempts {
-                    break Err(invalid_output_error(contract, repair_attempts, &diagnostics));
+                    break Err(invalid_output_error(
+                        contract,
+                        repair_attempts,
+                        &diagnostics,
+                    ));
                 }
                 repair_attempts += 1;
                 let repair = build_repair_prompt(&diagnostics);
@@ -554,7 +571,11 @@ where
                 }
                 VerificationOutcome::NeedsRepair { diagnostics } => {
                     if repair_attempts >= spec.max_repair_attempts {
-                        return Err(invalid_output_error(contract, repair_attempts, &diagnostics));
+                        return Err(invalid_output_error(
+                            contract,
+                            repair_attempts,
+                            &diagnostics,
+                        ));
                     }
                     repair_attempts += 1;
                     let repair = build_repair_prompt(&diagnostics);

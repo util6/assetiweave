@@ -89,7 +89,10 @@ describe("useConversationContentController", () => {
           translationAvailabilityChecker,
           translationSaver,
           translationSettings: settings,
-          translator: async () => ({ translated_text: "你好", persisted: false }),
+          translator: async () => ({
+            translated_text: "你好",
+            persisted: false,
+          }),
         }),
       { initialProps: { scopeKey: "question-1" } },
     );

@@ -46,9 +46,10 @@ fn execution_request_validation_enforces_recall_and_prompt_invariants() {
     assert!(base.validate().is_ok());
 
     let mut env_secret = base.clone();
-    env_secret
-        .extra_env
-        .insert("AIWC_POLICY_TOKEN".to_string(), "tok-super-secret".to_string());
+    env_secret.extra_env.insert(
+        "AIWC_POLICY_TOKEN".to_string(),
+        "tok-super-secret".to_string(),
+    );
     assert!(env_secret.validate().is_ok());
     let debug = format!("{env_secret:?}");
     assert!(!debug.contains("tok-super-secret"));

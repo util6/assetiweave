@@ -33,7 +33,10 @@ async fn context_handoff_happy_path_and_trimming() {
         .await
         .expect("handoff generated");
     assert_eq!(out.goal, "Land ADR-0031 Wave 2");
-    assert_eq!(out.key_decisions, vec!["Use TaskPipeline for translation.card"]);
+    assert_eq!(
+        out.key_decisions,
+        vec!["Use TaskPipeline for translation.card"]
+    );
     assert_eq!(out.verified_findings, vec!["zero residue grep passed"]);
     assert_eq!(out.next_steps, vec!["Start Wave 3 run ledger"]);
 }

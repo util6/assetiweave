@@ -115,11 +115,7 @@ pub fn is_command_allowed(scope: &CliPolicyScope, argv: &[String]) -> bool {
 }
 
 /// Time-aware variant of [`is_command_allowed`].
-pub fn is_command_allowed_at(
-    scope: &CliPolicyScope,
-    argv: &[String],
-    now_unix_secs: i64,
-) -> bool {
+pub fn is_command_allowed_at(scope: &CliPolicyScope, argv: &[String], now_unix_secs: i64) -> bool {
     if let Some(expires_at) = scope.expires_at_unix_secs {
         if now_unix_secs > expires_at {
             return false;
@@ -455,7 +451,8 @@ fn split_strict_shell_tokens(command: &str) -> AppResult<Vec<String>> {
                     return Err(AppError::Validation("unclosed double quote".to_string()));
                 }
                 // Only literal `"$AIWC_BIN"` is permitted as executable token argv[0].
-                if buf.contains('$') && !(tokens.is_empty() && current.is_empty() && buf == "$AIWC_BIN")
+                if buf.contains('$')
+                    && !(tokens.is_empty() && current.is_empty() && buf == "$AIWC_BIN")
                 {
                     return Err(AppError::Validation(
                         "variable or command expansion is forbidden".to_string(),

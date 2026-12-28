@@ -6,12 +6,10 @@ use super::*;
 async fn temp_pool() -> (tempfile::TempDir, sqlx::SqlitePool) {
     let dir = tempfile::tempdir().expect("tempdir");
     let db_path = dir.path().join("app.db");
-    let db = asset_core::db::open_migrated_database(
-        &db_path,
-        asset_core::db::DatabasePoolProfile::Cli,
-    )
-    .await
-    .expect("open migrated db");
+    let db =
+        asset_core::db::open_migrated_database(&db_path, asset_core::db::DatabasePoolProfile::Cli)
+            .await
+            .expect("open migrated db");
     (dir, db.pool().clone())
 }
 
@@ -56,9 +54,10 @@ async fn runs_lifecycle_cancel_and_state_revision_tracking() {
     )
     .await
     .expect("create task");
-    let task_running = transition_run_task(&pool, &task.id, RunTaskStatus::Running, None, None, None)
-        .await
-        .expect("pending -> running");
+    let task_running =
+        transition_run_task(&pool, &task.id, RunTaskStatus::Running, None, None, None)
+            .await
+            .expect("pending -> running");
     assert_eq!(task_running.status, RunTaskStatus::Running);
 
     let attempt = record_run_attempt(
@@ -111,8 +110,12 @@ async fn runs_lifecycle_cancel_and_state_revision_tracking() {
 
     let detail = get_run_detail(&pool, &run.id).await.expect("detail");
     assert_eq!(detail.tasks[0].status, RunTaskStatus::Cancelled);
-    assert!(super::state_machine::is_task_terminal(detail.tasks[0].status));
-    assert!(!super::state_machine::is_task_terminal(RunTaskStatus::Running));
+    assert!(super::state_machine::is_task_terminal(
+        detail.tasks[0].status
+    ));
+    assert!(!super::state_machine::is_task_terminal(
+        RunTaskStatus::Running
+    ));
     assert_eq!(detail.gates[0].id, gate.id);
     assert_eq!(detail.gates[0].status, GateStatus::Expired);
     assert_eq!(detail.attempts.len(), 1);

@@ -658,11 +658,7 @@ export function ConversationContentCards({
     );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [
-    allGroupedDisplayItems.length,
-    groupedDisplayItems.length,
-    hasMoreItems,
-  ]);
+  }, [allGroupedDisplayItems.length, groupedDisplayItems.length, hasMoreItems]);
   const fallbackController = useConversationContentController({
     blocks: visibleBlocks,
     enabled: controller == null,

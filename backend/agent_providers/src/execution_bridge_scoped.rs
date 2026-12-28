@@ -15,7 +15,9 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use crate::{
     domain::ProviderInstanceRecord,
-    execution_bridge_support::{elapsed_ms, port_error, teardown_session, thread_id_for, TurnTracker},
+    execution_bridge_support::{
+        elapsed_ms, port_error, teardown_session, thread_id_for, TurnTracker,
+    },
     execution_workspace::{finish_with_cleanup, ExecutionWorkspace},
     session_leases::SessionLease,
 };
@@ -148,7 +150,9 @@ impl AssetCoreExecutionBridge {
         let mut entry = entry_handle.lock().await;
         if entry.instance_id != record.config.instance_id {
             drop(entry);
-            let _ = self.teardown_scoped_ephemeral(&scope_key, observer.as_deref()).await;
+            let _ = self
+                .teardown_scoped_ephemeral(&scope_key, observer.as_deref())
+                .await;
             return Err(AgentExecutionPortError::InvalidRequest {
                 message: format!(
                     "scoped_ephemeral key '{scope_key}' is bound to a different provider instance"
@@ -292,7 +296,9 @@ impl AssetCoreExecutionBridge {
     }
 
     pub(super) async fn teardown_all_scoped_in(
-        scoped_ephemeral: Arc<AsyncMutex<std::collections::HashMap<String, Arc<AsyncMutex<ScopedEphemeralEntry>>>>>,
+        scoped_ephemeral: Arc<
+            AsyncMutex<std::collections::HashMap<String, Arc<AsyncMutex<ScopedEphemeralEntry>>>>,
+        >,
     ) {
         let entries: Vec<_> = {
             let mut map = scoped_ephemeral.lock().await;

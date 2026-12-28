@@ -46,7 +46,9 @@ async fn channel_b_recall_works_without_mcp_and_rejects_fabricated_references() 
     let port = FakePort::new(
         vec![recall_candidate("inst-a")],
         vec![
-            Ok(ok_resp(r#"{"action":"call_cli","argv":["conversation","list"]}"#)),
+            Ok(ok_resp(
+                r#"{"action":"call_cli","argv":["conversation","list"]}"#,
+            )),
             Ok(ok_resp(
                 r#"{"action":"final","payload":{"answer":"找到了关键结论。","sessionReferences":[],"contentReferences":[],"followUpSuggestions":["查看相关提交"]}}"#,
             )),

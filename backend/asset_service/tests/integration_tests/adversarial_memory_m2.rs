@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use agent_contracts::{
     AgentBindingCandidate, AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest,
-    AgentExecutionResponse, CapabilityProbeState, DriverKind, InferenceStopReason,
-    ModelDescriptor, ProviderCapabilities, ProviderInstanceId, StorageLayout, StructuredOutputMode,
+    AgentExecutionResponse, CapabilityProbeState, DriverKind, InferenceStopReason, ModelDescriptor,
+    ProviderCapabilities, ProviderInstanceId, StorageLayout, StructuredOutputMode,
 };
 use asset_service::ai_orchestration::{
     MemoryCognitionInput, RunIdParams, RunListParams, RunStatus, RunTriggerKind,
@@ -177,7 +177,9 @@ async fn seed_session(service: &AppService, ext_id: &str, project_path: &str) ->
         created_at: "2026-12-01T00:00:00Z".to_string(),
         updated_at: "2026-12-01T00:00:00Z".to_string(),
     };
-    upsert_conversation_stream_sqlx(pool, &stream).await.unwrap();
+    upsert_conversation_stream_sqlx(pool, &stream)
+        .await
+        .unwrap();
     let ts = "2026-12-01T01:00:00Z".to_string();
     let session = NormalizedConversationSession {
         external_id: ext_id.to_string(),
@@ -220,22 +222,24 @@ async fn seed_session(service: &AppService, ext_id: &str, project_path: &str) ->
         .unwrap();
     service
         .conversations()
-        .list_conversation_sessions(asset_service::conversations::ConversationSessionListParams {
-            adapter_id: Some("adapter-adv-mem".to_string()),
-            source_id: Some("stream-adv-mem".to_string()),
-            query: None,
-            limit: Some(10),
-            offset: None,
-            project_path: None,
-            since: None,
-            until: None,
-            window: None,
-            range: None,
-            parent_session_id: None,
-            order_asc: false,
-            model_tag_ids: None,
-            skill_ids: None,
-        })
+        .list_conversation_sessions(
+            asset_service::conversations::ConversationSessionListParams {
+                adapter_id: Some("adapter-adv-mem".to_string()),
+                source_id: Some("stream-adv-mem".to_string()),
+                query: None,
+                limit: Some(10),
+                offset: None,
+                project_path: None,
+                since: None,
+                until: None,
+                window: None,
+                range: None,
+                parent_session_id: None,
+                order_asc: false,
+                model_tag_ids: None,
+                skill_ids: None,
+            },
+        )
         .await
         .unwrap()
         .into_iter()

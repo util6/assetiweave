@@ -159,7 +159,12 @@ async fn load_existing_topics_summary(ctx: &CapabilityExecContext, project_slug:
     }
     let mut lines = Vec::new();
     for tree in state.topic_trees.values() {
-        lines.push(format!("- {} ({}): {} nodes", tree.topic_id, tree.topic_name, tree.nodes.len()));
+        lines.push(format!(
+            "- {} ({}): {} nodes",
+            tree.topic_id,
+            tree.topic_name,
+            tree.nodes.len()
+        ));
     }
     lines.sort();
     lines.join("\n")

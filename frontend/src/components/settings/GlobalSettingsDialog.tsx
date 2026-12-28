@@ -1429,7 +1429,9 @@ export function GlobalSettingsDialog({
                   <textarea
                     aria-label={t("settings.promptOptimization.systemPrompt")}
                     className="min-h-44 w-[min(38rem,52vw)] rounded-xl border border-theme-control-border bg-theme-control px-3 py-2 font-mono text-code-md text-on-surface outline-none transition-colors placeholder:text-outline focus:border-primary-strong/60"
-                    maxLength={PROMPT_OPTIMIZATION_CUSTOM_INSTRUCTIONS_MAX_LENGTH}
+                    maxLength={
+                      PROMPT_OPTIMIZATION_CUSTOM_INSTRUCTIONS_MAX_LENGTH
+                    }
                     onBlur={(event) => {
                       const trimmed = event.currentTarget.value.trim();
                       updatePromptOptimization({

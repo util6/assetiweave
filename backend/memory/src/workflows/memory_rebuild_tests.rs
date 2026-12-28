@@ -15,7 +15,9 @@ async fn reproject_memory_views_is_non_destructive_and_stays_isolated() {
 
     let service = AppService::open_with_db_path(db_path).await.unwrap();
     let storage = service.memory_storage();
-    assert!(storage.root_dir().starts_with(tmp.join("db").join("memories")));
+    assert!(storage
+        .root_dir()
+        .starts_with(tmp.join("db").join("memories")));
 
     let mut state = ProjectMemoryState::new("demo-proj");
     state.set_watermark("sess-1", 2);
@@ -38,7 +40,9 @@ async fn reproject_memory_views_is_non_destructive_and_stays_isolated() {
     );
     state.topic_trees.insert("storage-engine".to_string(), tree);
     storage.init_dirs().unwrap();
-    storage.write_project_state_atomic("demo-proj", &state).unwrap();
+    storage
+        .write_project_state_atomic("demo-proj", &state)
+        .unwrap();
 
     let report = service
         .reproject_memory_views(&storage)
