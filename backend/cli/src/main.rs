@@ -4,6 +4,7 @@ mod args;
 mod commands;
 pub mod error;
 mod introspect;
+mod policy_gate;
 mod provider_control_plane;
 pub mod render;
 mod service;
@@ -61,6 +62,30 @@ async fn run_async_main() {
     }
 
     let renderer = OutputRenderer::from_env(format);
+    if let Some(token) = std::env::var_os(asset_core::contracts::AIWC_POLICY_TOKEN_ENV) {
+        let token_str = token.to_string_lossy();
+        let raw_args: Vec<String> = std::env::args().skip(1).collect();
+        let home_dir = match asset_core::host::app_home_dir() {
+            Ok(dir) => dir,
+            Err(err) => {
+                let cli_err = CliError::new(
+                    "POLICY_DENIED",
+                    format!("failed to resolve app home directory: {err}"),
+                );
+                let _ = renderer.emit_error(&cli_err);
+                std::process::exit(1);
+            }
+        };
+        if let Err(cli_err) = policy_gate::enforce_policy_token(
+            Some(token_str.as_ref()),
+            &raw_args,
+            &home_dir,
+            chrono::Utc::now().timestamp(),
+        ) {
+            let _ = renderer.emit_error(&cli_err);
+            std::process::exit(1);
+        }
+    }
     if let Err(err) = commands::dispatch(cli, &renderer).await {
         let cli_err = CliError::from_anyhow(&err);
         let _ = renderer.emit_error(&cli_err);

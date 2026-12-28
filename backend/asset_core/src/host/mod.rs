@@ -1,5 +1,6 @@
 //! 宿主文件系统、路径锚点、进程与平台适配原语（ADR-0029）。
 
+pub mod cli_policy_key;
 pub mod filesystem;
 pub mod host_filesystem;
 pub mod host_filesystem_normalized;
@@ -13,6 +14,7 @@ pub mod path_utils;
 pub mod project_path;
 pub mod symlink_path;
 
+pub use cli_policy_key::*;
 pub use filesystem::*;
 pub use host_filesystem::*;
 pub use host_paths::*;

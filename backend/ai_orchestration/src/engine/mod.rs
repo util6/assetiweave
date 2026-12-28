@@ -3,6 +3,7 @@
 mod capability;
 mod contract;
 mod executor;
+mod exploration;
 mod json_extract;
 mod markdown_protect;
 mod permission;
@@ -16,6 +17,10 @@ pub use contract::{CapabilityContract, OutputContract};
 pub use executor::{
     execute_single_shot, is_repair_forbidden_error, is_repair_forbidden_response,
     resolve_capability_binding, resolve_slot_binding,
+};
+pub use exploration::{
+    execute_exploration, select_exploration_channel, ExplorationChannel, ExplorationResult,
+    ExplorationSpec, PolicyCliApprovalHook,
 };
 pub use json_extract::parse_json_payload;
 pub use markdown_protect::{
