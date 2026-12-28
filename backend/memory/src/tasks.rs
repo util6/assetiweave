@@ -1,7 +1,4 @@
-use crate::params::{
-    MemoryRebuildReason, MemoryRebuildTarget, MemoryTaskGetParams, MemoryTaskListParams,
-    MemoryTaskRetryParams,
-};
+use crate::params::{MemoryTaskGetParams, MemoryTaskListParams, MemoryTaskRetryParams};
 use asset_core::contracts::{AppError, AppResult};
 use serde_json::Value;
 
@@ -14,14 +11,11 @@ impl MemoryService {
         &self,
         params: MemoryTaskListParams,
     ) -> AppResult<Vec<MemoryTaskView>> {
-        let snapshots = self.kernel.task_runtime().list_for_tenant(
-            "default",
-            TaskFilter {
-                kind: Some(TaskKind::Memory),
-                active_only: params.active_only,
-                ..Default::default()
-            },
-        );
+        let snapshots = self.kernel.task_runtime().list(TaskFilter {
+            kind: Some(TaskKind::Memory),
+            active_only: params.active_only,
+            ..Default::default()
+        });
         snapshots.into_iter().map(memory_task_view).collect()
     }
 
@@ -29,10 +23,7 @@ impl MemoryService {
         &self,
         params: MemoryTaskGetParams,
     ) -> AppResult<Option<MemoryTaskView>> {
-        let snapshot = self
-            .kernel
-            .task_runtime()
-            .get_for_tenant("default", &params.task_id);
+        let snapshot = self.kernel.task_runtime().get(&params.task_id);
         snapshot.map(memory_task_view).transpose()
     }
 
@@ -40,11 +31,7 @@ impl MemoryService {
         &self,
         params: MemoryTaskGetParams,
     ) -> AppResult<MemoryTaskView> {
-        match self
-            .kernel
-            .task_runtime()
-            .cancel_for_tenant("default", &params.task_id)
-        {
+        match self.kernel.task_runtime().cancel(&params.task_id) {
             CancelOutcome::Requested(snapshot) | CancelOutcome::AlreadyFinished(snapshot) => {
                 memory_task_view(snapshot)
             }
@@ -62,7 +49,7 @@ impl MemoryService {
         let snapshot = self
             .kernel
             .task_runtime()
-            .get_for_tenant("default", &params.task_id)
+            .get(&params.task_id)
             .ok_or_else(|| {
                 AppError::NotFound(format!("Memory task not found: {}", params.task_id))
             })?;
@@ -78,44 +65,16 @@ impl MemoryService {
             .ok_or_else(|| {
                 AppError::Validation("Memory task has no retryable domain".to_string())
             })?;
-        let tenant_id = "default".to_string();
         if domain == "memory_pipeline" || params.task_id.starts_with("memory-pipeline:") {
-            let _ = self.kernel.task_runtime().remove_terminal(&params.task_id);
-            let _ = self
-                .start_memory_pipeline(
-                    crate::workflows::memory_pipeline::MemoryPipelineParams::rebuild(
-                        MemoryRebuildTarget::All,
-                        None,
-                        Some(MemoryRebuildReason::Manual),
-                    ),
-                )
-                .await?;
-            return self
-                .get_memory_task_view(MemoryTaskGetParams {
-                    task_id: params.task_id,
-                })?
-                .ok_or_else(|| AppError::NotFound("Retried Memory task was pruned".to_string()));
+            return Err(AppError::Validation(
+                "legacy memory_pipeline tasks are retired; trigger a new memory cognition run"
+                    .to_string(),
+            ));
         }
         if domain == "memory_recall" {
-            let job_id = snapshot
-                .detail
-                .get("job_id")
-                .and_then(Value::as_str)
-                .ok_or_else(|| {
-                    AppError::Validation("Memory recall task has no durable job id".to_string())
-                })?;
-            let changed =
-                crate::recall::retry_memory_recall_turn_sqlx(self.kernel.pool(), job_id).await?;
-            if !changed {
-                return Err(AppError::Conflict(
-                    "Memory recall task is not in a retryable durable state".to_string(),
-                ));
-            }
-            let _ = self.kernel.task_runtime().remove_terminal(&params.task_id);
-            self.schedule_memory_recall_turn(job_id).await?;
-            return self
-                .find_memory_task_by_durable_job(&tenant_id, domain, job_id)
-                .ok_or_else(|| AppError::NotFound("Retried Memory task was pruned".to_string()));
+            return Err(AppError::Validation(
+                "memory_recall retries are orchestrated by ai_orchestration".to_string(),
+            ));
         }
         Err(AppError::Validation(format!(
             "Memory domain '{}' does not support retry",
@@ -126,7 +85,7 @@ impl MemoryService {
     pub async fn wait_for_memory_task(&self, task_id: &str) -> AppResult<Option<MemoryTaskView>> {
         let task_runtime = self.kernel.task_runtime();
         let mut rx = task_runtime.subscribe();
-        if let Some(snap) = task_runtime.get_for_tenant("default", task_id) {
+        if let Some(snap) = task_runtime.get(task_id) {
             if snap.state.is_terminal() {
                 return Ok(Some(memory_task_view(snap)?));
             }
@@ -139,35 +98,6 @@ impl MemoryService {
         self.get_memory_task_view(MemoryTaskGetParams {
             task_id: task_id.to_string(),
         })
-    }
-
-    fn find_memory_task_by_durable_job(
-        &self,
-        tenant_id: &str,
-        domain: &str,
-        job_id: &str,
-    ) -> Option<MemoryTaskView> {
-        self.kernel
-            .task_runtime()
-            .list_for_tenant(
-                tenant_id,
-                TaskFilter {
-                    kind: Some(TaskKind::Memory),
-                    active_only: false,
-                    ..Default::default()
-                },
-            )
-            .into_iter()
-            .filter(|snapshot| {
-                snapshot.detail.get("domain").and_then(Value::as_str) == Some(domain)
-                    && snapshot.detail.get("job_id").and_then(Value::as_str) == Some(job_id)
-            })
-            .max_by(|left, right| {
-                left.started_at
-                    .cmp(&right.started_at)
-                    .then_with(|| left.task_id.cmp(&right.task_id))
-            })
-            .and_then(|snapshot| memory_task_view(snapshot).ok())
     }
 }
 

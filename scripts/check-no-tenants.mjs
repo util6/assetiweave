@@ -4,7 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { discoverBackendRustSrcDirs } from "./rust-test-files.mjs";
+import {
+  discoverBackendRustSrcDirs,
+  isExplicitlyTestOnlyRustFile,
+  stripTestOnlyItems,
+} from "./rust-test-files.mjs";
 
 /**
  * #433 / #439：单机本地 Cockpit 零租户静态守卫。
@@ -87,6 +91,19 @@ const SURFACE_PATTERNS = [
   /\ballTenants\b/g,
 ];
 
+const BACKEND_TASK_TENANT_PATTERNS = [
+  /\bget_for_tenant\b/g,
+  /\blist_for_tenant\b/g,
+  /\bcancel_for_tenant\b/g,
+  /\bwith_tenant_id\b/g,
+];
+
+/** Legacy TaskRuntime/TaskSpec definitions kept only until desktop/src finishes unwinding. */
+const BACKEND_TASK_TENANT_ALLOWLIST = [
+  /(^|\/)backend\/asset_core\/src\/tasks\/task_runtime_query\.rs$/,
+  /(^|\/)backend\/asset_core\/src\/tasks\/task_models\.rs$/,
+];
+
 function isAllowlisted(relativePath, allowlist) {
   return allowlist.some((pattern) => pattern.test(relativePath));
 }
@@ -134,12 +151,16 @@ function collectFiles(rootDir, relativeDirs) {
   return files;
 }
 
-function scanFiles(rootDir, files, patterns, allowlist) {
+function scanFiles(rootDir, files, patterns, allowlist, { stripTests = false } = {}) {
   const hits = [];
   for (const file of files) {
     const relativePath = path.relative(rootDir, file).split(path.sep).join("/");
     if (isAllowlisted(relativePath, allowlist)) continue;
-    const source = fs.readFileSync(file, "utf8");
+    if (stripTests && (relativePath.includes("/tests/") || isExplicitlyTestOnlyRustFile(file))) {
+      continue;
+    }
+    const raw = fs.readFileSync(file, "utf8");
+    const source = stripTests ? stripTestOnlyItems(raw) : raw;
     for (const pattern of patterns) {
       pattern.lastIndex = 0;
       let match;
@@ -157,7 +178,12 @@ function scanFiles(rootDir, files, patterns, allowlist) {
 
 export function scanForTenants(root = REPO_ROOT) {
   const rootDir = path.resolve(root);
-  const globalScanDirs = [...new Set([...discoverBackendRustSrcDirs(rootDir), ...EXTRA_GLOBAL_SCAN_DIRS])];
+  const backendSrcDirs = discoverBackendRustSrcDirs(rootDir);
+  const globalScanDirs = [...new Set([...backendSrcDirs, ...EXTRA_GLOBAL_SCAN_DIRS])];
+  const backendFiles = collectFiles(
+    rootDir,
+    backendSrcDirs.filter((dir) => dir.startsWith("backend/")),
+  ).filter((file) => file.endsWith(".rs"));
   const globalFiles = collectFiles(rootDir, globalScanDirs);
   const surfaceFiles = collectFiles(rootDir, SURFACE_SCAN_DIRS);
   const contractPath = path.join(rootDir, CONTRACT_SCAN_FILE);
@@ -167,6 +193,13 @@ export function scanForTenants(root = REPO_ROOT) {
     ...scanFiles(rootDir, globalFiles, GLOBAL_PATTERNS, GLOBAL_ALLOWLIST),
     ...scanFiles(rootDir, surfaceFiles, SURFACE_PATTERNS, SURFACE_ALLOWLIST),
     ...scanFiles(rootDir, contractFiles, [...GLOBAL_PATTERNS, ...SURFACE_PATTERNS], []),
+    ...scanFiles(
+      rootDir,
+      backendFiles,
+      BACKEND_TASK_TENANT_PATTERNS,
+      BACKEND_TASK_TENANT_ALLOWLIST,
+      { stripTests: true },
+    ),
   ];
 
   return { scannedFiles: globalFiles.length + contractFiles.length, hits };
@@ -176,6 +209,9 @@ function main() {
   const { scannedFiles, hits } = scanForTenants(REPO_ROOT);
   if (hits.length > 0) {
     console.error(`#433 零租户守卫失败：检测到 ${hits.length} 处已淘汰的租户符号或参数引用`);
+    console.error(
+      "Use TaskRuntime::get/list/cancel and TaskSpec::new without tenant_id (ADR-0027).",
+    );
     for (const hit of hits) {
       console.error(`  ${hit.file}:${hit.line}:${hit.column}  ${hit.token}`);
     }

@@ -50,6 +50,9 @@ fn provider_event_variants_roundtrip_json_cleanly() {
             kind: RuntimeRequestKind::Command,
             prompt: "Run cargo test?".to_string(),
             reason: None,
+            tool_name: Some("command_execution".to_string()),
+            command: Some("cargo test".to_string()),
+            raw_input: Some(serde_json::json!({ "command": "cargo test" })),
             options: vec![ApprovalOption {
                 option_id: "allow-once".to_string(),
                 decision: ApprovalDecision::Accept,

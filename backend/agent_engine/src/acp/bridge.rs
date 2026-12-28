@@ -181,12 +181,16 @@ impl AcpBridge {
             .title
             .clone()
             .unwrap_or_else(|| request.tool_call.tool_call_id.to_string());
-        let reason = request
-            .tool_call
-            .fields
-            .raw_input
-            .as_ref()
-            .map(summarize_json);
+        let raw_input = request.tool_call.fields.raw_input.clone();
+        let reason = raw_input.as_ref().map(summarize_json);
+        let tool_name = request.tool_call.fields.title.clone().or_else(|| {
+            request
+                .tool_call
+                .fields
+                .kind
+                .map(|kind| format!("{kind:?}").to_ascii_lowercase())
+        });
+        let command = extract_acp_command(raw_input.as_ref());
         let (tx, rx) = oneshot::channel();
         if let Ok(mut pending) = self.permissions.lock() {
             pending.insert(request_id.clone(), PendingPermission { options, tx });
@@ -200,6 +204,9 @@ impl AcpBridge {
             kind,
             prompt,
             reason,
+            tool_name,
+            command,
+            raw_input,
             options: self
                 .permissions
                 .lock()
@@ -549,6 +556,34 @@ fn json_content_value(value: &serde_json::Value) -> Option<ElicitationContentVal
 /// Returns the item id representation used by tool call updates.
 pub fn tool_item_id(tool_call_id: &str) -> Option<ItemId> {
     ItemId::parse(format!("tool-{tool_call_id}")).ok()
+}
+
+fn extract_acp_command(raw_input: Option<&serde_json::Value>) -> Option<String> {
+    let obj = raw_input?.as_object()?;
+    for key in ["command", "cmd"] {
+        if let Some(value) = obj.get(key) {
+            if let Some(text) = value.as_str() {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+            if let Some(parts) = value.as_array() {
+                let tokens: Vec<&str> =
+                    parts.iter().filter_map(serde_json::Value::as_str).collect();
+                if !tokens.is_empty() {
+                    return Some(tokens.join(" "));
+                }
+            }
+        }
+    }
+    if let Some(parts) = obj.get("argv").and_then(serde_json::Value::as_array) {
+        let tokens: Vec<&str> = parts.iter().filter_map(serde_json::Value::as_str).collect();
+        if !tokens.is_empty() {
+            return Some(tokens.join(" "));
+        }
+    }
+    None
 }
 
 #[cfg(test)]

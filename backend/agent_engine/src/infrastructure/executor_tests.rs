@@ -393,7 +393,6 @@ fn request(agent_id: &str) -> AiExecutionRequest {
         binding: None,
         replay: false,
         restore_only: false,
-        recall_tools: None,
         account: None,
     }
 }

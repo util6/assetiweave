@@ -25,11 +25,6 @@ pub fn port_error_from_ai(error: AiExecutionError) -> AgentExecutionPortError {
         AiExecutionError::ResumeUnavailable => AgentExecutionPortError::ResumeUnavailable {
             message: view.message,
         },
-        AiExecutionError::RecallToolsUnavailable => {
-            AgentExecutionPortError::RecallToolsUnavailable {
-                message: view.message,
-            }
-        }
         AiExecutionError::Cancelled { .. } => AgentExecutionPortError::Cancelled {
             message: view.message,
         },
@@ -87,9 +82,6 @@ pub fn ai_error_from_port(
                 format!("{purpose}: missing {}", missing.join(", "))
             },
         },
-        AgentExecutionPortError::RecallToolsUnavailable { .. } => {
-            AiExecutionError::RecallToolsUnavailable
-        }
         AgentExecutionPortError::Cancelled { message } => AiExecutionError::Cancelled {
             program: PathBuf::from(message),
         },

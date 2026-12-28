@@ -10,11 +10,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         Friendly,
         false,
-        asset_service::conversations::card_translation::PromptOptimizationRequest,
-        ServiceAsync => |service, params| service.optimize_prompt(params).await,
+        asset_service::ai_orchestration::PromptOptimizationInput,
+        ServiceAsync => |service, params| service.ai_orchestration().run_prompt_optimization(params).await,
         &[
-            param!("provider", "AI provider family"),
-            param!("prompt", "Rendered prompt optimization instruction")
+            param!("text", "Original prompt text to optimize", ["prompt"]),
+            param!("customInstructions", "Optional user instruction override", ["custom_instructions"]),
+            param!("context", "Optional extra context")
         ],
         None
     ),
@@ -26,7 +27,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.check_prompt_optimization_availability().await,
+        ServiceAsync => |service, _params| service.ai_orchestration().check_slot_availability(agent_contracts::AiBusinessSlot::PromptOptimization).await,
         &[],
         None
     ),
@@ -90,11 +91,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Write,
         App,
         false,
-        asset_service::conversations::card_translation::PromptOptimizationRequest,
-        ServiceAsync => |service, params| service.optimize_prompt(params).await,
+        asset_service::ai_orchestration::PromptOptimizationInput,
+        ServiceAsync => |service, params| service.ai_orchestration().run_prompt_optimization(params).await,
         &[
-            param!("provider", "AI provider family"),
-            param!("prompt", "Rendered prompt optimization instruction")
+            param!("text", "Original prompt text to optimize", ["prompt"]),
+            param!("customInstructions", "Optional user instruction override", ["custom_instructions"]),
+            param!("context", "Optional extra context")
         ],
         None
     ),
@@ -106,7 +108,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.check_prompt_optimization_availability().await,
+        ServiceAsync => |service, _params| service.ai_orchestration().check_slot_availability(agent_contracts::AiBusinessSlot::PromptOptimization).await,
         &[],
         None
     ),
@@ -120,6 +122,152 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         NoParams,
         ServiceAsync => |service, _params| service.ai_business_bindings().await,
         &[],
+        None
+    ),
+    command!(
+        "ai.runs.list",
+        "ai.runs.list",
+        "List recorded AI orchestration runs in newest-first order",
+        Read,
+        Friendly,
+        false,
+        asset_service::ai_orchestration::RunListParams,
+        ServiceAsync => |service, params| service.ai_orchestration().list_runs(params).await,
+        &[
+            param!("capabilityId", "Filter runs by capability identifier", ["capability_id"]),
+            param!("status", "Filter runs by status (queued, running, awaiting_gate, succeeded, failed, cancelled)"),
+            param!("limit", "Maximum number of runs to return"),
+            param!("offset", "Pagination offset")
+        ],
+        None
+    ),
+    command!(
+        "ai.runs.get",
+        "ai.runs.get",
+        "Read one AI orchestration run with its tasks, attempts, and gates",
+        Read,
+        Friendly,
+        false,
+        asset_service::ai_orchestration::RunIdParams,
+        ServiceAsync => |service, params| service.ai_orchestration().get_run(params).await,
+        &[param!("runId", "Orchestration run identifier", ["run_id"])],
+        None
+    ),
+    command!(
+        "ai.runs.cancel",
+        "ai.runs.cancel",
+        "Cancel an active AI orchestration run (idempotent)",
+        Write,
+        Friendly,
+        false,
+        asset_service::ai_orchestration::RunIdParams,
+        ServiceAsync => |service, params| service.ai_orchestration().cancel_run(params).await,
+        &[param!("runId", "Orchestration run identifier", ["run_id"])],
+        None
+    ),
+    command!(
+        "ai.gate.list",
+        "ai.gate.list",
+        "List AI orchestration approval gates",
+        Read,
+        Friendly,
+        false,
+        asset_service::ai_orchestration::GateListParams,
+        ServiceAsync => |service, params| service.ai_orchestration().list_gates(params).await,
+        &[
+            param!("runId", "Filter gates by run identifier", ["run_id"]),
+            param!("status", "Filter gates by status (pending, approved, rejected, expired)"),
+            param!("limit", "Maximum number of gates to return")
+        ],
+        None
+    ),
+    command!(
+        "ai.gate.decide",
+        "ai.gate.decide",
+        "Approve or reject a pending AI orchestration approval gate (idempotent)",
+        Write,
+        Friendly,
+        false,
+        asset_service::ai_orchestration::GateDecideParams,
+        ServiceAsync => |service, params| service.ai_orchestration().decide_gate(params).await,
+        &[
+            param!("gateId", "Orchestration gate identifier", ["gate_id"]),
+            param!("decision", "Gate decision: approve or reject"),
+            param!("note", "Optional decision note")
+        ],
+        None
+    ),
+    command!(
+        "list_orchestration_runs",
+        "ai.runs.list",
+        "List recorded AI orchestration runs in newest-first order",
+        Read,
+        App,
+        false,
+        asset_service::ai_orchestration::RunListParams,
+        ServiceAsync => |service, params| service.ai_orchestration().list_runs(params).await,
+        &[
+            param!("capabilityId", "Filter runs by capability identifier", ["capability_id"]),
+            param!("status", "Filter runs by status"),
+            param!("limit", "Maximum number of runs to return"),
+            param!("offset", "Pagination offset")
+        ],
+        None
+    ),
+    command!(
+        "get_orchestration_run",
+        "ai.runs.get",
+        "Read one AI orchestration run with its tasks, attempts, and gates",
+        Read,
+        App,
+        false,
+        asset_service::ai_orchestration::RunIdParams,
+        ServiceAsync => |service, params| service.ai_orchestration().get_run(params).await,
+        &[param!("runId", "Orchestration run identifier", ["run_id"])],
+        None
+    ),
+    command!(
+        "cancel_orchestration_run",
+        "ai.runs.cancel",
+        "Cancel an active AI orchestration run (idempotent)",
+        Write,
+        App,
+        false,
+        asset_service::ai_orchestration::RunIdParams,
+        ServiceAsync => |service, params| service.ai_orchestration().cancel_run(params).await,
+        &[param!("runId", "Orchestration run identifier", ["run_id"])],
+        None
+    ),
+    command!(
+        "list_orchestration_gates",
+        "ai.gate.list",
+        "List AI orchestration approval gates",
+        Read,
+        App,
+        false,
+        asset_service::ai_orchestration::GateListParams,
+        ServiceAsync => |service, params| service.ai_orchestration().list_gates(params).await,
+        &[
+            param!("runId", "Filter gates by run identifier", ["run_id"]),
+            param!("status", "Filter gates by status"),
+            param!("limit", "Maximum number of gates to return")
+        ],
+        None
+    ),
+    command!(
+        "decide_orchestration_gate",
+        "ai.gate.decide",
+        "Approve or reject a pending AI orchestration approval gate (idempotent)",
+        Write,
+        App,
+        false,
+        asset_service::ai_orchestration::GateDecideParams,
+        ServiceAsync => |service, params| service.ai_orchestration().decide_gate(params).await,
+        &[
+            param!("gateId", "Orchestration gate identifier", ["gate_id"]),
+            param!("decision", "Gate decision: approve or reject"),
+            param!("note", "Optional decision note")
+        ],
         None
     ),
 ];

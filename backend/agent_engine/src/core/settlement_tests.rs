@@ -39,6 +39,9 @@ fn settles_open_tool_approval_question_and_subagent_once() {
         kind: agent_contracts::RuntimeRequestKind::Command,
         prompt: "run".to_string(),
         reason: None,
+        tool_name: None,
+        command: None,
+        raw_input: None,
         options: Vec::new(),
     });
     settlement.observe(&ProviderEvent::UserInputRequested {
@@ -131,6 +134,9 @@ fn resolved_requests_are_not_re_settled() {
         kind: agent_contracts::RuntimeRequestKind::FileRead,
         prompt: "read".to_string(),
         reason: None,
+        tool_name: None,
+        command: None,
+        raw_input: None,
         options: Vec::new(),
     });
     settlement.observe(&ProviderEvent::ApprovalResolved {

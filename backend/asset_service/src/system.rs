@@ -91,6 +91,13 @@ impl AppService {
             accounts.clone(),
             conversations.clone(),
         );
+        let ai_orchestration = crate::ai_orchestration::AiOrchestrationService::new(
+            Arc::clone(&kernel),
+            Arc::clone(runtime.ai_orchestration()),
+            skills.clone(),
+            conversations.clone(),
+            memory.clone(),
+        );
         Self {
             runtime: runtime.clone(),
             db: runtime.db().clone(),
@@ -103,6 +110,7 @@ impl AppService {
             conversations,
             memory,
             web_bridge,
+            ai_orchestration,
         }
     }
 

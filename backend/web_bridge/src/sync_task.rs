@@ -120,7 +120,6 @@ impl WebBridgeService {
             TaskKind::WebCompanionSync,
             Some("web-companion-sync".to_string()),
         )
-        .with_tenant_id("default")
         .with_title("同步网页伴侣账号")
         .with_conflict_policy(ConflictPolicy::Reject)
         .with_pipeline(pipeline);

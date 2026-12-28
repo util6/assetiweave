@@ -752,12 +752,11 @@ describe("PromptOverviewPage", () => {
     expect(optimizer).toHaveBeenCalledTimes(1);
   });
 
-  it("uses the configured prompt optimization system prompt", async () => {
-    const customPrompt =
-      "Turn this into a concrete engineering plan.\n\n{content}";
+  it("uses the configured prompt optimization custom instructions", async () => {
+    const customInstructions = "Turn this into a concrete engineering plan.";
     appSettingsState.settings = {
       ...defaultSettings,
-      promptOptimization: { promptTemplate: customPrompt },
+      promptOptimization: { customInstructions },
     };
     const optimizer = vi.fn(async () => ({
       optimized_text: "Optimized implementation plan.",
@@ -785,7 +784,8 @@ describe("PromptOverviewPage", () => {
     await waitFor(() => {
       expect(optimizer).toHaveBeenCalledWith(
         expect.objectContaining({
-          promptTemplate: customPrompt,
+          customInstructions,
+          text: "add prompt optimization settings",
         }),
       );
     });
@@ -1010,10 +1010,8 @@ function renderPromptPage({
   translator = vi.fn(async () => ({ translated_text: "" })),
 }: {
   optimizer?: (request: {
-    agentId: string;
-    model: string;
-    promptTemplate?: string;
-    provider: "cli";
+    context?: string | null;
+    customInstructions?: string | null;
     text: string;
   }) => Promise<{ optimized_text: string }>;
   translator?: ComponentProps<typeof PromptOverviewPage>["translator"];

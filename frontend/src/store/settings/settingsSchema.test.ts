@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   COLUMN_MIN_WIDTH_MAX,
@@ -7,14 +9,12 @@ import {
   DEFAULT_COLUMN_MIN_WIDTH,
   DEFAULT_CONTENT_CARD_TOOLBAR_LIMIT,
   DEFAULT_CONVERSATION_FULL_SYNC_ON_STARTUP,
-  DEFAULT_PROMPT_OPTIMIZATION_PROMPT_TEMPLATE,
   FONT_SIZE_MAX,
   FONT_SIZE_MIN,
   RESULT_PREVIEW_LINE_LIMIT_MAX,
   RESULT_PREVIEW_LINE_LIMIT_MIN,
   createFontFamilySetting,
   defaultSettings,
-  DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   fontFamilyCss,
   normalizeStoredSettings,
   resolveFontFamilyCss,
@@ -111,6 +111,33 @@ describe("settingsSchema", () => {
       bash: "/opt/homebrew/bin/bash",
       node: "~/.local/bin/node",
       python: "C:\\Python312\\python.exe",
+    });
+  });
+
+  it("preserves explicit capabilityOverrides when normalizing stored settings", () => {
+    const settings = normalizeStoredSettings({
+      capabilityOverrides: {
+        "session.title": {
+          providerInstanceId: "inst-fast",
+          modelId: "gpt-4o-mini",
+        },
+        "context.handoff": {
+          providerInstanceId: "inst-deep",
+          modelId: null,
+        },
+        "invalid.entry": { providerInstanceId: "" },
+      },
+    });
+
+    expect(settings.capabilityOverrides).toEqual({
+      "session.title": {
+        providerInstanceId: "inst-fast",
+        modelId: "gpt-4o-mini",
+      },
+      "context.handoff": {
+        providerInstanceId: "inst-deep",
+        modelId: null,
+      },
     });
   });
 
@@ -227,7 +254,7 @@ describe("settingsSchema", () => {
       modelId: "gemini-2.5-pro",
     });
     expect(normalized.conversationTranslation).toEqual({
-      promptTemplate: "Translate into {targetLanguage}: {content}",
+      customInstructions: "Translate into {targetLanguage}: {content}",
       provider: "cli",
       targetLanguage: "French Canadian",
     });
@@ -243,14 +270,8 @@ describe("settingsSchema", () => {
       }).conversationTranslation,
     ).toEqual({
       ...defaultSettings.conversationTranslation,
-      provider: "google",
+      provider: "cli",
     });
-    expect(DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE).toContain(
-      "{targetLanguage}",
-    );
-    expect(DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE).toContain(
-      "{content}",
-    );
   });
 
   it("migrates and normalizes prompt optimization settings", () => {
@@ -275,7 +296,7 @@ describe("settingsSchema", () => {
     });
 
     expect(customized.promptOptimization).toEqual({
-      promptTemplate:
+      customInstructions:
         "Optimize this request for a technical audience.\n\n{content}",
     });
     expect(
@@ -287,11 +308,15 @@ describe("settingsSchema", () => {
       normalizeStoredSettings({
         promptOptimization: { promptTemplate: legacyDefaultPrompt },
       }).promptOptimization,
-    ).toEqual(defaultSettings.promptOptimization);
-    expect(DEFAULT_PROMPT_OPTIMIZATION_PROMPT_TEMPLATE).toContain("{content}");
-    expect(DEFAULT_PROMPT_OPTIMIZATION_PROMPT_TEMPLATE).not.toContain(
-      "{targetLanguage}",
-    );
+    ).toEqual({ customInstructions: null });
+    expect(
+      normalizeStoredSettings({
+        promptOptimization: {
+          customInstructions: "Be terse.",
+          promptTemplate: "Ignored legacy template",
+        },
+      }).promptOptimization,
+    ).toEqual({ customInstructions: "Be terse." });
   });
 
   it("migrates legacy translation runtime settings into the translation.card slot", () => {
@@ -309,7 +334,7 @@ describe("settingsSchema", () => {
       modelId: "gemini-2.5-pro",
     });
     expect(settings.conversationTranslation).toEqual({
-      promptTemplate: defaultSettings.conversationTranslation.promptTemplate,
+      customInstructions: null,
       provider: "cli",
       targetLanguage: "English",
     });
@@ -632,4 +657,93 @@ describe("settingsSchema", () => {
       normalizeStoredSettings({ columnLayouts: mixed }).columnLayouts,
     ).toEqual({ valid: [1, 2] });
   });
+
+  it("preserves every BackendSettings field declared in backend/asset_core/src/runtime/app_settings.rs", () => {
+    const appSettingsRsPath = path.resolve(
+      import.meta.dirname,
+      "../../../../backend/asset_core/src/runtime/app_settings.rs",
+    );
+    const rustSource = fs.readFileSync(appSettingsRsPath, "utf8");
+    const expectedKeys = extractBackendSettingsCamelKeys(rustSource);
+    expect(expectedKeys.length).toBeGreaterThanOrEqual(9);
+    expect(expectedKeys).toContain("capabilityOverrides");
+    expect(expectedKeys).toContain("iconRegistry");
+
+    const populatedFixture: Record<string, unknown> = {
+      memory: { generationEnabled: false },
+      conversations: { autoFullSyncOnStartup: false },
+      conversationTranslation: { targetLanguage: "English" },
+      promptOptimization: { customInstructions: "Keep concise." },
+      iconRegistry: { source: "https://icons.example.com/registry.json" },
+      aiBusinessBindings: {
+        "translation.card": { providerInstanceId: "inst-a", modelId: "m1" },
+      },
+      capabilityOverrides: {
+        "session.title": { providerInstanceId: "inst-fast", modelId: null },
+      },
+      locale: "zh",
+      columnLayouts: { catalog: [1, 2] },
+    };
+
+    const normalized = normalizeStoredSettings(
+      populatedFixture,
+    ) as unknown as Record<string, unknown>;
+    const dropped = findDroppedBackendSettingsKeys(expectedKeys, normalized);
+    expect(
+      dropped,
+      `normalizeStoredSettings in frontend/src/store/settings/settingsSchema.ts dropped BackendSettings field(s) declared in backend/asset_core/src/runtime/app_settings.rs: ${dropped.join(", ")}`,
+    ).toEqual([]);
+    expect(normalized.iconRegistry).toEqual({
+      source: "https://icons.example.com/registry.json",
+    });
+  });
+
+  it("failure proof: detects pre-fix missing capabilityOverrides or unmapped future BackendSettings field", () => {
+    const simulatedRust = `
+pub struct BackendSettings {
+    #[serde(default)]
+    pub memory: MemorySettings,
+    #[serde(default)]
+    pub capability_overrides: BTreeMap<String, AiBusinessBindingSetting>,
+    #[serde(default)]
+    pub future_policy: FuturePolicy,
+}
+`;
+    const expectedKeys = extractBackendSettingsCamelKeys(simulatedRust);
+    const dropped = findDroppedBackendSettingsKeys(expectedKeys, {
+      memory: {},
+    });
+    expect(dropped).toEqual(["capabilityOverrides", "futurePolicy"]);
+  });
 });
+
+function snakeToCamel(input: string): string {
+  return input.replace(/_([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
+}
+
+function extractBackendSettingsCamelKeys(rustSource: string): string[] {
+  const match = rustSource.match(
+    /pub struct BackendSettings\s*\{([\s\S]*?)\n\}/,
+  );
+  if (!match) {
+    throw new Error(
+      "failed to locate `pub struct BackendSettings` in backend/asset_core/src/runtime/app_settings.rs",
+    );
+  }
+  const fields: string[] = [];
+  for (const fieldMatch of match[1].matchAll(
+    /^\s*pub\s+([a-z][a-z0-9_]*)\s*:/gm,
+  )) {
+    fields.push(snakeToCamel(fieldMatch[1]));
+  }
+  return fields;
+}
+
+function findDroppedBackendSettingsKeys(
+  expectedKeys: string[],
+  normalized: Record<string, unknown>,
+): string[] {
+  return expectedKeys.filter(
+    (key) => !(key in normalized) || normalized[key] === undefined,
+  );
+}

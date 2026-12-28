@@ -127,3 +127,33 @@ test("agent_engine and cli contract snapshot reject retired tenant symbols and p
     );
   });
 });
+
+test("failure proof: rejects pre-fix backend task *_for_tenant / with_tenant_id helpers while ignoring cfg(test)", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "backend/ai_orchestration/src/service.rs",
+      `
+pub fn lookup(rt: &TaskRuntime, id: &str) {
+    let _ = rt.get_for_tenant("default", id);
+    let _ = TaskSpec::new(TaskKind::Memory, None).with_tenant_id("default");
+}
+
+#[cfg(test)]
+mod tests {
+    fn ok_in_tests(rt: &TaskRuntime) {
+        let _ = rt.get_for_tenant("tenant-a", "t1");
+    }
+}
+`,
+    );
+    const { hits } = scanForTenants(root);
+    assert.deepEqual(
+      hits.map((h) => [h.file, h.token]).sort(),
+      [
+        ["backend/ai_orchestration/src/service.rs", "get_for_tenant"],
+        ["backend/ai_orchestration/src/service.rs", "with_tenant_id"],
+      ],
+    );
+  });
+});

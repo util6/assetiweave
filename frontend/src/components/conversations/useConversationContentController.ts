@@ -3,32 +3,35 @@ import { formatErrorMessage } from "../../utils/error";
 import type { Translator } from "../../i18n/I18nProvider";
 import {
   checkConversationTranslationAvailability,
-  updateConversationPartTranslation,
-  type AiExecutionPhase,
-  type AiExecutionTaskSnapshot,
+  extractTranslatedTextFromTask,
+  startCardTranslationTask,
+  translationPhaseFromTask,
   type AiSlotAvailability,
   type ConversationCardTranslationRequest,
   type ConversationPartTranslationUpdateRequest,
   type ConversationTranslationResult,
+  type TranslationPhase,
 } from "../../services/cardTranslation";
-import { useOptionalAiExecutionTasks } from "../../app/backgroundTasks/AiExecutionTaskProvider";
+import {
+  cancelPublicTask,
+  getPublicTask,
+  subscribeTaskUpdated,
+} from "../../services/taskCenterService";
+import { isActiveTaskState, type TaskView } from "../../types/taskCenter";
 import type { ConversationContentBlock } from "./ConversationContentCards";
 import type { ConversationRecordKind } from "../../types";
 import type { ResolvedConversationTranslationSettings } from "../../store/settings/settingsSchema";
-import {
-  DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
-  DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
-} from "../../store/settings/settingsSchema";
+import { DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE } from "../../store/settings/settingsSchema";
 
 export type TranslationAvailabilityStatus =
   "idle" | "checking" | "available" | "unavailable";
 
 export interface ConversationTranslationTaskController {
-  tasks: AiExecutionTaskSnapshot[];
+  tasks: TaskView[];
   startTranslation: (
     request: ConversationCardTranslationRequest,
-  ) => Promise<AiExecutionTaskSnapshot>;
-  cancelTask: (taskId: string) => Promise<AiExecutionTaskSnapshot>;
+  ) => Promise<TaskView>;
+  cancelTask: (taskId: string) => Promise<TaskView>;
 }
 
 export interface ConversationContentController {
@@ -36,7 +39,7 @@ export interface ConversationContentController {
   copyBlock(block: ConversationContentBlock): Promise<void>;
   expandedBlockIds: ReadonlySet<string>;
   getTranslatedText(block: ConversationContentBlock): string | undefined;
-  getTranslationPhase(blockId: string): AiExecutionPhase | undefined;
+  getTranslationPhase(blockId: string): TranslationPhase | undefined;
   isCopied(blockId: string): boolean;
   isTranslating(blockId: string): boolean;
   toggleExpanded(blockId: string): void;
@@ -65,7 +68,7 @@ export interface UseConversationContentControllerOptions {
 
 export const DEFAULT_TRANSLATION_SETTINGS: ResolvedConversationTranslationSettings =
   {
-    promptTemplate: DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
+    customInstructions: null,
     provider: "cli",
     targetLanguage: DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
   };
@@ -79,13 +82,11 @@ export function useConversationContentController({
   scopeKey,
   t,
   translationAvailabilityChecker,
-  translationSaver = updateConversationPartTranslation,
+  translationSaver,
   translationSettings = DEFAULT_TRANSLATION_SETTINGS,
   translationTaskController,
   translator,
 }: UseConversationContentControllerOptions): ConversationContentController {
-  const globalTranslationTasks = useOptionalAiExecutionTasks();
-  const taskController = translationTaskController ?? globalTranslationTasks;
   const [expandedBlockIds, setExpandedBlockIds] = useState<Set<string>>(
     new Set(),
   );
@@ -99,21 +100,17 @@ export function useConversationContentController({
   const [translationTaskByBlockId, setTranslationTaskByBlockId] = useState<
     Record<string, string>
   >({});
+  const [liveTaskById, setLiveTaskById] = useState<Record<string, TaskView>>(
+    {},
+  );
   const [translationAvailability, setTranslationAvailability] =
     useState<TranslationAvailabilityStatus>("idle");
   const copiedResetTimerRef = useRef<number | null>(null);
   const handledTerminalTaskIdsRef = useRef(new Set<string>());
-  const mountedRef = useRef(true);
   const previousScopeKeyRef = useRef(scopeKey);
-  const blockById = useMemo(
-    () => new Map(blocks.map((block) => [block.id, block])),
-    [blocks],
-  );
 
   useEffect(() => {
-    mountedRef.current = true;
     return () => {
-      mountedRef.current = false;
       clearCopiedResetTimer(copiedResetTimerRef);
     };
   }, []);
@@ -126,6 +123,7 @@ export function useConversationContentController({
     setTranslatedBlocks({});
     setTranslatingBlockIds(new Set());
     setTranslationTaskByBlockId({});
+    setLiveTaskById({});
     setTranslationAvailability("idle");
     handledTerminalTaskIdsRef.current.clear();
   }, [scopeKey]);
@@ -152,13 +150,72 @@ export function useConversationContentController({
     };
   }, [blocks.length, enabled, scopeKey, translationAvailabilityChecker]);
 
+  // Listen to unified `task-updated` snapshots for silent card-translation pipelines.
   useEffect(() => {
-    if (!enabled || !taskController) return;
+    if (!enabled || translationTaskController) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void subscribeTaskUpdated((task) => {
+      if (!active || task.kind !== "aiexecution") return;
+      setLiveTaskById((current) => ({ ...current, [task.id]: task }));
+    })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [enabled, translationTaskController]);
+
+  // Safety poll while silent tasks are active so fast terminal transitions that complete
+  // before `subscribeTaskUpdated` finishes attaching never hang in `translatingBlockIds`.
+  useEffect(() => {
+    if (!enabled || translationTaskController) return;
+    const pendingTaskIds = Object.values(translationTaskByBlockId);
+    if (pendingTaskIds.length === 0) return;
+    let cancelled = false;
+    const poll = () => {
+      for (const taskId of pendingTaskIds) {
+        void getPublicTask(taskId)
+          .then((snapshot) => {
+            if (cancelled || !snapshot) return;
+            setLiveTaskById((current) => ({
+              ...current,
+              [snapshot.id]: snapshot,
+            }));
+          })
+          .catch(() => undefined);
+      }
+    };
+    const timer = window.setInterval(poll, 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [enabled, translationTaskByBlockId, translationTaskController]);
+
+  const controllerTasks = translationTaskController?.tasks;
+  const findTask = useCallback(
+    (taskId: string): TaskView | undefined => {
+      if (controllerTasks) {
+        return controllerTasks.find((candidate) => candidate.id === taskId);
+      }
+      return liveTaskById[taskId];
+    },
+    [controllerTasks, liveTaskById],
+  );
+
+  // Reflect terminal TaskPipeline results in local UI.
+  // Persistence already happened atomically inside the Rust pipeline commit stage
+  // (which bumps `StateDomain::Conversations`), so zero frontend write-back happens here.
+  useEffect(() => {
+    if (!enabled) return;
     for (const [blockId, taskId] of Object.entries(translationTaskByBlockId)) {
-      const task = taskController.tasks.find(
-        (candidate) => candidate.id === taskId,
-      );
-      if (!task || !isTerminalAiExecutionTask(task)) continue;
+      const task = findTask(taskId);
+      if (!task || isActiveTaskState(task.state)) continue;
       if (handledTerminalTaskIdsRef.current.has(task.id)) continue;
       handledTerminalTaskIdsRef.current.add(task.id);
 
@@ -174,13 +231,27 @@ export function useConversationContentController({
         return next;
       });
 
-      if (task.state === "cancelled") {
+      if (task.state === "canceled") {
         continue;
       }
-      if (task.state === "failed" || !task.result?.text) {
+      const translatedText = extractTranslatedTextFromTask(task);
+      const persistedWithoutInlineText =
+        task.state === "succeeded" &&
+        (!translatedText || translatedText.length === 0) &&
+        Boolean(
+          task.result &&
+          typeof task.result === "object" &&
+          (task.result as Record<string, unknown>).persisted === true,
+        );
+      if (persistedWithoutInlineText) {
+        // Large translations (>32 KiB) were persisted atomically in SQLite; skip inline error.
+        continue;
+      }
+      if (task.state === "failed" || translatedText === null) {
         const message =
           task.state === "failed"
-            ? (task.error?.message ??
+            ? (task.errorSummary ??
+              task.error_summary ??
               t("conversation.content.translationUnknownError"))
             : t("conversation.content.translationUnknownError");
         onTranslationError?.(
@@ -188,34 +259,17 @@ export function useConversationContentController({
         );
         continue;
       }
-
-      const translatedText = task.result.text;
       setTranslatedBlocks((current) => ({
         ...current,
         [blockId]: translatedText,
       }));
-      const block = blockById.get(blockId);
-      if (!block?.partId) continue;
-      void translationSaver({
-        partId: block.partId,
-        recordKind,
-        translatedText,
-      }).catch((error) => {
-        if (!mountedRef.current) return;
-        const message = errorMessage(error);
-        onTranslationError?.(
-          t("conversation.content.translationSaveFailed", { message }),
-        );
-      });
     }
   }, [
-    blockById,
+    controllerTasks,
     enabled,
+    findTask,
     onTranslationError,
-    recordKind,
     t,
-    taskController,
-    translationSaver,
     translationTaskByBlockId,
   ]);
 
@@ -247,49 +301,63 @@ export function useConversationContentController({
       if (!enabled || translationAvailability !== "available") return;
       setTranslatingBlockIds((current) => new Set(current).add(block.id));
       const request: ConversationCardTranslationRequest = {
-        promptTemplate: translationSettings.promptTemplate,
-        provider: translationSettings.provider,
+        customInstructions: translationSettings.customInstructions,
+        partId: block.partId ?? null,
+        persist: Boolean(block.partId),
+        recordKind,
         targetLanguage: translationSettings.targetLanguage,
         text: block.text,
       };
       try {
-        if (taskController) {
-          const snapshot = await taskController.startTranslation(request);
-          handledTerminalTaskIdsRef.current.delete(snapshot.id);
-          setTranslationTaskByBlockId((current) => ({
+        if (translator) {
+          const result = await translator(request);
+          setTranslatedBlocks((current) => ({
             ...current,
-            [block.id]: snapshot.id,
+            [block.id]: result.translated_text,
           }));
+          if (block.partId && !result.persisted && translationSaver) {
+            try {
+              await translationSaver({
+                partId: block.partId,
+                recordKind,
+                translatedText: result.translated_text,
+              });
+            } catch (error) {
+              const message = errorMessage(error);
+              onTranslationError?.(
+                t("conversation.content.translationSaveFailed", { message }),
+              );
+            }
+          }
           return;
         }
-        if (!translator)
-          throw new Error("AI execution task provider is unavailable");
-        const result = await translator(request);
-        setTranslatedBlocks((current) => ({
-          ...current,
-          [block.id]: result.translated_text,
-        }));
-        if (block.partId) {
-          try {
-            await translationSaver({
-              partId: block.partId,
-              recordKind,
-              translatedText: result.translated_text,
-            });
-          } catch (error) {
-            const message = errorMessage(error);
-            onTranslationError?.(
-              t("conversation.content.translationSaveFailed", { message }),
-            );
-          }
+        const startTask = translationTaskController
+          ? translationTaskController.startTranslation
+          : startCardTranslationTask;
+        const snapshot = await startTask(request);
+        handledTerminalTaskIdsRef.current.delete(snapshot.id);
+        if (!translationTaskController) {
+          setLiveTaskById((current) => ({
+            ...current,
+            [snapshot.id]: snapshot,
+          }));
         }
+        setTranslationTaskByBlockId((current) => ({
+          ...current,
+          [block.id]: snapshot.id,
+        }));
       } catch (error) {
+        setTranslatingBlockIds((current) => {
+          const next = new Set(current);
+          next.delete(block.id);
+          return next;
+        });
         const message = errorMessage(error);
         onTranslationError?.(
           t("conversation.content.translationFailed", { message }),
         );
       } finally {
-        if (!taskController) {
+        if (translator) {
           setTranslatingBlockIds((current) => {
             const next = new Set(current);
             next.delete(block.id);
@@ -303,12 +371,11 @@ export function useConversationContentController({
       onTranslationError,
       recordKind,
       t,
-      taskController,
       translationAvailability,
       translationSaver,
-      translationSettings.promptTemplate,
-      translationSettings.provider,
+      translationSettings.customInstructions,
       translationSettings.targetLanguage,
+      translationTaskController,
       translator,
     ],
   );
@@ -316,9 +383,14 @@ export function useConversationContentController({
   const cancelTranslation = useCallback(
     async (blockId: string) => {
       const taskId = translationTaskByBlockId[blockId];
-      if (!taskController || !taskId) return;
+      if (!taskId) return;
       try {
-        await taskController.cancelTask(taskId);
+        if (translationTaskController) {
+          await translationTaskController.cancelTask(taskId);
+        } else {
+          const updated = await cancelPublicTask(taskId);
+          setLiveTaskById((current) => ({ ...current, [updated.id]: updated }));
+        }
       } catch (error) {
         const message = errorMessage(error);
         onTranslationError?.(
@@ -326,7 +398,12 @@ export function useConversationContentController({
         );
       }
     },
-    [onTranslationError, t, taskController, translationTaskByBlockId],
+    [
+      onTranslationError,
+      t,
+      translationTaskController,
+      translationTaskByBlockId,
+    ],
   );
 
   const toggleExpanded = useCallback((blockId: string) => {
@@ -347,22 +424,18 @@ export function useConversationContentController({
         translatedBlocks[block.id] ?? block.translatedText ?? undefined,
       getTranslationPhase: (blockId: string) => {
         const taskId = translationTaskByBlockId[blockId];
-        const task = taskId
-          ? taskController?.tasks.find((candidate) => candidate.id === taskId)
-          : undefined;
-        return task && !isTerminalAiExecutionTask(task)
-          ? task.phase
+        const task = taskId ? findTask(taskId) : undefined;
+        return task && isActiveTaskState(task.state)
+          ? translationPhaseFromTask(task)
           : undefined;
       },
       isCopied: (blockId: string) => copiedBlockId === blockId,
       isTranslating: (blockId: string) => {
         const taskId = translationTaskByBlockId[blockId];
-        const task = taskId
-          ? taskController?.tasks.find((candidate) => candidate.id === taskId)
-          : undefined;
+        const task = taskId ? findTask(taskId) : undefined;
         return (
           translatingBlockIds.has(blockId) ||
-          Boolean(task && !isTerminalAiExecutionTask(task))
+          Boolean(task && isActiveTaskState(task.state))
         );
       },
       toggleExpanded,
@@ -374,7 +447,7 @@ export function useConversationContentController({
       copiedBlockId,
       copyBlock,
       expandedBlockIds,
-      taskController,
+      findTask,
       translatedBlocks,
       translatingBlockIds,
       translationAvailability,
@@ -382,14 +455,6 @@ export function useConversationContentController({
       toggleExpanded,
       translateBlock,
     ],
-  );
-}
-
-function isTerminalAiExecutionTask(task: AiExecutionTaskSnapshot) {
-  return (
-    task.state === "succeeded" ||
-    task.state === "failed" ||
-    task.state === "cancelled"
   );
 }
 

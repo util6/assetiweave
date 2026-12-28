@@ -20,11 +20,11 @@ import type { Translator } from "../../i18n/I18nProvider";
 import type { TranslationKey } from "../../i18n/messages";
 import {
   updateConversationPartTranslation,
-  type AiExecutionPhase,
   type AiSlotAvailability,
   type ConversationCardTranslationRequest,
   type ConversationTranslationResult,
   type ConversationPartTranslationUpdateRequest,
+  type TranslationPhase,
 } from "../../services/cardTranslation";
 import { revealPath } from "../../services/catalog";
 import { notify } from "../../store/notifications/notificationStore";
@@ -39,7 +39,6 @@ import {
 } from "../../types";
 import {
   DEFAULT_CONVERSATION_CONTENT_CARD_COLORS,
-  DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
   DEFAULT_RESULT_PREVIEW_LINE_LIMIT,
   normalizeConversationTranslationTargetLanguage,
@@ -659,11 +658,7 @@ export function ConversationContentCards({
     );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [
-    allGroupedDisplayItems.length,
-    groupedDisplayItems.length,
-    hasMoreItems,
-  ]);
+  }, [allGroupedDisplayItems.length, groupedDisplayItems.length, hasMoreItems]);
   const fallbackController = useConversationContentController({
     blocks: visibleBlocks,
     enabled: controller == null,
@@ -936,7 +931,7 @@ function ConversationExecutionContent({
 }
 
 const DEFAULT_TRANSLATION_SETTINGS: ResolvedConversationTranslationSettings = {
-  promptTemplate: DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
+  customInstructions: null,
   provider: "cli",
   targetLanguage: DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
 };
@@ -973,7 +968,7 @@ function ConversationContentCard({
   translatedText?: string;
   translating: boolean;
   translationAvailability: TranslationAvailabilityStatus;
-  translationPhase?: AiExecutionPhase;
+  translationPhase?: TranslationPhase;
   translationTargetLanguage: ConversationTranslationTargetLanguage;
 }) {
   const renderer = block.renderer ?? legacyRenderer(block.type, block.format);

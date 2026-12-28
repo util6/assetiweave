@@ -3,7 +3,7 @@
 //! Cross-process "did state change?" checks read a single fixed-size table
 //! (`state_revisions`, one row per domain). The domain set is a
 //! compile-time enum so no write path can drift into a bare string typo, and
-//! the five identifiers are the only legal persisted values.
+//! the six identifiers are the only legal persisted values.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -28,16 +28,19 @@ pub enum StateDomain {
     Skills,
     /// Application settings saves.
     Settings,
+    /// AI orchestration runs, tasks, gates, and automations (ADR-0031).
+    Orchestration,
 }
 
 impl StateDomain {
     /// Every domain, in a stable order (persisted read order and JSON order).
-    pub const ALL: [StateDomain; 5] = [
+    pub const ALL: [StateDomain; 6] = [
         StateDomain::Conversations,
         StateDomain::Adapters,
         StateDomain::Accounts,
         StateDomain::Skills,
         StateDomain::Settings,
+        StateDomain::Orchestration,
     ];
 
     /// Number of domains; `state_revisions` never holds more rows than this.
@@ -52,6 +55,7 @@ impl StateDomain {
             StateDomain::Accounts => "accounts",
             StateDomain::Skills => "skills",
             StateDomain::Settings => "settings",
+            StateDomain::Orchestration => "orchestration",
         }
     }
 

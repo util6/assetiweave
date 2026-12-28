@@ -1,7 +1,6 @@
 {
   "scope": "desktop/src",
   "events": {
-    "ai-execution://task-updated": 1,
     "skill-backup-task-updated": 1,
     "skill-remote://acquire-task-updated": 4,
     "git-source-pull-task-updated": 1,

@@ -97,3 +97,9 @@
 - 任何把 UI 刷新信号写入 `domain_event_outbox` 的实现视为违规。
 - `state_revisions` 的递增必须与业务写入同事务；跨事务的「先写业务、后补版本」会产生漏报窗口。
 - 全局资源操作（如 `tenants`、`app_extensions` 与 `plugin_enablements`）必须通过 `bump_state_revision_all_tenants_sqlx` 推进全部租户修订，确保任何活跃租户窗口都能及时失效刷新；`settings` 表仍按当前或全局机制遵循同事务递增约定。
+
+---
+
+## 7. 演进附注（2026-12-28 · ADR-0031 Wave 3 / #559）
+
+随统一内部 AI 过程编排底座（ADR-0031）落盘主库 5 张编排账本表（`capability_runs`、`capability_run_tasks`、`capability_run_attempts`、`capability_run_gates`、`capability_automations`），在单机无租户 `state_revisions` 表中新增第 6 个存储域 **`orchestration`**（`StateDomain::Orchestration`，`StateDomain::ALL` 长度扩展为 6）。所有 `ai_orchestration::runs` 业务写事务须在 `BEGIN IMMEDIATE` 同事务内推进 `StateDomain::Orchestration`；裸 `*_tx` 原语禁止内置推进。前端在 `frontend/src/app/query/stateDomains.ts` 中将 `"orchestration"` 精确映射至 `orchestrationKeys.root()`（`["orchestration"]`），绝不使用无参全量刷新。

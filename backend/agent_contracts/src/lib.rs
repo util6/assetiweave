@@ -55,11 +55,11 @@ pub use events::{
 };
 pub use execution_port::{
     AgentAvailabilitySnapshot, AgentBindingCandidate, AgentBindingQuotaSummary,
-    AgentExecutionCleanup, AgentExecutionErrorView, AgentExecutionLimits, AgentExecutionMode,
-    AgentExecutionObserver, AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError,
-    AgentExecutionPurpose, AgentExecutionRequest, AgentExecutionResponse, AgentExecutionTarget,
-    AgentRecallToolScope, AgentTargetSummary, ExecutionCancellation, ExecutionRouteTarget,
-    MAX_EXECUTION_PROMPT_BYTES,
+    AgentExecutionApprovalHook, AgentExecutionCleanup, AgentExecutionErrorView,
+    AgentExecutionLimits, AgentExecutionMode, AgentExecutionObserver, AgentExecutionPhase,
+    AgentExecutionPort, AgentExecutionPortError, AgentExecutionPurpose, AgentExecutionRequest,
+    AgentExecutionResponse, AgentExecutionTarget, AgentTargetSummary, ExecutionCancellation,
+    ExecutionRouteTarget, ScopedEphemeralGuard, MAX_EXECUTION_PROMPT_BYTES,
 };
 pub use extensions::{
     EventProjector, PackedPrompt, ProjectionContext, ProjectionError, PromptContextNote,
@@ -72,9 +72,10 @@ pub use ids::{
     TurnId,
 };
 pub use inference::{
-    InferenceContentPart, InferenceEvent, InferenceEventStream, InferenceMessage, InferenceRequest,
-    InferenceResponse, InferenceResponseFormat, InferenceRole, InferenceStopReason,
-    InferenceToolCall, InferenceToolDefinition, InferenceWireApi,
+    InferenceContentPart, InferenceEvent, InferenceEventStream, InferenceInput, InferenceMessage,
+    InferenceRequest, InferenceResponse, InferenceResponseFormat, InferenceRole,
+    InferenceStopReason, InferenceToolCall, InferenceToolDefinition, InferenceWireApi,
+    StructuredOutputMode,
 };
 pub use managed_stream_port::{
     ManagedConversationStream, ManagedConversationStreamPort, ManagedConversationStreamPortError,

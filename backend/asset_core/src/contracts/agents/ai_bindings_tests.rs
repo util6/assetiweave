@@ -321,11 +321,7 @@ fn the_view_exposes_every_slot_with_its_class_and_requirements() {
     );
     assert_eq!(
         by_slot("memory.recall").required_capabilities,
-        vec![
-            "agent_session".to_string(),
-            "native_resume".to_string(),
-            "mcp_tools".to_string()
-        ]
+        vec!["agent_session".to_string(), "native_resume".to_string()]
     );
 }
 
@@ -374,11 +370,7 @@ fn direct_http_is_selectable_for_stateless_slots_and_blocked_for_memory_recall()
     );
     assert_eq!(
         recall.missing_capabilities,
-        vec![
-            "agent_session".to_string(),
-            "native_resume".to_string(),
-            "mcp_tools".to_string()
-        ]
+        vec!["agent_session".to_string(), "native_resume".to_string()]
     );
     assert!(!recall.candidates[0].selectable);
 }

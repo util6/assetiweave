@@ -41,6 +41,7 @@ const DEFAULT_CRATE_ROOTS = [
   { prefix: "backend/conversation_search/", crate: "conversation_search" },
   { prefix: "backend/memory/", crate: "memory" },
   { prefix: "backend/web_bridge/", crate: "web_bridge" },
+  { prefix: "backend/ai_orchestration/", crate: "ai_orchestration" },
   { prefix: "backend/asset_service/", crate: "asset_service" },
   { prefix: "backend/cli/", crate: "cli" },
   { prefix: "desktop/", crate: "assetiweave" },
@@ -61,6 +62,7 @@ const PREFERRED_WORKSPACE_CRATE_ORDER = [
   "conversation_search",
   "memory",
   "web_bridge",
+  "ai_orchestration",
   "asset_service",
   "cli",
   "assetiweave",
@@ -574,7 +576,7 @@ export const RUST_DOMAIN_COUPLING = {
   conversations: ["conversations", "memory"],
   memory: ["memory"],
   accounts: ["accounts", "agents"],
-  agents: ["agents"],
+  agents: ["agents", "memory"],
 };
 
 const RUST_DOMAIN_RULES = [
@@ -613,7 +615,6 @@ const RUST_DOMAIN_RULES = [
       /^backend\/cli\/tests\/cli_tests\/adversarial_cli_m2\.rs$/,
       /^desktop\/src\/adapters\/tauri\/commands\/memory\//,
       /^desktop\/src\/adapters\/engine\/registry\/memory\.rs$/,
-      /^desktop\/src\/memory_recall_mcp/,
     ],
   },
   {
@@ -633,6 +634,11 @@ const RUST_DOMAIN_RULES = [
       /^backend\/agent_engine\/src\/infrastructure\/agent_execution\//,
       /^backend\/agent_engine\//,
       /^backend\/agent_providers\//,
+      /^backend\/ai_orchestration\//,
+      /^backend\/cli\/src\/(?:args|commands|service)\/ai(?:\.rs|\/)/,
+      /^backend\/cli\/src\/policy_gate/,
+      /^backend\/cli\/src\/commands\/startup/,
+      /^backend\/cli\/tests\/cli_tests\/ai_/,
       /^desktop\/src\/adapters\/tauri\/commands\/agents\//,
       /^desktop\/src\/adapters\/engine\/registry\/agents\.rs$/,
     ],
@@ -654,7 +660,7 @@ const CRATE_DOMAIN_TEST_CLAUSES = {
     conversations: "test(/(::|^)(conversations|conversation_|search|web_record|adapter)/)",
     memory: "test(/(::|^)(memory|adversarial_memory)/)",
     accounts: "test(/(::|^)(accounts|account_credentials)/)",
-    agents: "test(/(::|^)(agents|agent_execution)/)",
+    agents: "test(/(::|^)(agents|agent_execution|ai_orchestration)/)",
   },
   cli: {
     skills:
@@ -662,14 +668,14 @@ const CRATE_DOMAIN_TEST_CLAUSES = {
     conversations: "test(/(::|^)(conversation|adapter_)/)",
     memory: "test(/(::|^)(memory|adversarial_cli_m2|readonly_startup_cli_tests)/)",
     accounts: "test(/(::|^)(account|provider)/)",
-    agents: "test(/(::|^)(agent)/)",
+    agents: "test(/(::|^)(agent|ai|policy_gate|startup)/)",
   },
   assetiweave: {
     skills: "test(/(::|^)(catalog|mounting|skill|git_source_pull)/)",
     conversations: "test(/(::|^)(conversation)/)",
     memory: "test(/(::|^)(memory)/)",
     accounts: "test(/(::|^)(account|provider)/)",
-    agents: "test(/(::|^)(agent)/)",
+    agents: "test(/(::|^)(agent|orchestration)/)",
   },
 };
 
@@ -808,6 +814,10 @@ function classifySinglePath(rawPath) {
 
   if (RUST_GUARD_FILES.has(filePath)) {
     return { path: filePath, category: "rust-guards", rule: "backend-boundary-guards" };
+  }
+
+  if (/^scripts\/check-[A-Za-z0-9_-]+(?:\.test)?\.mjs$/.test(filePath)) {
+    return { path: filePath, category: "guards", rule: "guard-script-auto" };
   }
 
   if (CLI_SCRIPT_FILES.has(filePath)) {

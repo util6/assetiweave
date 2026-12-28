@@ -33,7 +33,7 @@ impl AppService {
         let task_runtime = self.runtime.task_runtime();
         let snapshot = task_runtime.get(&params.task_id);
         Ok(snapshot
-            .filter(|s| s.user_visible)
+            .filter(|s| s.user_visible || s.kind == asset_core::tasks::TaskKind::AiExecution)
             .as_ref()
             .map(TaskView::from_snapshot))
     }

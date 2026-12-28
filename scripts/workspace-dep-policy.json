@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "ADR-0029 / #501 工作区直接依赖策略终态基线：基于 `cargo metadata --no-deps` 校验。keys 为 Cargo package 名（desktop 目录的 package 名为 assetiweave）。锁死纯内核 asset_core、7 个纵切业务切片 crate（含 conversation_search）、agent_engine 以及宿主 desktop/cli 的直接依赖边界；cli 生产依赖另禁 sqlx（dev-dependencies 中的测试直连 SQLite 允许）。",
+  "description": "ADR-0029 / #501 工作区直接依赖策略终态基线：基于 `cargo metadata --no-deps` 校验。keys 为 Cargo package 名（desktop 目录的 package 名为 assetiweave）。锁死纯内核 asset_core、8 个纵切业务切片 crate（含 conversation_search、ai_orchestration）、agent_engine 以及宿主 desktop/cli 的直接依赖边界；cli 生产依赖另禁 sqlx（dev-dependencies 中的测试直连 SQLite 允许）。",
   "reservedCrateNames": [
     "core",
     "std",
@@ -65,10 +65,19 @@
       "conversations",
       "workspace-hack"
     ],
+    "ai_orchestration": [
+      "agent_contracts",
+      "asset_core",
+      "conversations",
+      "memory",
+      "skills",
+      "workspace-hack"
+    ],
     "asset_service": [
       "accounts",
       "agent_contracts",
       "agent_engine",
+      "ai_orchestration",
       "asset_core",
       "brand_icons",
       "conversations",
@@ -110,6 +119,7 @@
       "accounts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "axum",
       "base64",
       "brand_icons",
@@ -134,6 +144,7 @@
     "agent_engine": [
       "accounts",
       "agent_providers",
+      "ai_orchestration",
       "asset_core",
       "asset_service",
       "brand_icons",
@@ -149,6 +160,7 @@
       "accounts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "axum",
       "base64",
@@ -170,6 +182,7 @@
       "accounts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "axum",
       "base64",
@@ -189,6 +202,7 @@
     ],
     "accounts": [
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "axum",
       "base64",
@@ -212,6 +226,7 @@
       "accounts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "axum",
       "base64",
@@ -230,6 +245,7 @@
       "accounts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "axum",
       "base64",
@@ -249,6 +265,7 @@
       "accounts",
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "axum",
       "base64",
@@ -268,6 +285,7 @@
     "web_bridge": [
       "agent_engine",
       "agent_providers",
+      "ai_orchestration",
       "asset_service",
       "brand_icons",
       "conversation_search",
@@ -283,8 +301,23 @@
       "tantivy-jieba",
       "zstd"
     ],
+    "ai_orchestration": [
+      "accounts",
+      "agent_engine",
+      "agent_providers",
+      "asset_service",
+      "axum",
+      "brand_icons",
+      "conversation_search",
+      "plugin_manager",
+      "rquickjs",
+      "tantivy",
+      "tantivy-jieba",
+      "web_bridge"
+    ],
     "assetiweave": [
       "accounts",
+      "ai_orchestration",
       "axum",
       "base64",
       "brand_icons",
@@ -304,6 +337,7 @@
     ],
     "cli": [
       "accounts",
+      "ai_orchestration",
       "axum",
       "base64",
       "brand_icons",

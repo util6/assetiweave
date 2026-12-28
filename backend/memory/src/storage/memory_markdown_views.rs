@@ -52,8 +52,7 @@ impl MemoryService {
         project_path: &str,
     ) -> AppResult<MemoryMarkdownFileView> {
         let storage = self.memory_storage();
-        let slug =
-            crate::workflows::memory_workflow_recent_project::project_path_to_slug(project_path);
+        let slug = crate::model::slug::project_path_to_slug(project_path);
         // 先按累计真源加载一次，触发历史未折叠 slug 的合并与 Markdown 重投影。
         let _ = self.get_project_memory_state(&slug).await?;
         let rel_path = format!("projects/{}.md", slug);

@@ -71,6 +71,31 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
+        canonical_method: "ai.gate.decide",
+        tauri_command: Some("decide_orchestration_gate"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "ai.gate.list",
+        tauri_command: Some("list_orchestration_gates"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "ai.runs.cancel",
+        tauri_command: Some("cancel_orchestration_run"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "ai.runs.get",
+        tauri_command: Some("get_orchestration_run"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "ai.runs.list",
+        tauri_command: Some("list_orchestration_runs"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "apply_skill_group_exclusive_mount",
         tauri_command: None,
         note: Some("engine-only capability"),

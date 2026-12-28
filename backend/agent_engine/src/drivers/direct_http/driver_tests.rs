@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use agent_contracts::{
     CapabilityProbeState, DriverKind, ExecutionCancellation, InferenceContentPart, InferenceEvent,
-    InferenceMessage, InferenceRequest, InferenceResponseFormat, InferenceRole,
+    InferenceInput, InferenceMessage, InferenceRequest, InferenceResponseFormat, InferenceRole,
     InferenceStopReason, InferenceToolCall, InferenceWireApi, OpenSessionRequest, PermissionMode,
     ProbeMode, ProviderAdapter, ProviderAuthStatus, ProviderEnvVar, ProviderError,
     ProviderHealthState, ProviderInstanceConfig, ProviderInstanceId, ProviderSessionId,
@@ -314,12 +314,14 @@ async fn chat_completions_sse_streams_deltas_and_usage_and_refuses_open_session(
     let req = InferenceRequest {
         instance_config: cfg.clone(),
         model: "gpt-4o-mini".to_string(),
-        system_instruction: Some("Reply in JSON".to_string()),
-        messages: vec![InferenceMessage::user_text("Hi")],
-        tools: Vec::new(),
-        response_format: Some(InferenceResponseFormat::JsonObject),
-        max_output_tokens: Some(64),
-        temperature: Some(0.0),
+        input: InferenceInput {
+            system_instruction: Some("Reply in JSON".to_string()),
+            messages: vec![InferenceMessage::user_text("Hi")],
+            tools: Vec::new(),
+            response_format: Some(InferenceResponseFormat::JsonObject),
+            max_output_tokens: Some(64),
+            temperature: Some(0.0),
+        },
         timeout_ms: 10_000,
         cancellation: ExecutionCancellation::new(),
     };
@@ -396,30 +398,32 @@ async fn responses_api_sse_supports_multi_turn_tool_history_and_usage() {
         .run_inference(InferenceRequest {
             instance_config: cfg,
             model: "gpt-5".to_string(),
-            system_instruction: Some("Be helpful.".to_string()),
-            messages: vec![
-                InferenceMessage::user_text("ping"),
-                InferenceMessage {
-                    role: InferenceRole::Assistant,
-                    content: vec![InferenceContentPart::ToolCall(InferenceToolCall {
-                        id: "call_9".to_string(),
-                        name: "noop".to_string(),
-                        arguments_json: "{}".to_string(),
-                    })],
-                },
-                InferenceMessage {
-                    role: InferenceRole::Tool,
-                    content: vec![InferenceContentPart::ToolResult {
-                        tool_call_id: "call_9".to_string(),
-                        content: "done".to_string(),
-                        is_error: false,
-                    }],
-                },
-            ],
-            tools: Vec::new(),
-            response_format: None,
-            max_output_tokens: None,
-            temperature: None,
+            input: InferenceInput {
+                system_instruction: Some("Be helpful.".to_string()),
+                messages: vec![
+                    InferenceMessage::user_text("ping"),
+                    InferenceMessage {
+                        role: InferenceRole::Assistant,
+                        content: vec![InferenceContentPart::ToolCall(InferenceToolCall {
+                            id: "call_9".to_string(),
+                            name: "noop".to_string(),
+                            arguments_json: "{}".to_string(),
+                        })],
+                    },
+                    InferenceMessage {
+                        role: InferenceRole::Tool,
+                        content: vec![InferenceContentPart::ToolResult {
+                            tool_call_id: "call_9".to_string(),
+                            content: "done".to_string(),
+                            is_error: false,
+                        }],
+                    },
+                ],
+                tools: Vec::new(),
+                response_format: None,
+                max_output_tokens: None,
+                temperature: None,
+            },
             timeout_ms: 10_000,
             cancellation: ExecutionCancellation::new(),
         })
@@ -429,4 +433,45 @@ async fn responses_api_sse_supports_multi_turn_tool_history_and_usage() {
     let usage = resp.usage.expect("usage");
     assert_eq!(usage.input_tokens, 7);
     assert_eq!(usage.output_tokens, 1);
+}
+
+#[test]
+fn declared_capabilities_are_conservative_and_none_temperature_is_omitted() {
+    let caps = DirectHttpDriver::declared_capabilities(CapabilityProbeState::Confirmed);
+    assert!(caps.supports_native_system_instruction);
+    assert!(!caps.supports_native_structured_output);
+
+    let req = InferenceRequest {
+        instance_config: config(
+            "http://127.0.0.1:8080/v1",
+            InferenceWireApi::OpenAiChatCompletions,
+            None,
+        ),
+        model: "o3-mini".to_string(),
+        input: InferenceInput {
+            system_instruction: Some("Be strict".to_string()),
+            messages: vec![InferenceMessage::user_text("hello")],
+            tools: Vec::new(),
+            response_format: Some(InferenceResponseFormat::JsonSchema {
+                name: "reply".to_string(),
+                schema: json!({ "type": "object" }),
+                strict: true,
+            }),
+            max_output_tokens: Some(128),
+            temperature: None,
+        },
+        timeout_ms: 5_000,
+        cancellation: ExecutionCancellation::new(),
+    };
+
+    let chat_body = crate::drivers::direct_http::openai_chat::build_chat_body(&req, true);
+    assert!(chat_body.get("temperature").is_none());
+    assert_eq!(chat_body["messages"][0]["role"], "system");
+    assert_eq!(chat_body["response_format"]["type"], "json_schema");
+
+    let responses_body =
+        crate::drivers::direct_http::openai_responses::build_responses_body(&req, true);
+    assert!(responses_body.get("temperature").is_none());
+    assert_eq!(responses_body["instructions"], "Be strict");
+    assert_eq!(responses_body["text"]["format"]["type"], "json_schema");
 }

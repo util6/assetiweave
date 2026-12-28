@@ -4,7 +4,6 @@ import { expect, it } from "vitest";
 const names = [
   "ConversationSync",
   "ConversationDataMaintenance",
-  "AiExecutionTask",
   "MemoryTask",
   "SkillBackup",
   "CatalogTask",

@@ -11,12 +11,13 @@ import {
 } from "./brandIconQueries";
 import { catalogKeys } from "./catalogQueries";
 import { conversationKeys } from "./conversationQueries";
+import { orchestrationKeys } from "./orchestrationQueries";
 import { providerKeys } from "./providerQueries";
 import { usageKeys } from "./usageQueries";
 
 /**
- * 状态域闭集：`state_revisions` 的五行存储域，外加控制面 `providers` 域
- * （#345 / #350 / #353 / #378 / #437）。`providers` 不是 app.db `state_revisions` 的行，
+ * 状态域闭集：`state_revisions` 的六行存储域，外加控制面 `providers` 域
+ * （#345 / #350 / #353 / #378 / #437 / ADR-0031 T07）。`providers` 不是 app.db `state_revisions` 的行，
  * 由独立 `control_plane.sqlite` 的 `PRAGMA data_version` 门铃以开放令牌发射；
  * 因此它是本映射表的域，但**不得**进入后端 `StateDomain` 枚举。
  * 这里是「域 → QueryKey」映射的唯一事实源：任务轨道
@@ -28,6 +29,7 @@ export type StateDomain =
   | "accounts"
   | "skills"
   | "settings"
+  | "orchestration"
   | "providers";
 
 /** 稳定顺序 = `state_revisions` 的行顺序，多域输出据此排序；`providers` 居末。 */
@@ -37,6 +39,7 @@ export const STATE_DOMAINS = [
   "accounts",
   "skills",
   "settings",
+  "orchestration",
   "providers",
 ] as const satisfies readonly StateDomain[];
 
@@ -89,6 +92,10 @@ export const STATE_DOMAIN_PREFIXES: Record<
       webCompanionInstancesKey,
     ],
   }),
+  // 统一内部 AI 编排账本（ADR-0031 T07）：Run/Task/Attempt/Gate/Automation 写事务推进此域。
+  orchestration: () => ({
+    prefixes: [orchestrationKeys.root()],
+  }),
   // 控制面域前缀来自 provider 键工厂。
   // 「AI 业务绑定」读模型的能力门控结论来自控制面状态快照（探活/停用/卸载），因此同属本域。
   providers: () => ({
@@ -130,7 +137,11 @@ export function queryKeyMatchesStateDomain(
  * 反转查询客户端内属于指定存储域的全部缓存键（统一走 `queryKeyMatchesStateDomain`）。
  */
 export async function invalidateStateDomain(
-  queryClient: { invalidateQueries: (filters: { predicate: (query: { queryKey: readonly unknown[] }) => boolean }) => Promise<unknown> },
+  queryClient: {
+    invalidateQueries: (filters: {
+      predicate: (query: { queryKey: readonly unknown[] }) => boolean;
+    }) => Promise<unknown>;
+  },
   domain: StateDomain,
 ): Promise<void> {
   const target = STATE_DOMAIN_PREFIXES[domain]();

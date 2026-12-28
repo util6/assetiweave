@@ -23,10 +23,10 @@ import {
 import type { Translator } from "../../i18n/I18nProvider";
 import { messages, type TranslationParams } from "../../i18n/messages";
 import type {
-  AiExecutionTaskSnapshot,
   ConversationCardTranslationRequest,
   ConversationPartTranslationUpdateRequest,
 } from "../../services/cardTranslation";
+import type { TaskView } from "../../types/taskCenter";
 import type { ConversationContentNode, ConversationPart } from "../../types";
 import { useNotificationStore } from "../../store/notifications/notificationStore";
 
@@ -1567,7 +1567,7 @@ describe("ConversationContentCards", () => {
         })}
         translationSaver={translationSaver}
         translationSettings={{
-          promptTemplate: "Translate to {targetLanguage}: {content}",
+          customInstructions: "Translate to {targetLanguage}: {content}",
           provider: "cli",
           targetLanguage: "Spanish (Latin America)",
         }}
@@ -1588,10 +1588,12 @@ describe("ConversationContentCards", () => {
     fireEvent.click(translateButton);
 
     await waitFor(() =>
-      // Issue 407：请求不再携带实例/模型，它们来自 `translation.card` 绑定。
+      // Issue 407 / ADR-0031：请求不再携带实例/模型/provider，它们来自 `translation.card` 绑定。
       expect(translator).toHaveBeenCalledWith({
-        promptTemplate: "Translate to {targetLanguage}: {content}",
-        provider: "cli",
+        customInstructions: "Translate to {targetLanguage}: {content}",
+        partId: "part-answer",
+        persist: true,
+        recordKind: "session",
         targetLanguage: "Spanish (Latin America)",
         text: "Run `pnpm test`.",
       }),
@@ -1642,12 +1644,13 @@ describe("ConversationContentCards", () => {
     ).toContain("正在取消");
   });
 
-  it("persists a successful task result and renders the translation", async () => {
+  it("renders a successful task result without frontend write-back", async () => {
+    const startTask = vi.fn();
     const translationSaver = vi.fn().mockResolvedValue(undefined);
     render(
       <TaskTranslationHarness
         cancelTask={vi.fn()}
-        startTask={vi.fn()}
+        startTask={startTask}
         translationSaver={translationSaver}
       />,
     );
@@ -1656,19 +1659,21 @@ describe("ConversationContentCards", () => {
       await screen.findByRole("button", { name: "翻译回答文字为简体中文" }),
     );
     await screen.findByTestId("translation-progress-part-answer-answer");
+    expect(startTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        partId: "part-answer",
+        persist: true,
+        recordKind: "session",
+        text: "Run tests.",
+      }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "完成任务" }));
 
     expect(await screen.findByText(/运行测试/)).toBeTruthy();
-    await waitFor(() =>
-      expect(translationSaver).toHaveBeenCalledWith({
-        partId: "part-answer",
-        recordKind: "session",
-        translatedText: "运行测试。",
-      }),
-    );
+    expect(translationSaver).not.toHaveBeenCalled();
   });
 
-  it("keeps a successful AI result visible when persistence fails", async () => {
+  it("never triggers frontend translationSaver even if a task completes with a failing saver prop", async () => {
     const onTranslationError = vi.fn();
     const translationSaver = vi.fn().mockRejectedValue(new Error("disk full"));
     render(
@@ -1687,11 +1692,8 @@ describe("ConversationContentCards", () => {
     fireEvent.click(screen.getByRole("button", { name: "完成任务" }));
 
     expect(await screen.findByText(/运行测试/)).toBeTruthy();
-    await waitFor(() =>
-      expect(onTranslationError).toHaveBeenCalledWith(
-        "保存译文失败：disk full",
-      ),
-    );
+    expect(translationSaver).not.toHaveBeenCalled();
+    expect(onTranslationError).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -2241,7 +2243,9 @@ describe("ConversationContentCards", () => {
     // 10 regular + 1 ambient_group(5) = 11 groups <= 12: all render in one intact page!
     expect(screen.getByText("Regular message 9")).toBeDefined();
     expect(screen.getByText("5 次只读探查与检索")).toBeDefined();
-    expect(screen.queryByRole("button", { name: "继续加载活动记录" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "继续加载活动记录" }),
+    ).toBeNull();
   });
 
   it("paginates by 12 grouped display items and reveals remaining groups cleanly on Load More", () => {
@@ -2441,18 +2445,18 @@ function TaskTranslationHarness({
     request: ConversationPartTranslationUpdateRequest,
   ) => Promise<void>;
 }) {
-  const [tasks, setTasks] = useState<AiExecutionTaskSnapshot[]>([]);
+  const [tasks, setTasks] = useState<TaskView[]>([]);
   const controller: ConversationTranslationTaskController = {
     tasks,
     startTranslation: async (request: ConversationCardTranslationRequest) => {
       startTask(request);
-      const snapshot = aiTask("queued", "queued", null);
+      const snapshot = aiTask("pending", null);
       setTasks([snapshot]);
       return snapshot;
     },
     cancelTask: async (taskId: string) => {
       cancelTask(taskId);
-      const snapshot = aiTask("running", "cancelling", null);
+      const snapshot = aiTask("cancelling", null);
       setTasks([snapshot]);
       return snapshot;
     },
@@ -2460,22 +2464,17 @@ function TaskTranslationHarness({
 
   return (
     <>
-      <button
-        onClick={() => setTasks([aiTask("running", "prompting", null)])}
-        type="button"
-      >
+      <button onClick={() => setTasks([aiTask("running", null)])} type="button">
         模拟翻译中
       </button>
       <button
-        onClick={() =>
-          setTasks([aiTask("succeeded", "cleaning_up", "运行测试。")])
-        }
+        onClick={() => setTasks([aiTask("succeeded", "运行测试。")])}
         type="button"
       >
         完成任务
       </button>
       <button
-        onClick={() => setTasks([aiTask("cancelled", "cleaning_up", null)])}
+        onClick={() => setTasks([aiTask("canceled", null)])}
         type="button"
       >
         任务已取消
@@ -2508,24 +2507,46 @@ function TaskTranslationHarness({
   );
 }
 
-function aiTask(
-  state: AiExecutionTaskSnapshot["state"],
-  phase: AiExecutionTaskSnapshot["phase"],
-  text: string | null,
-): AiExecutionTaskSnapshot {
+function aiTask(state: TaskView["state"], text: string | null): TaskView {
   return {
     id: "ai-task-1",
-    purpose: "translation",
-    agent_id: "opencode",
+    kind: "aiexecution",
+    category: "ai/translation",
+    title: "翻译对话卡片",
     state,
-    phase,
-    created_at: "2026-08-13T00:00:00Z",
-    updated_at: `2026-08-13T00:00:0${state === "queued" ? "1" : "2"}Z`,
-    finished_at: ["succeeded", "failed", "cancelled"].includes(state)
-      ? "2026-08-13T00:00:02Z"
-      : null,
-    result: text ? { text } : null,
-    error: null,
-    cleanup: null,
+    userVisible: false,
+    stages: [
+      {
+        id: "translation_prepare",
+        name: "准备",
+        status: state === "pending" ? "pending" : "succeeded",
+        metrics: [],
+        failures: [],
+      },
+      {
+        id: "translation_dispatch",
+        name: "翻译",
+        status:
+          state === "running"
+            ? "running"
+            : state === "succeeded"
+              ? "succeeded"
+              : "pending",
+        metrics: [],
+        failures: [],
+      },
+      {
+        id: "translation_commit",
+        name: "写入",
+        status: state === "succeeded" ? "succeeded" : "pending",
+        metrics: [],
+        failures: [],
+      },
+    ],
+    metrics: [],
+    failures: [],
+    result: text ? { translated_text: text, persisted: true } : null,
+    capabilities: { cancellable: true, retryable: false, clearable: true },
+    revision: state === "pending" ? 1 : 2,
   };
 }

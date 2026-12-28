@@ -172,18 +172,68 @@ pub enum InferenceStopReason {
     Other,
 }
 
+/// Pure structured input payload shared between [`InferenceRequest`] and [`crate::execution_port::AgentExecutionRequest`].
+#[derive(Clone, Default, PartialEq)]
+pub struct InferenceInput {
+    pub system_instruction: Option<String>,
+    pub messages: Vec<InferenceMessage>,
+    pub tools: Vec<InferenceToolDefinition>,
+    pub response_format: Option<InferenceResponseFormat>,
+    pub max_output_tokens: Option<u32>,
+    /// Defaults to `None` so reasoning models that reject `temperature` are not broken.
+    pub temperature: Option<f32>,
+}
+
+impl InferenceInput {
+    /// Builds a single user-text input payload with `temperature = None`.
+    pub fn user_text(text: impl Into<String>) -> Self {
+        Self {
+            messages: vec![InferenceMessage::user_text(text)],
+            ..Self::default()
+        }
+    }
+
+    /// Builds a system-instruction + user-text input payload with `temperature = None`.
+    pub fn with_system_and_user(system: impl Into<String>, user: impl Into<String>) -> Self {
+        Self {
+            system_instruction: Some(system.into()),
+            messages: vec![InferenceMessage::user_text(user)],
+            ..Self::default()
+        }
+    }
+}
+
+impl fmt::Debug for InferenceInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InferenceInput")
+            .field("has_system_instruction", &self.system_instruction.is_some())
+            .field("message_count", &self.messages.len())
+            .field("tool_count", &self.tools.len())
+            .field("response_format", &self.response_format)
+            .field("max_output_tokens", &self.max_output_tokens)
+            .field("temperature", &self.temperature)
+            .finish()
+    }
+}
+
+/// Wire negotiation mode used to obtain structured output for an execution.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StructuredOutputMode {
+    #[default]
+    PlainText,
+    PromptJsonFallback,
+    NativeJsonObject,
+    NativeJsonSchema,
+}
+
 /// Input parameters for [`crate::adapter::ProviderAdapter::run_inference`] and
 /// [`crate::adapter::ProviderAdapter::run_inference_stream`].
 #[derive(Clone)]
 pub struct InferenceRequest {
     pub instance_config: ProviderInstanceConfig,
     pub model: String,
-    pub system_instruction: Option<String>,
-    pub messages: Vec<InferenceMessage>,
-    pub tools: Vec<InferenceToolDefinition>,
-    pub response_format: Option<InferenceResponseFormat>,
-    pub max_output_tokens: Option<u32>,
-    pub temperature: Option<f32>,
+    pub input: InferenceInput,
     pub timeout_ms: u64,
     pub cancellation: ExecutionCancellation,
 }
@@ -194,12 +244,15 @@ impl fmt::Debug for InferenceRequest {
             .field("instance_id", &self.instance_config.instance_id)
             .field("driver", &self.instance_config.driver)
             .field("model", &self.model)
-            .field("has_system_instruction", &self.system_instruction.is_some())
-            .field("message_count", &self.messages.len())
-            .field("tool_count", &self.tools.len())
-            .field("response_format", &self.response_format)
-            .field("max_output_tokens", &self.max_output_tokens)
-            .field("temperature", &self.temperature)
+            .field(
+                "has_system_instruction",
+                &self.input.system_instruction.is_some(),
+            )
+            .field("message_count", &self.input.messages.len())
+            .field("tool_count", &self.input.tools.len())
+            .field("response_format", &self.input.response_format)
+            .field("max_output_tokens", &self.input.max_output_tokens)
+            .field("temperature", &self.input.temperature)
             .field("timeout_ms", &self.timeout_ms)
             .field("cancellation", &self.cancellation)
             .finish()

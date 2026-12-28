@@ -34,7 +34,7 @@ pub(crate) async fn rebuild_memory_scope(
     params: MemoryScopeRebuildParams,
 ) -> RuntimeAppResult<MemoryRebuildResult> {
     AppService::from_runtime(&state.runtime)
-        .memory()
+        .ai_orchestration()
         .rebuild_memory_scope(params)
         .await
 }

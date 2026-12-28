@@ -4,7 +4,7 @@ use crate::domain::{AgentId, AgentProtocol};
 use agent_contracts::{
     AgentExecutionCleanup, AgentExecutionLimits, AgentExecutionMode, AgentExecutionObserver,
     AgentExecutionPhase, AgentExecutionPort, AgentExecutionRequest, AgentExecutionTarget,
-    AgentRecallToolScope, ModelDescriptor, ProviderEvent,
+    ModelDescriptor, ProviderEvent,
 };
 
 use super::event_bridge::map_provider_event_to_session_event;
@@ -77,6 +77,7 @@ pub async fn execute_bound_via_port(
         purpose: map_ai_purpose(request.purpose),
         mode,
         prompt: request.prompt,
+        structured_input: None,
         limits: AgentExecutionLimits {
             total_timeout_ms: request
                 .limits
@@ -85,10 +86,8 @@ pub async fn execute_bound_via_port(
                 .min(u128::from(u64::MAX)) as u64,
             text_bytes: request.limits.text_bytes,
         },
-        recall_tools: request.recall_tools.map(|scope| AgentRecallToolScope {
-            recall_session_id: scope.recall_session_id,
-            database_path: scope.database_path,
-        }),
+        extra_env: Default::default(),
+        approval_hook: None,
         cancellation: port_cancel,
         observer,
     };

@@ -24,13 +24,14 @@ mod test_support;
 
 pub use model::{
     compute_global_consolidation_fingerprint, compute_project_consolidation_fingerprint,
-    is_node_ablated, lookup_watermark_in_index, normalize_legacy_recall_block_id,
-    normalize_legacy_recall_turn_id, redact_memory_text, BoundedMemoryBudgetPolicy,
-    CandidateSession, CandidateSessionCoverage, CandidateSessionSummary, ContinuableMemoryItemView,
-    GlobalConsolidationInput, GlobalConsolidationOperation, GlobalConsolidationResult,
-    GlobalMemory, GlobalMemoryJob, GlobalMemoryJobStatus, GlobalMemorySource, GlobalMemoryVersion,
-    GlobalMemoryVersionStatus, L2CandidateReferenceView, L2MemoryItemView, L2ProjectMemoryView,
-    L2PromotionCandidate, L2SourceAvailabilityItem, L2SourceReferenceView, L2SupersededIndexItem,
+    is_node_ablated, legacy_project_slug_prefix, lookup_watermark_in_index,
+    normalize_legacy_recall_block_id, normalize_legacy_recall_turn_id, project_path_to_slug,
+    redact_memory_text, BoundedMemoryBudgetPolicy, CandidateSession, CandidateSessionCoverage,
+    CandidateSessionSummary, ContinuableMemoryItemView, GlobalConsolidationInput,
+    GlobalConsolidationOperation, GlobalConsolidationResult, GlobalMemory, GlobalMemoryJob,
+    GlobalMemoryJobStatus, GlobalMemorySource, GlobalMemoryVersion, GlobalMemoryVersionStatus,
+    L2CandidateReferenceView, L2MemoryItemView, L2ProjectMemoryView, L2PromotionCandidate,
+    L2SourceAvailabilityItem, L2SourceReferenceView, L2SupersededIndexItem,
     L3CandidateReferenceView, L3GlobalMemoryView, L3MemoryItemView, L3PromotionCandidate,
     L3SourceReferenceView, L3SupersededIndexItem, LastSyncNodeAction, LastSyncNodeEntry,
     LastSyncReceipt, MemoryCommitResult, MemoryExecutionWorkOrder, MemoryGenerationCoverage,
@@ -74,6 +75,7 @@ pub use params::{
     MemoryRecentRefreshParams, MemoryReferenceRepairParams, MemoryScopeRebuildParams,
     MemoryTaskGetParams, MemoryTaskListParams, MemoryTaskRetryParams,
 };
+pub use recall::memory_recall_prompt::build_recall_prompt;
 pub use recall::memory_recall_query_repo::{
     filter_valid_recall_sessions_sqlx, list_memory_recall_turn_refs_sqlx,
     load_recall_parts_for_turns_sqlx, RecallPartFacts,
@@ -87,12 +89,13 @@ pub use recent::recent_snapshot::{
 };
 pub use recent::{
     RecentConversationSession, RecentConversationSessionListParams, RecentConversationView,
+    UnprocessedSessionScanParams,
 };
 pub use runtime::MemoryRuntime;
 pub use service::{MemoryConversationQueryPort, MemoryReferenceStore, MemoryService};
 pub use storage::legacy_archive::archive_legacy_memory_once;
-pub use storage::memory_markdown_pipeline::MemoryMarkdownPipelineReport;
 pub use storage::memory_markdown_views::MemoryMarkdownFileView;
+pub use tasks::memory_task_view;
 pub use types::{
     MemoryContextReference, MemoryContextResult, MemoryProjectView, MemoryRebuildResult,
     MemoryTaskView,
@@ -103,17 +106,4 @@ pub use workflows::activity_watchdog::{
 pub use workflows::global_memory_context::{
     bullet_lines, context_revision, estimate_context_tokens, fit_context_section, session_short_id,
 };
-pub use workflows::memory_pipeline_query::UnprocessedSessionScanParams;
-pub use workflows::memory_workflow_global::GlobalMemoryWorkflowReport;
-pub use workflows::memory_workflow_recent_project::{
-    legacy_project_slug_prefix, parse_session_markdown, project_path_to_slug,
-    ParsedSessionMarkdown, RecentAndProjectWorkflowReport,
-};
-pub use workflows::reasoning_loop::{
-    execute_inspect_commit_loop, parse_agent_decision, unpeel_json, MemoryAgentDecision,
-    MemoryCommitDecision, MemoryInspectDecision, SimplifiedBranchItem,
-};
-pub use workflows::session_branch_workflow::{
-    BranchItem, ExtractedSessionBranches, SessionBranchExtractorAgent, SessionBranchWorkflowReport,
-};
-pub use workflows::session_coordinator::start_session_memory_coordinator;
+pub use workflows::memory_rebuild::MemoryReprojectReport;

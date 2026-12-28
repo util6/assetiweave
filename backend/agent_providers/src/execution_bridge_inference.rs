@@ -9,8 +9,10 @@ use std::time::Instant;
 use agent_contracts::{
     is_default_model_sentinel, AgentExecutionObserver, AgentExecutionPhase,
     AgentExecutionPortError, AgentExecutionRequest, AgentExecutionResponse, AgentExecutionTarget,
-    DriverKind, ExecutionRouteTarget, InferenceEvent, InferenceMessage, InferenceRequest,
-    ModelSelection, ProviderAdapter, ProviderError, ProviderEvent, ProviderInstanceId, TurnId,
+    DriverKind, ExecutionRouteTarget, InferenceEvent, InferenceInput, InferenceMessage,
+    InferenceRequest, InferenceResponseFormat, InferenceStopReason, ModelSelection,
+    ProviderAdapter, ProviderCapabilities, ProviderError, ProviderEvent, ProviderInstanceId,
+    StructuredOutputMode, TurnId,
 };
 use futures_util::StreamExt;
 
@@ -153,6 +155,7 @@ impl AssetCoreExecutionBridge {
         adapter: &dyn ProviderAdapter,
         effective_config: agent_contracts::ProviderInstanceConfig,
         record: &ProviderInstanceRecord,
+        declared: &ProviderCapabilities,
         request: &AgentExecutionRequest,
         selection: ModelSelection,
         thread_id: agent_contracts::ThreadId,
@@ -166,15 +169,62 @@ impl AssetCoreExecutionBridge {
             TurnId::parse(format!("turn-{}", uuid::Uuid::new_v4())).map_err(port_contract_error)?;
         notify_phase(observer, AgentExecutionPhase::Prompting);
 
+        let mut input = match request.structured_input.clone() {
+            Some(mut structured) => {
+                if structured.messages.is_empty() && !request.prompt.trim().is_empty() {
+                    structured
+                        .messages
+                        .push(InferenceMessage::user_text(&request.prompt));
+                }
+                structured
+            }
+            None => InferenceInput::user_text(&request.prompt),
+        };
+
+        let cached_model = self
+            .service
+            .cached_status(&record.config.instance_id)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|snapshot| {
+                snapshot
+                    .models
+                    .into_iter()
+                    .find(|entry| entry.slug == model)
+            });
+        let effective_native_json_schema = cached_model
+            .as_ref()
+            .and_then(|entry| entry.structured_json_schema)
+            .unwrap_or(declared.supports_native_structured_output);
+        if cached_model.as_ref().and_then(|entry| entry.temperature) == Some(false) {
+            input.temperature = None;
+        }
+
+        let structured_output_mode = match input.response_format.as_ref() {
+            None | Some(InferenceResponseFormat::Text) => StructuredOutputMode::PlainText,
+            Some(InferenceResponseFormat::JsonObject) => {
+                if declared.supports_native_structured_output {
+                    StructuredOutputMode::NativeJsonObject
+                } else {
+                    input.response_format = None;
+                    StructuredOutputMode::PromptJsonFallback
+                }
+            }
+            Some(InferenceResponseFormat::JsonSchema { .. }) => {
+                if effective_native_json_schema {
+                    StructuredOutputMode::NativeJsonSchema
+                } else {
+                    input.response_format = None;
+                    StructuredOutputMode::PromptJsonFallback
+                }
+            }
+        };
+
         let inference_req = InferenceRequest {
             instance_config: effective_config,
             model: model.clone(),
-            system_instruction: None,
-            messages: vec![InferenceMessage::user_text(&request.prompt)],
-            tools: Vec::new(),
-            response_format: None,
-            max_output_tokens: None,
-            temperature: None,
+            input,
             timeout_ms: request.limits.total_timeout_ms,
             cancellation: request.cancellation.clone(),
         };
@@ -186,6 +236,7 @@ impl AssetCoreExecutionBridge {
         let mut text = String::new();
         let mut usage = None;
         let mut resolved_model = Some(model);
+        let mut stop_reason = InferenceStopReason::Stop;
 
         while let Some(item) = stream.next().await {
             if request.cancellation.is_cancelled() {
@@ -222,6 +273,7 @@ impl AssetCoreExecutionBridge {
                         });
                     }
                     usage = resp.usage;
+                    stop_reason = resp.stop_reason;
                     if resp.model.is_some() {
                         resolved_model = resp.model;
                     }
@@ -244,6 +296,8 @@ impl AssetCoreExecutionBridge {
             elapsed_ms: elapsed_ms(started),
             replay_text: None,
             usage,
+            stop_reason: Some(stop_reason),
+            structured_output_mode: Some(structured_output_mode),
         })
     }
 }

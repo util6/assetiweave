@@ -595,7 +595,7 @@ async fn test_adv_sessionless_integrity_zero_sessions_markdown_files() {
     // Run recent and project workflow
     let report = service
         .memory()
-        .run_recent_and_project_workflow(&storage)
+        .reproject_memory_views(&storage)
         .await
         .unwrap();
     println!("Workflow report: {:?}", report);
@@ -635,7 +635,7 @@ async fn test_adv_sessionless_integrity_zero_sessions_markdown_files() {
     // Run workflow again to sync projections
     service
         .memory()
-        .run_recent_and_project_workflow(&storage)
+        .reproject_memory_views(&storage)
         .await
         .unwrap();
 

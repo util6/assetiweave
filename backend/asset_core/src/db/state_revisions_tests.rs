@@ -58,7 +58,8 @@ async fn reading_unwritten_domains_reports_zero_for_every_domain() {
     assert_eq!(revisions.revision(StateDomain::Accounts), 0);
     assert_eq!(revisions.revision(StateDomain::Skills), 0);
     assert_eq!(revisions.revision(StateDomain::Settings), 0);
-    assert_eq!(revisions.entries().count(), 5);
+    assert_eq!(revisions.revision(StateDomain::Orchestration), 0);
+    assert_eq!(revisions.entries().count(), StateDomain::COUNT);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -77,7 +78,10 @@ async fn repeated_operations_never_grow_the_table_past_one_row_per_domain() {
     }
 
     let domain_rows = count_rows(&pool).await;
-    assert!(domain_rows <= 5, "fixed-size table, got {domain_rows} rows");
+    assert!(
+        domain_rows <= StateDomain::COUNT as i64,
+        "fixed-size table, got {domain_rows} rows"
+    );
     let revisions = load_state_revisions_sqlx(&pool).await.unwrap();
     for domain in StateDomain::ALL {
         assert_eq!(revisions.revision(domain), baseline.revision(domain) + 25);

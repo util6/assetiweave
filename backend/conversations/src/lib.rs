@@ -127,11 +127,7 @@ pub use sync::conversation_sync_support::is_web_record_adapter;
 pub use sync::managed_stream_port::{
     managed_stream_id, MainDbManagedStreamPort, MANAGED_STREAM_ADAPTER_ID, MANAGED_STREAM_ID_PREFIX,
 };
-pub use translation::{
-    validate_translation_prompt, ActionAvailability, ConversationTranslationModelsResult,
-    ConversationTranslationProvider, ConversationTranslationRequest, ConversationTranslationResult,
-    PromptOptimizationRequest, PromptOptimizationResult,
-};
+pub use translation::{ActionAvailability, ConversationTranslationModelsResult};
 
 // Curated adapter runner exports
 pub use adapters::runner::{

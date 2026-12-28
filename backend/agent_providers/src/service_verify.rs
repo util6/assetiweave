@@ -222,11 +222,13 @@ impl ProviderService {
             purpose: AgentExecutionPurpose::ConnectionTest,
             mode: AgentExecutionMode::OneShot,
             prompt: VERIFY_PROMPT.to_string(),
+            structured_input: None,
             limits: AgentExecutionLimits {
                 total_timeout_ms: VERIFY_TIMEOUT_MS,
                 text_bytes: VERIFY_MAX_TEXT_BYTES,
             },
-            recall_tools: None,
+            extra_env: Default::default(),
+            approval_hook: None,
             cancellation,
             observer: Some(observer_dyn),
         };

@@ -320,6 +320,9 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
   // Handle task snapshot updates
   const handleTaskSnapshot = useCallback(
     (snapshot: TaskView) => {
+      if (snapshot.userVisible === false || snapshot.user_visible === false) {
+        return;
+      }
       const prev = prevTasksRef.current.get(snapshot.id);
       const wasActive = prev ? isActiveState(prev.state) : false;
       const nowTerminal = isTerminalState(snapshot.state);

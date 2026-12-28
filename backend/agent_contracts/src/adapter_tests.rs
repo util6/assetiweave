@@ -344,6 +344,10 @@ fn a_one_shot_request_reads_as_ephemeral() {
     .expect("one-shot request");
 
     assert!(request.is_ephemeral());
+    request.execution_mode = Some(AgentExecutionMode::ScopedEphemeral {
+        scope_key: "batch-1".to_string(),
+    });
+    assert!(request.is_ephemeral());
     request.execution_mode = Some(AgentExecutionMode::Persistent {
         context_key: "ctx".to_string(),
         replay: false,

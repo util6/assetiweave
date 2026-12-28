@@ -131,11 +131,10 @@ import {
   firstFontFamilyName,
   fontFamilyOptions,
   normalizeConversationTranslationTargetLanguage,
-  PROMPT_OPTIMIZATION_PROMPT_TEMPLATE_MAX_LENGTH,
+  PROMPT_OPTIMIZATION_CUSTOM_INSTRUCTIONS_MAX_LENGTH,
   resolveFontFamilyCss,
-  TRANSLATION_PROMPT_TEMPLATE_MAX_LENGTH,
+  TRANSLATION_CUSTOM_INSTRUCTIONS_MAX_LENGTH,
   TRANSLATION_TARGET_LANGUAGE_MAX_LENGTH,
-  type ConversationTranslationProvider,
   type ConversationRuntimeOverrideSettings,
   type FontFallbackKind,
   type FontFamilyPresetId,
@@ -1429,25 +1428,29 @@ export function GlobalSettingsDialog({
                   <textarea
                     aria-label={t("settings.promptOptimization.systemPrompt")}
                     className="min-h-44 w-[min(38rem,52vw)] rounded-xl border border-theme-control-border bg-theme-control px-3 py-2 font-mono text-code-md text-on-surface outline-none transition-colors placeholder:text-outline focus:border-primary-strong/60"
-                    maxLength={PROMPT_OPTIMIZATION_PROMPT_TEMPLATE_MAX_LENGTH}
-                    onBlur={(event) =>
-                      updatePromptOptimization({
-                        promptTemplate: event.currentTarget.value.trim(),
-                      })
+                    maxLength={
+                      PROMPT_OPTIMIZATION_CUSTOM_INSTRUCTIONS_MAX_LENGTH
                     }
-                    onChange={(event) =>
+                    onBlur={(event) => {
+                      const trimmed = event.currentTarget.value.trim();
                       updatePromptOptimization({
-                        promptTemplate: event.target.value.slice(
-                          0,
-                          PROMPT_OPTIMIZATION_PROMPT_TEMPLATE_MAX_LENGTH,
-                        ),
-                      })
-                    }
+                        customInstructions: trimmed || null,
+                      });
+                    }}
+                    onChange={(event) => {
+                      const sliced = event.target.value.slice(
+                        0,
+                        PROMPT_OPTIMIZATION_CUSTOM_INSTRUCTIONS_MAX_LENGTH,
+                      );
+                      updatePromptOptimization({
+                        customInstructions: sliced.length > 0 ? sliced : null,
+                      });
+                    }}
                     placeholder={t(
                       "settings.promptOptimization.systemPromptPlaceholder",
                     )}
                     spellCheck={false}
-                    value={settings.promptOptimization.promptTemplate}
+                    value={settings.promptOptimization.customInstructions ?? ""}
                   />
                 </SettingRow>
               </SettingsGroup>
@@ -2011,59 +2014,10 @@ export function GlobalSettingsDialog({
                   label={t("settings.agentCapabilities.label")}
                 >
                   <AiBindingSummaryCard
-                    externalNotice={
-                      settings.conversationTranslation.provider === "cli"
-                        ? null
-                        : t("settings.conversation.translationNonAiNotice")
-                    }
                     onOpenBindings={openAiBusinessBindings}
                     slotId="translation.card"
                   />
                 </SettingRow>
-                <SettingRow
-                  icon={<Languages size={18} />}
-                  label={t("settings.conversation.translationProvider")}
-                >
-                  <SegmentedControl
-                    label={t("settings.conversation.translationProvider")}
-                    onChange={(value) =>
-                      updateConversationTranslation({
-                        provider: value as ConversationTranslationProvider,
-                      })
-                    }
-                    options={[
-                      {
-                        label: t(
-                          "settings.conversation.translationProvider.cli",
-                        ),
-                        value: "cli",
-                      },
-                      {
-                        label: t(
-                          "settings.conversation.translationProvider.google",
-                        ),
-                        value: "google",
-                      },
-                      {
-                        label: t(
-                          "settings.conversation.translationProvider.apple",
-                        ),
-                        value: "apple",
-                      },
-                    ]}
-                    value={settings.conversationTranslation.provider}
-                  />
-                </SettingRow>
-                {settings.conversationTranslation.provider !== "cli" ? (
-                  <SettingRow
-                    icon={<Activity size={18} />}
-                    label={t("settings.conversation.translationConnection")}
-                  >
-                    <div className="w-[min(38rem,52vw)] rounded-lg border border-theme-control-border bg-theme-control px-3 py-2 text-body-sm text-on-surface-variant">
-                      {t("settings.conversation.translationProviderReserved")}
-                    </div>
-                  </SettingRow>
-                ) : null}
                 <SettingRow
                   icon={<Languages size={18} />}
                   label={t("settings.conversation.translationTarget")}
@@ -2101,25 +2055,29 @@ export function GlobalSettingsDialog({
                   <textarea
                     aria-label={t("settings.conversation.translationPrompt")}
                     className="min-h-44 w-[min(38rem,52vw)] rounded-xl border border-theme-control-border bg-theme-control px-3 py-2 font-mono text-code-md text-on-surface outline-none transition-colors placeholder:text-outline focus:border-primary-strong/60"
-                    maxLength={TRANSLATION_PROMPT_TEMPLATE_MAX_LENGTH}
-                    onBlur={(event) =>
+                    maxLength={TRANSLATION_CUSTOM_INSTRUCTIONS_MAX_LENGTH}
+                    onBlur={(event) => {
+                      const trimmed = event.currentTarget.value.trim();
                       updateConversationTranslation({
-                        promptTemplate: event.currentTarget.value.trim(),
-                      })
-                    }
-                    onChange={(event) =>
+                        customInstructions: trimmed || null,
+                      });
+                    }}
+                    onChange={(event) => {
+                      const sliced = event.target.value.slice(
+                        0,
+                        TRANSLATION_CUSTOM_INSTRUCTIONS_MAX_LENGTH,
+                      );
                       updateConversationTranslation({
-                        promptTemplate: event.target.value.slice(
-                          0,
-                          TRANSLATION_PROMPT_TEMPLATE_MAX_LENGTH,
-                        ),
-                      })
-                    }
+                        customInstructions: sliced.length > 0 ? sliced : null,
+                      });
+                    }}
                     placeholder={t(
                       "settings.conversation.translationPromptPlaceholder",
                     )}
                     spellCheck={false}
-                    value={settings.conversationTranslation.promptTemplate}
+                    value={
+                      settings.conversationTranslation.customInstructions ?? ""
+                    }
                   />
                 </SettingRow>
               </SettingsGroup>

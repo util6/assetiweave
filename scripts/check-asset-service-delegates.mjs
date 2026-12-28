@@ -14,6 +14,7 @@ export const MAX_DELEGATES_PRODUCTION_LINES = 400;
 
 const SLICE_FIELDS = [
   "accounts",
+  "ai_orchestration",
   "brand_icons",
   "conversations",
   "conversation_search",

@@ -10,6 +10,8 @@ pub const CONVERSATION_ADAPTER_DIR_NAME: &str = "conversation-adapters";
 pub const SETTINGS_SCHEMA_VERSION: u32 = 4;
 pub const DEFAULT_AI_RUNTIME_CLI: &str = "opencode";
 pub const DEFAULT_CONVERSATION_FULL_SYNC_ON_STARTUP: bool = true;
+pub const DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE: &str = "简体中文";
+pub const CUSTOM_INSTRUCTIONS_MAX_CHARS: usize = 4000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -202,6 +204,35 @@ pub struct IconRegistrySettings {
     pub last_error: Option<String>,
 }
 
+fn default_translation_target_language() -> String {
+    DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE.to_string()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationTranslationSettings {
+    #[serde(default = "default_translation_target_language")]
+    pub target_language: String,
+    #[serde(default)]
+    pub custom_instructions: Option<String>,
+}
+
+impl Default for ConversationTranslationSettings {
+    fn default() -> Self {
+        Self {
+            target_language: default_translation_target_language(),
+            custom_instructions: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptOptimizationSettings {
+    #[serde(default)]
+    pub custom_instructions: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct BackendSettings {
@@ -210,9 +241,15 @@ pub struct BackendSettings {
     #[serde(default)]
     pub conversations: ConversationsSettings,
     #[serde(default)]
+    pub conversation_translation: ConversationTranslationSettings,
+    #[serde(default)]
+    pub prompt_optimization: PromptOptimizationSettings,
+    #[serde(default)]
     pub icon_registry: IconRegistrySettings,
     #[serde(default)]
     pub ai_business_bindings: std::collections::BTreeMap<String, AiBusinessBindingSetting>,
+    #[serde(default)]
+    pub capability_overrides: std::collections::BTreeMap<String, AiBusinessBindingSetting>,
     #[serde(default)]
     pub locale: Option<AppLocale>,
     #[serde(default)]
@@ -265,6 +302,25 @@ impl BackendSettings {
                 serde_json::to_value(&self.conversations).map_err(InfraError::external)?,
             );
         }
+        if root.contains_key("conversationTranslation")
+            || self.conversation_translation != ConversationTranslationSettings::default()
+        {
+            merge_object_slice(
+                root,
+                "conversationTranslation",
+                serde_json::to_value(&self.conversation_translation)
+                    .map_err(InfraError::external)?,
+            );
+        }
+        if root.contains_key("promptOptimization")
+            || self.prompt_optimization != PromptOptimizationSettings::default()
+        {
+            merge_object_slice(
+                root,
+                "promptOptimization",
+                serde_json::to_value(&self.prompt_optimization).map_err(InfraError::external)?,
+            );
+        }
         if root.contains_key("iconRegistry")
             || self.icon_registry != IconRegistrySettings::default()
         {
@@ -278,6 +334,12 @@ impl BackendSettings {
             "aiBusinessBindings".to_string(),
             serde_json::to_value(&self.ai_business_bindings).map_err(InfraError::external)?,
         );
+        if root.contains_key("capabilityOverrides") || !self.capability_overrides.is_empty() {
+            root.insert(
+                "capabilityOverrides".to_string(),
+                serde_json::to_value(&self.capability_overrides).map_err(InfraError::external)?,
+            );
+        }
         root.insert(
             "locale".to_string(),
             serde_json::to_value(self.locale).map_err(InfraError::external)?,

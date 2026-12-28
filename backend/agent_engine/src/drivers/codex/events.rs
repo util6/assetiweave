@@ -264,6 +264,12 @@ impl CodexEventMapper {
                         }
                         _ => "Codex requests permission.".to_string(),
                     });
+                let tool_name = match kind {
+                    RuntimeRequestKind::Command => "command_execution",
+                    RuntimeRequestKind::FileChange => "file_change",
+                    _ => "permissions",
+                }
+                .to_string();
                 Some(CodexServerRequest {
                     event: ProviderEvent::ApprovalRequested {
                         thread_id: self.thread_id.clone(),
@@ -272,6 +278,9 @@ impl CodexEventMapper {
                         kind,
                         prompt,
                         reason: id_of(params, "reason"),
+                        tool_name: Some(tool_name),
+                        command: id_of(params, "command"),
+                        raw_input: Some(params.clone()),
                         options: approval_options(),
                     },
                     pending: CodexPendingRequest::Approval { rpc_id, kind },

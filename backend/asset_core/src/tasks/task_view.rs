@@ -36,6 +36,12 @@ pub struct TaskView {
     pub agent_session_ref: Option<AgentSessionRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<serde_json::Value>,
+    #[serde(default = "default_true_bool")]
+    pub user_visible: bool,
+}
+
+fn default_true_bool() -> bool {
+    true
 }
 
 fn default_structural_str() -> String {
@@ -269,6 +275,7 @@ impl TaskView {
             change_class: format!("{:?}", snapshot.change_class).to_ascii_lowercase(),
             agent_session_ref,
             metadata: snapshot.metadata.clone(),
+            user_visible: snapshot.user_visible,
         }
     }
 }

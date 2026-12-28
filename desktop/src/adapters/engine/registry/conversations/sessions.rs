@@ -292,15 +292,19 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     command!(
         "translate_conversation_card",
         "conversation.card.translation.run",
-        "Translate a conversation content card with the configured translation provider",
+        "Translate a conversation content card with placeholder protection and optional server-side persistence",
         Write,
         App,
         false,
-        asset_service::conversations::card_translation::ConversationTranslationRequest,
-        ServiceAsync => |service, params| service.translate_conversation_card(params).await,
+        asset_service::ai_orchestration::CardTranslationInput,
+        ServiceAsync => |service, params| service.ai_orchestration().run_card_translation(params).await,
         &[
-            param!("provider", "Translation provider family"),
-            param!("prompt", "Rendered translation prompt")
+            param!("text", "Original card text to translate", ["prompt"]),
+            param!("targetLanguage", "Target language override", ["target_language"]),
+            param!("customInstructions", "Optional user instruction override", ["custom_instructions"]),
+            param!("partId", "Target conversation part id when persist=true", ["part_id"]),
+            param!("recordKind", "Target record kind (session/web) when persist=true", ["record_kind"]),
+            param!("persist", "Whether to persist directly in SQLite")
         ],
         None
     ),

@@ -6,6 +6,9 @@
 //! Commands carrying `--dry-run` stay conservatively [`DbAccess::Writable`].
 
 use crate::args::account::AccountCommand;
+use crate::args::ai::{
+    AiAutomationCommand, AiCapabilityCommand, AiCommand, AiGateCommand, AiRunsCommand,
+};
 use crate::args::api::ApiCommand;
 use crate::args::asset::AssetCommands;
 use crate::args::config::{ConfigCommand, ConfigPluginsCommand};
@@ -93,7 +96,7 @@ pub fn classify_command(command: Option<&Commands>) -> StartupIntent {
         Commands::Conversation(args) => classify_conversation(&args.command),
         Commands::Memory(args) => classify_memory(&args.command),
         Commands::Account(args) => classify_account(&args.command),
-        Commands::Ai(_) => StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        Commands::Ai(args) => classify_ai(&args.command),
         Commands::Provider(args) => classify_provider(&args.command),
         Commands::Settings(args) => classify_settings(&args.command),
         Commands::Doctor(_) => StartupIntent::WRITABLE,
@@ -215,6 +218,31 @@ fn classify_conversation(cmd: &ConversationCommands) -> StartupIntent {
     }
 }
 
+fn classify_ai(cmd: &AiCommand) -> StartupIntent {
+    match cmd {
+        AiCommand::Run(_) => StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        AiCommand::Capability(cap) => match &cap.command {
+            AiCapabilityCommand::List | AiCapabilityCommand::Schema { .. } => StartupIntent::STATIC,
+            AiCapabilityCommand::Run { .. } => StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        },
+        AiCommand::Runs(runs) => match &runs.command {
+            AiRunsCommand::List { .. } | AiRunsCommand::Show { .. } => StartupIntent::READ_ONLY,
+            AiRunsCommand::Cancel { .. } => StartupIntent::WRITABLE,
+        },
+        AiCommand::Gate(gate) => match &gate.command {
+            AiGateCommand::List { .. } => StartupIntent::READ_ONLY,
+            AiGateCommand::Approve { .. } | AiGateCommand::Reject { .. } => StartupIntent::WRITABLE,
+        },
+        AiCommand::Automation(auto) => match &auto.command {
+            AiAutomationCommand::List { .. } => StartupIntent::READ_ONLY,
+            AiAutomationCommand::Enable { .. } | AiAutomationCommand::Disable { .. } => {
+                StartupIntent::WRITABLE
+            }
+            AiAutomationCommand::Trigger { .. } => StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        },
+    }
+}
+
 fn classify_memory(cmd: &MemoryCommand) -> StartupIntent {
     match cmd {
         MemoryCommand::Recent(r) => match &r.command {
@@ -232,6 +260,7 @@ fn classify_memory(cmd: &MemoryCommand) -> StartupIntent {
                 StartupIntent::WRITABLE
             }
         },
+        MemoryCommand::Generate(_) => StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
         MemoryCommand::Commit(_) | MemoryCommand::Status(_) => StartupIntent::WRITABLE,
     }
 }

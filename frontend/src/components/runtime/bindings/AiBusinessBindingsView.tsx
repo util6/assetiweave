@@ -47,12 +47,6 @@ function externalNoticeForSlot(
   slotId: AiBusinessSlotId,
   settings: ReturnType<typeof useAppSettings>["settings"],
 ): string | null {
-  if (
-    slotId === "translation.card" &&
-    settings.conversationTranslation.provider !== "cli"
-  ) {
-    return "卡片翻译当前切在非 AI 预留渠道：AI 绑定在切回「宿主机 CLI」前不会生效。";
-  }
   if (slotId === "memory.cognition" && !settings.memory.generationEnabled) {
     return "记忆生成当前已关闭：即使绑定就绪也不会发起提炼。";
   }

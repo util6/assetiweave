@@ -192,6 +192,10 @@ pub fn download_to_file_with_progress(
             }
         })?;
 
+        crate::runtime::config::ensure_test_filesystem_mutation_isolated(
+            spec.path,
+            "download_to_file",
+        )?;
         let mut file =
             std::fs::File::create(spec.path).map_err(|e| InfraError::Storage(e.to_string()))?;
         let mut count = 0u64;

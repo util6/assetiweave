@@ -215,6 +215,41 @@ export function evaluateWorkspaceDepPolicy(metadata, policy) {
   }
 
   const productionOnlyMap = policy?.productionOnlyForbiddenDeps ?? {};
+  // Reject contradictory policy entries where a dependency is both allowed and forbidden.
+  if (allowedWsMap) {
+    for (const crateName of Object.keys(allowedWsMap).sort()) {
+      const allowedNormal = Array.isArray(allowedWsMap[crateName]) ? allowedWsMap[crateName] : [];
+      const forbiddenAll = new Set(
+        Array.isArray(forbiddenMap[crateName]) ? forbiddenMap[crateName] : [],
+      );
+      const forbiddenProd = new Set(
+        Array.isArray(productionOnlyMap[crateName]) ? productionOnlyMap[crateName] : [],
+      );
+      for (const dep of allowedNormal) {
+        if (forbiddenAll.has(dep) || forbiddenProd.has(dep)) {
+          violations.push({
+            rule: "contradictory-workspace-policy",
+            crate: crateName,
+            dependency: dep,
+            message: `scripts/workspace-dep-policy.json contradicts itself for "${crateName}": "${dep}" appears in both allowedWorkspaceDeps and forbiddenDirectDeps/productionOnlyForbiddenDeps`,
+          });
+        }
+      }
+      const allowedDevExtra = Array.isArray(allowedWsDevMap[crateName])
+        ? allowedWsDevMap[crateName]
+        : [];
+      for (const dep of allowedDevExtra) {
+        if (forbiddenAll.has(dep)) {
+          violations.push({
+            rule: "contradictory-workspace-policy",
+            crate: crateName,
+            dependency: dep,
+            message: `scripts/workspace-dep-policy.json contradicts itself for "${crateName}": "${dep}" appears in both allowedWorkspaceDevDeps and forbiddenDirectDeps`,
+          });
+        }
+      }
+    }
+  }
   const managedCrates = new Set([
     ...Object.keys(forbiddenMap),
     ...Object.keys(productionOnlyMap),

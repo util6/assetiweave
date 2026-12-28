@@ -413,6 +413,9 @@ async fn interactive_approval_request_is_rejected_without_hanging_or_leaking_ses
         kind: RuntimeRequestKind::Command,
         prompt: "run rm -rf /".to_string(),
         reason: Some("destructive command".to_string()),
+        tool_name: Some("command_execution".to_string()),
+        command: Some("rm -rf /".to_string()),
+        raw_input: Some(serde_json::json!({ "command": "rm -rf /" })),
         options: Vec::new(),
     }]);
     let bridge = service.execution_bridge();
@@ -884,10 +887,6 @@ async fn stateless_inference_adapter_executes_without_opening_session_and_reject
         "recall",
     );
     recall.purpose = agent_contracts::AgentExecutionPurpose::Recall;
-    recall.recall_tools = Some(agent_contracts::AgentRecallToolScope {
-        recall_session_id: "r1".to_string(),
-        database_path: "/tmp/db".to_string(),
-    });
     let recall_err = bridge.execute(recall).await.expect_err("recall blocked");
     assert!(matches!(
         recall_err,
@@ -909,4 +908,276 @@ async fn stateless_inference_adapter_executes_without_opening_session_and_reject
         pool_err,
         AgentExecutionPortError::UnsupportedCapability { .. }
     ));
+}
+
+#[tokio::test]
+async fn stateless_inference_forwards_structured_input_strips_unconfirmed_json_schema_and_propagates_length(
+) {
+    struct CapturingInferenceFake {
+        captured: std::sync::Mutex<Vec<agent_contracts::InferenceRequest>>,
+        supports_native_structured_output: bool,
+        model_structured_override: Option<bool>,
+        model_temperature_override: Option<bool>,
+        stop_reason: agent_contracts::InferenceStopReason,
+    }
+
+    #[async_trait::async_trait]
+    impl agent_contracts::ProviderAdapter for CapturingInferenceFake {
+        fn driver_kind(&self) -> DriverKind {
+            DriverKind::DirectHttp
+        }
+
+        async fn capabilities(
+            &self,
+            _config: &agent_contracts::ProviderInstanceConfig,
+        ) -> Result<agent_contracts::ProviderCapabilities, agent_contracts::ProviderError> {
+            Ok(agent_contracts::ProviderCapabilities {
+                supports_text_generation: true,
+                supports_stateless_inference: true,
+                supports_native_system_instruction: true,
+                supports_native_structured_output: self.supports_native_structured_output,
+                supports_ephemeral_session: true,
+                supports_streaming: true,
+                probe_state: agent_contracts::CapabilityProbeState::Confirmed,
+                ..agent_contracts::ProviderCapabilities::default()
+            })
+        }
+
+        async fn probe_status(
+            &self,
+            config: &agent_contracts::ProviderInstanceConfig,
+            _mode: agent_contracts::ProbeMode,
+        ) -> Result<agent_contracts::ProviderStatusSnapshot, agent_contracts::ProviderError>
+        {
+            let mut model = crate::test_support::model("o3-mini");
+            model.structured_json_schema = self.model_structured_override;
+            model.temperature = self.model_temperature_override;
+            Ok(agent_contracts::ProviderStatusSnapshot {
+                instance_id: config.instance_id.clone(),
+                driver: DriverKind::DirectHttp,
+                display_name: config.display_name.clone(),
+                enabled: true,
+                installed: true,
+                available: true,
+                state: agent_contracts::ProviderHealthState::Ready,
+                auth_status: agent_contracts::ProviderAuthStatus::Authenticated,
+                account_identifier: None,
+                version: Some("openai_chat".to_string()),
+                probed_version: Some("openai_chat".to_string()),
+                probed_config_fingerprint: None,
+                capabilities: self.capabilities(config).await?,
+                models: vec![model],
+                models_retained: false,
+                usage_limits: None,
+                checked_at: chrono::Utc::now(),
+                error_code: None,
+                message: None,
+                retryable: None,
+                cooldown_until: None,
+                model_verifications: Default::default(),
+                last_probe_session: None,
+            })
+        }
+
+        async fn discover_models(
+            &self,
+            _config: &agent_contracts::ProviderInstanceConfig,
+        ) -> Result<Vec<agent_contracts::ModelDescriptor>, agent_contracts::ProviderError> {
+            Ok(vec![crate::test_support::model("o3-mini")])
+        }
+
+        async fn run_inference(
+            &self,
+            request: agent_contracts::InferenceRequest,
+        ) -> Result<agent_contracts::InferenceResponse, agent_contracts::ProviderError> {
+            self.captured.lock().expect("lock").push(request);
+            Ok(agent_contracts::InferenceResponse {
+                text: "{\"ok\":true}".to_string(),
+                stop_reason: self.stop_reason,
+                model: Some("o3-mini".to_string()),
+                ..agent_contracts::InferenceResponse::default()
+            })
+        }
+    }
+
+    let adapter = Arc::new(CapturingInferenceFake {
+        captured: std::sync::Mutex::new(Vec::new()),
+        supports_native_structured_output: false,
+        model_structured_override: None,
+        model_temperature_override: Some(false),
+        stop_reason: agent_contracts::InferenceStopReason::Length,
+    });
+    let ts = TestService::new().await;
+    ts.service.register_adapter(adapter.clone());
+    let record = ts
+        .create_instance("openai-strict", DriverKind::DirectHttp)
+        .await;
+    ts.service
+        .probe_active(&record.config.instance_id)
+        .await
+        .expect("probe");
+    let bridge = Arc::new(ts.service.clone()).execution_bridge();
+
+    let mut req = execution_request(
+        AgentExecutionTarget::for_instance(record.config.instance_id.clone()),
+        "",
+    );
+    req.structured_input = Some(agent_contracts::InferenceInput {
+        system_instruction: Some("Return strict JSON.".to_string()),
+        messages: vec![agent_contracts::InferenceMessage::user_text("classify")],
+        tools: vec![agent_contracts::InferenceToolDefinition {
+            name: "noop".to_string(),
+            description: None,
+            parameters_schema: serde_json::json!({ "type": "object" }),
+        }],
+        response_format: Some(agent_contracts::InferenceResponseFormat::JsonSchema {
+            name: "verdict".to_string(),
+            schema: serde_json::json!({ "type": "object" }),
+            strict: true,
+        }),
+        max_output_tokens: Some(256),
+        temperature: Some(0.5),
+    });
+
+    let resp = bridge.execute(req).await.expect("execute");
+    assert_eq!(
+        resp.stop_reason,
+        Some(agent_contracts::InferenceStopReason::Length)
+    );
+    assert_eq!(
+        resp.structured_output_mode,
+        Some(agent_contracts::StructuredOutputMode::PromptJsonFallback)
+    );
+
+    let captured = adapter.captured.lock().expect("lock");
+    assert_eq!(captured.len(), 1);
+    let sent = &captured[0];
+    assert_eq!(
+        sent.input.system_instruction.as_deref(),
+        Some("Return strict JSON.")
+    );
+    assert_eq!(sent.input.messages.len(), 1);
+    assert_eq!(sent.input.tools.len(), 1);
+    assert_eq!(sent.input.max_output_tokens, Some(256));
+    assert!(
+        sent.input.response_format.is_none(),
+        "unconfirmed json_schema must not be sent on wire"
+    );
+    assert!(
+        sent.input.temperature.is_none(),
+        "model temperature=false must drop temperature"
+    );
+}
+
+#[tokio::test]
+async fn scoped_ephemeral_reuses_one_session_and_cleans_up_on_close_error_and_cancel() {
+    // 1. Multi-turn reuse + explicit close teardown + workspace cleanup
+    let (dir, service, adapter, id) = service_with_instance().await;
+    let bridge = service.execution_bridge();
+    let guard = agent_contracts::ScopedEphemeralGuard::new(bridge.clone(), "scope-reuse");
+
+    let mut turn1 = execution_request(AgentExecutionTarget::for_instance(id.clone()), "turn 1");
+    turn1.mode = guard.mode();
+    turn1.extra_env.insert(
+        "AIWC_POLICY_TOKEN".to_string(),
+        "tok-ephemeral-123".to_string(),
+    );
+    let debug = format!("{turn1:?}");
+    assert!(!debug.contains("tok-ephemeral-123"));
+    bridge.execute(turn1).await.expect("turn 1");
+
+    let mut turn2 = execution_request(AgentExecutionTarget::for_instance(id.clone()), "turn 2");
+    turn2.mode = guard.mode();
+    bridge.execute(turn2).await.expect("turn 2");
+
+    assert_eq!(adapter.open_session_count(), 1, "must reuse one session");
+    assert_eq!(adapter.closed_sessions(), 0, "stay alive until close");
+
+    let open_req = adapter.last_open_request().expect("open req");
+    let cwd = std::path::PathBuf::from(&open_req.cwd);
+    assert!(cwd.starts_with(scratch_root(dir.path())));
+    assert!(cwd.exists());
+    assert!(open_req.is_ephemeral());
+    assert!(open_req
+        .instance_config
+        .env_overrides
+        .iter()
+        .any(|var| var.name == "AIWC_POLICY_TOKEN"
+            && var.value == "tok-ephemeral-123"
+            && var.sensitive));
+    let persisted = service
+        .repository()
+        .get_instance(&id)
+        .await
+        .expect("get instance")
+        .expect("present");
+    assert!(
+        !persisted
+            .config
+            .env_overrides
+            .iter()
+            .any(|var| var.name == "AIWC_POLICY_TOKEN"),
+        "extra_env must never be persisted to control_plane.sqlite"
+    );
+
+    let cleanup = guard.close().await.expect("close").expect("cleanup");
+    assert_eq!(cleanup.session_deleted, Some(true));
+    assert!(cleanup.workspace_removed);
+    assert_eq!(adapter.closed_sessions(), 1);
+    assert!(!cwd.exists());
+
+    // 2. Turn failure immediately tears down session + scratch dir
+    let (_dir2, service2, adapter2, id2) = service_with_instance().await;
+    let bridge2 = service2.execution_bridge();
+    adapter2.set_terminal(TurnTerminalStatus::Failed, None);
+    let mut failing = execution_request(AgentExecutionTarget::for_instance(id2), "fail");
+    failing.mode = AgentExecutionMode::ScopedEphemeral {
+        scope_key: "scope-fail".to_string(),
+    };
+    bridge2.execute(failing).await.expect_err("failed turn");
+    assert_eq!(adapter2.closed_sessions(), 1);
+    let fail_cwd = std::path::PathBuf::from(adapter2.last_open_request().expect("open").cwd);
+    assert!(!fail_cwd.exists());
+
+    // 3. Turn cancellation immediately tears down session + scratch dir
+    let (_dir3, service3, adapter3, id3) = service_with_instance().await;
+    let bridge3 = service3.execution_bridge();
+    adapter3.set_terminal(TurnTerminalStatus::Cancelled, None);
+    let mut cancelled = execution_request(AgentExecutionTarget::for_instance(id3), "cancel");
+    cancelled.mode = AgentExecutionMode::ScopedEphemeral {
+        scope_key: "scope-cancel".to_string(),
+    };
+    bridge3
+        .execute(cancelled)
+        .await
+        .expect_err("cancelled turn");
+    assert_eq!(adapter3.closed_sessions(), 1);
+    let cancel_cwd = std::path::PathBuf::from(adapter3.last_open_request().expect("open").cwd);
+    assert!(!cancel_cwd.exists());
+}
+
+#[tokio::test]
+async fn scoped_ephemeral_without_approval_hook_keeps_no_tool_lock() {
+    let (_dir, service, adapter, id) = service_with_instance().await;
+    let thread = ThreadId::parse("thread-scoped-tool").expect("thread id");
+    adapter.set_injected_events(vec![ProviderEvent::ToolCallStarted {
+        thread_id: thread,
+        turn_id: turn_id(),
+        item_id: item_id(),
+        tool_name: "shell".to_string(),
+        kind: agent_contracts::ToolCallKind::CommandExecution,
+        input: None,
+    }]);
+    let bridge = service.execution_bridge();
+    let mut request = execution_request(AgentExecutionTarget::for_instance(id), "attempt tool");
+    request.mode = AgentExecutionMode::ScopedEphemeral {
+        scope_key: "scope-no-tool".to_string(),
+    };
+
+    let err = bridge
+        .execute(request)
+        .await
+        .expect_err("no-tool lock must hold without approval_hook");
+    assert_eq!(err.code(), "tool_call_denied");
+    assert_eq!(adapter.closed_sessions(), 1);
 }

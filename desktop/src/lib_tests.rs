@@ -1,38 +1,7 @@
-use super::{
-    has_startup_self_check_arg, memory_recall_mcp_tools_result, should_emit_task_snapshot,
-};
+use super::{has_startup_self_check_arg, should_emit_task_snapshot};
 use asset_core::tasks::{TaskChangeClass, TaskKind, TaskSnapshot, TaskState};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-
-#[test]
-fn memory_recall_mcp_block_tool_requires_turn_id() {
-    let tools = memory_recall_mcp_tools_result();
-    let block = tools["tools"]
-        .as_array()
-        .expect("tools array")
-        .iter()
-        .find(|tool| tool["name"] == serde_json::json!("memory_recall_block"))
-        .expect("memory_recall_block tool");
-    let schema = &block["inputSchema"];
-    let properties = schema["properties"].as_object().expect("properties object");
-    assert!(properties.contains_key("turn_id"));
-    assert!(!properties.contains_key("question_id"));
-    assert_eq!(
-        properties["turn_id"],
-        serde_json::json!({ "type": "string" })
-    );
-    let required = schema["required"].as_array().expect("required array");
-    assert_eq!(
-        required,
-        &vec![
-            serde_json::json!("record_kind"),
-            serde_json::json!("session_id"),
-            serde_json::json!("turn_id"),
-            serde_json::json!("block_id"),
-        ]
-    );
-}
 
 #[test]
 fn recognizes_startup_self_check_argument_without_matching_similar_values() {
@@ -72,6 +41,31 @@ fn structural_and_terminal_task_snapshots_bypass_desktop_throttle() {
     snap.change_class = TaskChangeClass::Structural;
     assert!(should_emit_task_snapshot(&snap, &mut last_emitted, now));
     assert!(!last_emitted.contains_key("task-1"));
+}
+
+#[test]
+fn silent_ai_execution_snapshots_emit_while_other_silent_tasks_stay_suppressed() {
+    let mut last_emitted: HashMap<String, Instant> = HashMap::new();
+    let now = Instant::now();
+
+    let mut hidden_sync = TaskSnapshot::empty("sync-hidden");
+    hidden_sync.kind = TaskKind::ConversationSync;
+    hidden_sync.user_visible = false;
+    assert!(!should_emit_task_snapshot(
+        &hidden_sync,
+        &mut last_emitted,
+        now
+    ));
+
+    let mut hidden_ai = TaskSnapshot::empty("ai-hidden");
+    hidden_ai.kind = TaskKind::AiExecution;
+    hidden_ai.user_visible = false;
+    hidden_ai.change_class = TaskChangeClass::Structural;
+    assert!(should_emit_task_snapshot(
+        &hidden_ai,
+        &mut last_emitted,
+        now
+    ));
 }
 
 /// T13 / ADR-0029: desktop consumes the web bridge only through the curated

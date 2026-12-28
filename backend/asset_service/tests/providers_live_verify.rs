@@ -18,7 +18,7 @@
 //!   be refused by the execution port with `unsupported_capability` *before* any child
 //!   process exists, and the business boundary must refuse to dispatch it at all.
 //! * **D · single-environment business end-to-end + zero residue** — the *real* business
-//!   entry points (`AppService::translate_conversation_card` / `AppService::optimize_prompt`)
+//!   entry points (`AiOrchestrationService::run_card_translation` / `run_prompt_optimization`)
 //!   run through the #407 `translation.card` / `prompt.optimization` bindings on every
 //!   admitted engine, and neither the managed scratch roots nor the host's **real** external
 //!   session stores may gain anything attributable to this run.
@@ -66,9 +66,7 @@ use agent_providers::{
     bootstrap_control_plane, ControlPlanePaths, PathAnchors, ProviderService,
     ProviderServiceOptions, ACP_REGISTRY_SOURCE, ACP_TRUSTED_ICON_PREFIX,
 };
-use asset_service::conversations::card_translation::{
-    ConversationTranslationProvider, ConversationTranslationRequest, PromptOptimizationRequest,
-};
+use asset_service::ai_orchestration::{CardTranslationInput, PromptOptimizationInput};
 use asset_service::AppService;
 use asset_service::RuntimeRole;
 use serde_json::{json, Value};
@@ -908,8 +906,10 @@ async fn gating_phase(
         purpose: AgentExecutionPurpose::Translation,
         mode: AgentExecutionMode::OneShot,
         prompt: "Translate the sentence 'Hello, world.' into Simplified Chinese. Reply with the translation only.".to_string(),
+        structured_input: None,
         limits: AgentExecutionLimits::default(),
-        recall_tools: None,
+        extra_env: Default::default(),
+        approval_hook: None,
         cancellation: ExecutionCancellation::new(),
         observer: None,
     };
@@ -1046,13 +1046,17 @@ async fn gating_phase(
                 );
             }
 
-            let request = ConversationTranslationRequest {
-                provider: ConversationTranslationProvider::Cli,
-                prompt: "Translate the sentence 'Hello, world.' into Simplified Chinese. Reply with the translation only.".to_string(),
+            let request = CardTranslationInput {
+                text: "Translate the sentence 'Hello, world.' into Simplified Chinese. Reply with the translation only.".to_string(),
+                target_language: Some("简体中文".to_string()),
+                custom_instructions: None,
+                part_id: None,
+                record_kind: None,
+                persist: Some(false),
             };
             let outcome = tokio::time::timeout(
                 BUSINESS_TIMEOUT,
-                service.translate_conversation_card(request),
+                service.ai_orchestration().run_card_translation(request),
             )
             .await;
             let code = match outcome {
@@ -1334,13 +1338,17 @@ async fn run_translation_attempt(service: &AppService, engine: &str) -> Value {
 
     while attempts < 2 {
         attempts += 1;
-        let request = ConversationTranslationRequest {
-            provider: ConversationTranslationProvider::Cli,
-            prompt: "Translate the sentence 'Hello, world.' into Simplified Chinese. Reply with the translation only.".to_string(),
+        let request = CardTranslationInput {
+            text: "Translate the sentence 'Hello, world.' into Simplified Chinese. Reply with the translation only.".to_string(),
+            target_language: Some("简体中文".to_string()),
+            custom_instructions: None,
+            part_id: None,
+            record_kind: None,
+            persist: Some(false),
         };
         match tokio::time::timeout(
             BUSINESS_TIMEOUT,
-            service.translate_conversation_card(request),
+            service.ai_orchestration().run_card_translation(request),
         )
         .await
         {
@@ -1394,12 +1402,18 @@ async fn run_optimization_attempt(service: &AppService, engine: &str) -> Value {
 
     while attempts < 2 {
         attempts += 1;
-        let request = PromptOptimizationRequest {
-            provider: ConversationTranslationProvider::Cli,
-            prompt: "Rewrite this into one concise instruction: please help me debug my rust code"
+        let request = PromptOptimizationInput {
+            text: "Rewrite this into one concise instruction: please help me debug my rust code"
                 .to_string(),
+            custom_instructions: None,
+            context: None,
         };
-        match tokio::time::timeout(BUSINESS_TIMEOUT, service.optimize_prompt(request)).await {
+        match tokio::time::timeout(
+            BUSINESS_TIMEOUT,
+            service.ai_orchestration().run_prompt_optimization(request),
+        )
+        .await
+        {
             Ok(Ok(result)) => {
                 let chars = result.optimized_text.trim().chars().count();
                 return json!({

@@ -57,11 +57,15 @@ pub enum Capability {
     AudioInput,
     /// Embedded context / resource blocks as prompt context.
     EmbeddedContext,
+    /// Dedicated native system instruction channel.
+    NativeSystemInstruction,
+    /// Native wire-level structured JSON output (`json_schema` / `json_object`).
+    StructuredJsonOutput,
 }
 
 impl Capability {
     /// Every capability this build knows about, in declaration order.
-    pub const ALL: [Capability; 15] = [
+    pub const ALL: [Capability; 17] = [
         Capability::TextGeneration,
         Capability::StatelessInference,
         Capability::AgentSession,
@@ -77,6 +81,8 @@ impl Capability {
         Capability::ImageInput,
         Capability::AudioInput,
         Capability::EmbeddedContext,
+        Capability::NativeSystemInstruction,
+        Capability::StructuredJsonOutput,
     ];
 
     /// Stable machine-readable identifier, safe to persist and to show in diagnostics.
@@ -97,6 +103,8 @@ impl Capability {
             Self::ImageInput => "image_input",
             Self::AudioInput => "audio_input",
             Self::EmbeddedContext => "embedded_context",
+            Self::NativeSystemInstruction => "native_system_instruction",
+            Self::StructuredJsonOutput => "structured_json_output",
         }
     }
 
@@ -125,6 +133,8 @@ impl Capability {
             Self::ImageInput => capabilities.supports_image_input,
             Self::AudioInput => capabilities.supports_audio_input,
             Self::EmbeddedContext => capabilities.supports_embedded_context,
+            Self::NativeSystemInstruction => capabilities.supports_native_system_instruction,
+            Self::StructuredJsonOutput => capabilities.supports_native_structured_output,
         }
     }
 }
@@ -149,11 +159,7 @@ impl AiWorkloadClass {
     pub const fn required_capabilities(self) -> &'static [Capability] {
         match self {
             Self::StatelessEphemeral => &[Capability::TextGeneration, Capability::EphemeralSession],
-            Self::StatefulToolSession => &[
-                Capability::AgentSession,
-                Capability::NativeResume,
-                Capability::McpTools,
-            ],
+            Self::StatefulToolSession => &[Capability::AgentSession, Capability::NativeResume],
             Self::SpecializedInteractive => &[],
         }
     }

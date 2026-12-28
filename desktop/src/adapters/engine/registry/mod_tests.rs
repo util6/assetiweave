@@ -171,15 +171,23 @@ fn canonical_translation_method_keeps_request_contract_and_shared_handler() {
     let required = contract["params_schema"]["required"]
         .as_array()
         .expect("translation required fields");
-    for field in ["provider", "prompt"] {
-        assert!(required.contains(&json!(field)), "missing field {field}");
-    }
-    // #407: the instance and model come from the `translation.card` binding, so the request
-    // must not carry a legacy engine selector that could silently override it.
+    assert!(required.contains(&json!("text")), "missing field text");
+    // #407 / ADR-0031: the instance and model come from the `translation.card` binding, and
+    // provider/cli/model/agent_id selectors are retired.
     let properties = contract["params_schema"]["properties"]
         .as_object()
         .expect("translation properties");
-    for retired in ["cli", "model", "agent_id"] {
+    for field in [
+        "text",
+        "targetLanguage",
+        "customInstructions",
+        "partId",
+        "recordKind",
+        "persist",
+    ] {
+        assert!(properties.contains_key(field), "missing property {field}");
+    }
+    for retired in ["cli", "model", "agent_id", "provider"] {
         assert!(
             !properties.contains_key(retired),
             "retired translation parameter {retired} must be gone from the contract"
@@ -208,13 +216,14 @@ fn prompt_optimization_has_a_dedicated_public_contract() {
     let required = contract["params_schema"]["required"]
         .as_array()
         .expect("prompt optimization required fields");
-    for field in ["provider", "prompt"] {
-        assert!(required.contains(&json!(field)), "missing field {field}");
-    }
+    assert!(required.contains(&json!("text")), "missing field text");
     let properties = contract["params_schema"]["properties"]
         .as_object()
         .expect("prompt optimization properties");
-    for retired in ["cli", "model", "agent_id"] {
+    for field in ["text", "customInstructions", "context"] {
+        assert!(properties.contains_key(field), "missing property {field}");
+    }
+    for retired in ["cli", "model", "agent_id", "provider"] {
         assert!(
             !properties.contains_key(retired),
             "retired prompt optimization parameter {retired} must be gone from the contract"

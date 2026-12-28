@@ -7,7 +7,7 @@ use std::{
 use tokio::sync::Semaphore;
 
 use crate::domain::{
-    AgentCatalogEntry, AgentId, AgentProtocol, DeclaredAgentCapabilities, PersistentBindingStorage,
+    AgentCatalogEntry, AgentId, DeclaredAgentCapabilities, PersistentBindingStorage,
 };
 
 use super::{
@@ -16,7 +16,7 @@ use super::{
     },
     registry::{AgentAvailability, AgentProbeError, AgentRegistry, AgentRegistryHandle},
     AgentConnectionResult, AgentModelsResult, AiExecutionError, AiExecutionPhase,
-    AiExecutionPurpose, AiExecutionRequest, AiExecutionResult,
+    AiExecutionRequest, AiExecutionResult,
 };
 
 pub use super::executor_support::*;
@@ -209,11 +209,6 @@ impl AgentExecutor {
             }
             if request.replay && !definition.declared_capabilities.history_replay {
                 return Err(AiExecutionError::ResumeUnavailable);
-            }
-            if matches!(request.purpose, AiExecutionPurpose::Recall)
-                && !matches!(definition.protocol, AgentProtocol::Acp)
-            {
-                return Err(AiExecutionError::RecallToolsUnavailable);
             }
             if let Ok(mut active) = self.active.lock() {
                 if let Some((_, installation_id, _)) = active.get_mut(&active_id) {

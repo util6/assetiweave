@@ -598,9 +598,7 @@ async fn test_legacy_unfolded_slug_state_merges_into_canonical_slug() {
         .memory_storage()
         .with_legacy_slug_prefix(Some("users-fixture-user".to_string()));
 
-    let canonical_slug = crate::workflows::memory_workflow_recent_project::project_path_to_slug(
-        "~/code-space/demo-project",
-    );
+    let canonical_slug = crate::model::slug::project_path_to_slug("~/code-space/demo-project");
     let legacy_slug = format!("users-fixture-user-{canonical_slug}");
     assert_eq!(canonical_slug, "code-space-demo-project");
 
@@ -805,7 +803,7 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
     // 初始状态：未处理列表应包含该会话（turn_count = 3, watermark = 0）
     let unprocessed = service
         .list_unprocessed_conversation_sessions(
-            crate::workflows::memory_pipeline_query::UnprocessedSessionScanParams {
+            crate::recent::unprocessed_sessions::UnprocessedSessionScanParams {
                 limit: 10,
                 offset: 0,
                 ..Default::default()
@@ -852,7 +850,7 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
     );
     let unprocessed_after_2 = service
         .list_unprocessed_conversation_sessions(
-            crate::workflows::memory_pipeline_query::UnprocessedSessionScanParams {
+            crate::recent::unprocessed_sessions::UnprocessedSessionScanParams {
                 limit: 10,
                 offset: 0,
                 ..Default::default()
@@ -899,7 +897,7 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
     // 未处理队列中不再包含此会话
     let unprocessed_empty = service
         .list_unprocessed_conversation_sessions(
-            crate::workflows::memory_pipeline_query::UnprocessedSessionScanParams {
+            crate::recent::unprocessed_sessions::UnprocessedSessionScanParams {
                 limit: 10,
                 offset: 0,
                 ..Default::default()
@@ -928,7 +926,7 @@ async fn test_watermark_auto_sealing_and_reset_preserves_knowledge_tree() {
     // 会话重新进入未处理队列
     let unprocessed_reentered = service
         .list_unprocessed_conversation_sessions(
-            crate::workflows::memory_pipeline_query::UnprocessedSessionScanParams {
+            crate::recent::unprocessed_sessions::UnprocessedSessionScanParams {
                 limit: 10,
                 offset: 0,
                 ..Default::default()

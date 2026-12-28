@@ -1,6 +1,6 @@
 import type { Translator } from "../../i18n/I18nProvider";
 import type { TranslationKey } from "../../i18n/messages";
-import type { AiExecutionPhase } from "../../services/cardTranslation";
+import type { TranslationPhase } from "../../services/cardTranslation";
 import {
   DEFAULT_RESULT_PREVIEW_LINE_LIMIT,
   type ConversationContentCardColorSettings,
@@ -217,7 +217,7 @@ export function translationButtonLabel({
       });
 }
 
-export function translationPhaseLabel(phase: AiExecutionPhase, t: Translator) {
+export function translationPhaseLabel(phase: TranslationPhase, t: Translator) {
   return t(`conversation.content.translationPhase.${phase}` as TranslationKey);
 }
 

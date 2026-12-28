@@ -5,11 +5,10 @@ use crate::infrastructure::agent_execution::{
     session_events::{
         SessionEvent, SessionEventApplyResult, SessionEventDelivery, SessionEventKind,
         SessionEventProjection, SessionItemKind, SessionItemState, SessionProcessingState,
-        SessionToolState,
     },
     types::{
         AgentSessionMode, AiExecutionCancellation, AiExecutionLimits, AiExecutionPhase,
-        AiExecutionProgressSink, AiExecutionPurpose, AiRecallTools,
+        AiExecutionProgressSink, AiExecutionPurpose,
     },
 };
 use crate::infrastructure::protocol::acp::{AcpError, AcpRuntimeEvent, AcpToolStatus};
@@ -107,7 +106,6 @@ fn request(model: Option<&str>) -> AiExecutionRequest {
         binding: None,
         replay: false,
         restore_only: false,
-        recall_tools: None,
         account: None,
     }
 }
@@ -143,10 +141,6 @@ async fn t03_fake_acp_events_reach_the_typed_session_sink() {
     let capture = Arc::new(CaptureSessionEvents::default());
     let mut execution_request = request(None);
     execution_request.purpose = AiExecutionPurpose::Recall;
-    execution_request.recall_tools = Some(AiRecallTools {
-        recall_session_id: "recall-fixture".to_string(),
-        database_path: root.join("fixture.db").to_string_lossy().into_owned(),
-    });
     execution_request.execution_context_key = Some("member-fixture".to_string());
     execution_request.progress = Some(capture.clone());
 
@@ -182,22 +176,6 @@ async fn t03_fake_acp_events_reach_the_typed_session_sink() {
         SessionEventKind::ThinkingDelta { ref text }
             if text.contains("thought-metadata")
     )));
-    assert!(events.iter().any(|event| matches!(
-        event.kind,
-        SessionEventKind::ToolStart { ref name, .. }
-            if name.as_deref() == Some("memory_recall_search")
-    )));
-    assert!(events.iter().any(|event| matches!(
-        event.kind,
-        SessionEventKind::ToolResult { success: true, .. }
-    )));
-    assert!(events.iter().any(|event| matches!(
-        event.kind,
-        SessionEventKind::ToolUpdate {
-            state: SessionToolState::Running,
-            ..
-        }
-    )));
     assert!(events
         .iter()
         .any(|event| matches!(event.kind, SessionEventKind::TerminalResult { .. })));
@@ -226,9 +204,6 @@ async fn t03_fake_acp_events_reach_the_typed_session_sink() {
             "text",
             "thinking",
             "processing_active",
-            "tool_start",
-            "tool_update",
-            "tool_result",
             "processing_completed",
             "terminal",
         ]
@@ -265,9 +240,6 @@ async fn t03_fake_acp_events_reach_the_typed_session_sink() {
             .and_then(|item| item.text.as_deref()),
         Some("visible answer")
     );
-    assert!(snapshot.items.iter().any(|item| {
-        item.kind == SessionItemKind::Tool && item.state == SessionItemState::Succeeded
-    }));
     let _ = fs::remove_dir_all(root);
 }
 
@@ -276,17 +248,12 @@ async fn t03_replay_events_are_marked_replay_and_do_not_prompt_again() {
     let (root, record) = test_paths("session-events-replay");
     let backend = AcpExecutionBackend::new(root.join("workspaces"));
     let context_key = "member-replay-fixture";
-    let recall_tools = || AiRecallTools {
-        recall_session_id: "recall-fixture".to_string(),
-        database_path: root.join("fixture.db").to_string_lossy().into_owned(),
-    };
 
     let live_capture = Arc::new(CaptureSessionEvents::default());
     let mut live_request = request(None);
     live_request.purpose = AiExecutionPurpose::Recall;
     live_request.session_mode = AgentSessionMode::Persistent;
     live_request.execution_context_key = Some(context_key.to_string());
-    live_request.recall_tools = Some(recall_tools());
     live_request.progress = Some(live_capture);
     let binding = backend
         .execute(&definition("session_events", &record), live_request)
@@ -300,7 +267,6 @@ async fn t03_replay_events_are_marked_replay_and_do_not_prompt_again() {
     replay_request.purpose = AiExecutionPurpose::Recall;
     replay_request.session_mode = AgentSessionMode::Persistent;
     replay_request.execution_context_key = Some(context_key.to_string());
-    replay_request.recall_tools = Some(recall_tools());
     replay_request.binding = Some(binding);
     replay_request.replay = true;
     replay_request.progress = Some(replay_capture.clone());

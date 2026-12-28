@@ -54,7 +54,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::memory::MemoryScopeRebuildParams,
-        ServiceAsync => |service, params| service.memory().rebuild_memory_scope(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().rebuild_memory_scope(params).await,
         &[
             param!("scope", "Legacy optional Memory scope"),
             param!("target", "Rebuild target: recent, project, global, or all"),
@@ -111,7 +111,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::memory::MemoryTaskRetryParams,
-        ServiceAsync => |service, params| service.memory().retry_memory_task(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().retry_memory_task(params).await,
         &[param!("task_id", "Memory task identifier", ["taskId"])],
         Some("aiwc memory task retry <task-id>"),
         since: "0.6.1", deprecated: false
@@ -124,7 +124,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::memory::MemoryRecallSearchParams,
-        ServiceAsync => |service, params| service.memory().search_memory_recall(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().search_memory_recall(params).await,
         &[
             param!("query", "Search query"),
             param!("scope", "Optional Memory scope"),
@@ -142,7 +142,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::memory::MemoryRecallSessionCreateParams,
-        ServiceAsync => |service, params| service.memory().create_memory_recall_session(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().create_memory_recall_session(params).await,
         &[param!("scope", "Optional Memory scope")],
         Some("aiwc memory recall session create"),
         since: "0.6.1", deprecated: false
@@ -155,7 +155,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::memory::MemoryRecallSessionGetParams,
-        ServiceAsync => |service, params| service.memory().get_memory_recall_session(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().get_memory_recall_session(params).await,
         &[param!("session_id", "Recall session identifier", ["sessionId"])],
         Some("aiwc memory recall session get <session-id>"),
         since: "0.6.1", deprecated: false
@@ -168,7 +168,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::memory::MemoryRecallTurnSendParams,
-        ServiceAsync => |service, params| service.memory().send_memory_recall_turn(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().send_memory_recall_turn(params).await,
         &[
             param!("session_id", "Recall session identifier", ["sessionId"]),
             param!("query", "Recall question"),
@@ -184,7 +184,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         asset_service::memory::MemoryRecallTurnCancelParams,
-        ServiceAsync => |service, params| service.memory().cancel_memory_recall_turn(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().cancel_memory_recall_turn(params).await,
         &[param!("turn_id", "Recall turn identifier", ["turnId"])],
         Some("aiwc memory recall turn cancel <turn-id>"),
         since: "0.6.1", deprecated: false
@@ -245,7 +245,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::memory::MemoryScopeRebuildParams,
-        ServiceAsync => |service, params| service.memory().rebuild_memory_scope(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().rebuild_memory_scope(params).await,
         &[
             param!("scope", "Legacy optional Memory scope"),
             param!("target", "Rebuild target: recent, project, global, or all"),
@@ -302,7 +302,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::memory::MemoryTaskRetryParams,
-        ServiceAsync => |service, params| service.memory().retry_memory_task(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().retry_memory_task(params).await,
         &[param!("task_id", "Memory task identifier", ["taskId"])],
         None,
         since: "0.6.1", deprecated: false
@@ -315,7 +315,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::memory::MemoryRecallSearchParams,
-        ServiceAsync => |service, params| service.memory().search_memory_recall(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().search_memory_recall(params).await,
         &[
             param!("query", "Search query"),
             param!("scope", "Optional Memory scope"),
@@ -333,7 +333,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::memory::MemoryRecallSessionCreateParams,
-        ServiceAsync => |service, params| service.memory().create_memory_recall_session(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().create_memory_recall_session(params).await,
         &[param!("scope", "Optional Memory scope")],
         None,
         since: "0.6.1", deprecated: false
@@ -346,7 +346,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::memory::MemoryRecallSessionGetParams,
-        ServiceAsync => |service, params| service.memory().get_memory_recall_session(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().get_memory_recall_session(params).await,
         &[param!("session_id", "Recall session identifier", ["sessionId"])],
         None,
         since: "0.6.1", deprecated: false
@@ -359,7 +359,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::memory::MemoryRecallTurnSendParams,
-        ServiceAsync => |service, params| service.memory().send_memory_recall_turn(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().send_memory_recall_turn(params).await,
         &[
             param!("session_id", "Recall session identifier", ["sessionId"]),
             param!("query", "Recall question"),
@@ -375,7 +375,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         asset_service::memory::MemoryRecallTurnCancelParams,
-        ServiceAsync => |service, params| service.memory().cancel_memory_recall_turn(params).await,
+        ServiceAsync => |service, params| service.ai_orchestration().cancel_memory_recall_turn(params).await,
         &[param!("turn_id", "Recall turn identifier", ["turnId"])],
         None,
         since: "0.6.1", deprecated: false

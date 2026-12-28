@@ -42,7 +42,7 @@ pub(crate) async fn retry_memory_public_task(
     params: MemoryTaskRetryParams,
 ) -> RuntimeAppResult<MemoryTaskView> {
     AppService::from_runtime(&state.runtime)
-        .memory()
+        .ai_orchestration()
         .retry_memory_task(params)
         .await
 }

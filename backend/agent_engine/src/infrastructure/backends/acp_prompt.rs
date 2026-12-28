@@ -12,7 +12,7 @@ use crate::{
     infrastructure::{
         error::AiExecutionError,
         session_events::{SessionEventKind, SessionProcessingState},
-        types::{AiExecutionPurpose, AiExecutionRequest},
+        types::AiExecutionRequest,
     },
 };
 
@@ -33,18 +33,10 @@ pub async fn run_prompt_and_aggregate(
         mut events,
         mut disconnects,
     } = channels;
-    let mut aggregator = if matches!(request.purpose, AiExecutionPurpose::Recall) {
-        PromptAggregator::ReadOnlyTools(ReadOnlyToolTextAggregator::new(
-            session_id.clone(),
-            request.limits.text_bytes,
-            ["memory_recall_search", "memory_recall_block"],
-        ))
-    } else {
-        PromptAggregator::Translation(TranslationTextAggregator::new(
-            session_id.clone(),
-            request.limits.text_bytes,
-        ))
-    };
+    let mut aggregator = PromptAggregator::Translation(TranslationTextAggregator::new(
+        session_id.clone(),
+        request.limits.text_bytes,
+    ));
     let mut bridge = AcpSessionEventBridge::new(request, &session_id);
     bridge.emit_processing(SessionProcessingState::Started);
     let mut prompt =

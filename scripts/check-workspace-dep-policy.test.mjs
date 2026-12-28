@@ -165,3 +165,38 @@ test("unmanaged workspace crate, disallowed edge, and dev-dependency cycles are 
   );
   assert.ok(staleReport.violations.some((v) => v.rule === "stale-workspace-policy-entry" && v.crate === "removed_crate"));
 });
+
+test("failure proof: rejects contradictory allowedWorkspaceDeps and forbiddenDirectDeps entries (T03 db6ba069)", () => {
+  const report = evaluateWorkspaceDepPolicy(
+    {
+      packages: [
+        { name: "ai_orchestration", dependencies: [] },
+        { name: "assetiweave", dependencies: [] },
+        { name: "cli", dependencies: [] },
+      ],
+    },
+    {
+      reservedCrateNames: [],
+      allowedWorkspaceDeps: {
+        ai_orchestration: [],
+        assetiweave: ["ai_orchestration"],
+        cli: ["ai_orchestration"],
+      },
+      allowedWorkspaceDevDeps: {},
+      forbiddenDirectDeps: {
+        assetiweave: ["ai_orchestration"],
+        cli: ["ai_orchestration"],
+      },
+    },
+  );
+  const contradictions = report.violations.filter(
+    (v) => v.rule === "contradictory-workspace-policy",
+  );
+  assert.deepEqual(
+    contradictions.map((v) => [v.crate, v.dependency]).sort(),
+    [
+      ["assetiweave", "ai_orchestration"],
+      ["cli", "ai_orchestration"],
+    ],
+  );
+});

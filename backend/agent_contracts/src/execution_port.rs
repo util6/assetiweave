@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     fmt,
     future::Future,
     pin::Pin,
@@ -16,10 +17,11 @@ use thiserror::Error;
 
 use crate::{
     error::ProviderError,
-    events::{ProviderEvent, TurnUsage},
+    events::{ApprovalDecision, ProviderEvent, TurnUsage},
     extensions::StorageLayout,
     ids::{DriverKind, FailoverPoolId, ProviderInstanceId},
-    provider::{ModelDescriptor, ProviderCapabilities, UsageWindowKind},
+    inference::{InferenceInput, InferenceStopReason, StructuredOutputMode},
+    provider::{is_valid_env_var_name, ModelDescriptor, ProviderCapabilities, UsageWindowKind},
 };
 
 /// Upper bound on prompt size accepted by [`AgentExecutionRequest::validate`].
@@ -166,6 +168,9 @@ impl AgentExecutionTarget {
 pub enum AgentExecutionMode {
     #[default]
     OneShot,
+    /// Task-scoped traceless multi-turn session: reuses one ephemeral ACP session
+    /// across turns inside a single task/batch, then tears it down unconditionally.
+    ScopedEphemeral { scope_key: String },
     Persistent {
         context_key: String,
         #[serde(default)]
@@ -175,21 +180,13 @@ pub enum AgentExecutionMode {
     },
 }
 
-/// Read-only Recall MCP scope forwarded to Recall executions.
-#[derive(Clone, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub struct AgentRecallToolScope {
-    pub recall_session_id: String,
-    pub database_path: String,
-}
-
-impl fmt::Debug for AgentRecallToolScope {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AgentRecallToolScope")
-            .field("recall_session_id", &self.recall_session_id)
-            .field("database_path", &"<redacted>")
-            .finish()
-    }
+/// Optional runtime hook allowing controlled exploratory tasks to decide approvals.
+///
+/// When absent on ephemeral executions (`OneShot` / `ScopedEphemeral`), the bridge keeps
+/// the strict fail-closed no-tool lock.
+#[async_trait]
+pub trait AgentExecutionApprovalHook: Send + Sync {
+    async fn decide_approval(&self, event: &ProviderEvent) -> Option<ApprovalDecision>;
 }
 
 /// Execution timeout and output byte limits.
@@ -329,8 +326,14 @@ pub struct AgentExecutionRequest {
     pub purpose: AgentExecutionPurpose,
     pub mode: AgentExecutionMode,
     pub prompt: String,
+    /// Optional structured inference payload shared with [`crate::inference::InferenceRequest`].
+    pub structured_input: Option<InferenceInput>,
     pub limits: AgentExecutionLimits,
-    pub recall_tools: Option<AgentRecallToolScope>,
+    /// Runtime-only environment variables injected in memory for subprocess spawn (never persisted
+    /// or printed in `Debug`). Used by controlled `aiwc` policy-token injection.
+    pub extra_env: BTreeMap<String, String>,
+    /// Optional approval hook for controlled exploratory executions.
+    pub approval_hook: Option<Arc<dyn AgentExecutionApprovalHook>>,
     pub cancellation: ExecutionCancellation,
     pub observer: Option<Arc<dyn AgentExecutionObserver>>,
 }
@@ -346,6 +349,15 @@ impl AgentExecutionRequest {
         }
         let restore_only = match &self.mode {
             AgentExecutionMode::OneShot => false,
+            AgentExecutionMode::ScopedEphemeral { scope_key } => {
+                if scope_key.trim().is_empty() {
+                    return Err(AgentExecutionPortError::InvalidRequest {
+                        message: "scoped_ephemeral execution requires a non-empty scope key"
+                            .to_string(),
+                    });
+                }
+                false
+            }
             AgentExecutionMode::Persistent {
                 context_key,
                 replay,
@@ -365,19 +377,25 @@ impl AgentExecutionRequest {
                 *restore_only
             }
         };
-        if matches!(self.purpose, AgentExecutionPurpose::Recall) && self.recall_tools.is_none() {
-            return Err(AgentExecutionPortError::RecallToolsUnavailable {
-                message: "Recall execution requires read-only Recall tools".to_string(),
-            });
-        }
-        if !matches!(self.purpose, AgentExecutionPurpose::Recall) && self.recall_tools.is_some() {
-            return Err(AgentExecutionPortError::InvalidRequest {
-                message: "recall_tools may only be provided for Recall executions".to_string(),
-            });
+        for (name, value) in &self.extra_env {
+            if !is_valid_env_var_name(name) {
+                return Err(AgentExecutionPortError::InvalidRequest {
+                    message: format!("extra_env key '{name}' is not a valid env identifier"),
+                });
+            }
+            if value.contains('\0') {
+                return Err(AgentExecutionPortError::InvalidRequest {
+                    message: format!("extra_env value for '{name}' contains NUL"),
+                });
+            }
         }
         if !restore_only {
             let trimmed = self.prompt.trim();
-            if trimmed.is_empty() {
+            let has_structured_messages = self
+                .structured_input
+                .as_ref()
+                .is_some_and(|input| !input.messages.is_empty());
+            if trimmed.is_empty() && !has_structured_messages {
                 return Err(AgentExecutionPortError::InvalidRequest {
                     message: "AI prompt is empty".to_string(),
                 });
@@ -408,8 +426,10 @@ impl fmt::Debug for AgentExecutionRequest {
             .field("purpose", &self.purpose)
             .field("mode", &self.mode)
             .field("prompt", &"<redacted>")
+            .field("structured_input", &self.structured_input)
             .field("limits", &self.limits)
-            .field("recall_tools", &self.recall_tools)
+            .field("extra_env_keys", &self.extra_env.keys().collect::<Vec<_>>())
+            .field("has_approval_hook", &self.approval_hook.is_some())
             .field("cancellation", &self.cancellation)
             .finish()
     }
@@ -431,6 +451,10 @@ pub struct AgentExecutionResponse {
     pub replay_text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<TurnUsage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<InferenceStopReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured_output_mode: Option<StructuredOutputMode>,
 }
 
 impl fmt::Debug for AgentExecutionResponse {
@@ -441,6 +465,8 @@ impl fmt::Debug for AgentExecutionResponse {
             .field("resolved_agent_id", &self.resolved_agent_id)
             .field("protocol", &self.protocol)
             .field("elapsed_ms", &self.elapsed_ms)
+            .field("stop_reason", &self.stop_reason)
+            .field("structured_output_mode", &self.structured_output_mode)
             .finish()
     }
 }
@@ -592,8 +618,6 @@ pub enum AgentExecutionPortError {
     #[error("{message}")]
     ResumeUnavailable { message: String },
     #[error("{message}")]
-    RecallToolsUnavailable { message: String },
-    #[error("{message}")]
     Cancelled { message: String },
     #[error("{message}")]
     Timeout { message: String },
@@ -619,7 +643,6 @@ impl AgentExecutionPortError {
             Self::AgentNotFound { .. } => "agent_not_found",
             Self::UnsupportedCapability { .. } => "unsupported_capability",
             Self::ResumeUnavailable { .. } => "resume_unavailable",
-            Self::RecallToolsUnavailable { .. } => "recall_tools_unavailable",
             Self::Cancelled { .. } => "cancelled",
             Self::Timeout { .. } => "timeout",
             Self::EmptyOutput { .. } => "empty_output",
@@ -638,7 +661,6 @@ impl AgentExecutionPortError {
             | Self::AgentNotFound { .. }
             | Self::UnsupportedCapability { .. }
             | Self::ResumeUnavailable { .. }
-            | Self::RecallToolsUnavailable { .. }
             | Self::Cancelled { .. }
             | Self::EmptyOutput { .. }
             | Self::OutputLimit { .. } => false,
@@ -735,8 +757,63 @@ pub trait AgentExecutionPort: Send + Sync {
         Vec::new()
     }
 
+    /// Explicitly closes and tears down a task-scoped ephemeral session created under `scope_key`.
+    async fn close_scoped_ephemeral(
+        &self,
+        _scope_key: &str,
+    ) -> Result<Option<AgentExecutionCleanup>, AgentExecutionPortError> {
+        Ok(None)
+    }
+
+    /// Best-effort synchronous teardown trigger used by [`ScopedEphemeralGuard::drop`].
+    fn drop_scoped_ephemeral(&self, _scope_key: &str) {}
+
     /// Signals cancellation for all in-flight executions on shutdown.
     fn cancel_all(&self) {}
+}
+
+/// Zero-Tokio RAII lease ensuring a [`AgentExecutionMode::ScopedEphemeral`] session is always
+/// torn down on success, error, or early drop.
+pub struct ScopedEphemeralGuard {
+    port: Arc<dyn AgentExecutionPort>,
+    scope_key: String,
+    closed: AtomicBool,
+}
+
+impl ScopedEphemeralGuard {
+    pub fn new(port: Arc<dyn AgentExecutionPort>, scope_key: impl Into<String>) -> Self {
+        Self {
+            port,
+            scope_key: scope_key.into(),
+            closed: AtomicBool::new(false),
+        }
+    }
+
+    pub fn scope_key(&self) -> &str {
+        &self.scope_key
+    }
+
+    pub fn mode(&self) -> AgentExecutionMode {
+        AgentExecutionMode::ScopedEphemeral {
+            scope_key: self.scope_key.clone(),
+        }
+    }
+
+    /// Explicitly awaits full session teardown and scratch-workspace cleanup.
+    pub async fn close(self) -> Result<Option<AgentExecutionCleanup>, AgentExecutionPortError> {
+        if self.closed.swap(true, Ordering::AcqRel) {
+            return Ok(None);
+        }
+        self.port.close_scoped_ephemeral(&self.scope_key).await
+    }
+}
+
+impl Drop for ScopedEphemeralGuard {
+    fn drop(&mut self) {
+        if !self.closed.swap(true, Ordering::AcqRel) {
+            self.port.drop_scoped_ephemeral(&self.scope_key);
+        }
+    }
 }
 
 #[cfg(test)]

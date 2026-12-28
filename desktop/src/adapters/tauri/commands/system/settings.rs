@@ -66,10 +66,7 @@ pub(crate) async fn complete_app_close(
     let allow_close = state.allow_close.clone();
     let allow_exit = state.allow_exit.clone();
     let db_path = state.db_path.clone();
-    let background_tasks = state.background_tasks.clone();
     let runtime = state.runtime.clone();
-
-    crate::converge_ai_executions_before_close(background_tasks).await;
 
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
 

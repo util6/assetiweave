@@ -189,12 +189,24 @@ fn tool_control_requests_become_approvals_and_questions() {
             request_id,
             kind,
             prompt,
+            tool_name,
+            command,
+            raw_input,
             options,
             ..
         } => {
             assert_eq!(request_id.as_str(), "claude-request-req-1");
             assert_eq!(*kind, RuntimeRequestKind::Command);
             assert_eq!(prompt, "rm -rf build");
+            assert_eq!(tool_name.as_deref(), Some("Bash"));
+            assert_eq!(command.as_deref(), Some("rm -rf build"));
+            assert_eq!(
+                raw_input
+                    .as_ref()
+                    .and_then(|v| v.get("command"))
+                    .and_then(Value::as_str),
+                Some("rm -rf build")
+            );
             assert_eq!(options.len(), 4);
         }
         other => panic!("unexpected event: {other:?}"),

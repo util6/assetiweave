@@ -404,13 +404,11 @@ impl BackgroundTaskRegistry {
     }
 }
 
-pub(crate) mod agents;
 pub(crate) mod catalog;
 pub(crate) mod conversations;
 pub(crate) mod git_source_pull;
 pub(crate) mod mounting;
 
-pub(crate) use agents::*;
 pub(crate) use catalog::*;
 pub(crate) use conversations::*;
 pub(crate) use git_source_pull::*;

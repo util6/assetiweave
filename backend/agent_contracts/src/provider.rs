@@ -155,6 +155,13 @@ pub struct ProviderCapabilities {
     pub supports_text_generation: bool,
     /// Supports native stateless structured inference (zero `cwd`, zero thread lifecycle).
     pub supports_stateless_inference: bool,
+    /// Supports passing an explicit native system instruction channel.
+    pub supports_native_system_instruction: bool,
+    /// Supports native wire-level `json_schema` / `json_object` structured output.
+    ///
+    /// Defaults conservatively to `false` until confirmed by probe or model verification
+    /// so third-party OpenAI-compatible gateways do not reject requests with HTTP 400.
+    pub supports_native_structured_output: bool,
     /// Supports stateful workspace agent sessions (`open_session`).
     pub supports_agent_session: bool,
     /// Supports host-injected MCP tool servers.
@@ -472,6 +479,12 @@ pub struct ModelDescriptor {
     pub supports_text_generation: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u32>,
+    /// Optional 3-state narrowing for strict `json_schema` support (`None` = unobserved).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured_json_schema: Option<bool>,
+    /// Optional 3-state narrowing for `temperature` support (`None` = unobserved).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<bool>,
     #[serde(default)]
     pub option_descriptors: Vec<ProviderOptionDescriptor>,
 }
@@ -491,6 +504,8 @@ impl ModelDescriptor {
             is_legacy: false,
             supports_text_generation: true,
             context_window: None,
+            structured_json_schema: None,
+            temperature: None,
             option_descriptors: Vec::new(),
         }
     }

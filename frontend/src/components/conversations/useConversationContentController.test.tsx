@@ -2,9 +2,8 @@
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AiExecutionTaskSnapshot } from "../../services/cardTranslation";
+import type { TaskView } from "../../types/taskCenter";
 import {
-  DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
   DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
   type ResolvedConversationTranslationSettings,
 } from "../../store/settings/settingsSchema";
@@ -17,7 +16,7 @@ import type { ConversationContentBlock } from "./ConversationContentCards";
 
 const t = ((key: string) => key) as never;
 const settings: ResolvedConversationTranslationSettings = {
-  promptTemplate: DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE,
+  customInstructions: null,
   provider: "cli",
   targetLanguage: DEFAULT_CONVERSATION_TRANSLATION_TARGET_LANGUAGE,
 };
@@ -29,21 +28,41 @@ const block: ConversationContentBlock = {
   type: "answer",
 };
 
-function task(
-  overrides: Partial<AiExecutionTaskSnapshot> = {},
-): AiExecutionTaskSnapshot {
+function task(overrides: Partial<TaskView> = {}): TaskView {
   return {
-    agent_id: "opencode",
-    created_at: "2026-08-16T00:00:00Z",
-    error: null,
-    finished_at: null,
     id: "task-1",
-    phase: "prompting",
-    purpose: "translation",
-    result: null,
+    kind: "aiexecution",
+    category: "ai/translation",
+    title: "翻译对话卡片",
     state: "running",
-    updated_at: "2026-08-16T00:00:01Z",
-    cleanup: null,
+    userVisible: false,
+    stages: [
+      {
+        id: "translation_prepare",
+        name: "准备翻译片段",
+        status: "succeeded",
+        metrics: [],
+        failures: [],
+      },
+      {
+        id: "translation_dispatch",
+        name: "执行翻译",
+        status: "running",
+        metrics: [],
+        failures: [],
+      },
+      {
+        id: "translation_commit",
+        name: "写入译文",
+        status: "pending",
+        metrics: [],
+        failures: [],
+      },
+    ],
+    metrics: [],
+    failures: [],
+    capabilities: { cancellable: true, retryable: false, clearable: true },
+    revision: 1,
     ...overrides,
   };
 }
@@ -70,7 +89,10 @@ describe("useConversationContentController", () => {
           translationAvailabilityChecker,
           translationSaver,
           translationSettings: settings,
-          translator: async () => ({ translated_text: "你好" }),
+          translator: async () => ({
+            translated_text: "你好",
+            persisted: false,
+          }),
         }),
       { initialProps: { scopeKey: "question-1" } },
     );
@@ -92,11 +114,12 @@ describe("useConversationContentController", () => {
     expect(result.current.getTranslatedText(block)).toBeUndefined();
   });
 
-  it("restores task phase and result without starting a second task", async () => {
+  it("tracks silent TaskPipeline phase and result without frontend write-back", async () => {
     let currentTask = task();
+    const translationSaver = vi.fn(async () => undefined);
     const controller: ConversationTranslationTaskController = {
       cancelTask: vi.fn(async () => {
-        currentTask = task({ state: "cancelled", phase: "cancelling" });
+        currentTask = task({ state: "cancelling" });
         return currentTask;
       }),
       startTranslation: vi.fn(async () => currentTask),
@@ -115,6 +138,7 @@ describe("useConversationContentController", () => {
         recordKind: "session",
         t,
         translationAvailabilityChecker,
+        translationSaver,
         translationSettings: settings,
         translationTaskController: controller,
       }),
@@ -124,22 +148,31 @@ describe("useConversationContentController", () => {
       expect(result.current.translationAvailability).toBe("available"),
     );
     await act(async () => result.current.translateBlock(block));
-    expect(controller.startTranslation).toHaveBeenCalledTimes(1);
+    expect(controller.startTranslation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        partId: "part-1",
+        persist: true,
+        recordKind: "session",
+        text: "hello",
+      }),
+    );
     controller.tasks = [currentTask];
     rerender();
     expect(result.current.isTranslating(block.id)).toBe(true);
     expect(result.current.getTranslationPhase(block.id)).toBe("prompting");
 
     currentTask = task({
-      result: { text: "translated" },
+      result: { translated_text: "translated", persisted: true },
       state: "succeeded",
-      updated_at: "2026-08-16T00:00:02Z",
+      revision: 2,
     });
     controller.tasks = [currentTask];
     rerender();
     await waitFor(() =>
       expect(result.current.getTranslatedText(block)).toBe("translated"),
     );
+    // Server commits atomically inside TaskPipeline; frontend never writes back.
+    expect(translationSaver).not.toHaveBeenCalled();
     expect(controller.startTranslation).toHaveBeenCalledTimes(1);
     unmount();
   });
@@ -176,15 +209,9 @@ describe("useConversationContentController", () => {
     );
     await act(async () => result.current.translateBlock(block));
     currentTask = task({
-      error: {
-        code: "cleanup_failed",
-        message: "cleanup failed",
-        retryable: true,
-        phase: "prompting",
-      },
-      finished_at: "2026-08-16T00:00:02Z",
+      errorSummary: "translation failed",
       state: "failed",
-      updated_at: "2026-08-16T00:00:02Z",
+      revision: 2,
     });
     controller.tasks = [currentTask];
     rerender();
@@ -194,5 +221,50 @@ describe("useConversationContentController", () => {
         "conversation.content.translationFailed",
       ),
     );
+  });
+
+  it("clears translating state cleanly when large persisted translation omits inline text", async () => {
+    let currentTask = task();
+    const onTranslationError = vi.fn();
+    const controller: ConversationTranslationTaskController = {
+      cancelTask: vi.fn(async () => currentTask),
+      startTranslation: vi.fn(async () => currentTask),
+      tasks: [],
+    };
+    const translationAvailabilityChecker = vi.fn(async () => ({
+      available: true,
+      agent_id: "opencode",
+      installed: true,
+      error: null,
+      version: "1",
+    }));
+    const { result, rerender } = renderHook(() =>
+      useConversationContentController({
+        blocks: [block],
+        onTranslationError,
+        recordKind: "session",
+        t,
+        translationAvailabilityChecker,
+        translationSettings: settings,
+        translationTaskController: controller,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(result.current.translationAvailability).toBe("available"),
+    );
+    await act(async () => result.current.translateBlock(block));
+    currentTask = task({
+      result: { translated_text: "", persisted: true },
+      state: "succeeded",
+      revision: 2,
+    });
+    controller.tasks = [currentTask];
+    rerender();
+
+    await waitFor(() =>
+      expect(result.current.isTranslating(block.id)).toBe(false),
+    );
+    expect(onTranslationError).not.toHaveBeenCalled();
   });
 });

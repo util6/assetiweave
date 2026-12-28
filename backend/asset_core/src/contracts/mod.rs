@@ -2,6 +2,7 @@
 
 pub mod account_ports;
 pub mod agents;
+pub mod cli_policy;
 pub mod conversation_search_port;
 pub mod database_space;
 pub mod error;
@@ -24,6 +25,7 @@ pub mod utils;
 pub mod validation;
 
 pub use account_ports::*;
+pub use cli_policy::*;
 pub use conversation_search_port::*;
 pub use database_space::*;
 pub use error::{AppError, AppResult};

@@ -45,7 +45,6 @@ impl ConversationsService {
             TaskKind::ModelPricingSync,
             Some(format!("{tenant_id}:model_pricing_sync")),
         )
-        .with_tenant_id(tenant_id.clone())
         .with_title("模型价格同步")
         .with_capabilities(TaskCapabilities {
             cancellable: true,

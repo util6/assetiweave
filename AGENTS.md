@@ -25,6 +25,7 @@
     - `backend/agent_providers/`：Provider 控制面与真机探测。
     - `backend/asset_core/`：**纯横切内核**，仅含 8 个目录：`contracts/`（错误/校验/端口/状态修订/参数）、`db/`（SQLite 连接/migrations 执行/编解码/内核表仓储）、`runtime/`（KernelRuntime/配置/设置/应用注册表/停机）、`tasks/`（任务运行时与视图）、`events/`（Outbox 与事件分发）、`extensions/`（插件扩展内核）、`host/`（文件系统/路径/进程/HTTP/日志宿主能力）、`maintenance/`（备份与空间回收）。仅依赖 `agent_contracts` 与 `workspace-hack`。
     - 纵切业务切片 Crate：`backend/brand_icons/`（品牌图标与 SVG 净化）、`backend/skills/`（Skill 目录/挂载/默认播种）、`backend/accounts/`（账号与凭据）、`backend/conversations/`（对话会话、记录投影、适配器、定价、维护与翻译）、`backend/conversation_search/`（独立会话全文检索纵切，独占 `tantivy` / `tantivy-jieba`，经 `asset_core::contracts::ConversationSearchPort` 接入）、`backend/memory/`（记忆召回与归档）、`backend/web_bridge/`（本地 Web Companion HTTP 桥）。全部纵切 crate 内部按能力域纵切（如 `catalog`/`mounting`/`defaults`/`scanner`、`model`/`storage`/`sync`/`records`、`pricing`/`search`/`adapters`/`maintenance`/`translation` 等），严禁重建 `domain/`、`store/`、`infra/`、`service/` 四层横切目录（`service.rs` 等单文件合法）。
+    - `backend/ai_orchestration/`：统一内部 AI 过程编排底座（ADR-0031）。承载 7 项注册能力（`context.handoff`、`conversation.topic_grouping`、`memory.cognition`、`memory.recall`、`prompt.optimization`、`session.title`、`translation.card`）、双通道 `aiwc` CLI 策略沙箱与零 Shell 进程内代理、中性 5 表编排账本与自动化预检（`StateDomain::Orchestration`），全部子模块保持私有并通过精选 `pub use` 对外暴露。
     - `backend/asset_service/`：**唯一组合根**，装配内核与全部切片、持有 `AppService` / `AppHost`、启动编排、delegates、工作台导航、Agents 编排胶水与集成测试聚合套件。
     - `backend/cli/`：Rust Native 纯客户端（`aiwc`），以 In-Process CLI 方式直连 `AppService`，零跨进程 IPC 与管道开销，实现微秒级响应。
     - 模块边界与依赖方向由 Cargo DAG、`deny.toml`、`clippy.toml` 与 `scripts/check-module-boundaries.sh` 强制约束（旧四层词法守卫已退役）。
@@ -98,7 +99,7 @@
   - **严禁单阶段黑盒与字符串漂移**：任务必须前置声明至少 2 个阶段的 `PipelineDescriptor`；阶段标识必须使用 `stages::*` 编译期常量，禁止手写裸字符串；阶段生命周期必须使用 `let mut stage = cx.enter_stage(...)` RAII 守卫，严禁手动维护孤立状态。
   - **严禁无理由逃逸**：`TaskContext::untracked()` 仅限 `#[cfg(test)]`；生产环境中内部无状态任务必须显式使用 `TaskContext::detached(reason)`。
   - **严禁私造事件轨道**：严禁定义 `*-task-updated` 私有事件，统一发射 `task-updated`（附带 `TaskChangeClass { Structural, Cosmetic }` 信封），高频数值帧 150ms 节流，结构帧即刻保序冲刷。
-  - **跨进程状态同步只走 `state_revisions` + `state-invalidated`（ADR-0025 / ADR-0027）**：五个存储域（`conversations` / `adapters` / `accounts` / `skills` / `settings`）的写事务必须在**同一事务内**自增 `state_revisions`，内部表（`tasks`、`domain_event_outbox`、`domain_event_consumer_offsets`）写入永不递增。桌面宿主用「唯一独立只读连接 + `PRAGMA data_version` 门铃 + 窗口获焦即时比对」发现变化，只发一条聚合事件 `state-invalidated { domains }`。**严禁**把 UI 刷新信号写入 `domain_event_outbox`，**严禁**为状态刷新新开任何 `*-task-updated` 轨道。前端由唯一的 `StateInvalidationBridge` 消费，域 → QueryKey 映射只允许维护在 `frontend/src/app/query/stateDomains.ts`，并只失效事件列出的域（禁止无参全量刷新）。
+  - **跨进程状态同步只走 `state_revisions` + `state-invalidated`（ADR-0025 / ADR-0027 / ADR-0031）**：六个存储域（`conversations` / `adapters` / `accounts` / `skills` / `settings` / `orchestration`）的写事务必须在**同一事务内**自增 `state_revisions`，内部表（`tasks`、`domain_event_outbox`、`domain_event_consumer_offsets`）写入永不递增。桌面宿主用「唯一独立只读连接 + `PRAGMA data_version` 门铃 + 窗口获焦即时比对」发现变化，只发一条聚合事件 `state-invalidated { domains }`。**严禁**把 UI 刷新信号写入 `domain_event_outbox`，**严禁**为状态刷新新开任何 `*-task-updated` 轨道。前端由唯一的 `StateInvalidationBridge` 消费，域 → QueryKey 映射只允许维护在 `frontend/src/app/query/stateDomains.ts`，并只失效事件列出的域（禁止无参全量刷新）。
   - **大产物轻量引用**：`snapshot.result` 仅允许存放状态摘要或文件路径/行 ID 引用，严禁回传数百 KB 以上的大列表。
   - **黄金参考样板**：以 `ADR-0017` 与 `scan_sources` 实现为全仓标准实现样板。
   - 前端必须通过统一 `TaskCenterProvider` 管理任务状态，结合事件订阅与轮询兜底，领域模块通过 `taskInvalidationRegistry` 自主注册缓存失效。
@@ -113,9 +114,9 @@
 
 | 规则 | 强制执行器 | 层级 |
 | --- | --- | --- |
-| 工作区单向 DAG、全 crate 登记、保留名、重依赖独占与零 dev-dep 环 | `Cargo` + `deny.toml` + `scripts/check-workspace-dep-policy.mjs` (`guards:test` / CI) | Architecture + Lint/CI |
+| 工作区单向 DAG、全 crate 登记、保留名、重依赖独占、零 dev-dep 环与禁止 `allowedWorkspaceDeps ∩ forbiddenDirectDeps` 自矛盾 | `Cargo` + `deny.toml` + `scripts/check-workspace-dep-policy.mjs` (`guards:test` / CI) | Architecture + Lint/CI |
 | `asset_core` 8 目录纯内核布局与禁 `backend` 别名 | `scripts/check-backend-root-layout.mjs` (`check:boundaries`) | Architecture + Lint |
-| 7 个纵切 crate 默认私有 + 精选 `pub use`、`asset_service` 10 命名空间、禁根部 `pub use *`、禁回流 `AppRuntime`、`LEGACY_PRELUDE_ALLOWLIST = []` | `scripts/check-crate-export-policy.mjs` + `scripts/check-module-boundaries.sh` (`guards:test`) | Architecture + Lint |
+| 8 个纵切 crate 默认私有 + 精选 `pub use`、`asset_service` 11 命名空间、禁根部 `pub use *`、禁回流 `AppRuntime`、`LEGACY_PRELUDE_ALLOWLIST = []` | `scripts/check-crate-export-policy.mjs` + `scripts/check-module-boundaries.sh` (`guards:test`) | Architecture + Lint |
 | 纵切 crate 禁重建 `domain/`/`store/`/`infra/`/`service/` 四层横切目录（`service.rs` 等单文件合法，`no-horizontal-layer-dirs`） | `scripts/check-crate-export-policy.mjs` (`guards:test`) | Architecture + Lint |
 | `asset_service` 禁纯透传 delegates（仅保留跨切片编排与授权 AI 委派，delegates 生产行数预算 ≤400） | `scripts/check-asset-service-delegates.mjs` (`guards:test`) | Architecture + Lint |
 | Rust 未镜像 `tests.rs` 棘轮锁零（`LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST = []`）与单元测试分离 | `scripts/check-rust-test-organization.mjs` (`guards:test`) | Lint/CI |
@@ -123,7 +124,7 @@
 | SQLite 写事务强制 `BEGIN IMMEDIATE`（禁裸 `.begin()`） | `clippy.toml` (`disallowed-methods`) + `scripts/check-no-raw-pool-begin.mjs` (`rust:clippy` / `guards:test`) | Lint/CI |
 | ADR-0025 / ADR-0029 §4：`bump_state_revision_sqlx` 仅接收 `&mut sqlx::Transaction<'_, sqlx::Sqlite>`；裸 `*_tx` 统一 `&mut sqlx::SqliteConnection` 且禁内置 bump | **Rust 类型系统** + `scripts/check-tx-contract.mjs` (`cargo check` / `guards:test`) | Type + Lint |
 | SQL 跨切片写隔离与废弃只读表禁写 | `scripts/check-sql-table-ownership.mjs` + `scripts/table-ownership.json` (`guards:test`) | Lint/CI |
-| 零多租户残留（ADR-0027） | `scripts/check-no-tenants.mjs` (`guards:test`) | Lint/CI |
+| 零多租户残留（ADR-0027，含 `backend` 切片零 `*_for_tenant`/`with_tenant_id`） | `scripts/check-no-tenants.mjs` (`guards:test`) | Lint/CI |
 | 零 `conversation_sources` 残留（#351）与便携 `stream_id`（#492） | `scripts/check-no-conversation-sources.mjs` + `scripts/check-portable-stream-ids.mjs` (`guards:test`) | Lint/CI |
 | ADR-0017 禁生产 `TaskContext::untracked()` 与私有 `*-task-updated` 通道棘轮 | `#[cfg(test)]` 编译期隐藏 + `scripts/check-private-task-events.mjs` (`check:boundaries`) | Type/Compile + Lint |
 | 禁后端同步运行时桥（`block_on`/`run_sync`/`Runtime`）与 Tauri 绕过 `AppService` | `clippy.toml` + `scripts/check-module-boundaries.sh`（动态发现全 `backend/*/src`） | Lint/CI |
@@ -133,7 +134,7 @@
 | SQLite 迁移 `json_object(..., json(*_json))` 字段与 Rust `*_meta_json` 兼容反序列化（禁裸 `Option<String>`） | `scripts/check-migration-json-deserializers.mjs` (`guards:test` / CI) | Lint/CI |
 | 跨平台防退化（Windows GUI 子系统、禁裸脚本执行、LF 行尾、双端窗口配置一致） | `scripts/check-cross-platform-guards.mjs` + `scripts/pe-subsystem.mjs` (`guards:test`) | Lint/CI |
 | 文件规模上限（≤1000 行）、Rust 单元测试分离/镜像命名与集成入口白名单 | `scripts/check-backend-line-limits.mjs` + `scripts/check-frontend-line-limits.mjs` + `scripts/check-rust-test-organization.mjs` + `scripts/check-rust-integration-entries.mjs` (`guards:test`) | Lint/CI |
-| 测试宿主机 `$HOME` 写前熔断 | `asset_core::runtime::config::ensure_test_filesystem_mutation_isolated` | Runtime Guard |
+| 测试宿主机 `$HOME` 写前熔断 | `asset_core::runtime::config::ensure_test_filesystem_mutation_isolated` + `scripts/check-host-fs-mutation-guard.mjs` (`guards:test`) | Runtime Guard + Lint/CI |
 | 前端禁绕过 `services/` 调 Tauri、禁裸截断类、禁新增原生 `title=`、禁新增 `rounded-sm`/`rounded-md`、禁硬编码色值/Tailwind 调色盘、强制 `WorkspacePageShell` | `eslint.config.mjs`（含 `assetiweave/no-hard-corners`）+ `frontend/src/architectureBoundaries.test.ts` + `frontend/src/theme/themeGuard.test.ts` | Lint + Test |
 | 守卫自完备（新增 `scripts/check-*.mjs` 必接线、静态白名单路径必存在） | `scripts/ci-workflow-consistency.test.mjs` (`guards:test`) | Test/CI |
 | `backend/skills/src/ports.rs` 与 `backend/conversations/src/{records,storage}/` 异步路径规范化禁 inline `fs::canonicalize` / `resolve_real_path_lossy` / `resolve_skill_invocation`（须先去重并放入 `spawn_blocking`；不含 `tokio::fs::canonicalize`） | `#[cfg(test)]`（`resolve_skill_invocation`）+ `scripts/check-no-async-blocking-fs.mjs` (`guards:test`) | Type/Compile + Lint/CI |
@@ -143,7 +144,11 @@
 | 全仓 `theme-*` 颜色类名必在 `frontend/tailwind.config.ts` 声明（远期 `chat`/`team` Mock 壳暂豁免） | `frontend/src/architectureBoundaries.test.ts` | Test/CI |
 | 后台任务静默提交（禁 `*StartedToast`、`await start*` 后 `notify.success` 与后台提交成功文案，白名单锁零） | `frontend/src/architectureBoundaries.test.ts` | Test/CI |
 | `/conversations/*`、`/memory/*`、`/ai-providers/*`、`/ai-capabilities/bindings`、`/skills/*` 路由必配 `loader` 非阻塞预取与具名稳定组件 | `frontend/src/architectureBoundaries.test.ts` | Test/CI |
-| >1s 长任务流水线化粒度、其余 UI 交互体验细节、Adapter 真机 `verify-live` 验收、`aiwc` 变更同步内置 Skill、PR 拆分粒度 | 无全自动拦截 | Judgment / Code Review |
+| `aiwc` 能力工具白名单、只读边界与 `builtin-assets/skills/*/SKILL.md` 命令契约同源 | `backend/cli/src/commands/ai_tests.rs` (`cargo test -p cli` / CI) | Test/CI |
+| CLI 启动访问路由 100% 叶子覆盖、禁父级通配符与 `STATIC` 命令零 DB 校验 | `backend/cli/src/commands/startup_tests.rs` + `readonly_startup_cli_tests.rs` (`cargo test -p cli` / CI) | Type + Test/CI |
+| Tauri-only 免除清单单一真相源与 Surface Matrix 同步 | `scripts/surface-matrix-exemptions.txt` + `transport_tests.rs` + `pnpm check:surface-matrix` (`guards:test` / CI) | Architecture + Test/CI |
+| `BackendSettings` ↔ `frontend/src/store/settings/settingsSchema.ts` 跨栈字段保真 | `frontend/src/store/settings/settingsSchema.test.ts` (`pnpm test` / CI) | Test/CI |
+| >1s 长任务流水线化粒度、其余 UI 交互体验细节、Adapter 真机 `verify-live` 验收、PR 拆分粒度 | 无全自动拦截 | Judgment / Code Review |
 
 > **新建工作台页面复用清单**：页面结构只允许二选一——① 网页流式总览（参考 `UsageDashboardPage`）或 ② `WorkspacePageShell` + `PageHeader(icon, titleAction, actions=<PageMetrics />)` + 单条 `DataToolbar` + `ResizableColumns`/`ColumnPanel`（参考 `ConversationsPage` / `MemoryPage` / `SkillInvocationsPage`）；查询态必配 Skeleton，长列表必用 `RenderActivityProvider` + `VirtualizedCollection` + 分页，应用图标统一 `<AppBrandBadge>`，后台任务提交静默无成功 Toast，并在 `routeTree.tsx` 配齐 `loader` 预取。
 
