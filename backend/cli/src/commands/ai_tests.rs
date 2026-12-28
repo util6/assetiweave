@@ -628,7 +628,8 @@ fn failure_proof_rejects_past_stale_skill_commands() {
         "stale `conversation session list` must be rejected"
     );
     assert!(
-        validate_skill_aiwc_line(&root, "aiwc conversation adapter scaffold --id foo").is_err(),
-        "stale `conversation adapter scaffold` must be rejected"
+        validate_skill_aiwc_line(&root, "aiwc conversation adapter validate manifest.json")
+            .is_err(),
+        "stale `conversation adapter validate` must be rejected"
     );
 }
