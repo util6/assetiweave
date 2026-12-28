@@ -30,7 +30,7 @@ pub async fn dispatch(cli: CliArgs, renderer: &OutputRenderer) -> Result<()> {
             .expect("service must be bootstrapped for database-backed command")
     };
     let result: Result<()> = match cli.command {
-        Some(Commands::Version(args)) => system::handle_version(args, service.as_ref(), renderer),
+        Some(Commands::Version(args)) => system::handle_version(args, renderer).await,
         Some(Commands::Overview) => system::handle_overview(svc(), renderer).await,
         Some(Commands::Skill(args)) => skill::handle_skill(args, service.as_ref(), renderer).await,
         Some(Commands::Asset(args)) => skill::handle_asset(args, svc(), format).await,
@@ -46,7 +46,7 @@ pub async fn dispatch(cli: CliArgs, renderer: &OutputRenderer) -> Result<()> {
         Some(Commands::Settings(args)) => system::handle_settings(args, svc(), format).await,
         Some(Commands::Doctor(args)) => system::handle_doctor(args, svc(), format).await,
         Some(Commands::Config(args)) => system::handle_config(args, svc(), format).await,
-        Some(Commands::Update(args)) => system::handle_update(args, svc(), format),
+        Some(Commands::Update(args)) => system::handle_update(args, format).await,
         Some(Commands::Completion(args)) => system::handle_completion(args),
         Some(Commands::Schema(args)) => system::handle_schema(args, format),
         Some(Commands::Api(args)) => system::handle_api(args, svc(), format).await,

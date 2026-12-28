@@ -53,6 +53,9 @@ mod provider_cli_tests;
 #[path = "cli_tests/readonly_startup_cli_tests.rs"]
 mod readonly_startup_cli_tests;
 
+#[path = "cli_tests/self_update_cli_tests.rs"]
+mod self_update_cli_tests;
+
 #[path = "cli_tests/skill_cli_tests.rs"]
 mod skill_cli_tests;
 

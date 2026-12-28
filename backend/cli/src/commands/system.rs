@@ -10,14 +10,12 @@ use crate::render::{self, legacy::LegacyJsonOutput, CommandOutput, OutputRendere
 use crate::service::CliService;
 use anyhow::Result;
 
-pub fn handle_version(
-    args: VersionArgs,
-    service: Option<&CliService>,
-    renderer: &OutputRenderer,
-) -> Result<()> {
+pub async fn handle_version(args: VersionArgs, renderer: &OutputRenderer) -> Result<()> {
     if args.check_updates {
-        let service = service.expect("service must be bootstrapped for version --check-updates");
-        let update_info = service.system().check_update(true, false);
+        let update_info = crate::service::self_update::run_update(
+            crate::service::self_update::UpdateRequest::check_only(args.manifest_url),
+        )
+        .await?;
         renderer.emit(CommandOutput::structured(LegacyJsonOutput::new(
             update_info,
         )))?;
@@ -92,8 +90,11 @@ pub async fn handle_config(
     Ok(())
 }
 
-pub fn handle_update(args: UpdateArgs, service: &CliService, format: OutputFormat) -> Result<()> {
-    let res = service.system().check_update(args.check, args.yes);
+pub async fn handle_update(args: UpdateArgs, format: OutputFormat) -> Result<()> {
+    let res = crate::service::self_update::run_update(
+        crate::service::self_update::UpdateRequest::from_args(args),
+    )
+    .await?;
     render::render_generic(&res, format);
     Ok(())
 }

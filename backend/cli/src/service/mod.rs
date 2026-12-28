@@ -18,6 +18,7 @@ pub mod memory;
 pub mod provider;
 pub mod provider_plan;
 pub mod resolve;
+pub mod self_update;
 pub mod skill;
 pub mod skill_actions;
 pub mod skill_backup_delete;

@@ -53,19 +53,6 @@ impl<'a> SystemOperations<'a> {
         })
     }
 
-    pub fn check_update(&self, _check_only: bool, _yes: bool) -> Value {
-        let current = env!("CARGO_PKG_VERSION");
-        json!({
-            "checked": true,
-            "update_available": false,
-            "current": current,
-            "latest": current,
-            "action": "up_to_date",
-            "release_url": format!("https://github.com/util6/assetiweave/releases/tag/v{}", current),
-            "message": format!("AssetIWeave CLI {} is up to date", current)
-        })
-    }
-
     pub fn generate_completion_static(shell: Shell) {
         let mut cmd = crate::args::CliArgs::command();
         let bin_name = cmd.get_name().to_string();

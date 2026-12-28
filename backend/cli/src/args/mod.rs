@@ -143,4 +143,12 @@ pub enum Commands {
 pub struct VersionArgs {
     #[arg(long, help = "Check remote updater manifest for updates")]
     pub check_updates: bool,
+
+    #[arg(
+        long,
+        env = "ASSETIWEAVE_CLI_MANIFEST_URL",
+        hide = true,
+        help = "Override remote cli-manifest.json URL"
+    )]
+    pub manifest_url: Option<String>,
 }

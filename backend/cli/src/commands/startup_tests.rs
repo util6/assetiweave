@@ -171,7 +171,7 @@ fn readonly_and_flag_branches_route_accurately() {
     assert_eq!(parse_intent(&["version"]), StartupIntent::STATIC);
     assert_eq!(
         parse_intent(&["version", "--check-updates"]),
-        StartupIntent::WRITABLE
+        StartupIntent::STATIC
     );
     assert_eq!(parse_intent(&["completion", "zsh"]), StartupIntent::STATIC);
     assert_eq!(parse_intent(&["schema"]), StartupIntent::STATIC);
@@ -443,7 +443,7 @@ fn every_clap_leaf_command_has_explicit_routing_assertion() {
         (&["version"], StartupIntent::STATIC),
         (&["overview"], StartupIntent::READ_ONLY),
         (&["doctor"], StartupIntent::WRITABLE),
-        (&["update"], StartupIntent::WRITABLE),
+        (&["update"], StartupIntent::STATIC),
         (&["completion", "zsh"], StartupIntent::STATIC),
         (&["schema"], StartupIntent::STATIC),
         (

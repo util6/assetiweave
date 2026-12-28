@@ -81,13 +81,7 @@ pub fn classify_command(command: Option<&Commands>) -> StartupIntent {
         return StartupIntent::READ_ONLY;
     };
     match command {
-        Commands::Version(args) => {
-            if args.check_updates {
-                StartupIntent::WRITABLE
-            } else {
-                StartupIntent::STATIC
-            }
-        }
+        Commands::Version(_) => StartupIntent::STATIC,
         Commands::Overview => StartupIntent::READ_ONLY,
         Commands::Skill(args) => classify_skill(&args.command),
         Commands::Asset(args) => classify_asset(&args.command),
@@ -101,7 +95,7 @@ pub fn classify_command(command: Option<&Commands>) -> StartupIntent {
         Commands::Settings(args) => classify_settings(&args.command),
         Commands::Doctor(_) => StartupIntent::WRITABLE,
         Commands::Config(args) => classify_config(&args.command),
-        Commands::Update(_) => StartupIntent::WRITABLE,
+        Commands::Update(_) => StartupIntent::STATIC,
         Commands::Completion(_) => StartupIntent::STATIC,
         Commands::Schema(_) => StartupIntent::STATIC,
         Commands::Api(args) => classify_api(&args.command),
