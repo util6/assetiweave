@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -96,6 +97,7 @@ const PROTECTED_TEXT_EXTENSIONS = new Set([
   ".toml",
   ".sql",
   ".sh",
+  ".ps1",
   ".css",
   ".html",
   ".svg",
@@ -119,6 +121,8 @@ const REQUIRED_GITATTRIBUTES_LF_EXTENSIONS = [
   "css",
   "html",
   "svg",
+  "sh",
+  "ps1",
   "nsh",
 ];
 
@@ -585,6 +589,63 @@ export function scanPlatformWindowConfigs(root = REPO_ROOT) {
   return { scannedFiles: 2, violations };
 }
 
+const BASH4_ONLY_PATTERNS = [
+  { pattern: /\bdeclare\s+-[a-zA-Z]*A\b/, reason: "bash 4+ associative array (`declare -A`)" },
+  { pattern: /\$\{[^}]*(?:,,|\^\^)\}/, reason: "bash 4+ case modification expansion (`${var,,}` / `${var^^}`)" },
+  { pattern: /\b(?:mapfile|readarray)\b/, reason: "bash 4+ builtin (`mapfile` / `readarray`)" },
+];
+
+export function scanShellScriptPortability(root = REPO_ROOT) {
+  const rootDir = path.resolve(root);
+  const scriptsDir = path.join(rootDir, "scripts");
+  const violations = [];
+  if (!fs.existsSync(scriptsDir)) {
+    return { scannedFiles: 0, violations };
+  }
+  const files = fs
+    .readdirSync(scriptsDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".sh"))
+    .map((entry) => path.join(scriptsDir, entry.name))
+    .sort();
+
+  for (const file of files) {
+    const relativePath = toPosix(path.relative(rootDir, file));
+    const source = fs.readFileSync(file, "utf8");
+    const lines = source.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (line.trimStart().startsWith("#")) continue;
+      for (const { pattern, reason } of BASH4_ONLY_PATTERNS) {
+        if (pattern.test(line)) {
+          violations.push({
+            rule: "shell-script-portability",
+            file: relativePath,
+            line: i + 1,
+            message: `${relativePath}:${i + 1}: disallowed ${reason} breaks macOS default bash 3.2; use POSIX/bash 3.2 compatible syntax`,
+          });
+        }
+      }
+    }
+    if (process.platform !== "win32") {
+      const check = spawnSync("bash", ["-n", file], { encoding: "utf8" });
+      if (check.error) {
+        violations.push({
+          rule: "shell-script-portability",
+          file: relativePath,
+          message: `${relativePath}: failed to run \`bash -n\`: ${check.error.message}`,
+        });
+      } else if (check.status !== 0) {
+        violations.push({
+          rule: "shell-script-portability",
+          file: relativePath,
+          message: `${relativePath}: \`bash -n\` syntax check failed: ${(check.stderr || check.stdout || "").trim()}`,
+        });
+      }
+    }
+  }
+  return { scannedFiles: files.length, violations };
+}
+
 export function scanCrossPlatformGuards(root = REPO_ROOT) {
   const rootDir = path.resolve(root);
   const parts = [
@@ -592,6 +653,7 @@ export function scanCrossPlatformGuards(root = REPO_ROOT) {
     scanBareScriptExecution(rootDir),
     scanLineEndings(rootDir),
     scanPlatformWindowConfigs(rootDir),
+    scanShellScriptPortability(rootDir),
   ];
   const violations = parts.flatMap((part) => part.violations).sort((left, right) => {
     return (

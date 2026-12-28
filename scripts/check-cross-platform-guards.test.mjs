@@ -27,6 +27,8 @@ const VALID_GITATTRIBUTES = [
   "*.css text eol=lf",
   "*.html text eol=lf",
   "*.svg text eol=lf",
+  "*.sh text eol=lf",
+  "*.ps1 text eol=lf",
   "*.nsh text eol=lf",
   "",
 ].join("\n");
@@ -436,5 +438,39 @@ test("rejects CRLF line endings in .nsh files and validates NSIS installerHooks"
     );
     result = scanCrossPlatformGuards(root);
     assert.deepEqual(result.violations, [], formatViolations(result));
+  });
+});
+
+test("failure proof: rejects CRLF in .ps1 and bash 4+ / syntax errors in scripts/*.sh (#572)", () => {
+  withFixtureRepo((root) => {
+    writeFixtureFile(root, "scripts/bad-installer.ps1", "Write-Host 'hi'\r\n");
+    writeFixtureFile(
+      root,
+      "scripts/bad-bash4.sh",
+      "#!/bin/sh\ndeclare -A table\necho \"${var,,}\"\n",
+    );
+    writeFixtureFile(
+      root,
+      "scripts/bad-syntax.sh",
+      "#!/bin/sh\nif [ 1 -eq 1 ]; then echo oops\n",
+    );
+
+    const result = scanCrossPlatformGuards(root);
+    assert.ok(
+      result.violations.some((v) => v.rule === "line-endings" && v.file === "scripts/bad-installer.ps1"),
+      formatViolations(result),
+    );
+    const bash4Hits = result.violations.filter(
+      (v) => v.rule === "shell-script-portability" && v.file === "scripts/bad-bash4.sh",
+    );
+    assert.equal(bash4Hits.length, 2, formatViolations(result));
+    if (process.platform !== "win32") {
+      assert.ok(
+        result.violations.some(
+          (v) => v.rule === "shell-script-portability" && v.file === "scripts/bad-syntax.sh",
+        ),
+        formatViolations(result),
+      );
+    }
   });
 });
