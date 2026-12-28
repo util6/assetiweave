@@ -119,7 +119,9 @@ fn static_ai_capability_commands_succeed_without_database_or_panic() {
     let list_json: Value = serde_json::from_str(&list_out).expect("list json");
     let list_items = list_json.as_array().expect("capability list array");
     assert!(
-        list_items.iter().any(|item| item["id"] == "memory.cognition"),
+        list_items
+            .iter()
+            .any(|item| item["id"] == "memory.cognition"),
         "expected memory.cognition in static capability list: {list_out}"
     );
 

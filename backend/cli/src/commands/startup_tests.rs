@@ -390,7 +390,10 @@ fn startup_routing_forbids_parent_subcommand_wildcards() {
     let parent_variants: Vec<String> = root
         .get_subcommands()
         .filter(|sub| sub.get_name() != "help")
-        .filter(|sub| sub.get_subcommands().any(|child| child.get_name() != "help"))
+        .filter(|sub| {
+            sub.get_subcommands()
+                .any(|child| child.get_name() != "help")
+        })
         .map(|sub| to_pascal_case(sub.get_name()))
         .collect();
     assert!(
@@ -420,112 +423,322 @@ fn every_clap_leaf_command_has_explicit_routing_assertion() {
         (&["update"], StartupIntent::WRITABLE),
         (&["completion", "zsh"], StartupIntent::STATIC),
         (&["schema"], StartupIntent::STATIC),
-        (&["api", "call", "overview"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
+        (
+            &["api", "call", "overview"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
         // asset / source / profile / settings / config
         (&["asset", "list"], StartupIntent::READ_ONLY),
         (&["source", "list"], StartupIntent::READ_ONLY),
-        (&["source", "add", "--path", "/tmp/x"], StartupIntent::WRITABLE),
+        (
+            &["source", "add", "--path", "/tmp/x"],
+            StartupIntent::WRITABLE,
+        ),
         (&["source", "remove", "src-1"], StartupIntent::WRITABLE),
         (&["source", "scan"], StartupIntent::WRITABLE),
         (&["profile", "list"], StartupIntent::READ_ONLY),
         (&["settings", "show"], StartupIntent::READ_ONLY),
-        (&["settings", "save", "--json", "{}"], StartupIntent::WRITABLE),
+        (
+            &["settings", "save", "--json", "{}"],
+            StartupIntent::WRITABLE,
+        ),
         (&["config", "plugins", "show"], StartupIntent::READ_ONLY),
         // skill
         (&["skill", "builtin", "list"], StartupIntent::STATIC),
-        (&["skill", "builtin", "read", "assetiweave-memory"], StartupIntent::STATIC),
-        (&["skill", "read", "assetiweave-memory"], StartupIntent::STATIC),
+        (
+            &["skill", "builtin", "read", "assetiweave-memory"],
+            StartupIntent::STATIC,
+        ),
+        (
+            &["skill", "read", "assetiweave-memory"],
+            StartupIntent::STATIC,
+        ),
         (&["skill", "list"], StartupIntent::READ_ONLY),
         (&["skill", "doctor"], StartupIntent::READ_ONLY),
         (&["skill", "mounts"], StartupIntent::READ_ONLY),
         (&["skill", "remote", "list"], StartupIntent::READ_ONLY),
         (&["skill", "remote", "check"], StartupIntent::WRITABLE),
-        (&["skill", "search", "--query", "foo"], StartupIntent::WRITABLE),
-        (&["skill", "mount", "s1", "--profile", "p1"], StartupIntent::WRITABLE),
-        (&["skill", "unmount", "s1", "--profile", "p1"], StartupIntent::WRITABLE),
-        (&["skill", "import", "--from", "/tmp/s"], StartupIntent::WRITABLE),
+        (
+            &["skill", "search", "--query", "foo"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["skill", "mount", "s1", "--profile", "p1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["skill", "unmount", "s1", "--profile", "p1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["skill", "import", "--from", "/tmp/s"],
+            StartupIntent::WRITABLE,
+        ),
         (&["skill", "backup", "s1"], StartupIntent::WRITABLE),
         (&["skill", "delete", "s1"], StartupIntent::WRITABLE),
-        (&["skill", "acquire", "--url", "https://example.com/r"], StartupIntent::WRITABLE),
+        (
+            &["skill", "acquire", "--url", "https://example.com/r"],
+            StartupIntent::WRITABLE,
+        ),
         (&["skill", "reconcile"], StartupIntent::WRITABLE),
         (&["skill", "rehydrate"], StartupIntent::WRITABLE),
         // skill group
         (&["skill", "group", "list"], StartupIntent::READ_ONLY),
         (&["skill", "group", "show", "g1"], StartupIntent::READ_ONLY),
-        (&["skill", "group", "member", "list", "g1"], StartupIntent::READ_ONLY),
-        (&["skill", "group", "member", "add", "g1", "s1"], StartupIntent::WRITABLE),
-        (&["skill", "group", "member", "remove", "g1", "s1"], StartupIntent::WRITABLE),
-        (&["skill", "group", "member", "set", "g1", "s1"], StartupIntent::WRITABLE),
-        (&["skill", "group", "create", "--name", "g1"], StartupIntent::WRITABLE),
+        (
+            &["skill", "group", "member", "list", "g1"],
+            StartupIntent::READ_ONLY,
+        ),
+        (
+            &["skill", "group", "member", "add", "g1", "s1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["skill", "group", "member", "remove", "g1", "s1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["skill", "group", "member", "set", "g1", "s1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["skill", "group", "create", "--name", "g1"],
+            StartupIntent::WRITABLE,
+        ),
         (&["skill", "group", "update", "g1"], StartupIntent::WRITABLE),
         (&["skill", "group", "delete", "g1"], StartupIntent::WRITABLE),
-        (&["skill", "group", "mount", "g1", "--profile", "p1"], StartupIntent::WRITABLE),
-        (&["skill", "group", "unmount", "g1", "--profile", "p1"], StartupIntent::WRITABLE),
-        (&["skill", "group", "switch", "g1", "--profile", "p1"], StartupIntent::WRITABLE),
+        (
+            &["skill", "group", "mount", "g1", "--profile", "p1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["skill", "group", "unmount", "g1", "--profile", "p1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["skill", "group", "switch", "g1", "--profile", "p1"],
+            StartupIntent::WRITABLE,
+        ),
         // conversation
-        (&["conversation", "search", "--query", "rust"], StartupIntent::READ_ONLY),
-        (&["conversation", "list", "--no-sync"], StartupIntent::READ_ONLY),
-        (&["conversation", "outline", "abcdef12"], StartupIntent::READ_ONLY),
-        (&["conversation", "card", "get", "abcdef123456"], StartupIntent::READ_ONLY),
+        (
+            &["conversation", "search", "--query", "rust"],
+            StartupIntent::READ_ONLY,
+        ),
+        (
+            &["conversation", "list", "--no-sync"],
+            StartupIntent::READ_ONLY,
+        ),
+        (
+            &["conversation", "outline", "abcdef12"],
+            StartupIntent::READ_ONLY,
+        ),
+        (
+            &["conversation", "card", "get", "abcdef123456"],
+            StartupIntent::READ_ONLY,
+        ),
         (&["conversation", "sync"], StartupIntent::WRITABLE),
-        (&["conversation", "adapter", "list"], StartupIntent::READ_ONLY),
-        (&["conversation", "adapter", "inspect", "codex"], StartupIntent::READ_ONLY),
-        (&["conversation", "adapter", "upgrade"], StartupIntent::WRITABLE),
-        (&["conversation", "adapter", "unregister", "a1"], StartupIntent::WRITABLE),
-        (&["conversation", "adapter", "enable", "a1"], StartupIntent::WRITABLE),
-        (&["conversation", "adapter", "disable", "a1"], StartupIntent::WRITABLE),
-        (&["conversation", "data", "candidates"], StartupIntent::READ_ONLY),
+        (
+            &["conversation", "adapter", "list"],
+            StartupIntent::READ_ONLY,
+        ),
+        (
+            &["conversation", "adapter", "inspect", "codex"],
+            StartupIntent::READ_ONLY,
+        ),
+        (
+            &["conversation", "adapter", "upgrade"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["conversation", "adapter", "unregister", "a1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["conversation", "adapter", "enable", "a1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["conversation", "adapter", "disable", "a1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["conversation", "data", "candidates"],
+            StartupIntent::READ_ONLY,
+        ),
         (&["conversation", "data", "audit"], StartupIntent::WRITABLE),
         (&["conversation", "data", "repair"], StartupIntent::WRITABLE),
-        (&["conversation", "data", "rollback", "--backup-path", "/tmp/b.bak"], StartupIntent::WRITABLE),
-        (&["conversation", "data", "compact"], StartupIntent::WRITABLE),
-        (&["conversation", "data", "cleanup", "--session", "s1"], StartupIntent::WRITABLE),
-        (&["conversation", "data", "merge", "/tmp/peer.db"], StartupIntent::WRITABLE),
+        (
+            &[
+                "conversation",
+                "data",
+                "rollback",
+                "--backup-path",
+                "/tmp/b.bak",
+            ],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["conversation", "data", "compact"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["conversation", "data", "cleanup", "--session", "s1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["conversation", "data", "merge", "/tmp/peer.db"],
+            StartupIntent::WRITABLE,
+        ),
         // memory
         (&["memory", "recent", "get"], StartupIntent::READ_ONLY),
-        (&["memory", "project", "get", "--current-project"], StartupIntent::READ_ONLY),
+        (
+            &["memory", "project", "get", "--current-project"],
+            StartupIntent::READ_ONLY,
+        ),
         (&["memory", "state", "get"], StartupIntent::READ_ONLY),
-        (&["memory", "generate"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["memory", "commit", "--file", "/tmp/c.json"], StartupIntent::WRITABLE),
-        (&["memory", "status", "node-1", "completed"], StartupIntent::WRITABLE),
-        (&["memory", "watermark", "check", "--project", "p", "--session-id", "s"], StartupIntent::READ_ONLY),
-        (&["memory", "watermark", "advance", "--project", "p", "--session-id", "s", "--turn", "1"], StartupIntent::WRITABLE),
+        (
+            &["memory", "generate"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["memory", "commit", "--file", "/tmp/c.json"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["memory", "status", "node-1", "completed"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &[
+                "memory",
+                "watermark",
+                "check",
+                "--project",
+                "p",
+                "--session-id",
+                "s",
+            ],
+            StartupIntent::READ_ONLY,
+        ),
+        (
+            &[
+                "memory",
+                "watermark",
+                "advance",
+                "--project",
+                "p",
+                "--session-id",
+                "s",
+                "--turn",
+                "1",
+            ],
+            StartupIntent::WRITABLE,
+        ),
         (&["memory", "watermark", "reset"], StartupIntent::WRITABLE),
         // account
         (&["account", "list"], StartupIntent::READ_ONLY),
-        (&["account", "show", "codex-work"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["account", "verify", "acc-1"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["account", "probe", "codex-work"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["account", "quota", "codex-work"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["account", "import"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
+        (
+            &["account", "show", "codex-work"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["account", "verify", "acc-1"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["account", "probe", "codex-work"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["account", "quota", "codex-work"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["account", "import"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
         // ai
         (&["ai", "run"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
         (&["ai", "capability", "list"], StartupIntent::STATIC),
-        (&["ai", "capability", "schema", "session.title"], StartupIntent::STATIC),
-        (&["ai", "capability", "run", "session.title"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
+        (
+            &["ai", "capability", "schema", "session.title"],
+            StartupIntent::STATIC,
+        ),
+        (
+            &["ai", "capability", "run", "session.title"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
         (&["ai", "runs", "list"], StartupIntent::READ_ONLY),
         (&["ai", "runs", "show", "run-1"], StartupIntent::READ_ONLY),
         (&["ai", "runs", "cancel", "run-1"], StartupIntent::WRITABLE),
         (&["ai", "gate", "list"], StartupIntent::READ_ONLY),
-        (&["ai", "gate", "approve", "gate-1"], StartupIntent::WRITABLE),
+        (
+            &["ai", "gate", "approve", "gate-1"],
+            StartupIntent::WRITABLE,
+        ),
         (&["ai", "gate", "reject", "gate-1"], StartupIntent::WRITABLE),
         (&["ai", "automation", "list"], StartupIntent::READ_ONLY),
-        (&["ai", "automation", "enable", "auto-1"], StartupIntent::WRITABLE),
-        (&["ai", "automation", "disable", "auto-1"], StartupIntent::WRITABLE),
-        (&["ai", "automation", "trigger", "auto-1"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
+        (
+            &["ai", "automation", "enable", "auto-1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["ai", "automation", "disable", "auto-1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["ai", "automation", "trigger", "auto-1"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
         // provider
-        (&["provider", "market", "list"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["provider", "market", "inspect", "mock-acp"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["provider", "market", "refresh"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["provider", "list"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["provider", "inspect", "mock-acp"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["provider", "install", "mock-acp"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["provider", "upgrade", "mock-acp"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["provider", "uninstall", "mock-acp"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["provider", "enable", "mock-acp"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["provider", "disable", "mock-acp"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["provider", "check"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
-        (&["provider", "models", "mock-acp"], StartupIntent::WRITABLE_WITH_CONTROL_PLANE),
+        (
+            &["provider", "market", "list"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["provider", "market", "inspect", "mock-acp"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["provider", "market", "refresh"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["provider", "list"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["provider", "inspect", "mock-acp"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["provider", "install", "mock-acp"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["provider", "upgrade", "mock-acp"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["provider", "uninstall", "mock-acp"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["provider", "enable", "mock-acp"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["provider", "disable", "mock-acp"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["provider", "check"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
+        (
+            &["provider", "models", "mock-acp"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
     ];
 
     let sample_argvs: Vec<&[&str]> = expected.iter().map(|(argv, _)| *argv).collect();
@@ -569,10 +782,10 @@ fn failure_proof_rejects_past_commands_ai_wildcard() {
 
 #[test]
 fn failure_proof_rejects_uncovered_cli_leaf() {
-    let leaves = vec![
-        "ai run".to_string(),
-        "ai capability list".to_string(),
-    ];
+    let leaves = vec!["ai run".to_string(), "ai capability list".to_string()];
     let samples: &[&[&str]] = &[&["ai", "run"]];
-    assert_eq!(find_uncovered_leaves(&leaves, samples), vec!["ai capability list"]);
+    assert_eq!(
+        find_uncovered_leaves(&leaves, samples),
+        vec!["ai capability list"]
+    );
 }

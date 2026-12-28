@@ -1390,9 +1390,8 @@ fn desktop_only_tauri_methods() -> BTreeSet<&'static str> {
 
 #[test]
 fn surface_matrix_exemptions_parser_ignores_comments_and_unlisted_commands() {
-    let parsed = parse_surface_matrix_exemptions(
-        "# comment line\n\n  foo_command  \nbar_command\n",
-    );
+    let parsed =
+        parse_surface_matrix_exemptions("# comment line\n\n  foo_command  \nbar_command\n");
     assert_eq!(parsed, BTreeSet::from(["foo_command", "bar_command"]));
     assert!(!parsed.contains("unlisted_command"));
 }

@@ -352,7 +352,6 @@ impl ConversationsService {
             .build();
 
         let spec = tasks::TaskSpec::new(tasks::TaskKind::ConversationContentSearch, None)
-            .with_tenant_id("default")
             .with_pipeline(pipeline)
             .with_title("搜索对话内容");
 

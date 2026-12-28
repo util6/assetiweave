@@ -11,14 +11,11 @@ impl MemoryService {
         &self,
         params: MemoryTaskListParams,
     ) -> AppResult<Vec<MemoryTaskView>> {
-        let snapshots = self.kernel.task_runtime().list_for_tenant(
-            "default",
-            TaskFilter {
-                kind: Some(TaskKind::Memory),
-                active_only: params.active_only,
-                ..Default::default()
-            },
-        );
+        let snapshots = self.kernel.task_runtime().list(TaskFilter {
+            kind: Some(TaskKind::Memory),
+            active_only: params.active_only,
+            ..Default::default()
+        });
         snapshots.into_iter().map(memory_task_view).collect()
     }
 
@@ -26,10 +23,7 @@ impl MemoryService {
         &self,
         params: MemoryTaskGetParams,
     ) -> AppResult<Option<MemoryTaskView>> {
-        let snapshot = self
-            .kernel
-            .task_runtime()
-            .get_for_tenant("default", &params.task_id);
+        let snapshot = self.kernel.task_runtime().get(&params.task_id);
         snapshot.map(memory_task_view).transpose()
     }
 
@@ -37,11 +31,7 @@ impl MemoryService {
         &self,
         params: MemoryTaskGetParams,
     ) -> AppResult<MemoryTaskView> {
-        match self
-            .kernel
-            .task_runtime()
-            .cancel_for_tenant("default", &params.task_id)
-        {
+        match self.kernel.task_runtime().cancel(&params.task_id) {
             CancelOutcome::Requested(snapshot) | CancelOutcome::AlreadyFinished(snapshot) => {
                 memory_task_view(snapshot)
             }
@@ -59,7 +49,7 @@ impl MemoryService {
         let snapshot = self
             .kernel
             .task_runtime()
-            .get_for_tenant("default", &params.task_id)
+            .get(&params.task_id)
             .ok_or_else(|| {
                 AppError::NotFound(format!("Memory task not found: {}", params.task_id))
             })?;
@@ -95,7 +85,7 @@ impl MemoryService {
     pub async fn wait_for_memory_task(&self, task_id: &str) -> AppResult<Option<MemoryTaskView>> {
         let task_runtime = self.kernel.task_runtime();
         let mut rx = task_runtime.subscribe();
-        if let Some(snap) = task_runtime.get_for_tenant("default", task_id) {
+        if let Some(snap) = task_runtime.get(task_id) {
             if snap.state.is_terminal() {
                 return Ok(Some(memory_task_view(snap)?));
             }

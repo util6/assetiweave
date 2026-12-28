@@ -316,7 +316,6 @@ impl ConversationsService {
         // and the settings panel treats every ModelPricingSync task as a full catalog
         // sync whose result carries `ModelPricingSyncResultDto`.
         let spec = TaskSpec::new(TaskKind::Other, Some(dedup_key.clone()))
-            .with_tenant_id(tenant_id)
             .with_title("按需补齐改绑模型价格")
             .with_user_visible(true)
             .with_capabilities(TaskCapabilities {

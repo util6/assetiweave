@@ -461,7 +461,10 @@ fn validate_skill_aiwc_line(root: &clap::Command, line: &str) -> Result<(), Stri
 fn all_builtin_capability_cli_rules_match_real_clap_tree() {
     let root = CliArgs::command();
     let contracts = asset_service::ai_orchestration::builtin_capability_contracts();
-    assert!(!contracts.is_empty(), "expected registered builtin capabilities");
+    assert!(
+        !contracts.is_empty(),
+        "expected registered builtin capabilities"
+    );
     let mut checked_rules = 0usize;
     for contract in contracts {
         for rule in contract.tools {
@@ -475,13 +478,16 @@ fn all_builtin_capability_cli_rules_match_real_clap_tree() {
             checked_rules += 1;
         }
     }
-    assert!(checked_rules > 0, "expected at least one capability tool rule");
+    assert!(
+        checked_rules > 0,
+        "expected at least one capability tool rule"
+    );
 }
 
 #[test]
 fn read_only_capability_cli_rules_never_allow_writable_clap_invocations() {
-    use asset_core::contracts::{is_command_allowed, CliCommandAction, CliPolicyScope};
     use crate::commands::startup::{classify_command, DbAccess};
+    use asset_core::contracts::{is_command_allowed, CliCommandAction, CliPolicyScope};
 
     let root = CliArgs::command();
     let samples: &[(&[&str], &[&str])] = &[
