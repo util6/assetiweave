@@ -6,7 +6,10 @@ pub struct UpdateArgs {
     #[arg(long, help = "Only check for updates without modifying local binary")]
     pub check: bool,
 
-    #[arg(long, help = "Download, verify SHA256, and atomically replace local aiwc binary")]
+    #[arg(
+        long,
+        help = "Download, verify SHA256, and atomically replace local aiwc binary"
+    )]
     pub yes: bool,
 
     #[arg(

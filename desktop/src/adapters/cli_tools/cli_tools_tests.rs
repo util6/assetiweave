@@ -50,7 +50,10 @@ fn atomic_install_is_idempotent_and_overwrites_on_sha_drift() {
             .expect("legacy symlink")
             .file_type()
             .is_symlink());
-        assert_eq!(fs::read_link(&legacy).expect("readlink"), PathBuf::from(CLI_ALIAS));
+        assert_eq!(
+            fs::read_link(&legacy).expect("readlink"),
+            PathBuf::from(CLI_ALIAS)
+        );
     }
 }
 
@@ -58,9 +61,7 @@ fn atomic_install_is_idempotent_and_overwrites_on_sha_drift() {
 fn sync_on_startup_configures_path_once_and_preserves_flag_across_updates() {
     let root = tempfile::tempdir().expect("tempdir");
     let resource_dir = root.path().join("resources");
-    let bundled = resource_dir
-        .join(TOOL_DIR)
-        .join(executable_name(CLI_ALIAS));
+    let bundled = resource_dir.join(TOOL_DIR).join(executable_name(CLI_ALIAS));
     let install_dir = root.path().join("bin");
     let home_dir = root.path().join("home");
     write_exec(&bundled, b"desktop-v1");
@@ -112,9 +113,11 @@ fn sync_on_startup_configures_path_once_and_preserves_flag_across_updates() {
         fs::read(install_dir.join(executable_name(CLI_ALIAS))).expect("updated binary"),
         b"desktop-v2"
     );
-    assert!(read_metadata(&home_dir)
-        .expect("updated metadata")
-        .path_auto_configured_once);
+    assert!(
+        read_metadata(&home_dir)
+            .expect("updated metadata")
+            .path_auto_configured_once
+    );
 }
 
 #[cfg(not(windows))]
@@ -142,7 +145,10 @@ fn status_reports_shadowed_by_and_update_available() {
         Some(shadow_dir.join(CLI_ALIAS).to_string_lossy().as_ref())
     );
     assert!(status.bundled_engine_path.is_none());
-    assert_eq!(status.bundled_version.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    assert_eq!(
+        status.bundled_version.as_deref(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
 }
 
 #[cfg(not(windows))]

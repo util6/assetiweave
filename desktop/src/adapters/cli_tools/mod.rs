@@ -175,13 +175,11 @@ where
 
     let should_write_meta = binary_updated
         || !already_auto_configured
-        || existing_meta
-            .as_ref()
-            .is_none_or(|meta| {
-                meta.managed_by != CliManagedBy::Desktop
-                    || meta.installed_sha256 != sha256
-                    || meta.installed_version != env!("CARGO_PKG_VERSION")
-            });
+        || existing_meta.as_ref().is_none_or(|meta| {
+            meta.managed_by != CliManagedBy::Desktop
+                || meta.installed_sha256 != sha256
+                || meta.installed_version != env!("CARGO_PKG_VERSION")
+        });
 
     if should_write_meta {
         if let Some(home) = home_dir {
@@ -226,8 +224,16 @@ fn build_status_at(
         .map(|meta| meta.managed_by.as_str().to_string());
     let bundled_version = bundled.then(|| env!("CARGO_PKG_VERSION").to_string());
 
-    let message = match (bundled, installed, update_available, shadowed_by.as_deref(), path_configured) {
-        (false, _, _, _, _) => "Bundled aiwc binary is not available in this app build.".to_string(),
+    let message = match (
+        bundled,
+        installed,
+        update_available,
+        shadowed_by.as_deref(),
+        path_configured,
+    ) {
+        (false, _, _, _, _) => {
+            "Bundled aiwc binary is not available in this app build.".to_string()
+        }
         (true, false, _, _, _) => "aiwc is bundled with the app but not yet installed.".to_string(),
         (true, true, _, Some(other), _) => format!(
             "Another aiwc at {other} takes precedence over {}.",
@@ -239,9 +245,7 @@ fn build_status_at(
         (true, true, false, None, false) => {
             "aiwc is installed; restart your terminal or repair PATH to use it.".to_string()
         }
-        (true, true, false, None, true) => {
-            "aiwc is installed and reachable from PATH.".to_string()
-        }
+        (true, true, false, None, true) => "aiwc is installed and reachable from PATH.".to_string(),
     };
 
     CliToolsStatus {
@@ -266,13 +270,12 @@ pub(super) fn install_binary_atomic(
     source: &Path,
     install_dir: &Path,
 ) -> AppResult<(PathBuf, String, bool)> {
-    fs::create_dir_all(install_dir)
-        .map_err(|error| {
-            AppError::external(format!(
-                "create CLI install directory {}: {error}",
-                install_dir.display()
-            ))
-        })?;
+    fs::create_dir_all(install_dir).map_err(|error| {
+        AppError::external(format!(
+            "create CLI install directory {}: {error}",
+            install_dir.display()
+        ))
+    })?;
 
     let lock_path = install_dir.join(INSTALL_LOCK_FILE);
     let lock_file = OpenOptions::new()
@@ -281,13 +284,22 @@ pub(super) fn install_binary_atomic(
         .create(true)
         .truncate(false)
         .open(&lock_path)
-        .map_err(|error| AppError::external(format!("open install lock {}: {error}", lock_path.display())))?;
-    lock_file
-        .lock()
-        .map_err(|error| AppError::external(format!("lock install file {}: {error}", lock_path.display())))?;
+        .map_err(|error| {
+            AppError::external(format!(
+                "open install lock {}: {error}",
+                lock_path.display()
+            ))
+        })?;
+    lock_file.lock().map_err(|error| {
+        AppError::external(format!(
+            "lock install file {}: {error}",
+            lock_path.display()
+        ))
+    })?;
 
-    let source_sha = sha256_file(source)
-        .map_err(|error| AppError::external(format!("hash bundled aiwc {}: {error}", source.display())))?;
+    let source_sha = sha256_file(source).map_err(|error| {
+        AppError::external(format!("hash bundled aiwc {}: {error}", source.display()))
+    })?;
     let target = install_dir.join(executable_name(CLI_ALIAS));
 
     if target.is_file() && sha256_file(&target).ok().as_deref() == Some(source_sha.as_str()) {
@@ -296,20 +308,27 @@ pub(super) fn install_binary_atomic(
         return Ok((target, source_sha, false));
     }
 
-    let mut temp = NamedTempFile::new_in(install_dir)
-        .map_err(|error| AppError::external(format!("create temp aiwc in {}: {error}", install_dir.display())))?;
+    let mut temp = NamedTempFile::new_in(install_dir).map_err(|error| {
+        AppError::external(format!(
+            "create temp aiwc in {}: {error}",
+            install_dir.display()
+        ))
+    })?;
     {
-        let mut reader = File::open(source)
-            .map_err(|error| AppError::external(format!("open bundled aiwc {}: {error}", source.display())))?;
-        io::copy(&mut reader, temp.as_file_mut())
-            .map_err(|error| AppError::external(format!("copy bundled aiwc to temp file: {error}")))?;
+        let mut reader = File::open(source).map_err(|error| {
+            AppError::external(format!("open bundled aiwc {}: {error}", source.display()))
+        })?;
+        io::copy(&mut reader, temp.as_file_mut()).map_err(|error| {
+            AppError::external(format!("copy bundled aiwc to temp file: {error}"))
+        })?;
         temp.as_file()
             .sync_all()
             .map_err(|error| AppError::external(format!("sync temp aiwc file: {error}")))?;
     }
 
-    platform::replace_executable(temp, &target)
-        .map_err(|error| AppError::external(format!("replace aiwc {}: {error}", target.display())))?;
+    platform::replace_executable(temp, &target).map_err(|error| {
+        AppError::external(format!("replace aiwc {}: {error}", target.display()))
+    })?;
     platform::post_install_housekeeping(&target)
         .map_err(|error| AppError::external(format!("finalize aiwc install: {error}")))?;
     Ok((target, source_sha, true))
@@ -322,8 +341,9 @@ fn read_metadata(home_dir: &Path) -> Option<CliInstallMetadata> {
 }
 
 fn write_metadata_atomic(home_dir: &Path, meta: &CliInstallMetadata) -> AppResult<()> {
-    fs::create_dir_all(home_dir)
-        .map_err(|error| AppError::external(format!("create app home {}: {error}", home_dir.display())))?;
+    fs::create_dir_all(home_dir).map_err(|error| {
+        AppError::external(format!("create app home {}: {error}", home_dir.display()))
+    })?;
     let serialized = serialize_cli_install_metadata(meta)
         .map_err(|error| AppError::external(format!("serialize cli install metadata: {error}")))?;
     let mut temp = NamedTempFile::new_in(home_dir)
@@ -332,8 +352,9 @@ fn write_metadata_atomic(home_dir: &Path, meta: &CliInstallMetadata) -> AppResul
         .and_then(|()| temp.as_file().sync_all())
         .map_err(|error| AppError::external(format!("write temp metadata file: {error}")))?;
     let meta_path = cli_install_meta_path(home_dir);
-    temp.persist(&meta_path)
-        .map_err(|error| AppError::external(format!("persist metadata {}: {error}", meta_path.display())))?;
+    temp.persist(&meta_path).map_err(|error| {
+        AppError::external(format!("persist metadata {}: {error}", meta_path.display()))
+    })?;
     Ok(())
 }
 

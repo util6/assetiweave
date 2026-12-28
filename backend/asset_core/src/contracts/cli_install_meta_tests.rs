@@ -8,7 +8,9 @@ fn cli_install_metadata_round_trips_all_fields() {
         installed_version: "0.7.0".to_string(),
         installed_sha256: "abc123".to_string(),
         install_path: "/Users/demo/.local/bin/aiwc".to_string(),
-        desktop_app_path: Some("/Applications/AssetIWeave.app/Contents/MacOS/assetiweave".to_string()),
+        desktop_app_path: Some(
+            "/Applications/AssetIWeave.app/Contents/MacOS/assetiweave".to_string(),
+        ),
         path_auto_configured_once: true,
         updated_at: "2026-12-29T00:00:00Z".to_string(),
     };

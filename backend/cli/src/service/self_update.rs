@@ -102,13 +102,16 @@ async fn run_update_with_context(request: UpdateRequest, context: &UpdateContext
     let latest_ver = semver::Version::parse(&manifest.version)
         .with_context(|| format!("invalid manifest version '{}'", manifest.version))?;
 
-    let artifact = manifest.targets.get(&context.target_triple).ok_or_else(|| {
-        anyhow::anyhow!(
-            "release manifest {} does not include target '{}'",
-            manifest.tag,
-            context.target_triple
-        )
-    })?;
+    let artifact = manifest
+        .targets
+        .get(&context.target_triple)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "release manifest {} does not include target '{}'",
+                manifest.tag,
+                context.target_triple
+            )
+        })?;
     validate_artifact(artifact)?;
 
     let existing_meta = context.home_dir.as_deref().and_then(read_metadata);
@@ -175,12 +178,8 @@ async fn run_update_with_context(request: UpdateRequest, context: &UpdateContext
         .target_exe
         .as_deref()
         .context("failed to determine current aiwc executable path")?;
-    let target_exe = fs::canonicalize(raw_exe).with_context(|| {
-        format!(
-            "failed to resolve canonical path for {}",
-            raw_exe.display()
-        )
-    })?;
+    let target_exe = fs::canonicalize(raw_exe)
+        .with_context(|| format!("failed to resolve canonical path for {}", raw_exe.display()))?;
     let install_dir = target_exe
         .parent()
         .context("current aiwc executable has no parent directory")?
@@ -202,8 +201,12 @@ async fn run_update_with_context(request: UpdateRequest, context: &UpdateContext
     }
 
     let bin_name = expected_binary_name();
-    let (staged_bin, binary_sha) =
-        extract_binary_to_temp(archive_temp.path(), &artifact.format, &install_dir, bin_name)?;
+    let (staged_bin, binary_sha) = extract_binary_to_temp(
+        archive_temp.path(),
+        &artifact.format,
+        &install_dir,
+        bin_name,
+    )?;
     replace_executable(staged_bin, &target_exe)?;
 
     if let Some(home_dir) = context.home_dir.as_deref() {
@@ -614,8 +617,9 @@ fn replace_executable(staged: NamedTempFile, target: &Path) -> Result<()> {
     ));
     let _ = fs::remove_file(&old_path);
     let moved_old = if target.exists() {
-        fs::rename(target, &old_path)
-            .with_context(|| format!("failed to stage existing binary at {}", old_path.display()))?;
+        fs::rename(target, &old_path).with_context(|| {
+            format!("failed to stage existing binary at {}", old_path.display())
+        })?;
         true
     } else {
         false

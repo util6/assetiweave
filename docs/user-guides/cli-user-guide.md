@@ -655,7 +655,7 @@ aiwc c data cleanup --session <SHORT_ID> --force-referenced --yes
 
 #### 4.4.8 适配器提升与重算指纹 (`adapter upgrade` / `unregister`)
 
-`conversation adapter upgrade` 是**唯一的提升入口**（已无独立的注册子命令）：它同时承担「刷新一个已安装适配器」和「首次导入一个全新适配器包」两件事。当在开发环境中修改了对话解析脚本（如 `builtin-assets/adapters/*`）后，直接同步会因内容哈希（Fingerprint）不匹配被防御门禁拦截；`upgrade` 会完成探测校验、重算 SHA-256 指纹并不可变提升到系统运行时库（若全局 `aiwc` 提示迁移版本落后，可先执行 `pnpm cli:install` 更新全局二进制，或直接运行 `./target/debug/aiwc`）。
+`conversation adapter upgrade` 是**唯一的提升入口**（已无独立的注册子命令）：它同时承担「刷新一个已安装适配器」和「首次导入一个全新适配器包」两件事。当在开发环境中修改了对话解析脚本（如 `builtin-assets/adapters/*`）后，直接同步会因内容哈希（Fingerprint）不匹配被防御门禁拦截；`upgrade` 会完成探测校验、重算 SHA-256 指纹并不可变提升到系统运行时库（若全局 `aiwc` 提示迁移版本落后，可执行 `pnpm cli:install` 更新全局 Release 单二进制，或使用 `CARGO_PROFILE=debug pnpm cli:install` / 直接运行 `./target/debug/aiwc`）。
 
 ```bash
 # 开发态智能增量提升（自动识别并仅提升有实际内容变更的适配器，未变更项跳过）

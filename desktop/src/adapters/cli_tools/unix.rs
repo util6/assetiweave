@@ -120,12 +120,7 @@ pub(super) fn read_shell_path() -> ShellPath {
 pub(super) fn add_to_path(dir: &Path, shell: &ShellPath) -> io::Result<()> {
     let home = dirs::home_dir()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "resolve home directory"))?;
-    add_to_path_at(
-        &home,
-        &shell.shell_name,
-        shell.config_home.as_deref(),
-        dir,
-    )
+    add_to_path_at(&home, &shell.shell_name, shell.config_home.as_deref(), dir)
 }
 
 pub(super) fn add_to_path_at(
@@ -266,7 +261,9 @@ fn posix_path_line(dir: &Path, use_home_token: bool) -> String {
             .to_string_lossy()
             .replace('\\', "\\\\")
             .replace('"', "\\\"");
-        format!("case \":$PATH:\" in *\":{escaped}:\"*) ;; *) export PATH=\"{escaped}:$PATH\" ;; esac")
+        format!(
+            "case \":$PATH:\" in *\":{escaped}:\"*) ;; *) export PATH=\"{escaped}:$PATH\" ;; esac"
+        )
     }
 }
 

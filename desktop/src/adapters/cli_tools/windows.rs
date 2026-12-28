@@ -28,9 +28,9 @@ impl ShellPath {
             .iter()
             .filter(|directory| directory.is_absolute())
             .flat_map(|directory| {
-                extensions
-                    .iter()
-                    .map(move |extension| directory.join(format!("{}{extension}", super::CLI_ALIAS)))
+                extensions.iter().map(move |extension| {
+                    directory.join(format!("{}{extension}", super::CLI_ALIAS))
+                })
             })
             .find(|candidate| is_executable(candidate))
     }

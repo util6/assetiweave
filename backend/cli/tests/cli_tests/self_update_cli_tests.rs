@@ -123,7 +123,11 @@ impl Drop for MockServer {
     }
 }
 
-fn isolated_cmd(bin: &std::path::Path, home: &std::path::Path, db_path: &std::path::Path) -> Command {
+fn isolated_cmd(
+    bin: &std::path::Path,
+    home: &std::path::Path,
+    db_path: &std::path::Path,
+) -> Command {
     let mut cmd = Command::new(bin);
     cmd.env("HOME", home)
         .env("ASSETIWEAVE_HOME", home)
@@ -167,7 +171,10 @@ fn update_check_and_version_check_are_static_without_db() {
     }))
     .unwrap();
     let mut m_routes = HashMap::new();
-    m_routes.insert("/cli-manifest.json".to_string(), ("application/json", manifest_body));
+    m_routes.insert(
+        "/cli-manifest.json".to_string(),
+        ("application/json", manifest_body),
+    );
     let manifest_server = MockServer::start(m_routes);
 
     let dir = tempfile::tempdir().unwrap();
@@ -176,7 +183,14 @@ fn update_check_and_version_check_are_static_without_db() {
     let url = format!("{}/cli-manifest.json", manifest_server.base_url);
 
     let out = isolated_cmd(&bin, dir.path(), &db_path)
-        .args(["update", "--check", "--manifest-url", &url, "--format", "json"])
+        .args([
+            "update",
+            "--check",
+            "--manifest-url",
+            &url,
+            "--format",
+            "json",
+        ])
         .assert()
         .success()
         .get_output()
@@ -206,7 +220,10 @@ fn update_check_and_version_check_are_static_without_db() {
     let ver_json: Value = serde_json::from_slice(&ver_out).unwrap();
     assert_eq!(ver_json["ok"], true);
     assert_eq!(ver_json["data"]["update_available"], true);
-    assert!(!db_path.exists(), "version --check-updates must not create app.db");
+    assert!(
+        !db_path.exists(),
+        "version --check-updates must not create app.db"
+    );
 }
 
 #[test]
@@ -226,7 +243,10 @@ fn update_reports_up_to_date_when_manifest_matches_current() {
     }))
     .unwrap();
     let mut routes = HashMap::new();
-    routes.insert("/cli-manifest.json".to_string(), ("application/json", manifest_body));
+    routes.insert(
+        "/cli-manifest.json".to_string(),
+        ("application/json", manifest_body),
+    );
     let server = MockServer::start(routes);
 
     let dir = tempfile::tempdir().unwrap();
@@ -235,7 +255,14 @@ fn update_reports_up_to_date_when_manifest_matches_current() {
     let url = format!("{}/cli-manifest.json", server.base_url);
 
     let out = isolated_cmd(&bin, dir.path(), &db_path)
-        .args(["update", "--check", "--manifest-url", &url, "--format", "json"])
+        .args([
+            "update",
+            "--check",
+            "--manifest-url",
+            &url,
+            "--format",
+            "json",
+        ])
         .assert()
         .success()
         .get_output()
@@ -255,7 +282,10 @@ fn update_rejects_sha256_mismatch_and_desktop_managed_without_force() {
     let target = current_target_triple();
 
     let mut a_routes = HashMap::new();
-    a_routes.insert("/archive".to_string(), ("application/octet-stream", archive));
+    a_routes.insert(
+        "/archive".to_string(),
+        ("application/octet-stream", archive),
+    );
     let archive_server = MockServer::start(a_routes);
 
     let bad_manifest = serde_json::to_vec(&serde_json::json!({
@@ -286,7 +316,10 @@ fn update_rejects_sha256_mismatch_and_desktop_managed_without_force() {
     .unwrap();
     let mut m_routes = HashMap::new();
     m_routes.insert("/bad.json".to_string(), ("application/json", bad_manifest));
-    m_routes.insert("/good.json".to_string(), ("application/json", good_manifest));
+    m_routes.insert(
+        "/good.json".to_string(),
+        ("application/json", good_manifest),
+    );
     let manifest_server = MockServer::start(m_routes);
 
     let dir = tempfile::tempdir().unwrap();
@@ -300,11 +333,31 @@ fn update_rejects_sha256_mismatch_and_desktop_managed_without_force() {
     // 1. SHA256 mismatch leaves copied binary intact.
     let bad_url = format!("{}/bad.json", manifest_server.base_url);
     let err = isolated_cmd(&copied_bin, dir.path(), &db_path)
-        .args(["update", "--yes", "--manifest-url", &bad_url, "--format", "json"])
+        .args([
+            "update",
+            "--yes",
+            "--manifest-url",
+            &bad_url,
+            "--format",
+            "json",
+        ])
         .assert()
         .failure();
-    let stderr = String::from_utf8_lossy(&err.get_output().stderr);
-    assert!(stderr.contains("SHA256 mismatch"), "unexpected stderr: {stderr}");
+    let err_json: Value = serde_json::from_slice(&err.get_output().stdout).unwrap_or_else(|e| {
+        panic!(
+            "expected JSON error envelope on stdout ({e}); stdout={:?}, stderr={:?}",
+            String::from_utf8_lossy(&err.get_output().stdout),
+            String::from_utf8_lossy(&err.get_output().stderr)
+        )
+    });
+    assert_eq!(err_json["ok"], false);
+    assert!(
+        err_json["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("SHA256 mismatch"),
+        "unexpected error envelope: {err_json}"
+    );
     assert_eq!(std::fs::read(&copied_bin).unwrap(), original_bytes);
 
     // 2. Desktop-managed metadata blocks update without --force.
@@ -320,18 +373,39 @@ fn update_rejects_sha256_mismatch_and_desktop_managed_without_force() {
         "path_auto_configured_once": true,
         "updated_at": "2026-12-29T00:00:00Z"
     });
-    std::fs::write(dir.path().join("cli-install-meta.json"), serde_json::to_vec(&meta).unwrap())
-        .unwrap();
+    std::fs::write(
+        dir.path().join("cli-install-meta.json"),
+        serde_json::to_vec(&meta).unwrap(),
+    )
+    .unwrap();
 
     let good_url = format!("{}/good.json", manifest_server.base_url);
     let guard_err = isolated_cmd(&copied_bin, dir.path(), &db_path)
-        .args(["update", "--yes", "--manifest-url", &good_url, "--format", "json"])
+        .args([
+            "update",
+            "--yes",
+            "--manifest-url",
+            &good_url,
+            "--format",
+            "json",
+        ])
         .assert()
         .failure();
-    let guard_stderr = String::from_utf8_lossy(&guard_err.get_output().stderr);
+    let guard_json: Value =
+        serde_json::from_slice(&guard_err.get_output().stdout).unwrap_or_else(|e| {
+            panic!(
+                "expected JSON error envelope on stdout ({e}); stdout={:?}, stderr={:?}",
+                String::from_utf8_lossy(&guard_err.get_output().stdout),
+                String::from_utf8_lossy(&guard_err.get_output().stderr)
+            )
+        });
+    assert_eq!(guard_json["ok"], false);
     assert!(
-        guard_stderr.contains("managed by AssetIWeave Desktop"),
-        "unexpected stderr: {guard_stderr}"
+        guard_json["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("managed by AssetIWeave Desktop"),
+        "unexpected error envelope: {guard_json}"
     );
     assert_eq!(std::fs::read(&copied_bin).unwrap(), original_bytes);
 

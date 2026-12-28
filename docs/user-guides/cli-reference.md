@@ -58,10 +58,20 @@ pnpm cli:build
 pnpm cli:test:e2e
 ```
 
-或者通过包装脚本一次性构建本地二进制：
+或者通过包装脚本一次性构建并安装本地单二进制 `aiwc`（默认 `--release`；开发快轨可用 `CARGO_PROFILE=debug pnpm cli:install`）：
 
 ```bash
 pnpm cli:install
+```
+
+桌面客户端安装/升级时会自动同步内置的 `aiwc(.exe)` 至固定目录（Unix：`~/.local/bin/aiwc` 及相对软链接 `assetiweave-cli -> aiwc`；Windows：`%LOCALAPPDATA%\AssetIWeave\bin\aiwc.exe`，配合 NSIS 钩子与原生注册表 `PATH` 广播）。无桌面端环境（如无头 Linux 服务器）可通过发布仓的一键脚本安装独立单二进制：
+
+```bash
+# macOS / Linux
+curl -fsSL https://github.com/util6/assetiweave-releases/releases/latest/download/install-aiwc.sh | sh
+
+# Windows PowerShell
+irm https://github.com/util6/assetiweave-releases/releases/latest/download/install-aiwc.ps1 | iex
 ```
 
 ## 快捷别名命令
@@ -113,15 +123,9 @@ aiwc m recent get --time 24h
 
 常用的嵌套子命令别名包括 `list -> ls`、`create -> cr`、`get -> g`、`search -> s`、`update/upgrade -> up`、`delete/remove -> rm`、`preview -> pv` 以及 `run -> r`。每个可见选项在其命令内部都拥有唯一的缩写；可通过 `aiwc <command> --help` 查看具体映射。稳定的常用 Flag 缩写包括 `--name/-n`、`--path/-p`、`--query/-q`、`--limit/-l`、`--dry-run/-d` 以及 `--yes/-y`。注意：在 `conversation adapter upgrade` 命令中，`-d` 专门表示 `--developer`；预览操作请直接使用 `--dry-run`（无短选项），完整参数以 `aiwc conversation adapter upgrade --help-all` 为准。
 
-在开发期间，`assetiweave-cli` 按以下优先级顺序查找 Engine：
+Rust Native `aiwc` 采用进程内（In-Process）架构，不再依赖外部 `assetiweave-engine` 子进程。隔离测试或冒烟检查时，可将 `ASSETIWEAVE_DB_PATH` 和 `HOME`（及 `ASSETIWEAVE_HOME`）设置为临时目录。
 
-1. `ASSETIWEAVE_ENGINE` 环境变量
-2. `PATH` 中的 `assetiweave-engine`
-3. `target/debug/assetiweave-engine`
-
-对于隔离测试或冒烟检查，可将 `ASSETIWEAVE_DB_PATH` 和 `HOME` 设置为临时目录。
-
-`pnpm cli:run -- <args>` 会运行 `scripts/run.js`，该脚本会自动定位本地 `assetiweave-cli` 二进制，并在本地 Engine 二进制可用时自动注入 `ASSETIWEAVE_ENGINE`。
+`pnpm cli:run -- <args>` 会运行 `scripts/run.js`，自动定位本地 `aiwc` 二进制并转发参数。
 
 `pnpm cli:contract` 会将 Rust 命令注册表导出到 `cli/internal/schema/contract.json`。Rust Native 的 `aiwc` 直接由该命令注册表派生命令表面与 App 领域命令层；若提交的契约快照与 Rust 注册表发生漂移，Rust 单元测试将会报错失败。
 
@@ -210,9 +214,9 @@ assetiweave-cli config plugins show
 
 Release 构建会自动注入 CLI 产品版本号。`pnpm cli:test:e2e` 会同时启动编译后的 CLI 与 Engine，并验证产品版本对齐、协议兼容性、生成的 App 命令、运行时参数校验、命令策略、调用元数据以及高风险确认流程。
 
-`assetiweave-cli version --check-updates` 会读取远程 Tauri 更新清单，并在 `data.update` 下输出非阻塞的诊断信息。成功的检查会刷新 `$HOME/.assetiweave/update-state.json`。常规的 Release 命令会读取该缓存，并在发现存在更新的 CLI 版本时，向成功与错误 JSON 信封中注入结构化的 `_notice.update` 对象。在 Dev 构建和 CI 环境下该提示会被自动抑制；在自动化脚本中可通过设置 `ASSETIWEAVE_CLI_NO_UPDATE_NOTIFIER=1` 予以抑制。测试和隔离环境可以覆盖 `ASSETIWEAVE_UPDATE_STATE_PATH` 和 `ASSETIWEAVE_UPDATE_MANIFEST_URL`。
+`aiwc version --check-updates` 与 `aiwc update --check` 均以 `StartupIntent::STATIC` 零数据库模式运行，拉取远程 `cli-manifest.json`（可通过 `--manifest-url` 或环境变量 `ASSETIWEAVE_CLI_MANIFEST_URL` 覆写），校验当前平台目标（Linux x64/arm64、macOS arm64/x64、Windows x64）与 SemVer 版本差异，并读取 `$ASSETIWEAVE_HOME/cli-install-meta.json` 报告 `managed_by`（`desktop` 或 `standalone`）。
 
-`assetiweave-cli update --check` 使用相同的更新清单来解析 GitHub Release 下载地址及当前平台对应的 CLI 工具归档包（如 `assetiweave-tools-v0.1.1-macos-arm64.tar.gz`）及其 `.sha256` 校验和。`assetiweave-cli update --yes` 会下载这两个文件，校验 SHA256，解压到临时目录，并原子替换当前运行可执行文件所在目录下的 `assetiweave-cli` 和 `assetiweave-engine`，安装失败时自动回滚。
+执行 `aiwc update --yes` 会流式下载对应平台的 `.tar.gz` / `.zip` 归档包，严格校验 SHA256 与路径穿越/链接安全（防 Tar Slip / Zip Slip），在 `.aiwc-install.lock` 文件锁保护下原子替换当前 `aiwc` 可执行文件（Windows 采用 `.old` 重命名热替换），并将托管元数据更新为 `standalone`。若当前 `aiwc` 由仍然存在的 AssetIWeave 桌面端托管，未传 `--force` 时 `update --yes` 会非破坏性拦截并提示通过桌面端升级；传 `aiwc update --yes --force` 可强制接管为独立管理。
 
 ## 全局参数面与一跳自省
 
