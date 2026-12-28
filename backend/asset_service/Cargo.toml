@@ -13,6 +13,8 @@ name = "asset_service"
 crate-type = ["rlib"]
 
 [features]
+default = ["desktop-slices"]
+desktop-slices = ["dep:brand_icons", "dep:web_bridge"]
 # Test-only seam for downstream crates' test builds (mirrors asset_core's `test-support`).
 test-support = ["conversations/test-support", "skills/test-support"]
 
@@ -20,12 +22,12 @@ test-support = ["conversations/test-support", "skills/test-support"]
 ai_orchestration = { path = "../ai_orchestration" }
 asset_core = { path = "../asset_core" }
 accounts = { path = "../accounts" }
-brand_icons = { path = "../brand_icons" }
+brand_icons = { path = "../brand_icons", optional = true }
 conversations = { path = "../conversations" }
 conversation_search = { path = "../conversation_search" }
 memory = { path = "../memory" }
 skills = { path = "../skills" }
-web_bridge = { path = "../web_bridge" }
+web_bridge = { path = "../web_bridge", optional = true }
 agent_contracts = { path = "../agent_contracts" }
 agent_engine = { path = "../agent_engine" }
 plugin_manager = { path = "../plugin_manager" }
@@ -49,6 +51,7 @@ uuid = { workspace = true, features = ["v4", "serde"] }
 [dev-dependencies]
 agent_providers = { path = "../agent_providers" }
 asset_core = { path = "../asset_core", features = ["test-support"] }
+asset_service = { path = ".", default-features = false, features = ["test-support"] }
 conversations = { path = "../conversations", features = ["test-support"] }
 skills = { path = "../skills", features = ["test-support"] }
 tempfile = { workspace = true }

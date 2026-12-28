@@ -58,6 +58,7 @@ pub mod ai_orchestration {
 }
 
 /// Local web bridge vertical slice (ADR-0029 / T13).
+#[cfg(feature = "desktop-slices")]
 pub mod web_bridge {
     pub use ::web_bridge::{
         build_router, configured_bridge_port, is_valid_extension_origin, start_local_web_bridge,
@@ -149,6 +150,7 @@ pub mod memory {
 }
 
 /// 品牌图标纵切能力（ADR-0029 / T08）。
+#[cfg(feature = "desktop-slices")]
 pub mod brand_icons {
     pub use ::brand_icons::{
         migrate_legacy_shortcut_icons_once, seed_builtin_brand_icons_on_startup,

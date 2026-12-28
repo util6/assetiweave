@@ -1,9 +1,8 @@
 //! Application projection of prepared, application-owned built-in adapters.
 
-use crate::skills::{
-    count_rows_sqlx, load_app_shortcut_settings_sqlx, seed_skill_defaults_with_catalog,
-    TargetCatalog,
-};
+#[cfg(feature = "desktop-slices")]
+use crate::skills::load_app_shortcut_settings_sqlx;
+use crate::skills::{count_rows_sqlx, seed_skill_defaults_with_catalog, TargetCatalog};
 use crate::{AppHost, AppService, RuntimeRole};
 use asset_core::contracts::AppError;
 use asset_core::contracts::AppResult;
@@ -198,6 +197,7 @@ impl AppService {
                     )
                     .await?;
                 }
+                #[cfg(feature = "desktop-slices")]
                 crate::brand_icons::seed_builtin_brand_icons_on_startup(&pool)
                     .await?;
                 Ok::<(), AppError>(())
@@ -223,23 +223,21 @@ impl AppService {
                 &managed_conversation_adapters,
             )
             .await?;
-            let legacy_shortcut_rows = load_app_shortcut_settings_sqlx(&pool)
-                .await?
-                .into_iter()
-                .map(|shortcut| {
-                    crate::brand_icons::LegacyShortcutIconRow {
+            #[cfg(feature = "desktop-slices")]
+            {
+                let legacy_shortcut_rows = load_app_shortcut_settings_sqlx(&pool)
+                    .await?
+                    .into_iter()
+                    .map(|shortcut| crate::brand_icons::LegacyShortcutIconRow {
                         profile_id: shortcut.profile_id,
                         display_icon: shortcut.display_icon,
                         accent_color: shortcut.accent_color,
                         icon_svg: shortcut.icon_svg,
-                    }
-                })
-                .collect::<Vec<_>>();
-            crate::brand_icons::migrate_legacy_shortcut_icons_once(
-                &pool,
-                &legacy_shortcut_rows,
-            )
-            .await?;
+                    })
+                    .collect::<Vec<_>>();
+                crate::brand_icons::migrate_legacy_shortcut_icons_once(&pool, &legacy_shortcut_rows)
+                    .await?;
+            }
             // SQLite `plugin_enablements` is the single declarative enablement authority.
             // Import legacy `plugins.json` once if present, otherwise seed once from
             // valid enabled adapters and mark completion so empty states stay empty.
@@ -281,6 +279,7 @@ impl AppService {
                 runtime.start_resident_services().await;
                 // #410：本地网页桥接只在常驻桌面宿主绑定 127.0.0.1；短命 Cli 进程与
                 // 启动自检绝不抢占端口。端口冲突只写诊断，不阻断启动。
+                #[cfg(feature = "desktop-slices")]
                 AppService::from_runtime(&runtime)
                     .start_local_web_bridge()
                     .await;

@@ -39,6 +39,7 @@ mod conversation_plugins_truth;
 #[path = "integration_tests/conversation_sync_outcome.rs"]
 mod conversation_sync_outcome;
 
+#[cfg(feature = "desktop-slices")]
 #[path = "integration_tests/local_web_bridge.rs"]
 mod local_web_bridge;
 

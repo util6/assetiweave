@@ -39,6 +39,7 @@ impl AppService {
     pub fn from_runtime(runtime: &std::sync::Arc<crate::AppHost>) -> Self {
         use std::sync::Arc;
         let kernel = Arc::clone(runtime.kernel());
+        #[cfg(feature = "desktop-slices")]
         let brand_icons = crate::brand_icons::BrandIconsService::new(Arc::clone(&kernel));
         let skill_invocation_stats: Arc<dyn asset_core::contracts::SkillInvocationStatsPort> =
             Arc::new(
@@ -85,6 +86,7 @@ impl AppService {
             generation_skills,
             Arc::new(conversations.clone()),
         );
+        #[cfg(feature = "desktop-slices")]
         let web_bridge = crate::web_bridge::WebBridgeService::new(
             Arc::clone(&kernel),
             Arc::clone(runtime.web_bridge()),
@@ -103,12 +105,14 @@ impl AppService {
             db: runtime.db().clone(),
             db_path: runtime.db_path().to_path_buf(),
             agent_execution_port: runtime.agent_execution_port(),
+            #[cfg(feature = "desktop-slices")]
             brand_icons,
             skills,
             accounts,
             conversation_search,
             conversations,
             memory,
+            #[cfg(feature = "desktop-slices")]
             web_bridge,
             ai_orchestration,
         }

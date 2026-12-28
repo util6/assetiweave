@@ -93,8 +93,7 @@
       "agent_engine",
       "agent_providers",
       "asset_core",
-      "asset_service",
-      "workspace-hack"
+      "asset_service"
     ],
     "cli": [
       "agent_contracts",

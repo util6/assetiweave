@@ -49,9 +49,12 @@ impl AppHost {
         self.kernel().task_runtime().stop_accepting();
 
         // 1. web_bridge listener shutdown
-        self.web_bridge().state().set_resident_active(false);
-        if let Some(shutdown_tx) = self.web_bridge().state().replace_listener_shutdown(None) {
-            let _ = shutdown_tx.send(());
+        #[cfg(feature = "desktop-slices")]
+        {
+            self.web_bridge().state().set_resident_active(false);
+            if let Some(shutdown_tx) = self.web_bridge().state().replace_listener_shutdown(None) {
+                let _ = shutdown_tx.send(());
+            }
         }
 
         let mut unfinished_stages = Vec::new();

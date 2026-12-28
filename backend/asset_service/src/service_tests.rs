@@ -103,6 +103,7 @@ async fn test_execute_task_managed_admission() {
     let _ = std::fs::remove_file(db_path);
 }
 
+#[cfg(feature = "desktop-slices")]
 #[tokio::test(flavor = "multi_thread")]
 async fn brand_icon_service_is_wired_through_app_service() {
     let root = std::env::temp_dir().join(format!(
@@ -123,6 +124,7 @@ async fn brand_icon_service_is_wired_through_app_service() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[cfg(feature = "desktop-slices")]
 #[tokio::test(flavor = "multi_thread")]
 async fn legacy_shortcut_migration_runs_once_and_preserves_custom_svg_and_color() {
     use crate::brand_icons::{

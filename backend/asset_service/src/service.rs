@@ -1,10 +1,12 @@
 use crate::accounts::AccountsService;
 use crate::ai_orchestration::AiOrchestrationService;
+#[cfg(feature = "desktop-slices")]
 use crate::brand_icons::BrandIconsService;
 use crate::conversation_search::ConversationSearchService;
 use crate::conversations::ConversationsService;
 use crate::memory::MemoryService;
 use crate::skills::SkillsService;
+#[cfg(feature = "desktop-slices")]
 use crate::web_bridge::WebBridgeService;
 use crate::AppHost;
 use asset_core::contracts::*;
@@ -19,12 +21,14 @@ pub struct AppService {
     pub db: asset_core::db::Database,
     pub db_path: PathBuf,
     pub agent_execution_port: Arc<dyn agent_contracts::AgentExecutionPort>,
+    #[cfg(feature = "desktop-slices")]
     pub brand_icons: BrandIconsService,
     pub skills: SkillsService,
     pub accounts: AccountsService,
     pub conversation_search: ConversationSearchService,
     pub conversations: ConversationsService,
     pub memory: MemoryService,
+    #[cfg(feature = "desktop-slices")]
     pub web_bridge: WebBridgeService,
     pub ai_orchestration: AiOrchestrationService,
 }
@@ -38,6 +42,7 @@ impl AppService {
         self.runtime.kernel()
     }
 
+    #[cfg(feature = "desktop-slices")]
     pub fn brand_icons(&self) -> &BrandIconsService {
         &self.brand_icons
     }
@@ -62,6 +67,7 @@ impl AppService {
         &self.memory
     }
 
+    #[cfg(feature = "desktop-slices")]
     pub fn web_bridge(&self) -> &WebBridgeService {
         &self.web_bridge
     }
@@ -70,10 +76,12 @@ impl AppService {
         &self.ai_orchestration
     }
 
+    #[cfg(feature = "desktop-slices")]
     pub async fn start_local_web_bridge(&self) {
         crate::web_bridge::start_local_web_bridge(Arc::new(self.web_bridge.clone())).await;
     }
 
+    #[cfg(feature = "desktop-slices")]
     pub async fn start_local_web_bridge_on_port(&self, port: u16) {
         crate::web_bridge::start_local_web_bridge_on_port(Arc::new(self.web_bridge.clone()), port)
             .await;

@@ -17,6 +17,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+#[cfg(feature = "desktop-slices")]
 use crate::web_bridge::{WebBridgeRuntime, WebBridgeState};
 
 #[cfg(any(test, feature = "test-support"))]
@@ -39,6 +40,7 @@ pub struct AppHost {
     skills: Arc<SkillsRuntime>,
     conversations: Arc<ConversationsRuntime>,
     memory: Arc<MemoryRuntime>,
+    #[cfg(feature = "desktop-slices")]
     web_bridge: Arc<WebBridgeRuntime>,
     agents: Arc<AgentsRuntime>,
     ai_orchestration: Arc<AiOrchestrationRuntime>,
@@ -53,7 +55,7 @@ impl AppHost {
         skills: Arc<SkillsRuntime>,
         conversations: Arc<ConversationsRuntime>,
         memory: Arc<MemoryRuntime>,
-        web_bridge: Arc<WebBridgeRuntime>,
+        #[cfg(feature = "desktop-slices")] web_bridge: Arc<WebBridgeRuntime>,
         agents: Arc<AgentsRuntime>,
         ai_orchestration: Arc<AiOrchestrationRuntime>,
     ) -> Arc<Self> {
@@ -62,6 +64,7 @@ impl AppHost {
             skills,
             conversations,
             memory,
+            #[cfg(feature = "desktop-slices")]
             web_bridge,
             agents,
             ai_orchestration,
@@ -84,6 +87,7 @@ impl AppHost {
         &self.memory
     }
 
+    #[cfg(feature = "desktop-slices")]
     pub fn web_bridge(&self) -> &Arc<WebBridgeRuntime> {
         &self.web_bridge
     }
@@ -184,6 +188,7 @@ impl AppHost {
             SkillsRuntime::new(target_catalog_dir, target_catalog),
             ConversationsRuntime::new(builtin_conversation_adapters),
             MemoryRuntime::new(),
+            #[cfg(feature = "desktop-slices")]
             WebBridgeRuntime::new(),
             AgentsRuntime::new(),
             AiOrchestrationRuntime::new(),
@@ -250,6 +255,7 @@ impl AppHost {
             SkillsRuntime::new(target_catalog_dir, target_catalog),
             ConversationsRuntime::new(builtin_conversation_adapters),
             MemoryRuntime::new(),
+            #[cfg(feature = "desktop-slices")]
             WebBridgeRuntime::new(),
             AgentsRuntime::new(),
             AiOrchestrationRuntime::new(),
@@ -336,6 +342,7 @@ impl AppHost {
     }
 
     /// 本地网页桥接的进程内运行态（#410）。
+    #[cfg(feature = "desktop-slices")]
     pub fn web_bridge_state(&self) -> Arc<WebBridgeState> {
         self.web_bridge.state()
     }
