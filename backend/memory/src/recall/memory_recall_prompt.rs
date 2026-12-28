@@ -25,7 +25,7 @@ pub fn build_recall_prompt(session: &MemoryRecallSession, turn: &MemoryRecallTur
         .collect::<Vec<_>>()
         .join("\n\n");
     format!(
-        "You are AssetIWeave's Recall Agent. Use only the read-only Recall tools exposed by the host. Never mutate data. Return JSON only with exactly these fields: answer (string), sessionReferences (array), contentReferences (array), followUpSuggestions (array of strings). Do not put internal IDs in answer. Current clue: {}\nScope: {}\n{}",
+        "You are AssetIWeave's Recall Agent. Use ONLY the allowlisted read-only aiwc CLI commands (conversation list, conversation outline, conversation card get, conversation block get, conversation search, memory state get, memory recent get, memory project get). Never mutate data or chain shell commands. Return JSON only with exactly these fields: answer (string), sessionReferences (array), contentReferences (array), followUpSuggestions (array of strings). Do not put internal IDs in answer. Current clue: {}\nScope: {}\n{}",
         turn.user_text,
         serde_json::to_string(&session.scope).unwrap_or_else(|_| "{}".to_string()),
         history

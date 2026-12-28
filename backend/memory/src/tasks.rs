@@ -75,7 +75,6 @@ impl MemoryService {
             .ok_or_else(|| {
                 AppError::Validation("Memory task has no retryable domain".to_string())
             })?;
-        let tenant_id = "default".to_string();
         if domain == "memory_pipeline" || params.task_id.starts_with("memory-pipeline:") {
             return Err(AppError::Validation(
                 "legacy memory_pipeline tasks are retired; trigger a new memory cognition run"
@@ -83,25 +82,9 @@ impl MemoryService {
             ));
         }
         if domain == "memory_recall" {
-            let job_id = snapshot
-                .detail
-                .get("job_id")
-                .and_then(Value::as_str)
-                .ok_or_else(|| {
-                    AppError::Validation("Memory recall task has no durable job id".to_string())
-                })?;
-            let changed =
-                crate::recall::retry_memory_recall_turn_sqlx(self.kernel.pool(), job_id).await?;
-            if !changed {
-                return Err(AppError::Conflict(
-                    "Memory recall task is not in a retryable durable state".to_string(),
-                ));
-            }
-            let _ = self.kernel.task_runtime().remove_terminal(&params.task_id);
-            self.schedule_memory_recall_turn(job_id).await?;
-            return self
-                .find_memory_task_by_durable_job(&tenant_id, domain, job_id)
-                .ok_or_else(|| AppError::NotFound("Retried Memory task was pruned".to_string()));
+            return Err(AppError::Validation(
+                "memory_recall retries are orchestrated by ai_orchestration".to_string(),
+            ));
         }
         Err(AppError::Validation(format!(
             "Memory domain '{}' does not support retry",
@@ -125,35 +108,6 @@ impl MemoryService {
         self.get_memory_task_view(MemoryTaskGetParams {
             task_id: task_id.to_string(),
         })
-    }
-
-    fn find_memory_task_by_durable_job(
-        &self,
-        tenant_id: &str,
-        domain: &str,
-        job_id: &str,
-    ) -> Option<MemoryTaskView> {
-        self.kernel
-            .task_runtime()
-            .list_for_tenant(
-                tenant_id,
-                TaskFilter {
-                    kind: Some(TaskKind::Memory),
-                    active_only: false,
-                    ..Default::default()
-                },
-            )
-            .into_iter()
-            .filter(|snapshot| {
-                snapshot.detail.get("domain").and_then(Value::as_str) == Some(domain)
-                    && snapshot.detail.get("job_id").and_then(Value::as_str) == Some(job_id)
-            })
-            .max_by(|left, right| {
-                left.started_at
-                    .cmp(&right.started_at)
-                    .then_with(|| left.task_id.cmp(&right.task_id))
-            })
-            .and_then(|snapshot| memory_task_view(snapshot).ok())
     }
 }
 

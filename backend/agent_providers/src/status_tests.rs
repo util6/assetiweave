@@ -988,7 +988,6 @@ async fn gate_rejects_auth_required_and_cooldown_even_when_capabilities_confirme
             prompt: "hi".to_string(),
             structured_input: None,
             limits: agent_contracts::AgentExecutionLimits::default(),
-            recall_tools: None,
             extra_env: Default::default(),
             approval_hook: None,
             cancellation: agent_contracts::ExecutionCancellation::default(),

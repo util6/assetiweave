@@ -82,13 +82,13 @@ fn stateless_ephemeral_requires_text_generation_and_traceless_execution() {
 }
 
 #[test]
-fn stateful_tool_session_does_not_require_session_deletion() {
+fn stateful_tool_session_does_not_require_session_deletion_or_mcp_tools() {
     let capabilities = caps(
         CapabilityProbeState::Confirmed,
         ProviderCapabilities {
             supports_agent_session: true,
             supports_native_resume: true,
-            supports_mcp_tools: true,
+            supports_mcp_tools: false,
             // Deliberately no session delete: a multi-turn recall session may persist.
             supports_native_session_delete: false,
             supports_ephemeral_session: false,
@@ -147,13 +147,13 @@ fn missing_capabilities_names_the_denied_items_only() {
         CapabilityProbeState::Confirmed,
         ProviderCapabilities {
             supports_agent_session: true,
-            supports_native_resume: true,
+            supports_native_resume: false,
             ..ProviderCapabilities::default()
         },
     );
     let missing = missing_capabilities(AgentExecutionPurpose::Recall, &capabilities);
 
-    assert_eq!(missing, vec![Capability::McpTools]);
+    assert_eq!(missing, vec![Capability::NativeResume]);
 }
 
 #[test]

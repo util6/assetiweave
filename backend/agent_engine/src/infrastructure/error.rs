@@ -17,8 +17,6 @@ pub enum AiExecutionError {
     InvalidReplayMode,
     #[error("the saved AI execution session is unavailable")]
     ResumeUnavailable,
-    #[error("Recall execution requires an ACP agent with read-only Recall tools")]
-    RecallToolsUnavailable,
     #[error("AI agent '{agent_id}' is not registered")]
     AgentNotFound { agent_id: AgentId },
     #[error("{command_name} was not found on this host. Install it and make `{command_name}` available on PATH or from a login shell.")]
@@ -86,11 +84,6 @@ impl AiExecutionError {
             Self::ResumeUnavailable => (
                 "resume_unavailable",
                 "The saved AI execution session is no longer available for resume.",
-                false,
-            ),
-            Self::RecallToolsUnavailable => (
-                "recall_tools_unavailable",
-                "Recall execution requires an ACP agent with the read-only Recall tool capability.",
                 false,
             ),
             Self::AgentNotFound { .. } => (

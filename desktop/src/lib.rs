@@ -1,10 +1,7 @@
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 mod adapters;
-mod memory_recall_mcp;
 mod providers_bootstrap;
 mod state_invalidation;
-#[cfg(test)]
-use memory_recall_mcp::memory_recall_mcp_tools_result;
 
 use crate::adapters::tauri::{background_tasks::BackgroundTaskRegistry, AppState};
 use asset_core::host::logs::write_startup_log;
@@ -51,34 +48,6 @@ where
 {
     args.into_iter()
         .any(|argument| argument.as_ref() == STARTUP_SELF_CHECK_ARG)
-}
-
-pub fn has_memory_recall_mcp_stdio_arg() -> bool {
-    std::env::args().any(|argument| argument == "--memory-recall-mcp-stdio")
-}
-
-// Explicit host/env/process entrypoint boundary (ADR-0029 T05).
-#[allow(clippy::disallowed_methods)]
-pub fn run_memory_recall_mcp_stdio() {
-    let _logging_guard = init_app_logging();
-    let tokio_runtime = match tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(error) => {
-            eprintln!("failed to initialize Memory Recall MCP async runtime: {error}");
-            drop(_logging_guard);
-            std::process::exit(1);
-        }
-    };
-    if let Err(error) =
-        tokio_runtime.block_on(memory_recall_mcp::run_memory_recall_mcp_stdio_async())
-    {
-        eprintln!("Memory Recall MCP bridge stopped: {error}");
-        drop(_logging_guard);
-        std::process::exit(1);
-    }
 }
 
 // Explicit host/env/process entrypoint boundary (ADR-0029 T05).

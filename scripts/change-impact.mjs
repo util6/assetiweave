@@ -632,7 +632,6 @@ const RUST_DOMAIN_RULES = [
       /^backend\/cli\/tests\/cli_tests\/adversarial_cli_m2\.rs$/,
       /^desktop\/src\/adapters\/tauri\/commands\/memory\//,
       /^desktop\/src\/adapters\/engine\/registry\/memory\.rs$/,
-      /^desktop\/src\/memory_recall_mcp/,
     ],
   },
   {

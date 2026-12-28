@@ -79,6 +79,7 @@ pub use recall::memory_recall_query_repo::{
     filter_valid_recall_sessions_sqlx, list_memory_recall_turn_refs_sqlx,
     load_recall_parts_for_turns_sqlx, RecallPartFacts,
 };
+pub use recall::memory_recall_prompt::build_recall_prompt;
 pub use recall::memory_recall_workflow::{
     MAX_RECALL_ANSWER_CHARS, MAX_RECALL_QUERY_CHARS, MAX_RECALL_REFERENCES, RECALL_ADAPTER_ID,
     RECALL_SOURCE_ID,
@@ -94,6 +95,7 @@ pub use runtime::MemoryRuntime;
 pub use service::{MemoryConversationQueryPort, MemoryReferenceStore, MemoryService};
 pub use storage::legacy_archive::archive_legacy_memory_once;
 pub use storage::memory_markdown_views::MemoryMarkdownFileView;
+pub use tasks::memory_task_view;
 pub use types::{
     MemoryContextReference, MemoryContextResult, MemoryProjectView, MemoryRebuildResult,
     MemoryTaskView,

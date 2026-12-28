@@ -227,7 +227,6 @@ impl ProviderService {
                 total_timeout_ms: VERIFY_TIMEOUT_MS,
                 text_bytes: VERIFY_MAX_TEXT_BYTES,
             },
-            recall_tools: None,
             extra_env: Default::default(),
             approval_hook: None,
             cancellation,

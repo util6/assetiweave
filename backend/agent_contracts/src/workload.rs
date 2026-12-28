@@ -162,7 +162,6 @@ impl AiWorkloadClass {
             Self::StatefulToolSession => &[
                 Capability::AgentSession,
                 Capability::NativeResume,
-                Capability::McpTools,
             ],
             Self::SpecializedInteractive => &[],
         }

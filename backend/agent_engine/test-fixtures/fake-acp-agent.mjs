@@ -351,23 +351,6 @@ function handlePrompt(message) {
         sessionUpdate: "agent_thought_chunk",
         content: { type: "resource_link", name: "metadata", uri: "fixture://thought-metadata" },
       });
-      update({
-        sessionUpdate: "tool_call",
-        toolCallId: "fixture-tool",
-        title: "memory_recall_search",
-        kind: "read",
-        status: "pending",
-      });
-      update({
-        sessionUpdate: "tool_call_update",
-        toolCallId: "fixture-tool",
-        status: "in_progress",
-      });
-      update({
-        sessionUpdate: "tool_call_update",
-        toolCallId: "fixture-tool",
-        status: "completed",
-      });
       finishPrompt(id);
       return;
     case "permission":

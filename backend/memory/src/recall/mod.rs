@@ -1,4 +1,3 @@
-pub mod memory_recall_executor;
 pub mod memory_recall_prompt;
 pub mod memory_recall_query_repo;
 pub mod memory_recall_workflow;

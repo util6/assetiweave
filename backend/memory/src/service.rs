@@ -91,6 +91,7 @@ pub struct MemoryService {
     pub(crate) kernel: Arc<KernelRuntime>,
     #[allow(dead_code)]
     pub(crate) memory: Arc<MemoryRuntime>,
+    #[allow(dead_code)]
     pub(crate) agent_sessions: Arc<dyn MemoryAgentSessionPort>,
     pub(crate) source_roots: Arc<dyn SourceRootLookupPort>,
     pub(crate) generation_skills: Arc<dyn GenerationSkillLibraryPort>,

@@ -14,7 +14,7 @@ impl AppService {
         }
 
         if snapshot.kind == asset_core::tasks::TaskKind::Memory {
-            self.memory
+            self.ai_orchestration
                 .retry_memory_task(crate::memory::MemoryTaskRetryParams {
                     task_id: params.task_id.clone(),
                 })

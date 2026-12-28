@@ -142,7 +142,6 @@ where
                 temperature: None,
             }),
             limits: AgentExecutionLimits::default(),
-            recall_tools: None,
             extra_env: prepared.extra_env.clone(),
             approval_hook: None,
             cancellation: cancellation.clone(),

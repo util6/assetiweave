@@ -381,6 +381,6 @@ async fn direct_http_chat_and_responses_e2e_via_real_aiwc_binary() {
     assert!(!admission.allowed);
     assert_eq!(
         admission.missing_ids(),
-        vec!["agent_session", "native_resume", "mcp_tools"]
+        vec!["agent_session", "native_resume"]
     );
 }

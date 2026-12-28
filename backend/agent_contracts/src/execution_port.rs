@@ -191,23 +191,6 @@ pub trait AgentExecutionApprovalHook: Send + Sync {
     async fn decide_approval(&self, event: &ProviderEvent) -> Option<ApprovalDecision>;
 }
 
-/// Read-only Recall MCP scope forwarded to Recall executions.
-#[derive(Clone, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub struct AgentRecallToolScope {
-    pub recall_session_id: String,
-    pub database_path: String,
-}
-
-impl fmt::Debug for AgentRecallToolScope {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AgentRecallToolScope")
-            .field("recall_session_id", &self.recall_session_id)
-            .field("database_path", &"<redacted>")
-            .finish()
-    }
-}
-
 /// Execution timeout and output byte limits.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -348,7 +331,6 @@ pub struct AgentExecutionRequest {
     /// Optional structured inference payload shared with [`crate::inference::InferenceRequest`].
     pub structured_input: Option<InferenceInput>,
     pub limits: AgentExecutionLimits,
-    pub recall_tools: Option<AgentRecallToolScope>,
     /// Runtime-only environment variables injected in memory for subprocess spawn (never persisted
     /// or printed in `Debug`). Used by controlled `aiwc` policy-token injection.
     pub extra_env: BTreeMap<String, String>,
@@ -409,16 +391,6 @@ impl AgentExecutionRequest {
                 });
             }
         }
-        if matches!(self.purpose, AgentExecutionPurpose::Recall) && self.recall_tools.is_none() {
-            return Err(AgentExecutionPortError::RecallToolsUnavailable {
-                message: "Recall execution requires read-only Recall tools".to_string(),
-            });
-        }
-        if !matches!(self.purpose, AgentExecutionPurpose::Recall) && self.recall_tools.is_some() {
-            return Err(AgentExecutionPortError::InvalidRequest {
-                message: "recall_tools may only be provided for Recall executions".to_string(),
-            });
-        }
         if !restore_only {
             let trimmed = self.prompt.trim();
             let has_structured_messages = self
@@ -458,7 +430,6 @@ impl fmt::Debug for AgentExecutionRequest {
             .field("prompt", &"<redacted>")
             .field("structured_input", &self.structured_input)
             .field("limits", &self.limits)
-            .field("recall_tools", &self.recall_tools)
             .field("extra_env_keys", &self.extra_env.keys().collect::<Vec<_>>())
             .field("has_approval_hook", &self.approval_hook.is_some())
             .field("cancellation", &self.cancellation)
@@ -649,8 +620,6 @@ pub enum AgentExecutionPortError {
     #[error("{message}")]
     ResumeUnavailable { message: String },
     #[error("{message}")]
-    RecallToolsUnavailable { message: String },
-    #[error("{message}")]
     Cancelled { message: String },
     #[error("{message}")]
     Timeout { message: String },
@@ -676,7 +645,6 @@ impl AgentExecutionPortError {
             Self::AgentNotFound { .. } => "agent_not_found",
             Self::UnsupportedCapability { .. } => "unsupported_capability",
             Self::ResumeUnavailable { .. } => "resume_unavailable",
-            Self::RecallToolsUnavailable { .. } => "recall_tools_unavailable",
             Self::Cancelled { .. } => "cancelled",
             Self::Timeout { .. } => "timeout",
             Self::EmptyOutput { .. } => "empty_output",
@@ -695,7 +663,6 @@ impl AgentExecutionPortError {
             | Self::AgentNotFound { .. }
             | Self::UnsupportedCapability { .. }
             | Self::ResumeUnavailable { .. }
-            | Self::RecallToolsUnavailable { .. }
             | Self::Cancelled { .. }
             | Self::EmptyOutput { .. }
             | Self::OutputLimit { .. } => false,

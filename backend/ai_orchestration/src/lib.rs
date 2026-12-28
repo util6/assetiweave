@@ -18,11 +18,12 @@ pub use capabilities::{
     CardTranslationCapability, CardTranslationInput, CardTranslationOutput,
     ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput,
     MemoryCognitionBatchPreview, MemoryCognitionCapability, MemoryCognitionInput,
-    MemoryCognitionOutput, PromptOptimizationCapability, PromptOptimizationInput,
-    PromptOptimizationOutput, SessionTitleCapability, SessionTitleInput, SessionTitleOutput,
-    CARD_TRANSLATION_CAPABILITY_ID, CONTEXT_HANDOFF_CAPABILITY_ID, MEMORY_COGNITION_CAPABILITY_ID,
-    MEMORY_COGNITION_GUIDANCE_VERSION, PROMPT_OPTIMIZATION_CAPABILITY_ID,
-    SESSION_TITLE_CAPABILITY_ID,
+    MemoryCognitionOutput, MemoryRecallCapability, MemoryRecallInput, MemoryRecallOutput,
+    PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
+    SessionTitleCapability, SessionTitleInput, SessionTitleOutput, CARD_TRANSLATION_CAPABILITY_ID,
+    CONTEXT_HANDOFF_CAPABILITY_ID, MEMORY_COGNITION_CAPABILITY_ID,
+    MEMORY_COGNITION_GUIDANCE_VERSION, MEMORY_RECALL_CAPABILITY_ID, MEMORY_RECALL_GUIDANCE_VERSION,
+    PROMPT_OPTIMIZATION_CAPABILITY_ID, SESSION_TITLE_CAPABILITY_ID,
 };
 pub use cli_policy::{
     execute_in_process_cli, CliPolicyRegistry, InProcessCliResult,

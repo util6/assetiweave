@@ -115,7 +115,6 @@ fn request(prompt: &str, model: Option<&str>) -> AiExecutionRequest {
         binding: None,
         replay: false,
         restore_only: false,
-        recall_tools: None,
         account: None,
     }
 }

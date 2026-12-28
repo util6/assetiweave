@@ -790,7 +790,6 @@ pub fn execution_request(
         prompt: prompt.to_string(),
         structured_input: None,
         limits: agent_contracts::AgentExecutionLimits::default(),
-        recall_tools: None,
         extra_env: Default::default(),
         approval_hook: None,
         cancellation: agent_contracts::ExecutionCancellation::new(),

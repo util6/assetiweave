@@ -1,7 +1,7 @@
 use crate::model::{
     MemoryRecallContentReference, MemoryRecallSession, MemoryRecallSessionReference,
-    MemoryRecallSessionStatus, MemoryRecallTurn, MemoryRecallTurnStatus, MemoryRecordKind,
-    MemoryScope,
+    MemoryRecallSessionStatus, MemoryRecallStructuredOutput, MemoryRecallTurn,
+    MemoryRecallTurnStatus, MemoryRecordKind, MemoryScope,
 };
 use crate::params::{
     MemoryRecallSessionCreateParams, MemoryRecallSessionGetParams, MemoryRecallTurnCancelParams,
@@ -9,6 +9,7 @@ use crate::params::{
 };
 use asset_core::contracts::{AppError, AppResult};
 use chrono::Utc;
+use conversations::{ConversationPartKind, ConversationPartRole, ConversationSourceKind};
 use uuid::Uuid;
 
 use crate::service::MemoryService;
@@ -116,10 +117,12 @@ impl MemoryService {
         Ok(session)
     }
 
-    pub async fn send_memory_recall_turn(
+    /// Pure persistence step: creates a queued recall turn and mirrors it to conversations.
+    /// Execution lives in `ai_orchestration` (`memory.recall` capability).
+    pub async fn prepare_memory_recall_turn(
         &self,
         params: MemoryRecallTurnSendParams,
-    ) -> AppResult<MemoryRecallSession> {
+    ) -> AppResult<(MemoryRecallSession, MemoryRecallTurn)> {
         let session_id = normalize_recall_id(&params.session_id, "session")?;
         let query = redact_recall_query(&params.query)?;
         let session = self
@@ -151,7 +154,7 @@ impl MemoryService {
             conversation_session_id,
             conversation_turn_id,
             status: MemoryRecallTurnStatus::Queued,
-            user_text: query.clone(),
+            user_text: query,
             structured_output: None,
             last_error: None,
             created_at: now.clone(),
@@ -172,9 +175,90 @@ impl MemoryService {
             return Err(error);
         }
 
-        self.schedule_memory_recall_turn(&turn.id).await?;
-        self.get_memory_recall_session(MemoryRecallSessionGetParams { session_id })
+        let updated = self
+            .get_memory_recall_session(MemoryRecallSessionGetParams { session_id })
+            .await?;
+        Ok((updated, turn))
+    }
+
+    pub async fn load_memory_recall_turn(
+        &self,
+        turn_id: &str,
+    ) -> AppResult<Option<MemoryRecallTurn>> {
+        let mut turn = crate::recall::load_memory_recall_turn_sqlx(self.kernel.pool(), turn_id)
+            .await?;
+        if let Some(ref mut t) = turn {
+            crate::service::hydrate_recall_turn_prompt(self.kernel.pool(), t).await;
+        }
+        Ok(turn)
+    }
+
+    pub async fn mark_memory_recall_turn_running(&self, turn_id: &str) -> AppResult<()> {
+        crate::recall::mark_memory_recall_turn_running_sqlx(self.kernel.pool(), turn_id)
             .await
+            .map_err(Into::into)
+    }
+
+    pub async fn complete_memory_recall_turn(
+        &self,
+        session_id: &str,
+        turn_id: &str,
+        output: &MemoryRecallStructuredOutput,
+    ) -> AppResult<()> {
+        let mut session_after =
+            crate::recall::load_memory_recall_session_sqlx(self.kernel.pool(), session_id)
+                .await?
+                .ok_or_else(|| {
+                    AppError::NotFound(format!("Recall session not found: {session_id}"))
+                })?;
+        crate::service::hydrate_recall_session_prompts(self.kernel.pool(), &mut session_after)
+            .await;
+        let mut history = session_after.turns.clone();
+        let current = history
+            .iter_mut()
+            .find(|item| item.id == turn_id)
+            .ok_or_else(|| AppError::NotFound(format!("Recall turn not found: {turn_id}")))?;
+        current.structured_output = Some(output.clone());
+        current.status = MemoryRecallTurnStatus::Completed;
+        self.persist_recall_conversation(&session_after, &history)
+            .await?;
+        self.record_recall_usage(turn_id, output).await?;
+        crate::recall::complete_memory_recall_turn_sqlx(self.kernel.pool(), turn_id, output)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn fail_memory_recall_turn(
+        &self,
+        turn_id: &str,
+        status: MemoryRecallTurnStatus,
+        error: &str,
+    ) -> AppResult<()> {
+        crate::recall::fail_memory_recall_turn_sqlx(self.kernel.pool(), turn_id, status, error)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn list_memory_recall_turns_for_recovery(
+        &self,
+    ) -> AppResult<Vec<(String, MemoryRecallTurnStatus)>> {
+        crate::recall::list_memory_recall_turns_for_recovery_sqlx(self.kernel.pool())
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn retry_memory_recall_turn_durable(&self, turn_id: &str) -> AppResult<bool> {
+        crate::recall::retry_memory_recall_turn_sqlx(self.kernel.pool(), turn_id)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn validate_memory_recall_output(
+        &self,
+        scope: &MemoryScope,
+        raw: &str,
+    ) -> AppResult<MemoryRecallStructuredOutput> {
+        parse_and_validate_recall_output(self, scope, raw).await
     }
 
     pub async fn cancel_memory_recall_turn(
@@ -201,25 +285,140 @@ impl MemoryService {
         .await
     }
 
-    pub async fn recover_memory_recall_turns(&self) -> AppResult<usize> {
-        let turns =
-            crate::recall::list_memory_recall_turns_for_recovery_sqlx(self.kernel.pool()).await?;
-        let mut scheduled = 0;
-        for (turn_id, status) in turns {
-            if status == MemoryRecallTurnStatus::Running {
-                crate::recall::fail_memory_recall_turn_sqlx(
-                    self.kernel.pool(),
-                    &turn_id,
-                    MemoryRecallTurnStatus::ResumeUnavailable,
-                    "Recall provider execution was interrupted before restart",
-                )
-                .await?;
-                continue;
-            }
-            self.schedule_memory_recall_turn(&turn_id).await?;
-            scheduled += 1;
+    pub async fn resolve_recall_assignment(
+        &self,
+    ) -> AppResult<(agent_contracts::ProviderInstanceId, Option<String>)> {
+        let binding = self
+            .resolve_ai_binding(agent_contracts::AiBusinessSlot::MemoryRecall)
+            .await?;
+        Ok((binding.instance_id, binding.model))
+    }
+
+    async fn record_recall_usage(
+        &self,
+        turn_id: &str,
+        output: &MemoryRecallStructuredOutput,
+    ) -> AppResult<()> {
+        if !self.backend_settings()?.is_memory_usage_enabled() {
+            return Ok(());
         }
-        Ok(scheduled)
+        let used_at = Utc::now().to_rfc3339();
+        for reference in &output.session_references {
+            crate::storage::memory_usage_repo::record_memory_usage_event_sqlx(
+                self.kernel.pool(),
+                "recall_session",
+                &reference.session_id,
+                "recall_turn",
+                turn_id,
+                &used_at,
+            )
+            .await?;
+        }
+        for reference in &output.content_references {
+            crate::storage::memory_usage_repo::record_memory_usage_event_sqlx(
+                self.kernel.pool(),
+                "recall_content",
+                &reference.block_id,
+                "recall_turn",
+                turn_id,
+                &used_at,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn persist_recall_conversation(
+        &self,
+        session: &MemoryRecallSession,
+        turns: &[MemoryRecallTurn],
+    ) -> AppResult<()> {
+        let now = Utc::now().to_rfc3339();
+        let source = conversations::ConversationStream {
+            id: RECALL_SOURCE_ID.to_string(),
+            adapter_id: RECALL_ADAPTER_ID.to_string(),
+            name: "AssetIWeave Recall sessions".to_string(),
+            kind: ConversationSourceKind::Custom,
+            location: "app://memory-recall".to_string(),
+            config_json: Some(r#"{"readOnly":true,"owner":"assetiweave"}"#.to_string()),
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        };
+        let normalized_turns = turns
+            .iter()
+            .map(|turn| {
+                let mut parts = vec![conversations::NormalizedConversationPart {
+                    role: ConversationPartRole::User,
+                    kind: ConversationPartKind::Text,
+                    text: Some(turn.user_text.clone()),
+                    language: None,
+                    command: None,
+                    cwd: session.scope.project_path.clone(),
+                    status: None,
+                    exit_code: None,
+                    command_label: None,
+                    source_execution_id: None,
+                    content_card: None,
+                    metadata_json: None,
+                }];
+                if let Some(output) = turn.structured_output.as_ref() {
+                    parts.push(conversations::NormalizedConversationPart {
+                        role: ConversationPartRole::Assistant,
+                        kind: ConversationPartKind::Text,
+                        text: Some(output.answer.clone()),
+                        language: None,
+                        command: None,
+                        cwd: None,
+                        status: None,
+                        exit_code: None,
+                        command_label: None,
+                        source_execution_id: None,
+                        content_card: Some(conversations::ConversationContentCardDescriptor {
+                            schema_version: 1,
+                            kind: "answer".to_string(),
+                            semantic_role: Some("answer".to_string()),
+                            renderer: Some("markdown".to_string()),
+                        }),
+                        metadata_json: None,
+                    });
+                }
+                conversations::NormalizedConversationTurn {
+                    external_id: Some(turn.id.clone()),
+                    turn_index: turn.sequence,
+                    prompt: turn.user_text.clone(),
+                    title: None,
+                    started_at: Some(turn.created_at.clone()),
+                    ended_at: Some(turn.updated_at.clone()),
+                    model: None,
+                    parts,
+                    ..Default::default()
+                }
+            })
+            .collect::<Vec<_>>();
+        let fingerprint = fingerprint_turns(&normalized_turns);
+        let normalized = conversations::NormalizedConversationSession {
+            external_id: session.id.clone(),
+            title: Some("Recall".to_string()),
+            project_path: session.scope.project_path.clone(),
+            started_at: Some(session.created_at.clone()),
+            updated_at: Some(now),
+            source_locator: Some(format!("memory-recall://{}", session.id)),
+            source_fingerprint: Some(fingerprint),
+            execution_origin: Some("internal_memory".to_string()),
+            execution_purpose: Some("recall".to_string()),
+            user_visible: Some(false),
+            turns: normalized_turns,
+        };
+        conversations::upsert_conversation_stream_sqlx(self.kernel.pool(), &source).await?;
+        conversations::import_conversation_sessions_sqlx(
+            self.kernel.pool(),
+            &source,
+            &[normalized],
+            false,
+        )
+        .await
+        .map(|_| ())
+        .map_err(Into::into)
     }
 }
 

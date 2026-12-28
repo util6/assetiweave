@@ -156,7 +156,6 @@ async fn every_locally_installed_engine_reaches_ready_with_models() {
             prompt: prompt.to_string(),
             structured_input: None,
             limits: AgentExecutionLimits::default(),
-            recall_tools: None,
             extra_env: Default::default(),
             approval_hook: None,
             cancellation: ExecutionCancellation::new(),

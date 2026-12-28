@@ -159,34 +159,32 @@ async fn recall_one_turn_returns_quickly_and_reopens_from_conversation_and_workf
         })
         .await
         .expect("create Recall session");
-    let queued = service
-        .send_memory_recall_turn(MemoryRecallTurnSendParams {
+    let (prepared, queued_turn) = service
+        .prepare_memory_recall_turn(MemoryRecallTurnSendParams {
             session_id: session.id.clone(),
             query: "请找出上次关于发布的讨论".to_string(),
         })
         .await
-        .expect("queue Recall turn");
-    assert_eq!(queued.id, session.id);
+        .expect("prepare Recall turn");
+    assert_eq!(prepared.id, session.id);
 
-    let mut completed = None;
-    for _ in 0..100 {
-        let current = service
-            .get_memory_recall_session(MemoryRecallSessionGetParams {
-                session_id: session.id.clone(),
-            })
-            .await
-            .expect("read Recall session");
-        if current
-            .turns
-            .first()
-            .is_some_and(|turn| turn.status == MemoryRecallTurnStatus::Completed)
-        {
-            completed = Some(current);
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    let completed = completed.expect("Recall turn completion");
+    let sample_output = MemoryRecallStructuredOutput {
+        answer: "找到了一条相关线索。".to_string(),
+        session_references: Vec::new(),
+        content_references: Vec::new(),
+        follow_up_suggestions: vec!["继续缩小时间范围".to_string()],
+    };
+    service
+        .complete_memory_recall_turn(&session.id, &queued_turn.id, &sample_output)
+        .await
+        .expect("complete Recall turn");
+
+    let completed = service
+        .get_memory_recall_session(MemoryRecallSessionGetParams {
+            session_id: session.id.clone(),
+        })
+        .await
+        .expect("read Recall session");
     let turn = completed.turns.first().expect("Recall turn");
     let output = turn
         .structured_output
@@ -252,8 +250,6 @@ async fn recall_session_supports_sequential_turns_without_replaying_completed_tu
     let service = AppService::open_with_db_path_and_execution_port(db_path.clone(), port)
         .await
         .expect("open multi-turn service");
-    // The memory chains read their binding from app settings; an unbound slot stops the
-    // pipeline instead of silently picking an engine (#407).
     service
         .save_app_settings(serde_json::json!({
             "aiBusinessBindings": {
@@ -268,15 +264,27 @@ async fn recall_session_supports_sequential_turns_without_replaying_completed_tu
         .await
         .expect("create multi-turn session");
 
-    for (index, query) in ["先找发布讨论", "再找更早的那次"].into_iter().enumerate() {
-        service
-            .send_memory_recall_turn(MemoryRecallTurnSendParams {
+    for query in ["先找发布讨论", "再找更早的那次"] {
+        let (_, turn) = service
+            .prepare_memory_recall_turn(MemoryRecallTurnSendParams {
                 session_id: session.id.clone(),
                 query: query.to_string(),
             })
             .await
-            .expect("send sequential Recall turn");
-        wait_for_recall_turn(&service, &session.id, index + 1).await;
+            .expect("prepare sequential Recall turn");
+        service
+            .complete_memory_recall_turn(
+                &session.id,
+                &turn.id,
+                &MemoryRecallStructuredOutput {
+                    answer: format!("完成：{query}"),
+                    session_references: Vec::new(),
+                    content_references: Vec::new(),
+                    follow_up_suggestions: Vec::new(),
+                },
+            )
+            .await
+            .expect("complete sequential Recall turn");
     }
 
     let restored = service
@@ -309,8 +317,6 @@ async fn recall_cancel_is_durable_and_does_not_allow_late_agent_output() {
     let service = AppService::open_with_db_path_and_execution_port(db_path, port)
         .await
         .expect("open cancellation service");
-    // The memory chains read their binding from app settings; an unbound slot stops the
-    // pipeline instead of silently picking an engine (#407).
     service
         .save_app_settings(serde_json::json!({
             "aiBusinessBindings": {
@@ -324,13 +330,13 @@ async fn recall_cancel_is_durable_and_does_not_allow_late_agent_output() {
         .create_memory_recall_session(MemoryRecallSessionCreateParams::default())
         .await
         .expect("create cancellation session");
-    let queued = service
-        .send_memory_recall_turn(MemoryRecallTurnSendParams {
+    let (queued, _) = service
+        .prepare_memory_recall_turn(MemoryRecallTurnSendParams {
             session_id: session.id.clone(),
             query: "等待取消".to_string(),
         })
         .await
-        .expect("send cancellable Recall turn");
+        .expect("prepare cancellable Recall turn");
     let turn_id = queued.active_turn_id.expect("active turn");
     service
         .cancel_memory_recall_turn(MemoryRecallTurnCancelParams { turn_id })

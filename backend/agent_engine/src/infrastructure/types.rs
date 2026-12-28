@@ -159,22 +159,6 @@ impl AiExecutionPurpose {
     }
 }
 
-#[derive(Clone)]
-pub struct AiRecallTools {
-    pub recall_session_id: String,
-    pub database_path: String,
-}
-
-impl fmt::Debug for AiRecallTools {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("AiRecallTools")
-            .field("recall_session_id", &self.recall_session_id)
-            .field("database_path", &"<redacted>")
-            .finish()
-    }
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AiExecutionLimits {
     pub total_timeout: Duration,
@@ -219,7 +203,6 @@ pub struct AiExecutionRequest {
     pub binding: Option<crate::domain::PersistentExecutionBinding>,
     pub replay: bool,
     pub restore_only: bool,
-    pub recall_tools: Option<AiRecallTools>,
     pub account: Option<crate::domain::account::AgentAccount>,
 }
 
@@ -240,14 +223,6 @@ impl AiExecutionRequest {
             && (!matches!(self.session_mode, AgentSessionMode::Persistent) || self.replay)
         {
             return Err(AiExecutionError::InvalidReplayMode);
-        }
-        if matches!(self.purpose, AiExecutionPurpose::Recall) && self.recall_tools.is_none() {
-            return Err(AiExecutionError::RecallToolsUnavailable);
-        }
-        if !matches!(self.purpose, AiExecutionPurpose::Recall) && self.recall_tools.is_some() {
-            return Err(AiExecutionError::Protocol {
-                operation: "recall_tools_scope",
-            });
         }
         if !self.restore_only {
             normalize_prompt(&self.prompt)?;
@@ -291,7 +266,6 @@ impl fmt::Debug for AiExecutionRequest {
             .field("binding", &self.binding)
             .field("replay", &self.replay)
             .field("restore_only", &self.restore_only)
-            .field("recall_tools", &self.recall_tools)
             .finish()
     }
 }

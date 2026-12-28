@@ -2,6 +2,7 @@
 
 mod context_handoff;
 mod memory_cognition;
+mod memory_recall;
 mod prompt_optimization;
 mod session_title;
 mod translation;
@@ -17,6 +18,10 @@ pub use context_handoff::{
 pub use memory_cognition::{
     MemoryCognitionBatchPreview, MemoryCognitionCapability, MemoryCognitionInput,
     MemoryCognitionOutput, MEMORY_COGNITION_CAPABILITY_ID, MEMORY_COGNITION_GUIDANCE_VERSION,
+};
+pub use memory_recall::{
+    MemoryRecallCapability, MemoryRecallInput, MemoryRecallOutput, MEMORY_RECALL_CAPABILITY_ID,
+    MEMORY_RECALL_GUIDANCE_VERSION,
 };
 pub use prompt_optimization::{
     PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
@@ -40,6 +45,9 @@ pub(crate) fn build_default_registry() -> CapabilityRegistry {
     registry
         .register(Arc::new(MemoryCognitionCapability::new()))
         .expect("register memory.cognition");
+    registry
+        .register(Arc::new(MemoryRecallCapability::new()))
+        .expect("register memory.recall");
     registry
         .register(Arc::new(PromptOptimizationCapability::new()))
         .expect("register prompt.optimization");

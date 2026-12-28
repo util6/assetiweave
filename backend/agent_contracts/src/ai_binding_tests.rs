@@ -44,17 +44,14 @@ fn the_four_one_shot_slots_share_the_stateless_ephemeral_class() {
 }
 
 #[test]
-fn recall_requires_agent_session_resume_and_mcp_tools_only() {
+fn recall_requires_agent_session_and_resume_without_mcp_tools() {
     let slot = AiBusinessSlot::MemoryRecall;
     assert_eq!(slot.workload_class(), AiWorkloadClass::StatefulToolSession);
     assert_eq!(
         slot.required_capabilities(),
-        &[
-            Capability::AgentSession,
-            Capability::NativeResume,
-            Capability::McpTools
-        ]
+        &[Capability::AgentSession, Capability::NativeResume]
     );
+    assert!(!slot.required_capabilities().contains(&Capability::McpTools));
     // Recall must NOT demand session deletion: it legitimately keeps multi-turn context.
     assert!(!slot
         .required_capabilities()

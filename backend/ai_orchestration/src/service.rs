@@ -21,7 +21,7 @@ use skills::SkillsService;
 use crate::capabilities::{
     persist_translation, CardTranslationCapability, CardTranslationInput, CardTranslationOutput,
     ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput,
-    MemoryCognitionCapability, MemoryCognitionInput, MemoryCognitionOutput,
+    MemoryCognitionCapability, MemoryCognitionInput, MemoryCognitionOutput, MemoryRecallCapability,
     PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
     SessionTitleCapability, SessionTitleInput, SessionTitleOutput,
 };
@@ -465,5 +465,221 @@ impl AiOrchestrationService {
     /// Approves or rejects a pending orchestration gate idempotently.
     pub async fn decide_gate(&self, params: GateDecideParams) -> AppResult<GateDecisionOutcome> {
         store_decide_gate(self.kernel.pool(), &params).await
+    }
+
+    // ---- Deep Memory Recall (ADR-0031 T10: zero MCP, dual-channel aiwc CLI) ----
+
+    pub async fn search_memory_recall(
+        &self,
+        params: memory::MemoryRecallSearchParams,
+    ) -> AppResult<memory::MemoryRecallSearchResult> {
+        self.memory.search_memory_recall(params).await
+    }
+
+    pub async fn create_memory_recall_session(
+        &self,
+        params: memory::MemoryRecallSessionCreateParams,
+    ) -> AppResult<memory::MemoryRecallSession> {
+        self.memory.create_memory_recall_session(params).await
+    }
+
+    pub async fn get_memory_recall_session(
+        &self,
+        params: memory::MemoryRecallSessionGetParams,
+    ) -> AppResult<memory::MemoryRecallSession> {
+        self.memory.get_memory_recall_session(params).await
+    }
+
+    pub async fn send_memory_recall_turn(
+        &self,
+        params: memory::MemoryRecallTurnSendParams,
+    ) -> AppResult<memory::MemoryRecallSession> {
+        let (_session, turn) = self.memory.prepare_memory_recall_turn(params).await?;
+        self.schedule_memory_recall_turn(&turn.id).await?;
+        self.memory
+            .get_memory_recall_session(memory::MemoryRecallSessionGetParams {
+                session_id: turn.session_id,
+            })
+            .await
+    }
+
+    pub async fn cancel_memory_recall_turn(
+        &self,
+        params: memory::MemoryRecallTurnCancelParams,
+    ) -> AppResult<memory::MemoryRecallSession> {
+        self.memory.cancel_memory_recall_turn(params).await
+    }
+
+    pub async fn retry_memory_task(
+        &self,
+        params: memory::MemoryTaskRetryParams,
+    ) -> AppResult<memory::MemoryTaskView> {
+        let snapshot = self
+            .kernel
+            .task_runtime()
+            .get_for_tenant("default", &params.task_id)
+            .ok_or_else(|| {
+                AppError::NotFound(format!("Memory task not found: {}", params.task_id))
+            })?;
+        if snapshot.state.is_active() {
+            return Err(AppError::Conflict(
+                "Memory task is still active".to_string(),
+            ));
+        }
+        let domain = snapshot
+            .detail
+            .get("domain")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| {
+                AppError::Validation("Memory task has no retryable domain".to_string())
+            })?;
+        if domain != "memory_recall" {
+            return self.memory.retry_memory_task(params).await;
+        }
+        let job_id = snapshot
+            .detail
+            .get("job_id")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| {
+                AppError::Validation("Memory recall task has no durable job id".to_string())
+            })?;
+        let changed = self.memory.retry_memory_recall_turn_durable(job_id).await?;
+        if !changed {
+            return Err(AppError::Conflict(
+                "Memory recall task is not in a retryable durable state".to_string(),
+            ));
+        }
+        let _ = self.kernel.task_runtime().remove_terminal(&params.task_id);
+        self.schedule_memory_recall_turn(job_id).await?;
+        let new_snapshot = self
+            .kernel
+            .task_runtime()
+            .get_for_tenant("default", &format!("memory-recall:{job_id}"))
+            .ok_or_else(|| AppError::NotFound("Retried Memory task was pruned".to_string()))?;
+        memory::memory_task_view(new_snapshot)
+    }
+
+    pub async fn schedule_memory_recall_turn(&self, turn_id: &str) -> AppResult<()> {
+        let service = self.clone();
+        let turn_id_for_task = turn_id.to_string();
+        let task_id = format!("memory-recall:{turn_id}");
+        let mut spec = TaskSpec::new(TaskKind::Memory, Some(task_id))
+            .with_tenant_id("default")
+            .with_conflict_key(format!("memory-recall-session:{turn_id}"));
+        spec.detail = serde_json::json!({
+            "domain": "memory_recall",
+            "job_id": turn_id,
+        });
+        let spawn = self
+            .kernel
+            .task_runtime()
+            .spawn_async(spec, move |context| async move {
+                let cancel_token = context.cancellation().clone();
+                if cancel_token.is_cancelled() {
+                    let _ = service
+                        .memory
+                        .fail_memory_recall_turn(
+                            &turn_id_for_task,
+                            memory::MemoryRecallTurnStatus::Cancelled,
+                            "Recall task cancelled before execution",
+                        )
+                        .await;
+                    return Err(AppError::Cancelled("Recall task cancelled".to_string()));
+                }
+                let Some(turn) = service
+                    .memory
+                    .load_memory_recall_turn(&turn_id_for_task)
+                    .await?
+                else {
+                    return Err(AppError::NotFound(format!(
+                        "Recall turn not found: {turn_id_for_task}"
+                    )));
+                };
+                service
+                    .memory
+                    .mark_memory_recall_turn_running(&turn_id_for_task)
+                    .await?;
+                let session = service
+                    .memory
+                    .get_memory_recall_session(memory::MemoryRecallSessionGetParams {
+                        session_id: turn.session_id.clone(),
+                    })
+                    .await?;
+
+                let exec_cancel = ExecutionCancellation::new();
+                let exec_cancel_watch = exec_cancel.clone();
+                let watcher = tokio::spawn(async move {
+                    cancel_token.cancelled().await;
+                    exec_cancel_watch.cancel();
+                });
+                let ctx = service.build_exec_context(exec_cancel);
+                let result = MemoryRecallCapability::new()
+                    .run_session_turn(&ctx, &session, &turn)
+                    .await;
+                watcher.abort();
+
+                match result {
+                    Ok(output) => {
+                        if context.cancellation().is_cancelled() {
+                            let _ = service
+                                .memory
+                                .fail_memory_recall_turn(
+                                    &turn_id_for_task,
+                                    memory::MemoryRecallTurnStatus::Cancelled,
+                                    "Recall task cancelled during execution",
+                                )
+                                .await;
+                            return Err(AppError::Cancelled("Recall task cancelled".to_string()));
+                        }
+                        let current_status = service
+                            .memory
+                            .load_memory_recall_turn(&turn_id_for_task)
+                            .await?
+                            .map(|t| t.status);
+                        if current_status != Some(memory::MemoryRecallTurnStatus::Running) {
+                            return Err(AppError::Cancelled(
+                                "Recall turn is no longer active".to_string(),
+                            ));
+                        }
+                        service
+                            .memory
+                            .complete_memory_recall_turn(&session.id, &turn_id_for_task, &output)
+                            .await?;
+                        Ok(serde_json::json!({
+                            "turnId": turn_id_for_task,
+                            "status": "completed",
+                        }))
+                    }
+                    Err(err) => {
+                        let status = if err.code() == "cancelled" || err.code() == "canceled" {
+                            memory::MemoryRecallTurnStatus::Cancelled
+                        } else if err.code() == "resume_unavailable" {
+                            memory::MemoryRecallTurnStatus::ResumeUnavailable
+                        } else {
+                            memory::MemoryRecallTurnStatus::Failed
+                        };
+                        let _ = service
+                            .memory
+                            .fail_memory_recall_turn(&turn_id_for_task, status, &err.to_string())
+                            .await;
+                        Err(err)
+                    }
+                }
+            });
+        match spawn {
+            Ok(asset_core::tasks::SpawnOutcome::Started)
+            | Ok(asset_core::tasks::SpawnOutcome::Existing) => Ok(()),
+            Err(error) => {
+                let _ = self
+                    .memory
+                    .fail_memory_recall_turn(
+                        turn_id,
+                        memory::MemoryRecallTurnStatus::Failed,
+                        &error.to_string(),
+                    )
+                    .await;
+                Err(error.into())
+            }
+        }
     }
 }

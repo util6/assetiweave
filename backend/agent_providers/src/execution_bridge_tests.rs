@@ -887,10 +887,6 @@ async fn stateless_inference_adapter_executes_without_opening_session_and_reject
         "recall",
     );
     recall.purpose = agent_contracts::AgentExecutionPurpose::Recall;
-    recall.recall_tools = Some(agent_contracts::AgentRecallToolScope {
-        recall_session_id: "r1".to_string(),
-        database_path: "/tmp/db".to_string(),
-    });
     let recall_err = bridge.execute(recall).await.expect_err("recall blocked");
     assert!(matches!(
         recall_err,

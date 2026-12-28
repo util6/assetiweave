@@ -38,7 +38,6 @@ fn execution_request_validation_enforces_recall_and_prompt_invariants() {
         prompt: "Translate this".to_string(),
         structured_input: None,
         limits: AgentExecutionLimits::default(),
-        recall_tools: None,
         extra_env: BTreeMap::new(),
         approval_hook: None,
         cancellation: ExecutionCancellation::new(),
@@ -73,7 +72,7 @@ fn execution_request_validation_enforces_recall_and_prompt_invariants() {
         Err(AgentExecutionPortError::InvalidRequest { .. })
     ));
 
-    let recall_missing_tools = AgentExecutionRequest {
+    let recall_without_mcp = AgentExecutionRequest {
         purpose: AgentExecutionPurpose::Recall,
         mode: AgentExecutionMode::Persistent {
             context_key: "memory-recall:1".to_string(),
@@ -82,10 +81,7 @@ fn execution_request_validation_enforces_recall_and_prompt_invariants() {
         },
         ..base.clone()
     };
-    assert!(matches!(
-        recall_missing_tools.validate(),
-        Err(AgentExecutionPortError::RecallToolsUnavailable { .. })
-    ));
+    assert!(recall_without_mcp.validate().is_ok());
 
     let empty_prompt = AgentExecutionRequest {
         prompt: "   ".to_string(),

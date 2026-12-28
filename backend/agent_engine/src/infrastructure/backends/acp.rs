@@ -1,5 +1,5 @@
 use super::history_replay::HistoryReplayPort;
-use agent_client_protocol::schema::v1::{EnvVariable, McpServer, McpServerStdio, SessionId};
+use agent_client_protocol::schema::v1::SessionId;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -11,7 +11,7 @@ use crate::{
         protocol::acp as acp_protocol,
         types::{
             AgentSessionMode, AiExecutionCleanupReport, AiExecutionPhase, AiExecutionRequest,
-            AiExecutionResult, AiRecallTools, SessionCleanupStatus,
+            AiExecutionResult, SessionCleanupStatus,
         },
     },
 };
@@ -222,10 +222,7 @@ async fn run_execution(
         .protocol
         .as_ref()
         .expect("protocol stored before session");
-    let mut mcp_servers = Vec::new();
-    if protocol.supports_stdio_mcp(&definition.id) {
-        mcp_servers.extend(recall_mcp_servers(request.recall_tools.as_ref())?);
-    }
+    let mcp_servers = Vec::new();
     let (session, new_session_resp) = if let Some(bound_session) = guard.bound_session.clone() {
         let session_id = SessionId::new(bound_session);
         if request.replay {
@@ -376,28 +373,6 @@ async fn run_execution(
         replay_text: None,
         session_cleanup: SessionCleanupStatus::Skipped,
     })
-}
-
-fn recall_mcp_servers(
-    recall_tools: Option<&AiRecallTools>,
-) -> Result<Vec<McpServer>, AiExecutionError> {
-    let Some(recall_tools) = recall_tools else {
-        return Ok(Vec::new());
-    };
-    let executable = std::env::current_exe().map_err(|_| AiExecutionError::Protocol {
-        operation: "recall_mcp_executable",
-    })?;
-    Ok(vec![McpServer::Stdio(
-        McpServerStdio::new("assetiweave-memory-recall", executable)
-            .args(vec!["--memory-recall-mcp-stdio".to_string()])
-            .env(vec![
-                EnvVariable::new("ASSETIWEAVE_DB_PATH", recall_tools.database_path.clone()),
-                EnvVariable::new(
-                    "ASSETIWEAVE_MEMORY_RECALL_SESSION_ID",
-                    recall_tools.recall_session_id.clone(),
-                ),
-            ]),
-    )])
 }
 
 #[cfg(test)]
