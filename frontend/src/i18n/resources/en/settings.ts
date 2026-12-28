@@ -272,8 +272,6 @@ export const settingsEn = {
   "settings.conversation.resultPreviewLines": "Content card default lines",
   "settings.conversation.translationProvider": "Translation method",
   "settings.conversation.translationProvider.cli": "Host CLI",
-  "settings.conversation.translationProvider.google": "Google Translate",
-  "settings.conversation.translationProvider.apple": "Apple Translate",
   "settings.conversation.translationNonAiNotice":
     "Card translation currently uses a reserved non-AI channel: the AI binding stays inactive until you switch back to Host CLI.",
   "settings.conversation.translationProviderReserved":

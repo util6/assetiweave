@@ -170,7 +170,7 @@ export function scanRustStringLiterals(source) {
 /**
  * 私有任务事件判定：统一出口 task-updated 豁免，其余任何带 task-updated
  * 标记的字面量都是私有轨道。按整串包含判定而不是 `-task-updated` 后缀，
- * 因为 `ai-execution://task-updated` 合法存在且必须受管。
+ * 以同时捕获 `://task-updated` 等历史命名形式。
  */
 export function isPrivateTaskEventName(value) {
   return value !== UNIFIED_TASK_EVENT && value.includes(PRIVATE_EVENT_MARKER);

@@ -241,7 +241,7 @@ describe("settingsSchema", () => {
       }).conversationTranslation,
     ).toEqual({
       ...defaultSettings.conversationTranslation,
-      provider: "google",
+      provider: "cli",
     });
   });
 

@@ -1,15 +1,9 @@
 use super::*;
-use agent_engine::domain::AgentId;
-use agent_engine::infrastructure::agent_execution::{
-    AiExecutionCancellation, AiExecutionError, AiExecutionPhase, AiExecutionPurpose,
-    AiExecutionResult,
-};
 use asset_service::conversations::{
     ConversationAdapterPackageInstallParams, ConversationAdapterPackageUninstallParams,
     ConversationScriptInstallParams, ConversationSyncMode, ConversationSyncParams,
 };
 use asset_service::skills::SkillAcquireParams;
-use chrono::Utc;
 use std::time::Duration;
 
 fn params(record_kind: Option<&str>) -> ConversationSyncParams {
@@ -586,288 +580,6 @@ fn conversation_package_pipeline_snapshot_is_projected_from_task_runtime() {
 }
 
 #[test]
-fn task_01_02_begin_and_phase_update_preserve_safe_snapshot_state() {
-    let registry = BackgroundTaskRegistry::default();
-    let (queued, cancellation) = registry
-        .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-        .unwrap();
-    std::thread::sleep(Duration::from_millis(1));
-
-    let running = registry
-        .update_ai_execution_phase(&queued.id, AiExecutionPhase::Initializing)
-        .unwrap();
-
-    assert_eq!(queued.state, AiExecutionTaskState::Queued);
-    assert_eq!(queued.phase, AiExecutionPhase::Queued);
-    assert!(!cancellation.is_cancelled());
-    assert_eq!(running.state, AiExecutionTaskState::Running);
-    assert_eq!(running.phase, AiExecutionPhase::Initializing);
-    assert_ne!(running.updated_at, queued.updated_at);
-    assert!(registry.has_running_tasks());
-}
-
-#[test]
-fn task_03_04_finish_records_public_result_or_stable_error() {
-    let registry = BackgroundTaskRegistry::default();
-    let (success, _) = registry
-        .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-        .unwrap();
-    let completed = registry
-        .finish_ai_execution(&success.id, Ok(ai_result("translated")))
-        .unwrap();
-    assert_eq!(completed.state, AiExecutionTaskState::Succeeded);
-    assert_eq!(
-        completed.result,
-        Some(AiExecutionPublicResult {
-            text: "translated".to_string()
-        })
-    );
-    assert!(completed.finished_at.is_some());
-
-    let (failure, _) = registry
-        .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-        .unwrap();
-    registry
-        .update_ai_execution_phase(&failure.id, AiExecutionPhase::Prompting)
-        .unwrap();
-    let failed = registry
-        .finish_ai_execution(
-            &failure.id,
-            Err(AiExecutionError::Protocol {
-                operation: "SECRET_OPERATION",
-            }),
-        )
-        .unwrap();
-    assert_eq!(failed.state, AiExecutionTaskState::Failed);
-    assert_eq!(failed.error.as_ref().unwrap().code, "protocol_failed");
-    assert_eq!(
-        failed.error.as_ref().unwrap().phase,
-        Some(AiExecutionPhase::Prompting)
-    );
-    assert_eq!(failed.phase, AiExecutionPhase::Prompting);
-    assert!(!format!("{failed:?}").contains("SECRET_OPERATION"));
-    assert!(!registry.has_running_tasks());
-}
-
-#[test]
-fn task_05_06_07_cancel_is_active_for_queued_and_running_and_idempotent_for_terminal() {
-    let registry = BackgroundTaskRegistry::default();
-    let (queued, queued_token) = registry
-        .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-        .unwrap();
-    let cancelling = registry.cancel_ai_execution(&queued.id).unwrap();
-    assert!(queued_token.is_cancelled());
-    assert_eq!(cancelling.state, AiExecutionTaskState::Running);
-    assert_eq!(cancelling.phase, AiExecutionPhase::Cancelling);
-    let cleaning_up = registry
-        .update_ai_execution_phase(&queued.id, AiExecutionPhase::CleaningUp)
-        .unwrap();
-    assert_eq!(cleaning_up.phase, AiExecutionPhase::CleaningUp);
-    let cancelled = registry
-        .finish_ai_execution(&queued.id, Err(cancelled_error()))
-        .unwrap();
-    assert_eq!(cancelled.state, AiExecutionTaskState::Cancelled);
-    assert_eq!(cancelled.phase, AiExecutionPhase::CleaningUp);
-    assert_eq!(
-        cancelled.error.as_ref().unwrap().phase,
-        Some(AiExecutionPhase::CleaningUp)
-    );
-    assert_eq!(registry.cancel_ai_execution(&queued.id).unwrap(), cancelled);
-
-    let (running, running_token) = registry
-        .begin_ai_execution(AiExecutionPurpose::ConnectionTest, &opencode_id())
-        .unwrap();
-    registry
-        .update_ai_execution_phase(&running.id, AiExecutionPhase::Prompting)
-        .unwrap();
-    registry.cancel_ai_execution(&running.id).unwrap();
-    assert!(running_token.is_cancelled());
-}
-
-#[test]
-fn task_08_unknown_cancel_returns_not_found() {
-    let registry = BackgroundTaskRegistry::default();
-
-    let error = registry.cancel_ai_execution("missing").unwrap_err();
-
-    assert!(error.to_string().contains("not found"));
-    assert_eq!(registry.ai_execution_snapshot("missing").unwrap(), None);
-}
-
-#[test]
-fn task_09_list_snapshot_has_no_prompt_workspace_environment_or_stderr_fields() {
-    let registry = BackgroundTaskRegistry::default();
-    let _ = registry
-        .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-        .unwrap();
-
-    let serialized = serde_json::to_string(&registry.ai_execution_snapshots().unwrap()).unwrap();
-
-    for forbidden in ["prompt", "workspace", "cwd", "environment", "stderr"] {
-        assert!(!serialized.contains(forbidden), "leaked field: {forbidden}");
-    }
-}
-
-#[test]
-fn task_runtime_result_is_authoritative_and_not_duplicated_in_projection_detail() {
-    let registry = BackgroundTaskRegistry::default();
-    let (task, _) = registry
-        .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-        .unwrap();
-    let large_text = "large-result-".to_string() + &"x".repeat(4096);
-    registry
-        .finish_ai_execution(
-            &task.id,
-            Ok(AiExecutionResult {
-                text: large_text.clone(),
-                ..ai_result("unused")
-            }),
-        )
-        .unwrap();
-
-    let runtime = registry.task_runtime().unwrap();
-    let runtime_snapshot = runtime.get(&task.id).expect("runtime snapshot");
-    let detail = serde_json::to_string(&runtime_snapshot.detail).unwrap();
-    assert!(!detail.contains(&large_text));
-    assert_eq!(runtime_snapshot.result.unwrap()["text"], large_text);
-    assert_eq!(
-        registry
-            .ai_execution_snapshot(&task.id)
-            .unwrap()
-            .unwrap()
-            .result
-            .unwrap()
-            .text,
-        large_text
-    );
-}
-
-#[test]
-fn task_10_time_retention_prunes_expired_terminal_tasks() {
-    let registry = BackgroundTaskRegistry::default();
-    let (task, _) = registry
-        .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-        .unwrap();
-    registry
-        .finish_ai_execution(&task.id, Ok(ai_result("done")))
-        .unwrap();
-    let runtime = registry.task_runtime().unwrap();
-    runtime.set_user_visible_for_test(&task.id, false).unwrap();
-    runtime
-        .set_finished_at_for_test(
-            &task.id,
-            (Utc::now()
-                - chrono::Duration::from_std(asset_core::tasks::TASK_TERMINAL_RETENTION).unwrap()
-                - chrono::Duration::seconds(1))
-            .to_rfc3339(),
-        )
-        .unwrap();
-
-    assert!(registry.ai_execution_snapshots().unwrap().is_empty());
-}
-
-#[test]
-fn task_11_12_count_retention_keeps_50_terminal_tasks_and_all_running_tasks() {
-    let registry = BackgroundTaskRegistry::default();
-    let (running, _) = registry
-        .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-        .unwrap();
-    for index in 0..51 {
-        let (task, _) = registry
-            .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-            .unwrap();
-        registry
-            .finish_ai_execution(&task.id, Ok(ai_result(&format!("result-{index}"))))
-            .unwrap();
-    }
-
-    let snapshots = registry.ai_execution_snapshots().unwrap();
-    assert_eq!(
-        snapshots
-            .iter()
-            .filter(|snapshot| snapshot.state.is_terminal())
-            .count(),
-        asset_core::tasks::TASK_TERMINAL_LIMIT
-    );
-    assert!(snapshots.iter().any(|snapshot| snapshot.id == running.id));
-}
-
-#[test]
-fn task_13_14_ai_tasks_count_as_running_and_cancel_all_sets_every_token() {
-    let registry = BackgroundTaskRegistry::default();
-    let (first, first_token) = registry
-        .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-        .unwrap();
-    let (_second, second_token) = registry
-        .begin_ai_execution(AiExecutionPurpose::ConnectionTest, &opencode_id())
-        .unwrap();
-    assert!(registry.has_running_tasks());
-
-    let snapshots = registry.cancel_all_ai_executions().unwrap();
-
-    assert_eq!(snapshots.len(), 2);
-    assert!(first_token.is_cancelled());
-    assert!(second_token.is_cancelled());
-    assert_eq!(
-        registry
-            .ai_execution_snapshot(&first.id)
-            .unwrap()
-            .unwrap()
-            .phase,
-        AiExecutionPhase::Cancelling
-    );
-}
-
-#[tokio::test]
-async fn tauri_07_08_app_close_cancels_all_ai_tasks_and_waits_for_cleanup() {
-    let registry = std::sync::Arc::new(BackgroundTaskRegistry::default());
-    let (task, token) = registry
-        .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-        .unwrap();
-    let finisher = registry.clone();
-    let task_id = task.id.clone();
-    tokio::spawn(async move {
-        token.cancelled().await;
-        finisher
-            .finish_ai_execution(&task_id, Err(cancelled_error()))
-            .unwrap();
-    });
-
-    let report = registry
-        .cancel_ai_executions_and_wait(
-            std::time::Duration::from_secs(1),
-            std::time::Duration::from_millis(5),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(report.cancelled_count, 1);
-    assert_eq!(report.remaining_count, 0);
-    assert!(report.converged);
-    assert!(!registry.has_running_tasks());
-}
-
-#[tokio::test]
-async fn tauri_08_app_close_wait_is_bounded_and_reports_pending_cleanup() {
-    let registry = BackgroundTaskRegistry::default();
-    registry
-        .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-        .unwrap();
-
-    let report = registry
-        .cancel_ai_executions_and_wait(
-            std::time::Duration::from_millis(25),
-            std::time::Duration::from_millis(5),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(report.cancelled_count, 1);
-    assert_eq!(report.remaining_count, 1);
-    assert!(!report.converged);
-}
-
-#[test]
 fn application_owned_conversation_script_tasks_conflict_across_tenants() {
     let registry = BackgroundTaskRegistry::default();
     let params = ConversationAdapterPackageInstallParams {
@@ -935,21 +647,6 @@ fn projection_getter_returns_not_found_after_runtime_deletion() {
 }
 
 #[test]
-fn optional_projection_getters_surface_decode_errors_instead_of_not_found() {
-    let registry = BackgroundTaskRegistry::default();
-    let (ai_task, _) = registry
-        .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-        .unwrap();
-    let runtime = registry.task_runtime().expect("shared task runtime");
-
-    runtime
-        .update_detail(&ai_task.id, serde_json::json!("malformed-ai-projection"))
-        .unwrap();
-    let ai_error = registry.ai_execution_snapshot(&ai_task.id).unwrap_err();
-    assert!(ai_error.to_string().contains("could not be decoded"));
-}
-
-#[test]
 fn all_projection_lists_drop_orphan_running_entries() {
     let registry = BackgroundTaskRegistry::default();
     let (search, _) = registry.begin_conversation_search_index_rebuild().unwrap();
@@ -967,9 +664,6 @@ fn all_projection_lists_drop_orphan_running_entries() {
     let (backup, _) = registry
         .begin_skill_backup(vec!["orphan-skill".to_string()])
         .unwrap();
-    let (ai, _) = registry
-        .begin_ai_execution(AiExecutionPurpose::Translation, &opencode_id())
-        .unwrap();
     let runtime = registry.task_runtime().expect("shared task runtime");
 
     for task_id in [
@@ -977,7 +671,6 @@ fn all_projection_lists_drop_orphan_running_entries() {
         sync.id.as_str(),
         script.id.as_str(),
         backup.id.as_str(),
-        ai.id.as_str(),
     ] {
         assert!(runtime.remove(task_id).is_some(), "remove {task_id}");
     }
@@ -992,31 +685,6 @@ fn all_projection_lists_drop_orphan_running_entries() {
         .unwrap()
         .is_none());
     assert!(registry.skill_backup_snapshot().unwrap().is_none());
-    assert!(registry.ai_execution_snapshots().unwrap().is_empty());
-}
-
-fn opencode_id() -> AgentId {
-    AgentId::parse("opencode").unwrap()
-}
-
-fn ai_result(text: &str) -> AiExecutionResult {
-    AiExecutionResult {
-        text: text.to_string(),
-        agent_id: opencode_id(),
-        protocol: agent_engine::domain::AgentProtocol::Acp,
-        requested_model: None,
-        elapsed_ms: 1,
-        persistent_binding: None,
-        replay_text: None,
-        session_cleanup:
-            agent_engine::infrastructure::agent_execution::SessionCleanupStatus::Deleted,
-    }
-}
-
-fn cancelled_error() -> AiExecutionError {
-    AiExecutionError::Cancelled {
-        program: std::path::PathBuf::from("opencode"),
-    }
 }
 
 impl BackgroundTaskRegistry {
@@ -1049,12 +717,5 @@ impl BackgroundTaskRegistry {
         asset_ids: Vec<String>,
     ) -> AppResult<(SkillBackupTaskSnapshot, bool)> {
         self.begin_skill_backup_for_tenant("default", asset_ids)
-    }
-    pub(crate) fn begin_ai_execution(
-        &self,
-        purpose: AiExecutionPurpose,
-        agent_id: &AgentId,
-    ) -> AppResult<(AiExecutionTaskSnapshot, AiExecutionCancellation)> {
-        self.begin_ai_execution_for_tenant("default", purpose, agent_id)
     }
 }

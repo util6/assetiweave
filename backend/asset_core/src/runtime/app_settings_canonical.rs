@@ -166,9 +166,9 @@ fn normalize_shared_ai_settings(settings: &mut Value) {
     let mut translation = legacy_translation;
     translation.remove("cli");
     translation.remove("model");
-    if !translation
+    if translation
         .get("targetLanguage")
-        .is_some_and(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))
+        .is_none_or(|v| v.as_str().is_none_or(|s| s.trim().is_empty()))
     {
         translation.insert(
             "targetLanguage".to_string(),

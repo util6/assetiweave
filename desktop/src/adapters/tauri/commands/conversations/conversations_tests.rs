@@ -35,7 +35,7 @@ fn test_conversations_module_exports_expected_commands() {
     let _ = optimize_prompt;
     let _ = list_conversation_translation_models;
     let _ = list_ai_business_bindings;
-    let _ = start_conversation_card_translation;
+    let _ = start_card_translation;
     let _ = update_conversation_part_translation;
     let _ = sync_conversations;
     let _ = get_conversation_sync_task;

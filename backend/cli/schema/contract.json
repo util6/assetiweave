@@ -11175,31 +11175,80 @@
       "contract_version": 3,
       "method": "translate_conversation_card",
       "canonical_method": "conversation.card.translation.run",
-      "description": "Translate a conversation content card with the configured translation provider",
+      "description": "Translate a conversation content card with placeholder protection and optional server-side persistence",
       "risk": "write",
       "confirmation_required": false,
       "exposure": "app",
       "supports_dry_run": false,
       "params_schema": {
         "required": [
-          "provider",
-          "prompt"
+          "text"
         ],
-        "description": "A card-translation request.\n\nThe runtime instance and model come from the `translation.card` binding, never from the\nrequest: that is what removes the old silent cross-instance fallback.",
+        "description": "Input accepted by `translation.card`.",
         "type": "object",
         "properties": {
-          "provider": {
+          "text": {
             "type": "string",
-            "enum": [
-              "cli",
-              "google",
-              "apple"
-            ],
-            "description": "Translation provider family"
+            "description": "Original card text to translate",
+            "aliases": [
+              "prompt"
+            ]
           },
-          "prompt": {
-            "type": "string",
-            "description": "Rendered translation prompt"
+          "targetLanguage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Target language override",
+            "aliases": [
+              "target_language"
+            ]
+          },
+          "customInstructions": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional user instruction override",
+            "aliases": [
+              "custom_instructions"
+            ]
+          },
+          "partId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Target conversation part id when persist=true",
+            "aliases": [
+              "part_id"
+            ]
+          },
+          "recordKind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "session",
+              "web"
+            ],
+            "default": null,
+            "description": "Target record kind (session/web) when persist=true",
+            "aliases": [
+              "record_kind"
+            ]
+          },
+          "persist": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "description": "Whether to persist directly in SQLite"
           }
         },
         "additionalProperties": false
@@ -12633,31 +12682,80 @@
       "contract_version": 3,
       "method": "conversation.card.translation.run",
       "canonical_method": "conversation.card.translation.run",
-      "description": "Translate a conversation content card with the configured translation provider",
+      "description": "Translate a conversation content card with placeholder protection and optional server-side persistence",
       "risk": "write",
       "confirmation_required": false,
       "exposure": "friendly",
       "supports_dry_run": false,
       "params_schema": {
         "required": [
-          "provider",
-          "prompt"
+          "text"
         ],
-        "description": "A card-translation request.\n\nThe runtime instance and model come from the `translation.card` binding, never from the\nrequest: that is what removes the old silent cross-instance fallback.",
+        "description": "Input accepted by `translation.card`.",
         "type": "object",
         "properties": {
-          "provider": {
+          "text": {
             "type": "string",
-            "enum": [
-              "cli",
-              "google",
-              "apple"
-            ],
-            "description": "Translation provider family"
+            "description": "Original card text to translate",
+            "aliases": [
+              "prompt"
+            ]
           },
-          "prompt": {
-            "type": "string",
-            "description": "Rendered translation prompt"
+          "targetLanguage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Target language override",
+            "aliases": [
+              "target_language"
+            ]
+          },
+          "customInstructions": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional user instruction override",
+            "aliases": [
+              "custom_instructions"
+            ]
+          },
+          "partId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Target conversation part id when persist=true",
+            "aliases": [
+              "part_id"
+            ]
+          },
+          "recordKind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "session",
+              "web"
+            ],
+            "default": null,
+            "description": "Target record kind (session/web) when persist=true",
+            "aliases": [
+              "record_kind"
+            ]
+          },
+          "persist": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "description": "Whether to persist directly in SQLite"
           }
         },
         "additionalProperties": false

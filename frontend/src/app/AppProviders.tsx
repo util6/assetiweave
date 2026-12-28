@@ -7,7 +7,6 @@ import { I18nEffects } from "../i18n/I18nEffects";
 import { SettingsEffects } from "../store/settings/SettingsEffects";
 import { BrandIconRegistrySync } from "../store/brandIcons/BrandIconRegistrySync";
 import { ConversationSyncProvider } from "./backgroundTasks/ConversationSyncProvider";
-import { AiExecutionTaskProvider } from "./backgroundTasks/AiExecutionTaskProvider";
 import { SearchIndexProvider } from "./backgroundTasks/SearchIndexProvider";
 import { SkillBackupProvider } from "./backgroundTasks/SkillBackupProvider";
 import { MemoryTaskProvider } from "./backgroundTasks/MemoryTaskProvider";
@@ -54,22 +53,20 @@ export function AppProviders({ children, i18n }: AppProvidersProps) {
           <LocalizedConversationCardKindRegistryProvider>
             <ConversationSyncProvider>
               <ConversationDataMaintenanceProvider>
-                <AiExecutionTaskProvider>
-                  <MemoryTaskProvider>
-                    <SkillBackupProvider>
-                      <CatalogTaskProvider>
-                        <TaskCenterProvider>
-                          <ConversationSearchProvider>
-                            <AppUpdateProvider>
-                              <SearchIndexProvider />
-                              {children}
-                            </AppUpdateProvider>
-                          </ConversationSearchProvider>
-                        </TaskCenterProvider>
-                      </CatalogTaskProvider>
-                    </SkillBackupProvider>
-                  </MemoryTaskProvider>
-                </AiExecutionTaskProvider>
+                <MemoryTaskProvider>
+                  <SkillBackupProvider>
+                    <CatalogTaskProvider>
+                      <TaskCenterProvider>
+                        <ConversationSearchProvider>
+                          <AppUpdateProvider>
+                            <SearchIndexProvider />
+                            {children}
+                          </AppUpdateProvider>
+                        </ConversationSearchProvider>
+                      </TaskCenterProvider>
+                    </CatalogTaskProvider>
+                  </SkillBackupProvider>
+                </MemoryTaskProvider>
               </ConversationDataMaintenanceProvider>
             </ConversationSyncProvider>
           </LocalizedConversationCardKindRegistryProvider>

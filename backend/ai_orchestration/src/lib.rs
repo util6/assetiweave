@@ -14,8 +14,9 @@ mod test_support;
 mod types;
 
 pub use capabilities::{
+    CardTranslationCapability, CardTranslationInput, CardTranslationOutput,
     PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
-    PROMPT_OPTIMIZATION_CAPABILITY_ID,
+    CARD_TRANSLATION_CAPABILITY_ID, PROMPT_OPTIMIZATION_CAPABILITY_ID,
 };
 pub use cli_policy::CliPolicyRegistry;
 pub use engine::{

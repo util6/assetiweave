@@ -74,6 +74,27 @@ fn structural_and_terminal_task_snapshots_bypass_desktop_throttle() {
     assert!(!last_emitted.contains_key("task-1"));
 }
 
+#[test]
+fn silent_ai_execution_snapshots_emit_while_other_silent_tasks_stay_suppressed() {
+    let mut last_emitted: HashMap<String, Instant> = HashMap::new();
+    let now = Instant::now();
+
+    let mut hidden_sync = TaskSnapshot::empty("sync-hidden");
+    hidden_sync.kind = TaskKind::ConversationSync;
+    hidden_sync.user_visible = false;
+    assert!(!should_emit_task_snapshot(
+        &hidden_sync,
+        &mut last_emitted,
+        now
+    ));
+
+    let mut hidden_ai = TaskSnapshot::empty("ai-hidden");
+    hidden_ai.kind = TaskKind::AiExecution;
+    hidden_ai.user_visible = false;
+    hidden_ai.change_class = TaskChangeClass::Structural;
+    assert!(should_emit_task_snapshot(&hidden_ai, &mut last_emitted, now));
+}
+
 /// T13 / ADR-0029: desktop consumes the web bridge only through the curated
 /// `asset_service::web_bridge` namespace re-exported from the `web_bridge` slice.
 mod web_bridge {

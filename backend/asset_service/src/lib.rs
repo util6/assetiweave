@@ -27,12 +27,14 @@ pub mod ai_orchestration {
         verify_and_restore, AiOrchestrationRuntime, AiOrchestrationService, ApprovalHandler,
         CapabilityContract, CapabilityExecContext, CapabilityId, CapabilityRegistry,
         CapabilityRunParams, CapabilitySchemaParams, CapabilitySchemaView, CapabilitySummaryView,
-        CliPolicyRegistry, DefaultFollowAccountPolicy, DenyAllApprovalHandler, ExecutionShape,
-        MarkdownChunk, OrchestrationExecutionMeta, OutputContract, PermissionPolicy,
-        PermissionVerdict, PreparedDispatch, PromptOptimizationCapability, PromptOptimizationInput,
+        CardTranslationCapability, CardTranslationInput, CardTranslationOutput, CliPolicyRegistry,
+        DefaultFollowAccountPolicy, DenyAllApprovalHandler, ExecutionShape, MarkdownChunk,
+        OrchestrationExecutionMeta, OutputContract, PermissionPolicy, PermissionVerdict,
+        PreparedDispatch, PromptOptimizationCapability, PromptOptimizationInput,
         PromptOptimizationOutput, ProtectedMarkdown, RegisteredCapability, ReturnedSegment,
         SingleShotCapability, TranslatableSegment, VerificationOutcome,
-        AI_BINDING_NEEDS_REPAIR_CODE, PROMPT_OPTIMIZATION_CAPABILITY_ID,
+        AI_BINDING_NEEDS_REPAIR_CODE, CARD_TRANSLATION_CAPABILITY_ID,
+        PROMPT_OPTIMIZATION_CAPABILITY_ID,
     };
 }
 
@@ -230,7 +232,6 @@ pub mod conversations {
     #[cfg(any(test, feature = "test-support"))]
     pub use ::conversations::test_support::{ConversationSyncOptions, TieredFetchOutcome};
 
-    pub use crate::delegates::ai_translation::PreparedConversationCardTranslation;
     // #520 compatibility forwarding for callers still using asset_service::conversations::*
     pub use ::conversation_search::{
         cleanup_old_generations, cleanup_old_generations_at, cleanup_orphan_temporary_generations,
@@ -338,9 +339,8 @@ pub mod conversations {
         ConversationSkillNeedsRemappingItem, ConversationsSkillInvocationStats,
         ConversationSourceKind,
         ConversationStream, ConversationSyncMode, ConversationSyncParams, ConversationSyncRun,
-        ConversationSyncStatus, ConversationTranslationModelsResult,
-        ConversationTranslationProvider, ConversationTranslationRequest,
-        ConversationTranslationResult, ConversationTurn, ConversationTurnDetail,
+        ConversationSyncStatus, ConversationTranslationModelsResult, ConversationTurn,
+        ConversationTurnDetail,
         ConversationTurnGetParams, ConversationTurnListParams, ConversationTurnOutline,
         ConversationsMigrationHook, ConversationsRuntime, ConversationsService, CurrencyCostDto,
         ExternalAdapterProgressListener, ExternalAdapterRegisterParams, ExternalAdapterRunResult,
@@ -351,8 +351,8 @@ pub mod conversations {
         ModelPricingCatalogDto, ModelPricingSourceDto, ModelPricingStatusDto,
         ModelPricingSyncResultDto, ModelTagDefinitionDto, ModelTagTone, ModelTagUpsertInputDto,
         NormalizedConversationPart, NormalizedConversationSession, NormalizedConversationTurn,
-        NormalizedSkillMention, PluginEnablement, PromptOptimizationRequest,
-        PromptOptimizationResult, RawModelBindingEntryDto, SessionIdBytes, SessionIdKeyLookup,
+        NormalizedSkillMention, PluginEnablement, RawModelBindingEntryDto, SessionIdBytes,
+        SessionIdKeyLookup,
         SessionIdTail, SessionModelTagSummaryDto, SessionSyncFailure, SessionSyncWarning,
         SessionTurnRow, ThreeTierTables, TriadPart, TurnProcess, TurnUsage,
         UsageDailyTrendBucketDto, UsageDashboardDto, UsageDashboardFilter, UsageDateBreakdownDto,
@@ -365,12 +365,7 @@ pub mod conversations {
     };
 
     pub mod card_translation {
-        pub use crate::delegates::ai_translation::PreparedConversationCardTranslation;
-        pub use ::conversations::{
-            ActionAvailability, ConversationTranslationModelsResult,
-            ConversationTranslationProvider, ConversationTranslationRequest,
-            ConversationTranslationResult, PromptOptimizationRequest, PromptOptimizationResult,
-        };
+        pub use ::conversations::{ActionAvailability, ConversationTranslationModelsResult};
     }
 
     pub mod managed_stream_port {

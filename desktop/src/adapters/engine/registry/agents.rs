@@ -27,7 +27,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Friendly,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.check_prompt_optimization_availability().await,
+        ServiceAsync => |service, _params| service.ai_orchestration().check_slot_availability(agent_contracts::AiBusinessSlot::PromptOptimization).await,
         &[],
         None
     ),
@@ -108,7 +108,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         App,
         false,
         NoParams,
-        ServiceAsync => |service, _params| service.check_prompt_optimization_availability().await,
+        ServiceAsync => |service, _params| service.ai_orchestration().check_slot_availability(agent_contracts::AiBusinessSlot::PromptOptimization).await,
         &[],
         None
     ),

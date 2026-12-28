@@ -5,19 +5,25 @@
 
 use std::sync::Arc;
 
-use agent_contracts::ExecutionCancellation;
-use asset_core::contracts::{AppError, AppResult};
+use agent_contracts::{AiBusinessSlot, ExecutionCancellation};
+use asset_core::contracts::{AppError, AppResult, InfraError};
+use asset_core::runtime::app_settings::BackendSettings;
 use asset_core::runtime::KernelRuntime;
+use asset_core::tasks::task_view::TaskView;
+use asset_core::tasks::{stages, PipelineDescriptor, TaskCapabilities, TaskKind, TaskOutput, TaskSpec};
 use conversation_search::ConversationSearchService;
-use conversations::ConversationsService;
+use conversations::{
+    ActionAvailability, ConversationTranslationModelsResult, ConversationsService,
+};
 use memory::MemoryService;
 use skills::SkillsService;
 
 use crate::capabilities::{
+    persist_translation, CardTranslationCapability, CardTranslationInput, CardTranslationOutput,
     PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
 };
 use crate::cli_policy::CliPolicyRegistry;
-use crate::engine::{CapabilityExecContext, CapabilityRegistry};
+use crate::engine::{protect_markdown, resolve_slot_binding, CapabilityExecContext, CapabilityRegistry};
 use crate::params::{CapabilityRunParams, CapabilitySchemaParams};
 use crate::runtime::AiOrchestrationRuntime;
 use crate::types::{CapabilityId, CapabilitySchemaView, CapabilitySummaryView};
@@ -78,7 +84,65 @@ impl AiOrchestrationService {
         self.runtime.registry().schema_view(&id)
     }
 
-    /// Runs the `prompt.optimization` capability with layered `customInstructions`
+    /// Checks whether the instance bound to `slot` is usable (zero cross-instance fallback).
+    pub async fn check_slot_availability(
+        &self,
+        slot: AiBusinessSlot,
+    ) -> AppResult<ActionAvailability> {
+        match resolve_slot_binding(&self.kernel, slot).await {
+            Ok(binding) => Ok(ActionAvailability {
+                available: true,
+                agent_id: Some(binding.instance_id.to_string()),
+                installed: true,
+                version: None,
+                error: None,
+            }),
+            Err(error) => Ok(ActionAvailability {
+                available: false,
+                agent_id: None,
+                installed: false,
+                version: None,
+                error: Some(error.to_string()),
+            }),
+        }
+    }
+
+    /// Lists the models exposed by the instance bound to `slot`.
+    pub async fn list_slot_models(
+        &self,
+        slot: AiBusinessSlot,
+    ) -> AppResult<ConversationTranslationModelsResult> {
+        let binding = resolve_slot_binding(&self.kernel, slot).await;
+        let candidates = self
+            .kernel
+            .agent_execution_port()
+            .list_binding_candidates()
+            .await;
+        let resolved = match binding {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                return Ok(ConversationTranslationModelsResult {
+                    models: Vec::new(),
+                    error: Some(error.to_string()),
+                });
+            }
+        };
+        let Some(candidate) = candidates
+            .iter()
+            .find(|c| c.provider_instance_id.as_ref() == Some(&resolved.instance_id))
+        else {
+            return Ok(ConversationTranslationModelsResult {
+                models: Vec::new(),
+                error: Some("ai_binding_needs_repair: bound instance is gone".to_string()),
+            });
+        };
+        Ok(ConversationTranslationModelsResult {
+            models: candidate.models.iter().map(|m| m.slug.clone()).collect(),
+            error: None,
+        })
+    }
+
+    /// Runs `prompt.optimization` with layered `customInstructions`
     /// and deterministic Markdown placeholder protection (ADR-0031 T04).
     pub async fn run_prompt_optimization(
         &self,
@@ -86,6 +150,112 @@ impl AiOrchestrationService {
     ) -> AppResult<PromptOptimizationOutput> {
         let ctx = self.build_exec_context(ExecutionCancellation::new());
         PromptOptimizationCapability::new().run(&ctx, input).await
+    }
+
+    /// Runs `translation.card` directly (optionally committing to `*_translations`).
+    pub async fn run_card_translation(
+        &self,
+        input: CardTranslationInput,
+    ) -> AppResult<CardTranslationOutput> {
+        let ctx = self.build_exec_context(ExecutionCancellation::new());
+        CardTranslationCapability::new().run(&ctx, input).await
+    }
+
+    /// Starts a silent (`user_visible: false`) 3-stage ADR-0017 `TaskPipeline` for
+    /// `translation.card` so switching pages never drops the persisted translation.
+    pub fn start_card_translation_task(
+        &self,
+        input: CardTranslationInput,
+    ) -> AppResult<TaskView> {
+        let settings = BackendSettings::from_value(&self.kernel.app_settings_value())?;
+        let validated = CardTranslationCapability::validate_input(&settings, &input)?;
+
+        let pipeline = PipelineDescriptor::builder()
+            .stage_with_visibility(stages::TRANSLATION_PREPARE, "准备翻译片段", false)
+            .stage_with_visibility(stages::TRANSLATION_DISPATCH, "执行翻译", false)
+            .stage_with_visibility(stages::TRANSLATION_COMMIT, "写入译文", false)
+            .build();
+
+        let mut spec = TaskSpec::new(TaskKind::AiExecution, None)
+            .with_title("翻译对话卡片")
+            .with_category("ai/translation")
+            .with_pipeline(pipeline);
+        spec.user_visible = Some(false);
+        spec.capabilities = Some(TaskCapabilities {
+            cancellable: true,
+            retryable: false,
+            clearable: true,
+        });
+
+        let service = self.clone();
+        let handle = self.kernel.spawn_pipeline_task(spec, move |cx| async move {
+            let execution_cancel = ExecutionCancellation::new();
+            let cancel_token = cx.cancellation().clone();
+            let exec_cancel_for_watch = execution_cancel.clone();
+            let watcher = tokio::spawn(async move {
+                cancel_token.cancelled().await;
+                exec_cancel_for_watch.cancel();
+            });
+
+            let ctx = service.build_exec_context(execution_cancel);
+            let outcome = async {
+                let protected = {
+                    let _stage = cx.enter_stage(stages::TRANSLATION_PREPARE);
+                    if cx.is_cancelled() {
+                        return Err(InfraError::external("cancelled".to_string()));
+                    }
+                    protect_markdown(&validated.text)
+                };
+
+                let translated_text = {
+                    let _stage = cx.enter_stage(stages::TRANSLATION_DISPATCH);
+                    if cx.is_cancelled() {
+                        return Err(InfraError::external("cancelled".to_string()));
+                    }
+                    CardTranslationCapability::new()
+                        .dispatch_prepared(
+                            &ctx,
+                            protected,
+                            validated.target_language,
+                            validated.custom_instructions,
+                        )
+                        .await
+                        .map_err(|err| InfraError::external(err.to_string()))?
+                };
+
+                let mut persisted = false;
+                {
+                    let _stage = cx.enter_stage(stages::TRANSLATION_COMMIT);
+                    if cx.is_cancelled() {
+                        return Err(InfraError::external("cancelled".to_string()));
+                    }
+                    if let Some((part_id, record_kind)) = validated.persist_target {
+                        persist_translation(&ctx, part_id, record_kind, &translated_text)
+                            .await
+                            .map_err(|err| InfraError::external(err.to_string()))?;
+                        persisted = true;
+                    }
+                }
+
+                Ok(TaskOutput::new(CardTranslationOutput {
+                    translated_text,
+                    persisted,
+                }))
+            }
+            .await;
+
+            watcher.abort();
+            outcome
+        })?;
+
+        let snapshot = self
+            .kernel
+            .task_runtime()
+            .get(&handle.task_id)
+            .ok_or_else(|| {
+                AppError::External("spawned translation task missing from runtime".to_string())
+            })?;
+        Ok(TaskView::from_snapshot(&snapshot))
     }
 
     fn build_exec_context(&self, cancellation: ExecutionCancellation) -> CapabilityExecContext {

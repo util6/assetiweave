@@ -255,8 +255,6 @@ export const settingsZh = {
   "settings.conversation.resultPreviewLines": "内容卡片默认显示行数",
   "settings.conversation.translationProvider": "翻译方式",
   "settings.conversation.translationProvider.cli": "宿主机 CLI",
-  "settings.conversation.translationProvider.google": "谷歌翻译",
-  "settings.conversation.translationProvider.apple": "苹果翻译",
   "settings.conversation.translationNonAiNotice":
     "卡片翻译当前切在非 AI 预留渠道：AI 绑定在切回「宿主机 CLI」前不会生效。",
   "settings.conversation.translationProviderReserved":

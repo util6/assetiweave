@@ -120,6 +120,11 @@ pub mod stages {
     // Prompt Skill 历史全量回扫流水线 (#534 / #536 / ADR-0017)
     pub const CONVERSATION_SKILL_BACKFILL_RESYNC: &str = "conversation_skill_backfill_resync";
     pub const CONVERSATION_SKILL_BACKFILL_REPROJECT: &str = "conversation_skill_backfill_reproject";
+
+    // 卡片翻译流水线 (ADR-0031 T05)
+    pub const TRANSLATION_PREPARE: &str = "translation_prepare";
+    pub const TRANSLATION_DISPATCH: &str = "translation_dispatch";
+    pub const TRANSLATION_COMMIT: &str = "translation_commit";
 }
 
 /// 开放任务分类。

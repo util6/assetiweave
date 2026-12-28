@@ -20,11 +20,11 @@ import type { Translator } from "../../i18n/I18nProvider";
 import type { TranslationKey } from "../../i18n/messages";
 import {
   updateConversationPartTranslation,
-  type AiExecutionPhase,
   type AiSlotAvailability,
   type ConversationCardTranslationRequest,
   type ConversationTranslationResult,
   type ConversationPartTranslationUpdateRequest,
+  type TranslationPhase,
 } from "../../services/cardTranslation";
 import { revealPath } from "../../services/catalog";
 import { notify } from "../../store/notifications/notificationStore";
@@ -972,7 +972,7 @@ function ConversationContentCard({
   translatedText?: string;
   translating: boolean;
   translationAvailability: TranslationAvailabilityStatus;
-  translationPhase?: AiExecutionPhase;
+  translationPhase?: TranslationPhase;
   translationTargetLanguage: ConversationTranslationTargetLanguage;
 }) {
   const renderer = block.renderer ?? legacyRenderer(block.type, block.format);

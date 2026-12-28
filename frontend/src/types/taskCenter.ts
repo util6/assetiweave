@@ -182,6 +182,8 @@ export interface TaskView {
   agentSessionRef?: AgentSessionRef | null;
   agent_session_ref?: AgentSessionRef | null;
   metadata?: Record<string, unknown> | null;
+  userVisible?: boolean;
+  user_visible?: boolean;
 }
 
 /**
@@ -362,5 +364,17 @@ export function normalizeTaskView(raw: unknown): TaskView {
       data.metadata && typeof data.metadata === "object"
         ? (data.metadata as Record<string, unknown>)
         : null,
+    userVisible:
+      typeof data.userVisible === "boolean"
+        ? data.userVisible
+        : typeof data.user_visible === "boolean"
+          ? data.user_visible
+          : true,
+    user_visible:
+      typeof data.userVisible === "boolean"
+        ? data.userVisible
+        : typeof data.user_visible === "boolean"
+          ? data.user_visible
+          : true,
   };
 }

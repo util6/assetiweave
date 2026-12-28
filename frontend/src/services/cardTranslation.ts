@@ -1,12 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { isTauriRuntime } from "./appUpdater";
-import { LEGACY_DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE } from "../store/settings/legacyPromptTemplates";
 import {
-  normalizeConversationTranslationTargetLanguage,
-  type ConversationTranslationProvider,
-  type ConversationTranslationTargetLanguage,
-} from "../store/settings/settingsSchema";
+  normalizeTaskView,
+  type TaskView,
+} from "../types/taskCenter";
+import type { ConversationRecordKind } from "../types";
+import type { ConversationTranslationTargetLanguage } from "../store/settings/settingsSchema";
 
 /**
  * 一个 AI 业务槽位的可用性（对齐 Rust `ActionAvailability`）。
@@ -22,82 +21,31 @@ export interface AiSlotAvailability {
 }
 
 export interface ConversationTranslationResult {
+  persisted?: boolean;
   translated_text: string;
 }
 
-export type AiExecutionTaskState =
-  "queued" | "running" | "succeeded" | "failed" | "cancelled";
-
-const AI_EXECUTION_TASK_UPDATED_EVENT = "ai-execution://task-updated";
-
-export type AiExecutionPhase =
+export type TranslationPhase =
   | "queued"
-  | "resolving"
-  | "spawning"
   | "initializing"
-  | "creating_session"
-  | "configuring"
   | "prompting"
-  | "cancelling"
-  | "closing"
-  | "cleaning_up";
-
-export interface AiExecutionErrorView {
-  code: string;
-  message: string;
-  retryable: boolean;
-  phase: AiExecutionPhase | null;
-}
-
-export interface AiExecutionCleanupReport {
-  process_reaped: boolean;
-  workspace_removed: boolean;
-  failure_count: number;
-  session_closed: boolean | null;
-  session_deleted: boolean | null;
-  session_delete_method: "acp" | "provider_fallback" | null;
-}
-
-export interface AiExecutionTaskSnapshot {
-  id: string;
-  purpose:
-    | "translation"
-    | "prompt_optimization"
-    | "connection_test"
-    | "model_discovery";
-  agent_id: string;
-  state: AiExecutionTaskState;
-  phase: AiExecutionPhase;
-  created_at: string;
-  updated_at: string;
-  finished_at: string | null;
-  result: { text: string } | null;
-  error: AiExecutionErrorView | null;
-  cleanup: AiExecutionCleanupReport | null;
-}
+  | "cleaning_up"
+  | "cancelling";
 
 /**
- * 卡片翻译请求。
+ * 卡片翻译请求（ADR-0031 T05）。
  *
- * 运行时实例与模型来自 `translation.card` 绑定（Issue 407），不再随请求下发：请求里带
- * 引擎选择正是旧的跨实例静默回退的入口。
+ * 模板分层、Markdown 代码块冻结与占位符保护全部在服务端 `translation.card`
+ * 能力内执行；`persist: true` 时由服务端单事务原子写入 `*_translations` 并
+ * 推进 `StateDomain::Conversations`。
  */
 export interface ConversationCardTranslationRequest {
-  promptTemplate?: string;
-  provider: ConversationTranslationProvider;
-  targetLanguage: ConversationTranslationTargetLanguage;
+  customInstructions?: string | null;
+  partId?: string | null;
+  persist?: boolean;
+  recordKind?: ConversationRecordKind | null;
+  targetLanguage?: ConversationTranslationTargetLanguage | null;
   text: string;
-}
-
-export interface ConversationCardTranslationPromptRequest {
-  promptTemplate?: string;
-  targetLanguage: ConversationTranslationTargetLanguage;
-  text: string;
-}
-
-export interface ConversationTranslationCommandParams {
-  prompt: string;
-  provider: ConversationTranslationProvider;
 }
 
 export interface ConversationTranslationModelsResult {
@@ -111,29 +59,6 @@ export interface ConversationPartTranslationUpdateRequest {
   translatedText: string;
 }
 
-export function buildConversationCardTranslationPrompt({
-  promptTemplate,
-  targetLanguage,
-  text,
-}: ConversationCardTranslationPromptRequest) {
-  const normalizedTargetLanguage =
-    normalizeConversationTranslationTargetLanguage(targetLanguage);
-  const template =
-    promptTemplate?.trim() ||
-    LEGACY_DEFAULT_CONVERSATION_TRANSLATION_PROMPT_TEMPLATE;
-  const rendered = template
-    .split("{targetLanguageJson}")
-    .join(JSON.stringify(normalizedTargetLanguage))
-    .split("{targetLanguage}")
-    .join(normalizedTargetLanguage)
-    .split("{content}")
-    .join(text);
-
-  return rendered.includes(text)
-    ? rendered
-    : `${rendered}\n\n<content>\n${text}\n</content>`;
-}
-
 function offlineSlotAvailability(reason: string): AiSlotAvailability {
   return {
     available: false,
@@ -141,6 +66,17 @@ function offlineSlotAvailability(reason: string): AiSlotAvailability {
     installed: false,
     version: null,
     error: reason,
+  };
+}
+
+function toCommandParams(request: ConversationCardTranslationRequest) {
+  return {
+    text: request.text,
+    targetLanguage: request.targetLanguage ?? null,
+    customInstructions: request.customInstructions ?? null,
+    partId: request.partId ?? null,
+    recordKind: request.recordKind ?? null,
+    persist: request.persist ?? false,
   };
 }
 
@@ -158,68 +94,23 @@ export async function translateConversationCardContent(
   request: ConversationCardTranslationRequest,
 ): Promise<ConversationTranslationResult> {
   assertDesktopTranslationRuntime();
-  const prompt = buildConversationCardTranslationPrompt(request);
   return invoke<ConversationTranslationResult>("translate_conversation_card", {
-    params: {
-      prompt,
-      provider: request.provider,
-    } satisfies ConversationTranslationCommandParams,
+    params: toCommandParams(request),
   });
 }
 
-export async function startConversationCardTranslation(
+/**
+ * 启动静默（`user_visible: false`）的三阶段 ADR-0017 `TaskPipeline` 卡片翻译任务。
+ * 统一经 `task-updated` 推送状态，切页卸载不丢译文。
+ */
+export async function startCardTranslationTask(
   request: ConversationCardTranslationRequest,
-): Promise<AiExecutionTaskSnapshot> {
+): Promise<TaskView> {
   assertDesktopTranslationRuntime();
-  const prompt = buildConversationCardTranslationPrompt(request);
-  return invoke<AiExecutionTaskSnapshot>(
-    "start_conversation_card_translation",
-    {
-      params: {
-        prompt,
-        provider: request.provider,
-      } satisfies ConversationTranslationCommandParams,
-    },
-  );
-}
-
-export async function getAiExecutionTask(
-  taskId: string,
-): Promise<AiExecutionTaskSnapshot | null> {
-  assertDesktopTranslationRuntime();
-  return invoke<AiExecutionTaskSnapshot | null>("get_ai_execution_task", {
-    params: { task_id: taskId },
+  const raw = await invoke<unknown>("start_card_translation", {
+    params: toCommandParams(request),
   });
-}
-
-export async function listAiExecutionTasks(): Promise<
-  AiExecutionTaskSnapshot[]
-> {
-  assertDesktopTranslationRuntime();
-  return invoke<AiExecutionTaskSnapshot[]>("list_ai_execution_tasks");
-}
-
-export function subscribeAiExecutionTasks(
-  listener: (snapshot: AiExecutionTaskSnapshot) => void,
-) {
-  if (!isTauriRuntime()) {
-    return Promise.resolve(() => undefined);
-  }
-  return listen<AiExecutionTaskSnapshot>(
-    AI_EXECUTION_TASK_UPDATED_EVENT,
-    (event) => {
-      listener(event.payload);
-    },
-  );
-}
-
-export async function cancelAiExecutionTask(
-  taskId: string,
-): Promise<AiExecutionTaskSnapshot> {
-  assertDesktopTranslationRuntime();
-  return invoke<AiExecutionTaskSnapshot>("cancel_ai_execution_task", {
-    params: { task_id: taskId },
-  });
+  return normalizeTaskView(raw);
 }
 
 /** 列出 `translation.card` 绑定实例的模型；绑定需修复时返回显式错误而非别的实例。 */
@@ -250,6 +141,34 @@ export async function updateConversationPartTranslation(
       translated_text: request.translatedText,
     },
   });
+}
+
+export function translationPhaseFromTask(
+  task: TaskView,
+): TranslationPhase | undefined {
+  if (task.state === "cancelling") return "cancelling";
+  if (task.state === "pending") return "queued";
+  if (task.state !== "running") return undefined;
+
+  const runningStage = task.stages.find((stage) => stage.status === "running");
+  switch (runningStage?.id) {
+    case "translation_prepare":
+      return "initializing";
+    case "translation_dispatch":
+      return "prompting";
+    case "translation_commit":
+      return "cleaning_up";
+    default:
+      return "prompting";
+  }
+}
+
+export function extractTranslatedTextFromTask(task: TaskView): string | null {
+  if (!task.result || typeof task.result !== "object") {
+    return null;
+  }
+  const value = (task.result as Record<string, unknown>).translated_text;
+  return typeof value === "string" ? value : null;
 }
 
 function assertDesktopTranslationRuntime() {

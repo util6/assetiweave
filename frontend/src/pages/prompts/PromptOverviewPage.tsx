@@ -509,8 +509,8 @@ export function PromptOverviewPage({
             ).optimized_text
           : (
               await translator({
-                provider: "cli",
-                promptTemplate: request.customInstructions ?? undefined,
+                customInstructions: request.customInstructions ?? null,
+                persist: false,
                 targetLanguage:
                   request.targetLanguage ??
                   settings.conversationTranslation.targetLanguage,

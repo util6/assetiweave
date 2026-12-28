@@ -2040,32 +2040,10 @@ export function GlobalSettingsDialog({
                         ),
                         value: "cli",
                       },
-                      {
-                        label: t(
-                          "settings.conversation.translationProvider.google",
-                        ),
-                        value: "google",
-                      },
-                      {
-                        label: t(
-                          "settings.conversation.translationProvider.apple",
-                        ),
-                        value: "apple",
-                      },
                     ]}
                     value={settings.conversationTranslation.provider}
                   />
                 </SettingRow>
-                {settings.conversationTranslation.provider !== "cli" ? (
-                  <SettingRow
-                    icon={<Activity size={18} />}
-                    label={t("settings.conversation.translationConnection")}
-                  >
-                    <div className="w-[min(38rem,52vw)] rounded-lg border border-theme-control-border bg-theme-control px-3 py-2 text-body-sm text-on-surface-variant">
-                      {t("settings.conversation.translationProviderReserved")}
-                    </div>
-                  </SettingRow>
-                ) : null}
                 <SettingRow
                   icon={<Languages size={18} />}
                   label={t("settings.conversation.translationTarget")}

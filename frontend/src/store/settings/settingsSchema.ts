@@ -42,7 +42,7 @@ export type BuiltInFontFamilyPresetId = Exclude<FontFamilyPresetId, "custom">;
 export type FontFamilyToken = BuiltInFontFamilyPresetId;
 export type FontFallbackKind = "sans" | "serif" | "mono";
 export type ConversationTranslationTargetLanguage = string;
-export type ConversationTranslationProvider = "cli" | "google" | "apple";
+export type ConversationTranslationProvider = "cli";
 
 export interface FontFamilySetting {
   customFontFamily: string;
@@ -602,11 +602,9 @@ function normalizeStringList(value: unknown): string[] {
 }
 
 function normalizeConversationTranslationProvider(
-  value: unknown,
+  _value: unknown,
 ): ConversationTranslationProvider {
-  return value === "google" || value === "apple"
-    ? value
-    : defaultSettings.conversationTranslation.provider;
+  return "cli";
 }
 
 export function normalizeConversationTranslationTargetLanguage(

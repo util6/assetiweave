@@ -20,34 +20,6 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 const APP_CLOSE_REQUESTED_EVENT: &str = "app-close-requested";
 const STARTUP_SELF_CHECK_ARG: &str = "--startup-self-check";
-const AI_EXECUTION_CLOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-const AI_EXECUTION_CLOSE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(25);
-
-pub(crate) async fn converge_ai_executions_before_close(
-    background_tasks: Arc<BackgroundTaskRegistry>,
-) {
-    match background_tasks
-        .cancel_ai_executions_and_wait(AI_EXECUTION_CLOSE_TIMEOUT, AI_EXECUTION_CLOSE_POLL_INTERVAL)
-        .await
-    {
-        Ok(report) if !report.converged => {
-            tracing::warn!(
-                action = "app.close.ai_execution",
-                cancelled_count = report.cancelled_count,
-                remaining_count = report.remaining_count,
-                "HIGH PRIORITY: AI execution cleanup did not converge before app close"
-            );
-        }
-        Ok(_) => {}
-        Err(error) => {
-            tracing::error!(
-                action = "app.close.ai_execution",
-                error = %error,
-                "HIGH PRIORITY: failed to cancel AI executions before app close"
-            );
-        }
-    }
-}
 
 fn setup_panic_hook() {
     let default_hook = std::panic::take_hook();
@@ -391,7 +363,6 @@ pub fn run() {
                     let allow_close = state.allow_close.clone();
                     let allow_exit = state.allow_exit.clone();
                     let exit_prompt_open = state.exit_prompt_open.clone();
-                    let background_tasks = state.background_tasks.clone();
                     let runtime = state.runtime.clone();
                     prompt_window
                         .dialog()
@@ -408,7 +379,6 @@ pub fn run() {
                             exit_prompt_open.store(false, Ordering::SeqCst);
                             if quit_anyway {
                                 tauri::async_runtime::spawn(async move {
-                                    converge_ai_executions_before_close(background_tasks).await;
                                     let report = runtime
                                         .shutdown_with_grace(
                                             std::time::Duration::from_secs(5),
@@ -628,7 +598,6 @@ pub fn run() {
                 let exit_app = app_handle.clone();
                 let allow_exit = state.allow_exit.clone();
                 let exit_prompt_open = state.exit_prompt_open.clone();
-                let background_tasks = state.background_tasks.clone();
                 let runtime = state.runtime.clone();
                 prompt_app
                     .dialog()
@@ -645,7 +614,6 @@ pub fn run() {
                         exit_prompt_open.store(false, Ordering::SeqCst);
                         if quit_anyway {
                             tauri::async_runtime::spawn(async move {
-                                converge_ai_executions_before_close(background_tasks).await;
                                 let report = runtime
                                     .shutdown_with_grace(
                                         std::time::Duration::from_secs(5),
@@ -828,7 +796,7 @@ pub(crate) fn should_emit_task_snapshot(
     last_emitted: &mut std::collections::HashMap<String, std::time::Instant>,
     now: std::time::Instant,
 ) -> bool {
-    if !snapshot.user_visible {
+    if !snapshot.user_visible && snapshot.kind != asset_core::tasks::TaskKind::AiExecution {
         return false;
     }
     if snapshot.state.is_terminal() {
