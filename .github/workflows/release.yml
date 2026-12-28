@@ -242,12 +242,136 @@ jobs:
           fi
           "$bundle_exe" --startup-self-check
 
+  cli-binaries:
+    name: Standalone CLI (${{ matrix.label }})
+    needs: release-preflight
+    if: needs.release-preflight.outputs.skip_release != 'true'
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x64
+            platform: ubuntu-22.04
+            rust_target: x86_64-unknown-linux-gnu
+            archive_os: linux
+            archive_arch: x86_64
+            archive_ext: tar.gz
+          - label: Linux arm64
+            platform: ubuntu-24.04-arm
+            rust_target: aarch64-unknown-linux-gnu
+            archive_os: linux
+            archive_arch: aarch64
+            archive_ext: tar.gz
+          - label: macOS arm64
+            platform: macos-latest
+            rust_target: aarch64-apple-darwin
+            archive_os: macos
+            archive_arch: aarch64
+            archive_ext: tar.gz
+          - label: macOS x64
+            platform: macos-15-intel
+            rust_target: x86_64-apple-darwin
+            archive_os: macos
+            archive_arch: x86_64
+            archive_ext: tar.gz
+          - label: Windows x64
+            platform: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            archive_os: windows
+            archive_arch: x86_64
+            archive_ext: zip
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Cache Rust
+        uses: swatinem/rust-cache@v2
+        with:
+          key: cli-${{ matrix.rust_target }}
+          workspaces: . -> target
+
+      - name: Build standalone aiwc binary
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.rust_target }}
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p cli --bin aiwc --target "$RUST_TARGET"
+
+      - name: Verify Linux standalone CLI has zero GUI dependencies
+        if: matrix.archive_os == 'linux'
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.rust_target }}
+        run: |
+          set -euo pipefail
+          bin_path="target/${RUST_TARGET}/release/aiwc"
+          ldd_out="$(ldd "$bin_path")"
+          echo "$ldd_out"
+          if grep -E 'not found|lib(gtk|gdk|webkit|javascriptcoregtk|ayatana|appindicator|X11|wayland)' <<<"$ldd_out"; then
+            echo "::error::Standalone Linux aiwc linked forbidden GUI or missing shared library"
+            exit 1
+          fi
+          smoke_root="$(mktemp -d "${RUNNER_TEMP:-/tmp}/aiwc-headless-smoke.XXXXXX")"
+          trap 'rm -rf "$smoke_root"' EXIT
+          env -u DISPLAY -u WAYLAND_DISPLAY HOME="$smoke_root" ASSETIWEAVE_HOME="$smoke_root" ASSETIWEAVE_DB_PATH="$smoke_root/no.db" "$bin_path" version --format json
+          env -u DISPLAY -u WAYLAND_DISPLAY HOME="$smoke_root" ASSETIWEAVE_HOME="$smoke_root" ASSETIWEAVE_DB_PATH="$smoke_root/no.db" "$bin_path" skill builtin list --format json
+
+      - name: Package standalone CLI archive (Unix)
+        if: matrix.archive_ext == 'tar.gz'
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.rust_target }}
+          ARCHIVE_OS: ${{ matrix.archive_os }}
+          ARCHIVE_ARCH: ${{ matrix.archive_arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/cli
+          stage_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/aiwc-stage.XXXXXX")"
+          trap 'rm -rf "$stage_dir"' EXIT
+          cp "target/${RUST_TARGET}/release/aiwc" "$stage_dir/aiwc"
+          chmod 755 "$stage_dir/aiwc"
+          tar -czf "dist/cli/aiwc_${RELEASE_TAG}_${ARCHIVE_OS}_${ARCHIVE_ARCH}.tar.gz" -C "$stage_dir" aiwc
+
+      - name: Package standalone CLI archive (Windows)
+        if: matrix.archive_ext == 'zip'
+        shell: pwsh
+        env:
+          RUST_TARGET: ${{ matrix.rust_target }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/cli | Out-Null
+          $stageDir = Join-Path $env:RUNNER_TEMP "aiwc-stage-windows"
+          if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+          Copy-Item "target\$($env:RUST_TARGET)\release\aiwc.exe" (Join-Path $stageDir "aiwc.exe")
+          Compress-Archive -Path (Join-Path $stageDir "aiwc.exe") -DestinationPath "dist\cli\aiwc_$($env:RELEASE_TAG)_windows_x86_64.zip" -Force
+
+      - name: Upload standalone CLI archive to draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          ARCHIVE_OS: ${{ matrix.archive_os }}
+          ARCHIVE_ARCH: ${{ matrix.archive_arch }}
+          ARCHIVE_EXT: ${{ matrix.archive_ext }}
+        run: |
+          set -euo pipefail
+          archive="dist/cli/aiwc_${RELEASE_TAG}_${ARCHIVE_OS}_${ARCHIVE_ARCH}.${ARCHIVE_EXT}"
+          gh release upload "$RELEASE_TAG" "$archive" --repo "$RELEASES_REPO" --clobber
+
   publish-release:
     name: Verify and publish release
-    needs: [release-preflight, desktop-installers]
+    needs: [release-preflight, desktop-installers, cli-binaries]
     if: >-
       needs.release-preflight.result == 'success'
       && needs.desktop-installers.result == 'success'
+      && needs.cli-binaries.result == 'success'
       && needs.release-preflight.outputs.skip_release != 'true'
     runs-on: ubuntu-22.04
     env:
@@ -255,6 +379,14 @@ jobs:
       IS_PRERELEASE: ${{ needs.release-preflight.outputs.is_prerelease }}
       MANIFEST_VERSION: ${{ needs.release-preflight.outputs.manifest_version }}
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Remove non-updater macOS archives
         shell: bash
         run: |
@@ -303,6 +435,33 @@ jobs:
             echo "$unsupported_assets"
             exit 1
           fi
+
+      - name: Generate, verify, and upload CLI release manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest_version="${MANIFEST_VERSION:-${RELEASE_TAG#v}}"
+          rm -rf dist/cli
+          mkdir -p dist/cli
+          gh release download "$RELEASE_TAG" --repo "$RELEASES_REPO" --pattern 'aiwc_*' --dir dist/cli
+          node scripts/cli-manifest.mjs generate \
+            --tag "$RELEASE_TAG" \
+            --version "$manifest_version" \
+            --repo "$RELEASES_REPO" \
+            --assets-dir dist/cli \
+            --out-manifest dist/cli/cli-manifest.json \
+            --out-checksums dist/cli/SHA256SUMS.txt
+          node scripts/cli-manifest.mjs verify \
+            --manifest dist/cli/cli-manifest.json \
+            --assets-dir dist/cli \
+            --checksums dist/cli/SHA256SUMS.txt
+          gh release upload "$RELEASE_TAG" \
+            dist/cli/cli-manifest.json \
+            dist/cli/SHA256SUMS.txt \
+            scripts/install-aiwc.sh \
+            scripts/install-aiwc.ps1 \
+            --repo "$RELEASES_REPO" \
+            --clobber
 
       - name: Publish stable release
         if: needs.release-preflight.outputs.is_prerelease != 'true'

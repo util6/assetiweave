@@ -158,6 +158,15 @@ requireIncludes("Windows NSIS hooks", nsisHooks, "NSIS_HOOK_POSTUNINSTALL");
 requireNotIncludes("release workflow", releaseWorkflow, "macOS app archive");
 requireNotIncludes("release workflow", releaseWorkflow, ".app.zip");
 requireNotIncludes("release workflow", releaseWorkflow, " libfuse2 rpm");
+const cliBinariesJob = workflowJob(releaseWorkflow, "cli-binaries");
+requireIncludes("standalone CLI job", cliBinariesJob, "ldd");
+requireIncludes("standalone CLI job", cliBinariesJob, "cargo build --locked --release -p cli --bin aiwc");
+requireIncludes("release workflow", releaseWorkflow, "scripts/cli-manifest.mjs");
+requireIncludes("CLI manifest script", read("scripts/cli-manifest.mjs"), "CLI_TARGETS");
+requireIncludes("Unix CLI installer script", read("scripts/install-aiwc.sh"), "cli-install-meta.json");
+const ps1Installer = read("scripts/install-aiwc.ps1");
+requireIncludes("Windows CLI installer script", ps1Installer, "SendMessageTimeout");
+requireNotIncludes("Windows CLI installer script", ps1Installer, "setx");
 
 // Optional Windows release artifact audit: assert PE Optional Header Subsystem == GUI (2).
 assertWindowsExeGui(options.windowsExe);

@@ -613,6 +613,38 @@ test("release workflow runs PE GUI and cold-start smoke checks on real packaged 
   }
 });
 
+test("release workflow builds 5 standalone CLI targets without Linux GUI packages and publishes cli-manifest.json", () => {
+  const yaml = readWorkflow(RELEASE_WORKFLOW_PATH);
+  const cliJob = extractJobBlock(yaml, "cli-binaries");
+  for (const target of [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+  ]) {
+    assert.ok(cliJob.includes(target), `cli-binaries job must build target ${target}`);
+  }
+  assert.doesNotMatch(
+    cliJob,
+    /libwebkit2gtk|libgtk-3|libayatana-appindicator/,
+    "cli-binaries job must not install desktop GUI apt packages",
+  );
+  assert.match(cliJob, /ldd "\$bin_path"/, "cli-binaries must assert Linux ldd zero-GUI dependencies");
+  assert.match(cliJob, /env -u DISPLAY -u WAYLAND_DISPLAY/, "cli-binaries must smoke test headless Linux binary");
+
+  const publishJob = extractJobBlock(yaml, "publish-release");
+  assert.match(
+    publishJob,
+    /needs:\s*\[release-preflight,\s*desktop-installers,\s*cli-binaries\]/,
+    "publish-release must wait for cli-binaries",
+  );
+  assert.match(publishJob, /scripts\/cli-manifest\.mjs generate/);
+  assert.match(publishJob, /scripts\/cli-manifest\.mjs verify/);
+  assert.match(publishJob, /scripts\/install-aiwc\.sh/);
+  assert.match(publishJob, /scripts\/install-aiwc\.ps1/);
+});
+
 test("every scripts/check-*.mjs guard is wired into an active npm script or CI workflow", () => {
   const scriptsDir = path.join(REPO_ROOT, "scripts");
   const packageJson = JSON.parse(
