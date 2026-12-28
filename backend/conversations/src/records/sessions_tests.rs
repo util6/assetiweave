@@ -1117,8 +1117,6 @@ async fn test_web_record_model_tags_are_hydrated_on_list_and_detail() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn replay_conversation_session_projection_succeeds_with_resident_split_pools() {
-    use std::os::unix::fs::PermissionsExt;
-
     let root =
         std::env::temp_dir().join(format!("assetiweave-replay-split-pool-{}", Uuid::new_v4()));
     let adapter_dir = root.join("adapter");
@@ -1176,27 +1174,15 @@ async fn replay_conversation_session_projection_succeeds_with_resident_split_poo
         }],
         ..Default::default()
     };
-    let replayed_line = serde_json::json!({
-        "type": "item",
-        "item": {
-            "kind": "session",
-            "session": replayed_session,
-        }
-    });
-    let script_path = adapter_dir.join("adapter");
+    let script_path = adapter_dir.join("driver.mjs");
     std::fs::write(
         &script_path,
         format!(
-            "#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{}'\nprintf '%s\\n' '{{\"type\":\"complete\",\"item\":{{\"snapshot_complete\":true}}}}'\n",
-            replayed_line.to_string().replace('\'', "'\\''")
+            "export function readSession() {{ return {{ sessions: [{}] }}; }}\n",
+            serde_json::to_string(&replayed_session).expect("serialize replayed session")
         ),
     )
     .expect("write adapter script");
-    let mut perms = std::fs::metadata(&script_path)
-        .expect("stat script")
-        .permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(&script_path, perms).expect("chmod script");
 
     let manifest_path = adapter_dir.join("conversation-adapter.json");
     std::fs::write(
@@ -1208,9 +1194,8 @@ async fn replay_conversation_session_projection_succeeds_with_resident_split_poo
             "version": "1.0.0",
             "protocol_version": 1,
             "runtime": {
-                "type": "executable",
-                "entry": "adapter",
-                "version": ">=1"
+                "type": "embedded_js",
+                "entry": "driver.mjs"
             },
             "capabilities": ["read_session"],
             "input_kinds": ["directory"]

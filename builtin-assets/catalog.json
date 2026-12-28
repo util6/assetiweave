@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-27T00:00:00Z",
+  "updated_at": "2026-12-28T00:00:00Z",
   "items": [
     {
       "id": "com.assetiweave.codex-session",
       "name": "Codex Session Parser",
-      "version": "1.12.5",
+      "version": "2.0.0",
       "record_kind": "session",
       "provider": "codex",
       "adapter_id": "codex",
@@ -14,19 +14,19 @@
       "tags": [
         "session",
         "codex",
-        "node"
+        "embedded-js"
       ],
-      "expected_package_hash": "c2f7e989d271f8dc66a35c943d914ba784621717d82b44d46489f7529db4b541",
-      "expected_content_hash": "d632085fcfde83dfdfd5716e3401681a427d2e733cc40705ce938fe6f2f54819",
+      "expected_package_hash": "ccf7738252f47b905460a07293772241401300fff31af972ca30f3633bb53a0e",
+      "expected_content_hash": "86b69f9164c61eb1174d0367fc8c44381b98949f1389de6a766d3748ebeb0461",
       "source": {
         "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codex"
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/codex"
       }
     },
     {
       "id": "com.assetiweave.opencode-session",
       "name": "OpenCode Session Parser",
-      "version": "1.10.6",
+      "version": "2.0.0",
       "record_kind": "session",
       "provider": "opencode",
       "adapter_id": "opencode",
@@ -36,19 +36,19 @@
         "session",
         "opencode",
         "sqlite",
-        "node"
+        "embedded-js"
       ],
-      "expected_package_hash": "9620bbe48e392c99f627306b85dcae44aaf52dc621796beb792a74e8b4dc5d00",
-      "expected_content_hash": "112a39cc25c27cfd3cae758f54bc8dea69e12134ca5823a0eebb33bade2dc060",
+      "expected_package_hash": "3e87c29477321d72c8ddc1ceb3e1eae9f1dd2e79cdb054f86600e7be205ca610",
+      "expected_content_hash": "57a2e69d2993e3c2883ae3d2ffc0ae4f883f6c0d6697b69bb8e8a3a1262d7f82",
       "source": {
         "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/opencode"
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/opencode"
       }
     },
     {
       "id": "com.assetiweave.claude-code-session",
       "name": "Claude Code Session Parser",
-      "version": "1.10.5",
+      "version": "2.0.0",
       "record_kind": "session",
       "provider": "claude-code",
       "adapter_id": "claude-code",
@@ -57,19 +57,19 @@
       "tags": [
         "session",
         "claude-code",
-        "node"
+        "embedded-js"
       ],
-      "expected_package_hash": "f5023ae06036ef6140c865fbd972907b2da2bcab14ad6ed0eb35fbdf43998189",
-      "expected_content_hash": "5e2a0681c6ea97b17df05392921085791d65199da0b0047457fc67f352a67dde",
+      "expected_package_hash": "f5287be0870bdb1eefe73a41a1da9f09bf0aeb31565f353df613c022e94b118a",
+      "expected_content_hash": "34fffd1a51d9c1cd41a53bddeb08edc776b04c0606cd59e7fd44872ef9dc3756",
       "source": {
         "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/claude-code"
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/claude-code"
       }
     },
     {
       "id": "com.assetiweave.zcode-session",
       "name": "ZCode Session Parser",
-      "version": "0.11.5",
+      "version": "0.12.0",
       "record_kind": "session",
       "provider": "zcode",
       "adapter_id": "zcode",
@@ -79,19 +79,19 @@
         "session",
         "zcode",
         "sqlite",
-        "node"
+        "embedded-js"
       ],
-      "expected_package_hash": "f9ecf41d87521a32bd3b8ea1c07d6bbc3b8758cbe72a7a134f8828d963bfc6c8",
-      "expected_content_hash": "f9eac98fbe0454f63476431ddd92a87778713e3de8b7e4088bc84a512b455455",
+      "expected_package_hash": "659c2435298a13f804e30bfd3f3bf848a3a5670b7d9b6160a70979fa9b3e0981",
+      "expected_content_hash": "47ba441b4d5cc6708a019848716b8d9d1aa504fcc7222e770628bce604b91c96",
       "source": {
         "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/zcode"
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/zcode"
       }
     },
     {
       "id": "com.assetiweave.chatgpt-web",
       "name": "ChatGPT Web Harvester",
-      "version": "0.6.5",
+      "version": "0.7.0",
       "record_kind": "web",
       "provider": "chatgpt",
       "adapter_id": "chatgpt-web",
@@ -100,20 +100,20 @@
       "tags": [
         "web",
         "chatgpt",
-        "node",
+        "embedded-js",
         "browser-cookie-auth"
       ],
-      "expected_package_hash": "94de4665cba00d30ad7f7e847c6bba49ee5a8e3c25dbf0af7d45a4132f0b563a",
-      "expected_content_hash": "a10ace15678cc963819b34236e93b169f2cde3d5784ddbcefcfc79b951ea135a",
+      "expected_package_hash": "1a0cd02323534b683ceb5e14e55527e279b24b6eb425e4a43197882cf7828328",
+      "expected_content_hash": "616253651276a9aff110c8bae4b751cfb80a357edfe2aee328f6200a437769e0",
       "source": {
         "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/chatgpt-web"
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/chatgpt-web"
       }
     },
     {
       "id": "com.assetiweave.qwen-web",
       "name": "Qwen Web Harvester",
-      "version": "0.6.5",
+      "version": "0.7.0",
       "record_kind": "web",
       "provider": "qwen",
       "adapter_id": "qwen-web",
@@ -122,20 +122,20 @@
       "tags": [
         "web",
         "qwen",
-        "node",
+        "embedded-js",
         "browser-cookie-auth"
       ],
-      "expected_package_hash": "f1872f2a50245a60757ee69ba4231e1162ed8ca31c36f7172ef949c002fbad40",
-      "expected_content_hash": "f9631329e90666edb7ecc2ea80e79cfb9fa4d24e53fa4ad0088aafc44319562f",
+      "expected_package_hash": "7d2db1369ce0949d4a1eab83119130204691aed4383263de75be750e275aca20",
+      "expected_content_hash": "80f992be42261fd6dd4597af7cc5f8e28c4bf7efcfbf4256fe0c85294be3f314",
       "source": {
         "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/qwen-web"
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/qwen-web"
       }
     },
     {
       "id": "com.assetiweave.gemini-web",
       "name": "Gemini Web Harvester",
-      "version": "0.6.5",
+      "version": "0.7.0",
       "record_kind": "web",
       "provider": "gemini",
       "adapter_id": "gemini-web",
@@ -144,20 +144,20 @@
       "tags": [
         "web",
         "gemini",
-        "node",
+        "embedded-js",
         "browser-cookie-auth"
       ],
-      "expected_package_hash": "c7ee6c3f6031875fc8c89cefbcb53f0a845ace0c0666cd548df9dc175f0558ca",
-      "expected_content_hash": "4591484837aca9ecb7277f0ce230c96814fb9aa14d82aba75872ceb2115fcb0e",
+      "expected_package_hash": "3305d44074e9b5dfa8ceb80968c817243430dddca24c4dc269f5bbcc6a492355",
+      "expected_content_hash": "a171989b4237790a542a8decfcf2a336b6384d43e440d4f2c40d5f804ef89b29",
       "source": {
         "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/gemini-web"
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/gemini-web"
       }
     },
     {
       "id": "com.assetiweave.antigravity-session",
       "name": "Antigravity Session Parser",
-      "version": "1.12.6",
+      "version": "2.0.0",
       "record_kind": "session",
       "provider": "antigravity",
       "adapter_id": "antigravity",
@@ -166,19 +166,19 @@
       "tags": [
         "session",
         "antigravity",
-        "node"
+        "embedded-js"
       ],
-      "expected_package_hash": "2289356ae64861c2d67bb2d55a56955b2de505d6f0505c62e32b169e225816ec",
-      "expected_content_hash": "bb2554daea1a44bd3e2d161707d30daa043356a32371f383421914a2b8f8e2d0",
+      "expected_package_hash": "f0d2e5a796fafee3de4f66b187337467a10abbe517695b0a6e7021bcfa3e86f6",
+      "expected_content_hash": "f50f2bfcc4450aaa86cefbb34f2e623ff0e311fec3fed9e8e561be60b3e7038b",
       "source": {
         "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/antigravity"
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/antigravity"
       }
     },
     {
       "id": "com.assetiweave.codebuddy-session",
       "name": "CodeBuddy Session Parser",
-      "version": "1.11.5",
+      "version": "2.0.0",
       "record_kind": "session",
       "provider": "codebuddy",
       "adapter_id": "codebuddy",
@@ -188,13 +188,13 @@
         "session",
         "codebuddy",
         "workbuddy",
-        "node"
+        "embedded-js"
       ],
-      "expected_package_hash": "0e20ea6eb3cf8f66758ba5b68423fa820817004b7275b66605494464fb98658c",
-      "expected_content_hash": "1c3741cca6cbf31b9a79d55a8af8b19377a8f7a510f966dd61360678227ac86e",
+      "expected_package_hash": "5cda8b2dd01228ee4e981f4a4bf91cd76296c196bcbd9ef5c5df57623633a9cb",
+      "expected_content_hash": "4f4df2844eaa1e03139919e6355b70139fb13303e4d26267e9c1867c9896b139",
       "source": {
         "type": "github",
-        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/codebuddy"
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/codebuddy"
       }
     }
   ]

@@ -71,12 +71,9 @@ fn discovery_projects_existing_adapter_without_rewriting_user_edits() {
     let root = temp_root("readonly");
     let adapter_dir = root.join("codex");
     test_fixtures::copy_builtin_adapter("codex", &adapter_dir).expect("copy adapter fixture");
-    let script_path = adapter_dir.join("adapter.mjs");
-    let policy_path = adapter_dir.join("payload-policy.mjs");
-    fs::write(&script_path, "// user revision of adapter\n").expect("edit adapter script");
-    fs::write(&policy_path, "// user revision of payload policy\n").expect("edit payload policy");
+    let script_path = adapter_dir.join("driver.mjs");
+    fs::write(&script_path, "// user revision of driver\n").expect("edit driver script");
     let script_before = snapshot(&script_path);
-    let policy_before = snapshot(&policy_path);
 
     let first = discover_managed_conversation_adapters_at(&root).expect("first discovery");
     let second = discover_managed_conversation_adapters_at(&root).expect("second discovery");
@@ -100,12 +97,7 @@ fn discovery_projects_existing_adapter_without_rewriting_user_edits() {
     assert_eq!(
         snapshot(&script_path),
         script_before,
-        "discovery must never rewrite user-edited adapter.mjs"
-    );
-    assert_eq!(
-        snapshot(&policy_path),
-        policy_before,
-        "discovery must never rewrite user-edited payload-policy.mjs"
+        "discovery must never rewrite user-edited driver.mjs"
     );
     let _ = fs::remove_dir_all(root);
 }
@@ -117,7 +109,7 @@ fn discovery_hashes_the_user_edited_script_instead_of_a_bundled_copy() {
     test_fixtures::copy_builtin_adapter("codex", &adapter_dir).expect("copy adapter fixture");
     let untouched =
         discover_managed_conversation_adapters_at(&root).expect("discover untouched adapter");
-    fs::write(adapter_dir.join("adapter.mjs"), "// edited\n").expect("edit adapter script");
+    fs::write(adapter_dir.join("driver.mjs"), "// edited\n").expect("edit driver script");
 
     let edited = discover_managed_conversation_adapters_at(&root).expect("discover edited adapter");
 
@@ -135,7 +127,7 @@ fn write_app_kind_manifest(dir: &Path, id: &str, app_kind: Option<&str>) {
         "name": id,
         "version": "0.1.0",
         "protocol_version": 1,
-        "runtime": { "type": "node", "entry": "adapter.mjs", "version": ">=20" },
+        "runtime": { "type": "embedded_js", "entry": "driver.mjs" },
         "capabilities": ["probe", "read_session"],
         "input_kinds": ["directory"]
     });

@@ -115,6 +115,22 @@ where
     deserializer.deserialize_any(BoolVisitor)
 }
 
+pub(crate) fn deserialize_optional_json_string_flexible<'de, D>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value: Option<serde_json::Value> = Option::deserialize(deserializer)?;
+    match value {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(text)) => Ok(Some(text)),
+        Some(other) => serde_json::to_string(&other)
+            .map(Some)
+            .map_err(serde::de::Error::custom),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ConversationAdapterCapabilityMeta {
     pub record_kind: ConversationAdapterPackageRecordKind,

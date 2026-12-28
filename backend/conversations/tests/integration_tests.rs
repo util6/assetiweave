@@ -1062,3 +1062,27 @@ async fn challenge4_1_full_lifecycle_status_transitions_and_deactivation_cleanup
 
 #[path = "integration_tests/conversation_schema_markers.rs"]
 mod conversation_schema_markers;
+
+#[path = "integration_tests/embedded_js_zcode.rs"]
+mod embedded_js_zcode;
+
+#[path = "integration_tests/cleaning_pipeline_and_zcode_golden.rs"]
+mod cleaning_pipeline_and_zcode_golden;
+
+#[path = "integration_tests/web_adapters_embedded.rs"]
+mod web_adapters_embedded;
+
+#[path = "integration_tests/t3code_wrapper_consistency.rs"]
+mod t3code_wrapper_consistency;
+
+#[path = "integration_tests/claude_code_and_codebuddy_embedded.rs"]
+mod claude_code_and_codebuddy_embedded;
+
+#[path = "integration_tests/codex_embedded.rs"]
+mod codex_embedded;
+
+#[path = "integration_tests/opencode_embedded.rs"]
+mod opencode_embedded;
+
+#[path = "integration_tests/antigravity_and_aionui_embedded.rs"]
+mod antigravity_and_aionui_embedded;

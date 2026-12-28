@@ -72,9 +72,17 @@ pub(super) struct ConversationAdapterReleaseMeta {
     pub record_kind: ConversationAdapterPackageRecordKind,
     pub package_manifest_file: String,
     pub adapter_manifest_file: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "row_mappers::deserialize_optional_json_string_flexible"
+    )]
     pub adapter_manifest_json: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "row_mappers::deserialize_optional_json_string_flexible"
+    )]
     pub source_json: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub etag: Option<String>,
@@ -132,3 +140,7 @@ pub(super) fn map_sqlx_conversation_adapter_catalog_release(
         install_source: None,
     })
 }
+
+#[cfg(test)]
+#[path = "package_releases_tests.rs"]
+mod tests;

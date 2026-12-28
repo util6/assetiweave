@@ -14,22 +14,19 @@
 /// - v16：Prompt Skill 调用联系表（#534/#535/#536）与旧 Codex `codex.skill` 卡片清理/抢救，对齐 JS `PAYLOAD_POLICY_VERSION = 16`。
 pub const CONVERSATION_PAYLOAD_POLICY_VERSION: u32 = 16;
 pub mod content_digest;
+pub mod embedded_js;
 pub mod external;
 pub mod external_manifest;
 pub mod external_parser;
-pub mod external_process;
 pub mod external_reader;
 pub mod external_sanitize;
 pub mod external_scaffold;
 pub mod io_utils;
 pub mod official;
-pub mod official_runtime;
 pub mod package;
 pub mod package_manifest;
 pub mod path_normalization;
 pub mod readers;
-pub mod runtime_probe;
-pub mod runtime_requirements;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_fixtures;
 #[cfg(test)]
@@ -38,6 +35,21 @@ mod tests;
 pub mod types;
 
 pub use content_digest::adapter_runtime_content_hash;
+pub use embedded_js::self_test::{
+    run_embedded_js_self_test, AdapterSelfTestDiagnostic, AdapterSelfTestParams,
+    AdapterSelfTestReport, ALLOWED_ICON_HINTS,
+};
+pub use embedded_js::wrapper_orchestrator::{
+    discover_active_wrappers_for_driver, ensure_not_wrapper_stream_id, run_wrapped_embedded_js,
+    ActiveWrapperPackage, AttributedSession, WrappedDriverRequest, WrappedRunResult,
+};
+pub use embedded_js::{
+    cleaning_core_content_digest, cleaning_runtime_dir, ensure_cleaning_runtime_scripts,
+    materialize_cleaning_runtime_scripts_at, run_embedded_clean_sessions_at,
+    run_embedded_command_projection, run_embedded_command_projection_at, run_embedded_js_driver,
+    run_embedded_reproject, run_embedded_reproject_at, EmbeddedJsRequest,
+    CLEANING_RUNTIME_DIR_NAME,
+};
 pub use external::{
     adapter_from_registration_preview, export_external_adapter_markdown_with_settings,
     list_conversation_adapter_runtime_statuses_with_settings,
@@ -51,14 +63,6 @@ pub use external::{register_external_adapter, try_run_external_adapter};
 #[allow(unused_imports)]
 pub use official::{
     discover_managed_conversation_adapters, discover_managed_conversation_adapters_at,
-};
-#[allow(unused_imports)]
-pub use official_runtime::{
-    common_runtime_dir, ensure_common_runtime_scripts, ensure_common_runtime_scripts_at,
-    ensure_reproject_runner_scripts, ensure_shell_command_projector,
-    ensure_shell_command_projector_at, materialize_common_runtime_scripts_at,
-    payload_policy_submodule_files, run_reproject_runner, COMMON_RUNTIME_DIR_NAME,
-    COMMON_RUNTIME_FILES, PAYLOAD_POLICY_DIR_NAME,
 };
 #[allow(unused_imports)]
 pub use package::{
@@ -80,16 +84,17 @@ pub use readers::{
 };
 #[allow(unused_imports)]
 pub use readers::{
-    read_source_sessions_incrementally_with_adapter_with_settings,
+    read_source_sessions_incrementally_with_adapter_with_settings, read_source_sessions_streaming,
     read_source_sessions_with_adapter_with_settings, read_source_sessions_with_control,
     read_source_sessions_with_progress_listener, ConversationSourceReadResult,
+    ConversationSourceReadSummary,
 };
 #[allow(unused_imports)]
 pub use types::{
-    ConversationAdapterManifest, ConversationAdapterRuntimeKind, ConversationAdapterRuntimeStatus,
-    ConversationCommandProjection, ConversationCommandProjectionParams,
-    ConversationCommandProjectionPart, ConversationSessionDescriptor, ExternalAdapterProgress,
-    ExternalAdapterRegisterParams, ExternalAdapterRunResult, ExternalAdapterScaffoldParams,
-    ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams, ExternalAdapterValidateParams,
-    ExternalAdapterValidationResult,
+    ConversationAdapterManifest, ConversationAdapterPluginKind, ConversationAdapterRuntimeKind,
+    ConversationAdapterRuntimeStatus, ConversationCommandProjection,
+    ConversationCommandProjectionParams, ConversationCommandProjectionPart,
+    ConversationSessionDescriptor, ExternalAdapterProgress, ExternalAdapterRegisterParams,
+    ExternalAdapterRunResult, ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult,
+    ExternalAdapterTryRunParams, ExternalAdapterValidateParams, ExternalAdapterValidationResult,
 };

@@ -118,10 +118,10 @@ check_absent 'ensure_official_conversation_adapters' "$ROOT/backend/conversation
 check_absent 'SurfaceMapping.*risk|SurfaceMapping.*confirmation' \
   "$DESKTOP_ROOT/adapters/engine/surface_mapping.rs"
 
-# Catalog v2 consumes the version-neutral installer spec directly. A legacy
+# Adapter catalog consumes the version-neutral installer spec directly. A legacy
 # catalog item may remain behind the compatibility mapper, but not in v2.
 check_absent 'ConversationScriptCatalogItem|ConversationScriptCatalogSource' \
-  "$ROOT/backend/conversations/src/adapters/conversation_adapter_catalog_v2.rs"
+  "$ROOT/backend/conversations/src/adapters/adapter_catalog.rs"
 
 # Installer Core is a module-level boundary: it consumes InstallSpec directly
 # and must not import legacy Script Catalog item/source types anywhere.

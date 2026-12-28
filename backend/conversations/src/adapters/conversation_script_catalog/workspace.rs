@@ -15,6 +15,61 @@ use crate::model::{
 };
 use crate::service::ConversationsService;
 
+fn sync_referenced_sibling_wrappers(
+    package_dir: &Path,
+    manifest: &crate::adapters::runner::types::ConversationAdapterManifest,
+    managed_root: &Path,
+) -> AppResult<()> {
+    let Some(parent) = package_dir.parent() else {
+        return Ok(());
+    };
+    if parent.file_name().and_then(|n| n.to_str()) != Some("drivers") {
+        return Ok(());
+    }
+    let Some(adapter_root) = parent.parent() else {
+        return Ok(());
+    };
+    let wrappers_dir = adapter_root.join("wrappers");
+    if !wrappers_dir.is_dir() {
+        return Ok(());
+    }
+    let Some(runtime) = manifest.runtime.as_ref() else {
+        return Ok(());
+    };
+    let entry_path = package_dir.join(&runtime.entry);
+    let Ok(entry_source) = fs::read_to_string(&entry_path) else {
+        return Ok(());
+    };
+    for entry in fs::read_dir(&wrappers_dir).map_err(AppError::external)? {
+        let entry = entry.map_err(AppError::external)?;
+        let dir = entry.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let Some(wrapper_name) = dir.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !entry_source.contains(&format!("../../wrappers/{wrapper_name}/")) {
+            continue;
+        }
+        let Ok(raw_manifest) = fs::read_to_string(dir.join("conversation-adapter.json")) else {
+            continue;
+        };
+        let Ok(wrapper_manifest) = serde_json::from_str::<
+            crate::adapters::runner::types::ConversationAdapterManifest,
+        >(&raw_manifest) else {
+            continue;
+        };
+        if wrapper_manifest.kind
+            == Some(crate::adapters::runner::types::ConversationAdapterPluginKind::Wrapper)
+            && wrapper_manifest.wraps.iter().any(|w| w == &manifest.id)
+        {
+            sync_tree_if_changed(&dir, &managed_root.join("wrappers").join(wrapper_name))?;
+        }
+    }
+    Ok(())
+}
+
 impl ConversationsService {
     pub async fn upgrade_conversation_adapter_workspace(
         &self,
@@ -43,18 +98,15 @@ impl ConversationsService {
             )));
         }
 
-        let common_source_dir = if developer {
-            let dir = source_root.join(crate::adapters::runner::COMMON_RUNTIME_DIR_NAME);
-            if !dir.is_dir() {
+        if developer {
+            let cleaning_dir = source_root.join(crate::adapters::runner::CLEANING_RUNTIME_DIR_NAME);
+            if !cleaning_dir.is_dir() {
                 return Err(AppError::Validation(format!(
-                    "repository common scripts directory was not found: {}",
-                    dir.display()
+                    "repository cleaning directory was not found: {}",
+                    cleaning_dir.display()
                 )));
             }
-            Some(dir)
-        } else {
-            None
-        };
+        }
 
         // #322 门禁 3（新适配器导入）：用户模式下全新适配器必须显式确认，
         // `--dry-run` 只做预览，开发模式放行。该判定发生在任何写盘之前。
@@ -70,12 +122,12 @@ impl ConversationsService {
         // 开发模式的仓库目录必须与 adapter id 同名；用户模式传入外部路径时放开
         // 目录名限制，按清单 `id` 自动归位到受管目录。
         // 阶段 A 先在临时区完成全部校验、版本 Diff 与（非 dry-run）快照 probe，
-        // 全部通过后阶段 B 才原子同步 common/ 与受管 <adapter_id>/ 并提交激活。
+        // 全部通过后阶段 B 才原子同步 cleaning/、wrappers/ 与受管 <adapter_id>/ 并提交激活。
         let promotion_options = WorkspacePromotionOptions {
             enforce_directory_name: developer,
             // 升级是「让受管工作区跟上源」的动作，源不在受管目录时需原子归位。
             sync_managed_workspace: true,
-            common_source_dir,
+            probe_shared_runtime_root: developer.then(|| source_root.clone()),
             ..WorkspacePromotionOptions::default()
         };
         let mut prepared = Vec::with_capacity(package_dirs.len());
@@ -93,7 +145,7 @@ impl ConversationsService {
         }
 
         if developer && !params.dry_run {
-            sync_common_scripts(&source_root, &managed_root)?;
+            sync_shared_runtime_layers(&source_root, &managed_root)?;
         }
 
         let mut upgraded = Vec::with_capacity(prepared.len());
@@ -253,8 +305,15 @@ impl ConversationsService {
                 .and_then(clean_non_empty_string),
             strict_version_gate: true,
             sync_managed_workspace: false,
-            ..WorkspacePromotionOptions::default()
+            probe_shared_runtime_root: None,
         };
+        if !params.dry_run {
+            sync_referenced_sibling_wrappers(
+                &package_dir,
+                &validation.adapter_validation.manifest,
+                &managed_root,
+            )?;
+        }
         let mut promoted = promote_conversation_adapter_workspace_package_with_options(
             self,
             &package_dir,
@@ -571,7 +630,8 @@ fn resolve_developer_workspace_dirs(
                 candidate
                     .join("conversation-adapter-package.json")
                     .is_file()
-                    && candidate.parent() == Some(adapter_root.as_path())
+                    && (candidate.parent() == Some(adapter_root.as_path())
+                        || candidate.parent() == Some(adapter_root.join("drivers").as_path()))
             }) {
                 Some(package_dir) => vec![package_dir.to_path_buf()],
                 None => discover_conversation_adapter_workspace_dirs(&adapter_root)?,
@@ -596,6 +656,10 @@ fn resolve_workspace_target(raw: &str, managed_root: &Path) -> AppResult<PathBuf
     }
     if expanded.is_dir() {
         return Ok(expanded);
+    }
+    let by_driver_id = managed_root.join("drivers").join(raw);
+    if by_driver_id.is_dir() {
+        return Ok(by_driver_id);
     }
     let by_id = managed_root.join(raw);
     if by_id.is_dir() {

@@ -153,8 +153,6 @@ impl Sandbox {
 }
 
 fn write_adapter_package(dir: &Path, adapter_id: &str, record_kind: &str, script: Script) {
-    use std::os::unix::fs::PermissionsExt;
-
     let package_id = format!("com.assetiweave.{adapter_id}-fixture");
     let capabilities = if record_kind == "web" {
         r#"["probe", "web_records", "list_sessions", "read_session"]"#
@@ -179,7 +177,7 @@ fn write_adapter_package(dir: &Path, adapter_id: &str, record_kind: &str, script
   "record_kind": "{record_kind}",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": {capabilities},
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
         ),
@@ -194,7 +192,7 @@ fn write_adapter_package(dir: &Path, adapter_id: &str, record_kind: &str, script
   "name": "Presync Fixture",
   "version": "9.9.9",
   "protocol_version": 1,
-  "command": ["adapter.sh"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": {capabilities},
   "input_kinds": {input_kinds}
 }}"#
@@ -205,58 +203,52 @@ fn write_adapter_package(dir: &Path, adapter_id: &str, record_kind: &str, script
     let external_id = format!("fixture-{adapter_id}");
     let body = match script {
         Script::Session => format!(
-            r#"#!/bin/sh
-request=$(cat)
-case "$request" in
-  *probe*)
-    printf '%s\n' '{{"type":"complete","item":{{"ok":true}}}}'
-    ;;
-  *list_sessions*)
-    printf '%s\n' '{{"type":"item","item":{{"kind":"session_descriptor","external_id":"{external_id}","version_token":"v1"}}}}'
-    printf '%s\n' '{{"type":"complete","item":{{"session_count":1,"snapshot_complete":true}}}}'
-    ;;
-  *)
-    printf '%s\n' '{{"type":"item","item":{{"kind":"session","session":{{"external_id":"{external_id}","source_fingerprint":"v1","turns":[{{"external_id":"turn-1","turn_index":0,"user_text":"hello","parts":[]}}]}}}}}}'
-    printf '%s\n' '{{"type":"complete","item":{{"session_count":1}}}}'
-    ;;
-esac
+            r#"export function probe() {{
+  return {{ ok: true }};
+}}
+export function listSessions() {{
+  return {{
+    descriptors: [{{ external_id: "{external_id}", version_token: "v1" }}],
+    snapshot_complete: true,
+  }};
+}}
+export function readSession() {{
+  return {{
+    sessions: [{{
+      external_id: "{external_id}",
+      source_fingerprint: "v1",
+      turns: [{{ external_id: "turn-1", turn_index: 0, user_text: "hello", parts: [] }}],
+    }}],
+  }};
+}}
 "#
         ),
-        Script::Failing => r#"#!/bin/sh
-request=$(cat)
-case "$request" in
-  *probe*)
-    printf '%s
-' '{"type":"complete","item":{"ok":true}}'
-    ;;
-  *)
-    exit 1
-    ;;
-esac
+        Script::Failing => r#"export function probe() {
+  return { ok: true };
+}
+export function listSessions() {
+  throw new Error("fixture adapter failed");
+}
+export function readSession() {
+  throw new Error("fixture adapter failed");
+}
 "#
         .to_string(),
-        Script::Hanging => r#"#!/bin/sh
-request=$(cat)
-case "$request" in
-  *probe*)
-    printf '%s
-' '{"type":"complete","item":{"ok":true}}'
-    ;;
-  *)
-    sleep 30
-    ;;
-esac
+        Script::Hanging => r#"export function probe() {
+  return { ok: true };
+}
+export function listSessions() {
+  while (true) {}
+}
+export function readSession() {
+  while (true) {}
+}
 "#
         .to_string(),
     };
 
-    let executable = dir.join("adapter.sh");
+    let executable = dir.join("driver.mjs");
     std::fs::write(&executable, body).expect("write adapter script");
-    let mut permissions = std::fs::metadata(&executable)
-        .expect("adapter metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    std::fs::set_permissions(&executable, permissions).expect("make adapter executable");
 }
 
 fn stderr_text(output: &std::process::Output) -> String {

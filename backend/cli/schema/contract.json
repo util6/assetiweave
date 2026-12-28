@@ -9171,19 +9171,37 @@
             "type": "string",
             "description": "Adapter display name"
           },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "driver",
+              "wrapper",
+              "cleaning_core"
+            ],
+            "default": null,
+            "description": "kind"
+          },
+          "wraps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "wraps"
+          },
           "runtime_type": {
             "type": [
               "string",
               "null"
             ],
             "enum": [
-              "node",
-              "python",
-              "bash",
-              "executable"
+              "embedded_js"
             ],
             "default": null,
-            "description": "Adapter runtime: node, python, bash, or executable",
+            "description": "Adapter runtime type: embedded_js",
             "aliases": [
               "runtimeType"
             ]
@@ -9258,7 +9276,7 @@
       "contract_version": 3,
       "method": "conversation.adapter.runtime-status",
       "canonical_method": "conversation.adapter.runtime-status",
-      "description": "List detected system runtimes for conversation adapters",
+      "description": "List active embedded JS runtime status for conversation adapters",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "friendly",
@@ -9419,7 +9437,7 @@
       "contract_version": 3,
       "method": "conversation.adapter.try-run",
       "canonical_method": "conversation.adapter.try-run",
-      "description": "Run a conversation adapter manifest once and validate its NDJSON output",
+      "description": "Run a conversation adapter manifest once and validate its embedded JS output",
       "risk": "high-risk-write",
       "confirmation_required": true,
       "exposure": "friendly",
@@ -9604,19 +9622,37 @@
             "type": "string",
             "description": "Adapter display name"
           },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "driver",
+              "wrapper",
+              "cleaning_core"
+            ],
+            "default": null,
+            "description": "kind"
+          },
+          "wraps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "wraps"
+          },
           "runtime_type": {
             "type": [
               "string",
               "null"
             ],
             "enum": [
-              "node",
-              "python",
-              "bash",
-              "executable"
+              "embedded_js"
             ],
             "default": null,
-            "description": "Adapter runtime: node, python, bash, or executable",
+            "description": "Adapter runtime type: embedded_js",
             "aliases": [
               "runtimeType"
             ]
@@ -9691,7 +9727,7 @@
       "contract_version": 3,
       "method": "list_conversation_adapter_runtime_statuses",
       "canonical_method": "conversation.adapter.runtime-status",
-      "description": "List detected system runtimes for conversation adapters",
+      "description": "List active embedded JS runtime status for conversation adapters",
       "risk": "read",
       "confirmation_required": false,
       "exposure": "app",
@@ -9794,7 +9830,7 @@
       "contract_version": 3,
       "method": "try_run_conversation_adapter",
       "canonical_method": "conversation.adapter.try-run",
-      "description": "Run a conversation adapter manifest once and validate its NDJSON output",
+      "description": "Run a conversation adapter manifest once and validate its embedded JS output",
       "risk": "high-risk-write",
       "confirmation_required": true,
       "exposure": "app",
@@ -10028,7 +10064,7 @@
       "contract_version": 3,
       "method": "refresh_conversation_adapter_catalogs",
       "canonical_method": "conversation.adapter_package.refresh_catalogs",
-      "description": "Refresh conversation adapter Catalog v2 caches",
+      "description": "Refresh conversation adapter catalog caches",
       "risk": "write",
       "confirmation_required": false,
       "exposure": "app",
@@ -10041,7 +10077,7 @@
               "null"
             ],
             "default": null,
-            "description": "Optional Catalog v2 index URL or local path",
+            "description": "Optional adapter catalog index URL or local path",
             "aliases": [
               "catalogUrl"
             ]

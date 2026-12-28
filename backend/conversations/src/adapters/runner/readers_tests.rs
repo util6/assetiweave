@@ -9,12 +9,14 @@ fn conversation_incremental_selects_old_session_when_its_version_changes() {
             updated_at: Some("2026-07-16T01:02:03Z".to_string()),
             source_locator: Some("/tmp/old.jsonl".to_string()),
             version_token: "version-2".to_string(),
+            is_subagent: None,
         },
         ConversationSessionDescriptor {
             external_id: "unchanged-session".to_string(),
             updated_at: Some("2026-07-15T01:02:03Z".to_string()),
             source_locator: Some("/tmp/unchanged.jsonl".to_string()),
             version_token: "same-version".to_string(),
+            is_subagent: None,
         },
     ];
     let known_versions = BTreeMap::from([
@@ -37,12 +39,14 @@ fn conversation_incremental_rejects_conflicting_duplicate_descriptors() {
             updated_at: None,
             source_locator: None,
             version_token: "version-1".to_string(),
+            is_subagent: None,
         },
         ConversationSessionDescriptor {
             external_id: "duplicate".to_string(),
             updated_at: None,
             source_locator: None,
             version_token: "version-2".to_string(),
+            is_subagent: None,
         },
     ];
 
@@ -58,6 +62,7 @@ fn descriptor(external_id: &str, version_token: &str) -> ConversationSessionDesc
         updated_at: None,
         source_locator: None,
         version_token: version_token.to_string(),
+        is_subagent: None,
     }
 }
 

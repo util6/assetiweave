@@ -141,17 +141,35 @@ pub struct ConversationAdapterPackageRuntime {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConversationAdapterPackageRuntimeProtocol {
-    StdioNdjsonV1,
     HttpJsonV1,
+    EmbeddedJs,
 }
 
 impl ConversationAdapterPackageRuntimeProtocol {
     pub fn as_str(&self) -> &'static str {
         match self {
-            Self::StdioNdjsonV1 => "stdio-ndjson-v1",
             Self::HttpJsonV1 => "http-json-v1",
+            Self::EmbeddedJs => "embedded-js",
         }
     }
+}
+
+pub(crate) fn reject_retired_runtime_protocol_json(raw: &str, context: &str) -> InfraResult<()> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return Ok(());
+    };
+    if let Some(protocol) = value
+        .get("runtime")
+        .and_then(|runtime| runtime.get("protocol"))
+        .and_then(serde_json::Value::as_str)
+    {
+        if protocol == "stdio-ndjson-v1" {
+            return Err(InfraError::Validation(format!(
+                "{context}: legacy runtime protocol 'stdio-ndjson-v1' is retired (ADR-0030); upgrade this package via the marketplace or `aiwc conversation adapter upgrade` to an embedded-js package"
+            )));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -251,6 +269,10 @@ pub fn validate_conversation_adapter_package_dir(
     }
     let manifest_path = package_root.join(PACKAGE_MANIFEST_FILE);
     let manifest_text = fs::read_to_string(&manifest_path).map_err(InfraError::external)?;
+    reject_retired_runtime_protocol_json(
+        &manifest_text,
+        &format!("conversation adapter package {}", package_root.display()),
+    )?;
     let manifest: ConversationAdapterPackageManifest =
         serde_json::from_str(&manifest_text).map_err(InfraError::external)?;
     validate_package_manifest_shape(&manifest)?;

@@ -14,30 +14,26 @@ use asset_core::contracts::StateDomain;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SYNC_SCRIPT: &str = r#"#!/bin/sh
-request=$(cat)
-case "$request" in
-  *list_sessions*)
-    printf '%s\n' '{"type":"item","item":{"kind":"session_descriptor","external_id":"state-revision-session","version_token":"v1"}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1,"snapshot_complete":true}}'
-    ;;
-  *)
-    printf '%s\n' '{"type":"item","item":{"kind":"session","session":{"external_id":"state-revision-session","source_fingerprint":"v1","turns":[{"external_id":"turn-1","turn_index":0,"user_text":"Bump conversations","parts":[]}]}}}'
-    printf '%s\n' '{"type":"complete","item":{"session_count":1}}'
-    ;;
-esac
+const SYNC_SCRIPT: &str = r#"export function listSessions() {
+  return {
+    descriptors: [{ external_id: "state-revision-session", version_token: "v1" }],
+    snapshot_complete: true,
+  };
+}
+export function readSession() {
+  return {
+    sessions: [{
+      external_id: "state-revision-session",
+      source_fingerprint: "v1",
+      turns: [{ external_id: "turn-1", turn_index: 0, user_text: "Bump conversations", parts: [] }],
+    }],
+  };
+}
 "#;
 
 fn write_executable_script(root: &Path, name: &str, body: &str) -> PathBuf {
     let path = root.join(name);
     fs::write(&path, body).expect("write adapter script");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = fs::metadata(&path).expect("stat script").permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&path, permissions).expect("chmod script");
-    }
     path
 }
 
@@ -54,7 +50,7 @@ fn trust_fixture_adapter(adapter: &mut ConversationAdapter, manifest_path: &Path
 /// Registers one directory source backed by an executable adapter script and
 /// returns its source id.
 async fn seed_sync_source(service: &AppService, root: &Path) -> String {
-    let script = write_executable_script(root, "adapter.sh", SYNC_SCRIPT);
+    let script = write_executable_script(root, "driver.mjs", SYNC_SCRIPT);
     let adapter_id = format!("fixture-state-revision-{}", uuid::Uuid::new_v4());
     let source_id = format!("{adapter_id}-source");
     let manifest_path = root.join(format!("{adapter_id}.json"));
@@ -66,7 +62,7 @@ async fn seed_sync_source(service: &AppService, root: &Path) -> String {
             "name": "State revision fixture adapter",
             "version": "0.1.0",
             "protocol_version": 1,
-            "command": [script.file_name().expect("script name").to_string_lossy()],
+            "runtime": { "type": "embedded_js", "entry": script.file_name().expect("script name").to_string_lossy() },
             "capabilities": ["list_sessions".to_string(), "read_session".to_string()],
             "input_kinds": ["directory"]
         })

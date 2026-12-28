@@ -50,12 +50,7 @@ impl TempHome {
     }
 
     fn set_env(&self, state_path: &Path) {
-        let policy_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../builtin-assets/adapters/common/payload-policy.mjs")
-            .canonicalize()
-            .expect("resolve common payload-policy.mjs");
         std::env::set_var("AIW_535_STATE", state_path);
-        std::env::set_var("AIW_535_POLICY_MODULE", policy_path);
     }
 }
 
@@ -78,61 +73,57 @@ fn restore_env(key: &str, value: Option<OsString>) {
 const ADAPTER_ID: &str = "skill-invocations-fixture";
 const PACKAGE_ID: &str = "com.util6.skill-invocations-fixture";
 
-const ADAPTER_SCRIPT: &str = r#"#!/usr/bin/env node
-import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+const ADAPTER_SCRIPT: &str = r#"function loadState(host, source) {
+  const location = source && typeof source.location === "string" ? source.location.trim() : "";
+  if (!location) return { sessions: [] };
+  const candidate = location.endsWith(".json") ? location : location + "/state.json";
+  const st = host.fs.stat(candidate);
+  if (!st || !st.exists || !st.isFile) return { sessions: [] };
+  return JSON.parse(host.fs.readText(candidate));
+}
 
-const reqRaw = readFileSync(0, "utf8").trim();
-const req = reqRaw ? JSON.parse(reqRaw) : {};
-const statePath = process.env.AIW_535_STATE;
-const policyUrl = pathToFileURL(process.env.AIW_535_POLICY_MODULE).href;
-const { normalizeSessionPayload } = await import(policyUrl);
-const state = statePath ? JSON.parse(readFileSync(statePath, "utf8")) : { sessions: [] };
+export function probe() {
+  return { revision: 1 };
+}
 
-if (req.method === "probe") {
-  process.stdout.write(JSON.stringify({ type: "complete", item: { revision: 1 } }) + "\n");
-} else if (req.method === "list_sessions") {
-  const sessions = state.sessions ?? [];
-  for (const session of sessions) {
-    process.stdout.write(JSON.stringify({
-      type: "item",
-      item: {
-        kind: "session_descriptor",
-        external_id: session.external_id,
-        title: session.title,
-        version_token: session.source_fingerprint ?? "v1",
-      },
-    }) + "\n");
-  }
-  process.stdout.write(JSON.stringify({
-    type: "complete",
-    item: { session_count: sessions.length, snapshot_complete: true },
-  }) + "\n");
-} else if (req.method === "read_session") {
-  const wanted = req.params?.session_id ?? null;
-  const matched = (state.sessions ?? []).filter((s) => !wanted || s.external_id === wanted);
-  for (const rawSession of matched) {
-    const session = structuredClone(rawSession);
-    if (!state.skip_policy) {
-      normalizeSessionPayload(session);
-    }
-    process.stdout.write(JSON.stringify({
-      type: "item",
-      item: { kind: "session", session },
-    }) + "\n");
-  }
-  process.stdout.write(JSON.stringify({
-    type: "complete",
-    item: { session_count: matched.length },
-  }) + "\n");
-} else {
-  process.stdout.write(JSON.stringify({ type: "complete", item: {} }) + "\n");
+export function listSessions(host, source) {
+  const state = loadState(host, source);
+  const sessions = state.sessions || [];
+  return {
+    descriptors: sessions.map((session) => ({
+      external_id: session.external_id,
+      title: session.title,
+      version_token: session.source_fingerprint || "v1",
+    })),
+    snapshot_complete: true,
+  };
+}
+
+export function afterClean(session) {
+  if (!session || !session.__skip_policy) return session;
+  const copy = {
+    ...session,
+    turns: (session.turns || []).map((t) => ({ ...t, skill_mentions: [] })),
+  };
+  delete copy.__skip_policy;
+  return copy;
+}
+
+export function readSession(host, source, params) {
+  const state = loadState(host, source);
+  const wanted = params && params.session_id ? params.session_id : null;
+  const matched = (state.sessions || []).filter((s) => !wanted || s.external_id === wanted);
+  return {
+    sessions: matched.map((s) =>
+      state.skip_policy
+        ? { ...s, __skip_policy: true }
+        : s
+    ),
+  };
 }
 "#;
 
 fn write_adapter_package(package_dir: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-
     fs::create_dir_all(package_dir).expect("create package dir");
     fs::write(
         package_dir.join("conversation-adapter-package.json"),
@@ -146,7 +137,7 @@ fn write_adapter_package(package_dir: &Path) {
   "record_kind": "session",
   "adapter_manifest": "conversation-adapter.json",
   "capabilities": ["probe", "list_sessions", "read_session"],
-  "runtime": {{ "protocol": "stdio-ndjson-v1" }},
+  "runtime": {{ "protocol": "embedded-js" }},
   "changelog": []
 }}"#
         ),
@@ -162,18 +153,15 @@ fn write_adapter_package(package_dir: &Path) {
   "version": "1.0.0",
   "protocol_version": 1,
   "projection_version": 1,
-  "command": ["adapter.mjs"],
+  "runtime": {{ "type": "embedded_js", "entry": "driver.mjs" }},
   "capabilities": ["probe", "list_sessions", "read_session"],
   "input_kinds": ["directory"]
 }}"#
         ),
     )
     .expect("write adapter manifest");
-    let executable = package_dir.join("adapter.mjs");
+    let executable = package_dir.join("driver.mjs");
     fs::write(&executable, ADAPTER_SCRIPT).expect("write adapter script");
-    let mut perms = fs::metadata(&executable).unwrap().permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(&executable, perms).expect("chmod adapter");
 }
 
 fn canonical_session_id(source_id: &str, external_id: &str) -> String {
@@ -221,7 +209,7 @@ async fn setup_app(temp: &TempHome) -> (AppService, PathBuf, String) {
             adapter_id: ADAPTER_ID.to_string(),
             name: "Fixture Source".to_string(),
             kind: ConversationSourceKind::Directory,
-            location: source_dir.to_string_lossy().to_string(),
+            location: state_path.to_string_lossy().to_string(),
             config_json: None,
             created_at: now.clone(),
             updated_at: now,

@@ -7,6 +7,22 @@
   "record_kind": "session",
   "releases": [
     {
+      "version": "2.0.0",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.7.0, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.antigravity-session-2.0.0-universal.zip",
+      "artifact_size": 167489,
+      "artifact_sha256": "b9851bed216a3c9d41af1bc5f089b0ac89eb6ec38e7852d1ff317244a9b29f33",
+      "changelog_markdown": "## 2.0.0\n\n- Migrate Antigravity to pure-source embedded JS driver under ADR-0030 (zero node:* imports, zero vendored copies).\n- Replace JS Protobuf varint decoding and SQL hex(step_payload) workarounds with Rust native host.sqlite BLOB + host.proto.decode.\n- Extract AionUI overlay into standalone wrapper wrappers/aionui/ and integrate with shared wrappers/t3code/.",
+      "breaking_change": true,
+      "runtime_protocol": "embedded-js",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/antigravity"
+      }
+    },
+    {
       "version": "1.12.6",
       "channel": "stable",
       "released_at": "2026-12-27T00:00:00Z",

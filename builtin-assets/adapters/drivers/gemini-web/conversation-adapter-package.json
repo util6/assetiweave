@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "package_id": "com.assetiweave.gemini-web",
+  "adapter_id": "gemini-web",
+  "name": "Gemini Web Harvester",
+  "version": "0.7.0",
+  "min_core_version": "0.7.0",
+  "record_kind": "web",
+  "adapter_manifest": "conversation-adapter.json",
+  "capabilities": [
+    "probe",
+    "list_sessions",
+    "read_session",
+    "web_records"
+  ],
+  "runtime": {
+    "protocol": "embedded-js"
+  },
+  "changelog": [
+    {
+      "version": "0.7.0",
+      "date": "2026-12-27",
+      "notes": [
+        "Migrate Gemini Web to pure-source embedded JS driver under ADR-0030 (zero node:* imports, zero vendored copies).",
+        "Share web orchestration via standalone wrappers/web/ and cleaning/ pipeline."
+      ]
+    }
+  ]
+}

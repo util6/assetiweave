@@ -110,20 +110,9 @@ describe("conversation services", () => {
     await expect(listConversationAdapterRuntimeStatuses()).resolves.toEqual([
       expect.objectContaining({
         available: true,
-        kind: "node",
-        program: "node",
-        required_version: ">=20",
-      }),
-      expect.objectContaining({
-        available: false,
-        hint: expect.stringContaining("Python 3.10"),
-        kind: "python",
-        program: "python3",
-      }),
-      expect.objectContaining({
-        available: true,
-        kind: "bash",
-        program: "bash",
+        kind: "embedded_js",
+        program: "rquickjs",
+        required_version: null,
       }),
     ]);
     expect(invokeMock).not.toHaveBeenCalled();

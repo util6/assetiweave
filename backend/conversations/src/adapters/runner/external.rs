@@ -18,8 +18,6 @@ use std::time::Duration;
 
 pub use super::external_manifest::*;
 pub use super::external_parser::*;
-#[allow(unused_imports)]
-pub use super::external_process::*;
 pub use super::external_reader::*;
 #[allow(unused_imports)]
 pub use super::external_sanitize::*;
@@ -248,6 +246,14 @@ pub async fn register_external_adapter_with_settings(
     params: ExternalAdapterRegisterParams,
     settings: &Value,
 ) -> InfraResult<Value> {
+    register_external_adapter_with_shared_runtime_root(params, settings, None).await
+}
+
+pub async fn register_external_adapter_with_shared_runtime_root(
+    params: ExternalAdapterRegisterParams,
+    _settings: &Value,
+    shared_runtime_root: Option<&Path>,
+) -> InfraResult<Value> {
     if !params.dry_run && !params.yes {
         return Err(InfraError::external(
             "conversation.adapter.register requires --yes".to_string(),
@@ -257,7 +263,7 @@ pub async fn register_external_adapter_with_settings(
     let probe = if params.dry_run {
         None
     } else {
-        Some(probe_external_adapter_before_trust(&validation, settings).await?)
+        Some(probe_external_adapter_before_trust(&validation, shared_runtime_root).await?)
     };
     let now = Utc::now().to_rfc3339();
     let adapter = ConversationAdapter {
@@ -298,7 +304,7 @@ pub async fn register_external_adapter(
 
 async fn probe_external_adapter_before_trust(
     validation: &ExternalAdapterValidationResult,
-    settings: &Value,
+    shared_runtime_root: Option<&Path>,
 ) -> InfraResult<ExternalAdapterRunResult> {
     if !validation
         .manifest
@@ -322,12 +328,14 @@ async fn probe_external_adapter_before_trust(
         "source": { "location": manifest_dir, "config": null },
         "params": {}
     });
-    run_external_adapter_with_settings(
+    run_embedded_js_from_validation_with_shared_root(
         validation,
         "probe",
         request,
         Duration::from_millis(DEFAULT_PROBE_TIMEOUT_MS),
-        settings,
+        None,
+        None,
+        shared_runtime_root,
     )
     .await
     .map_err(|error| {

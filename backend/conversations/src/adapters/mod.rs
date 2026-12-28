@@ -1,10 +1,10 @@
 pub mod adapter_bootstrap;
+pub mod adapter_catalog;
+pub mod adapter_catalog_fetch;
+pub mod adapter_catalog_registry;
 pub mod adapter_path;
 #[allow(clippy::module_inception)]
 pub mod adapters;
-pub mod conversation_adapter_catalog_v2;
-pub mod conversation_adapter_catalog_v2_fetch;
-pub mod conversation_adapter_catalog_v2_registry;
 pub mod conversation_adapter_install_pipeline;
 pub mod conversation_adapter_installer;
 pub mod conversation_adapter_installer_fetch;

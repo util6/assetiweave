@@ -18,7 +18,9 @@ use std::{
 };
 
 /// Managed directory children that are infrastructure, not adapter packages.
-const RESERVED_MANAGED_ENTRIES: &[&str] = &["packages", "runtime", "staging", "common"];
+const RESERVED_MANAGED_ENTRIES: &[&str] = &[
+    "packages", "runtime", "staging", "common", "cleaning", "wrappers", "drivers",
+];
 
 /// Manifest file that identifies an adapter package directory.
 const ADAPTER_MANIFEST_FILE_NAME: &str = "conversation-adapter.json";

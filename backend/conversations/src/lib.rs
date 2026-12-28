@@ -31,7 +31,7 @@ pub use adapters::adapter_bootstrap::{
     migrate_legacy_dev_override_packages_on_startup, reconcile_app_conversation_adapters,
     seed_discovered_conversation_adapters,
 };
-pub use adapters::conversation_adapter_catalog_v2::ConversationAdapterPackageUpdateStatus;
+pub use adapters::adapter_catalog::ConversationAdapterPackageUpdateStatus;
 pub use adapters::conversation_adapter_installer::install_conversation_adapter_package_from_spec;
 pub use adapters::conversation_adapters::conversation_storage_error;
 pub use adapters::conversation_plugin_enablement::{
@@ -135,17 +135,24 @@ pub use translation::{
 
 // Curated adapter runner exports
 pub use adapters::runner::{
-    adapter_runtime_content_hash, discover_managed_conversation_adapters_at,
-    ensure_reproject_runner_scripts, ensure_shell_command_projector,
-    project_external_adapter_command_parts_with_settings,
-    read_source_sessions_with_adapter_with_settings, validate_conversation_adapter_package_dir,
-    ConversationAdapterPackageInstallSource, ConversationAdapterPackageInstallSourceKind,
-    ConversationAdapterPackageInstallSpec, ConversationAdapterRuntimeKind,
+    adapter_runtime_content_hash, cleaning_core_content_digest, cleaning_runtime_dir,
+    discover_active_wrappers_for_driver, discover_managed_conversation_adapters_at,
+    ensure_cleaning_runtime_scripts, ensure_not_wrapper_stream_id,
+    materialize_cleaning_runtime_scripts_at, project_external_adapter_command_parts_with_settings,
+    read_source_sessions_with_adapter_with_settings, run_embedded_clean_sessions_at,
+    run_embedded_command_projection, run_embedded_command_projection_at, run_embedded_js_driver,
+    run_embedded_js_self_test, run_embedded_reproject, run_embedded_reproject_at,
+    run_wrapped_embedded_js, scaffold_external_adapter, validate_conversation_adapter_package_dir,
+    ActiveWrapperPackage, AdapterSelfTestDiagnostic, AdapterSelfTestParams, AdapterSelfTestReport,
+    AttributedSession, ConversationAdapterManifest, ConversationAdapterPackageInstallSource,
+    ConversationAdapterPackageInstallSourceKind, ConversationAdapterPackageInstallSpec,
+    ConversationAdapterPluginKind, ConversationAdapterRuntimeKind,
     ConversationAdapterRuntimeStatus, ConversationCommandProjection,
-    ConversationCommandProjectionParams, ConversationCommandProjectionPart,
+    ConversationCommandProjectionParams, ConversationCommandProjectionPart, EmbeddedJsRequest,
     ExternalAdapterProgressListener, ExternalAdapterRegisterParams, ExternalAdapterRunResult,
     ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult, ExternalAdapterTryRunParams,
-    ExternalAdapterValidateParams, ExternalAdapterValidationResult,
+    ExternalAdapterValidateParams, ExternalAdapterValidationResult, WrappedDriverRequest,
+    WrappedRunResult, ALLOWED_ICON_HINTS, CLEANING_RUNTIME_DIR_NAME,
 };
 
 // Curated model & domain type exports
@@ -219,7 +226,7 @@ pub use storage::conversation_repo::{
 
 pub use maintenance::conversation_skill_backfill::ConversationSkillBackfillSummary;
 pub use maintenance::migration_hook::ConversationsMigrationHook;
-pub use maintenance::reproject::LegacyReprojectionReport;
+pub use maintenance::reproject::{LegacyReprojectionReport, ReprojectStoredSessionPayload};
 pub use storage::skill_invocations::ConversationSkillInvocation;
 pub use storage::stream_id_os::host_os_usernames;
 pub use storage::three_tier::{

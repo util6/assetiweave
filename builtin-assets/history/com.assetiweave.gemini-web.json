@@ -7,6 +7,22 @@
   "record_kind": "web",
   "releases": [
     {
+      "version": "0.7.0",
+      "channel": "stable",
+      "released_at": "2026-12-27T00:00:00Z",
+      "core_compatibility": ">=0.7.0, <1.0.0",
+      "artifact_url": "https://github.com/util6/assetiweave-plugins/releases/download/conversation-adapter-packages-main/com.assetiweave.gemini-web-0.7.0-universal.zip",
+      "artifact_size": 3362,
+      "artifact_sha256": "d9f4d4f8ed258d2e00a73e0e0e807e45cf308fe323cdc8c2d17a9780e57bb529",
+      "changelog_markdown": "## 0.7.0\n\n- Migrate Gemini Web to pure-source embedded JS driver under ADR-0030 (zero node:* imports, zero vendored copies).\n- Share web orchestration via standalone wrappers/web/ and cleaning/ pipeline.",
+      "breaking_change": true,
+      "runtime_protocol": "embedded-js",
+      "source": {
+        "type": "github",
+        "url": "https://github.com/util6/assetiweave/tree/main/builtin-assets/adapters/drivers/gemini-web"
+      }
+    },
+    {
       "version": "0.6.5",
       "channel": "stable",
       "released_at": "2026-12-27T00:00:00Z",

@@ -1,11 +1,11 @@
-//! Repository-to-managed-directory synchronization for developer upgrades.
+//! Repository-to-managed-directory synchronization for developer upgrades (ADR-0030).
 //!
 //! A developer runs the CLI from a checkout, where the editable adapter sources
-//! live under `builtin-assets/adapters/`. Every trust decision still happens in
-//! the managed user directory (#202): the checkout is copied into
-//! `$ASSETIWEAVE_HOME/conversation-adapters/<adapter_id>/` plus the host-owned
-//! `common/` helpers first, and only then promoted through the same immutable
-//! snapshot pipeline as user-state upgrades.
+//! live under `builtin-assets/adapters/{cleaning,wrappers,drivers}/`. Every trust
+//! decision still happens in the managed user directory (#202): the checkout is
+//! copied into `$ASSETIWEAVE_HOME/conversation-adapters/` first (`cleaning/` +
+//! `wrappers/` + requested driver workspaces), and only then promoted through
+//! the same immutable snapshot pipeline as user-state upgrades.
 //!
 //! Only the requested adapter directories are replaced. Unrelated managed
 //! packages stay byte-for-byte untouched, and every copy is staged in a hidden
@@ -17,14 +17,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::adapters::runner::{
-    payload_policy_submodule_files, COMMON_RUNTIME_DIR_NAME, COMMON_RUNTIME_FILES,
-    PAYLOAD_POLICY_DIR_NAME,
-};
+use crate::adapters::runner::CLEANING_RUNTIME_DIR_NAME;
 
 /// Managed-directory children that are host infrastructure, not editable
 /// adapter workspaces. They must never be promoted as workspace packages.
-pub const RESERVED_MANAGED_DIR_NAMES: &[&str] = &["packages", "staging", "common", "runtime"];
+pub const RESERVED_MANAGED_DIR_NAMES: &[&str] = &[
+    "packages", "staging", "common", "runtime", "cleaning", "wrappers", "drivers",
+];
 
 /// Whether a managed-directory child is reserved infrastructure.
 ///
@@ -34,8 +33,8 @@ pub fn is_reserved_managed_entry(name: &str) -> bool {
     name.starts_with('.') || RESERVED_MANAGED_DIR_NAMES.contains(&name)
 }
 
-/// Copy repository adapter packages and the repository `common/` helpers into
-/// the managed user directory.
+/// Copy repository adapter packages plus `cleaning/` and `wrappers/` into the
+/// managed user directory.
 ///
 /// Returns the managed destination of every synced package, in input order, so
 /// callers promote exactly what they just staged.
@@ -72,9 +71,8 @@ pub fn sync_developer_workspaces(
             staged.push((adapter_id, staged_dir));
         }
 
-        // Refresh the shared helpers before any package is promoted so the
-        // snapshot freezes the repository revision the developer is editing.
-        sync_common_scripts(adapter_root, managed_root)?;
+        // Refresh shared `cleaning/` and `wrappers/` before promoting drivers.
+        sync_shared_runtime_layers(adapter_root, managed_root)?;
 
         let mut synced_by_id = std::collections::BTreeMap::new();
         for (adapter_id, target) in unchanged_targets {
@@ -107,10 +105,11 @@ fn sync_file_if_changed(source: &Path, destination: &Path) -> AppResult<()> {
             destination.display()
         ))
     })?;
+    fs::create_dir_all(parent).map_err(AppError::external)?;
     let temp_name = destination
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or("common-file");
+        .unwrap_or("runtime-file");
     let temporary = parent.join(format!(".{temp_name}.tmp-{}", short_uuid()));
     fs::copy(source, &temporary).map_err(AppError::external)?;
     if destination.is_file() {
@@ -120,28 +119,46 @@ fn sync_file_if_changed(source: &Path, destination: &Path) -> AppResult<()> {
     Ok(())
 }
 
-pub(super) fn sync_common_scripts(adapter_root: &Path, managed_root: &Path) -> AppResult<()> {
-    let source_common = adapter_root.join(COMMON_RUNTIME_DIR_NAME);
-    if !source_common.is_dir() {
+pub(super) fn sync_tree_if_changed(source_dir: &Path, target_dir: &Path) -> AppResult<()> {
+    fs::create_dir_all(target_dir).map_err(AppError::external)?;
+    for entry in fs::read_dir(source_dir).map_err(AppError::external)? {
+        let entry = entry.map_err(AppError::external)?;
+        let file_name = entry.file_name();
+        let name = file_name.to_string_lossy();
+        if matches!(name.as_ref(), ".DS_Store" | "Thumbs.db") {
+            continue;
+        }
+        let src = entry.path();
+        let dst = target_dir.join(&file_name);
+        let file_type = entry.file_type().map_err(AppError::external)?;
+        if file_type.is_dir() {
+            sync_tree_if_changed(&src, &dst)?;
+        } else if file_type.is_file() {
+            sync_file_if_changed(&src, &dst)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn sync_shared_runtime_layers(
+    adapter_root: &Path,
+    managed_root: &Path,
+) -> AppResult<()> {
+    let source_cleaning = adapter_root.join(CLEANING_RUNTIME_DIR_NAME);
+    if !source_cleaning.is_dir() {
         return Err(AppError::Validation(format!(
-            "repository common scripts directory was not found: {}",
-            source_common.display()
+            "repository cleaning directory was not found: {}",
+            source_cleaning.display()
         )));
     }
-    let target_common = managed_root.join(COMMON_RUNTIME_DIR_NAME);
-    fs::create_dir_all(&target_common).map_err(AppError::external)?;
+    sync_tree_if_changed(
+        &source_cleaning,
+        &managed_root.join(CLEANING_RUNTIME_DIR_NAME),
+    )?;
 
-    for name in COMMON_RUNTIME_FILES {
-        sync_file_if_changed(&source_common.join(name), &target_common.join(name))?;
-    }
-
-    let source_policy = source_common.join(PAYLOAD_POLICY_DIR_NAME);
-    if source_policy.is_dir() {
-        let target_policy = target_common.join(PAYLOAD_POLICY_DIR_NAME);
-        fs::create_dir_all(&target_policy).map_err(AppError::external)?;
-        for name in payload_policy_submodule_files() {
-            sync_file_if_changed(&source_policy.join(name), &target_policy.join(name))?;
-        }
+    let source_wrappers = adapter_root.join("wrappers");
+    if source_wrappers.is_dir() {
+        sync_tree_if_changed(&source_wrappers, &managed_root.join("wrappers"))?;
     }
     Ok(())
 }

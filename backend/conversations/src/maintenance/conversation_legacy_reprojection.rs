@@ -48,50 +48,24 @@ impl ConversationsService {
             return Ok(crate::maintenance::reproject::LegacyReprojectionReport::default());
         }
 
-        let runner_path = crate::adapters::runner::ensure_reproject_runner_scripts()
-            .map_err(|error| AppError::External(error.to_string()))?;
-        let settings = self.kernel.app_settings_value();
-        let node_program =
-            crate::adapters::runner::runtime_requirements::configured_runtime_program(
-                &crate::adapters::runner::ConversationAdapterRuntimeKind::Node,
-                &settings,
-            );
-
-        #[derive(serde::Serialize)]
-        struct BatchInput<'a> {
-            sessions: Vec<&'a crate::maintenance::reproject::ReprojectStoredSessionPayload>,
-        }
-        #[derive(serde::Deserialize)]
-        struct BatchOutput {
-            sessions: Vec<crate::maintenance::reproject::ReprojectStoredSessionPayload>,
-        }
-
         let mut total_report = crate::maintenance::reproject::LegacyReprojectionReport::default();
         const REPROJECT_BATCH_SIZE: usize = 64;
         let total_sessions = origins.len();
 
         for chunk in origins.chunks(REPROJECT_BATCH_SIZE) {
             ensure_conversation_sync_not_cancelled(cancellation)?;
-            let batch_input = BatchInput {
-                sessions: chunk.iter().map(|o| &o.payload).collect(),
-            };
-            let input_bytes = serde_json::to_vec(&batch_input)
-                .map_err(|err| AppError::External(err.to_string()))?;
-            let output_bytes = crate::adapters::runner::run_reproject_runner(
-                &runner_path,
-                &node_program,
-                &input_bytes,
+            let batch_payloads: Vec<crate::maintenance::reproject::ReprojectStoredSessionPayload> =
+                chunk.iter().map(|o| o.payload.clone()).collect();
+            let reprojected = crate::adapters::runner::embedded_js::run_embedded_reproject(
+                &batch_payloads,
                 cancellation,
             )
             .await
             .map_err(|err| AppError::External(err.to_string()))?;
-            let parsed: BatchOutput = serde_json::from_slice(&output_bytes).map_err(|err| {
-                AppError::External(format!("invalid reproject runner output: {err}"))
-            })?;
             let report = crate::maintenance::reproject::apply_reprojected_sessions_sqlx(
                 self.kernel.pool(),
                 chunk,
-                &parsed.sessions,
+                &reprojected,
             )
             .await
             .map_err(conversation_storage_error)?;
