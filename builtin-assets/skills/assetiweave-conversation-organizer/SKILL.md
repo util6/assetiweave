@@ -91,7 +91,7 @@ aiwc conversation adapter disable <adapter-id>
 - **流式回调早停**：`host.fs.forEachJsonlLine` 与 `host.sqlite.forEachRow` 的回调里必须用 `return;` 跳过当前项、用 **`return false;` 提前终止**（严禁在回调内写 `continue;`）。
 - **禁止循环逐字符拼接字符串**：QuickJS 无 V8 Rope 字符串，循环内 `str += ch` 会退化为 $O(N^2)$；一律记录区间并 `slice` 入数组后 `join("")`。
 - **禁止假流式全量攒数组**：`forEachJsonlLine` / `forEachRow` 内应边读边折叠成轮次对象，禁止先把整文件所有行 `push` 进大数组再二次遍历。
-- **`.zst` 与大 JSON/BLOB 保护**：`host.fs.forEachJsonlLine` 原生流式解压 `.jsonl.zst`（无 64 MiB 整文件封顶）；严禁 `SELECT` 多 MB 原始 JSON 列（如 OpenCode `summary.diffs`）或全表拉取无过滤 BLOB——必须在 SQL 层按列/类型/`LENGTH(...)` 过滤并在 `forEachRow` 里做安全预算守卫。
+- **`.zst` 与大 JSON/BLOB 保护**：`host.fs.forEachJsonlLine` 原生流式解压 `.jsonl.zst`（无 64 MiB 整文件封顶）；`host.fs.decompressZstd`、`host.fs.readText(...).split(...)` 及大正文表（`part` / `message` / `steps` / `session_part` / `session_message`）的 `query`/`queryAll` 已由 `guards:test` 静态禁止——统一走 `forEachJsonlLine` / `forEachRow`，并在 SQL 层按列/类型/`LENGTH(...)` 过滤加安全预算守卫。
 - **温热运行时索引缓存**：单次同步复用同一 QuickJS `Runtime`，模块级索引/Schema/DB 标题缓存务必以 `(path, size, mtimeMs)` 作为键，避免每条会话重复扫盘或重复跑 `PRAGMA table_info`。
 
 ## `host.*` 注入 API 参考
@@ -104,7 +104,7 @@ aiwc conversation adapter disable <adapter-id>
 | `host.sqlite.forEachRow(dbPath, sql, params?, (row, idx) => bool)` | 逐行流式只读 SQLite 查询（连接池复用、`prepare_cached`、返回 `false` 早停，内置字节阈值 GC） |
 | `host.fs.exists(path)` | 判断允许目录内路径是否存在 |
 | `host.fs.stat(path)` | 返回 `{ exists, isFile, isDir, size, mtimeMs }` 或 `null` |
-| `host.fs.listDir(dirPath)` | 返回排序后的 `[{ name, path, isFile, isDir, size }]` |
+| `host.fs.listDir(dirPath)` | 返回排序后的 `[{ name, path, isFile, isDir, size, mtimeMs }]`（已含元数据，避免紧随其后再调 `host.fs.stat`） |
 | `host.fs.readText(filePath)` | 有界读取 UTF-8 文本 |
 | `host.fs.readBytes(filePath)` | 有界读取原始字节（`Uint8Array`） |
 | `host.fs.readStable(filePath, maxAttempts?)` | 一致性读取文本，返回 `{ sha256, size, mtimeMs, text }` |

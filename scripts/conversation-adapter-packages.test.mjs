@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import {
   CONTROLLED_CARD_ICON_HINTS,
+  assertAdapterEsmSyntax,
   assertCardKindNamingConsistency,
   assertGuardedAdapterArchitecture,
   buildReleaseArtifactUrl,
@@ -558,4 +559,55 @@ test("codex: fast-skip regex ignores dropped noise lines while preserving live e
   assert.ok(turns[0].parts.some((p) => p.source_execution_id === "c1" && p.text === "ok"));
   assert.ok(turns[0].parts.some((p) => p.source_execution_id === "p1" && p.kind === "command" && p.command_label === "Edit"));
   assert.ok(turns[0].parts.some((p) => p.role === "assistant" && p.text === "done"));
+});
+
+test("Package guard: assertAdapterEsmSyntax catches Illegal continue inside forEachRow callback (zcode/turns.mjs regression)", () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-esm-syntax-"));
+  try {
+    const badFile = path.join(fixture, "turns.mjs");
+    writeFileSync(
+      badFile,
+      'export function load(host, db) { host.sqlite.forEachRow(db, "SELECT 1", [], () => { continue; }); }\n',
+    );
+    assert.throws(
+      () => assertAdapterEsmSyntax([badFile]),
+      /Illegal continue/,
+    );
+  } finally {
+    rmSync(fixture, { force: true, recursive: true });
+  }
+});
+
+test("Package guard: rejects broken relative import in .mjs driver (vertical-slice refactor regression)", () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), "ag-guard-missing-import-"));
+  try {
+    const adapterDir = path.join(fixture, "demo");
+    mkdirSync(adapterDir, { recursive: true });
+    writeFileSync(
+      path.join(adapterDir, "driver.mjs"),
+      'import { helper } from "./missing-helper.mjs";\nexport const run = helper;\n',
+    );
+    assert.throws(
+      () => assertGuardedAdapterArchitecture("demo", adapterDir, { layer: "driver" }),
+      /missing relative module/,
+    );
+  } finally {
+    rmSync(fixture, { force: true, recursive: true });
+  }
+});
+
+test("Package guard: real builtin-assets cleaning pipeline and sample adapter .mjs pass ESM syntax & order validation", () => {
+  const result = assertAdapterEsmSyntax(
+    [
+      path.join(repositoryRoot, "builtin-assets/adapters/cleaning/pipeline.mjs"),
+      path.join(repositoryRoot, "builtin-assets/adapters/drivers/zcode/turns.mjs"),
+    ],
+    {
+      validateCleaningPipelinePath: path.join(
+        repositoryRoot,
+        "builtin-assets/adapters/cleaning/pipeline.mjs",
+      ),
+    },
+  );
+  assert.equal(result.checkedCount, 2);
 });

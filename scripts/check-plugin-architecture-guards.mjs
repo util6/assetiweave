@@ -26,6 +26,9 @@ export const RULE_NO_LEGACY_WEB_CAPTURE = "no-legacy-web-capture-regression";
 export const RULE_NO_COMPANION_CONTENT_SCRIPTS = "no-companion-ai-content-scripts";
 export const RULE_NO_DRIVER_HORIZONTAL_LAYERS = "no-driver-horizontal-layer-dirs";
 export const RULE_CLEANING_PASS_HYGIENE = "cleaning-pass-hygiene";
+export const RULE_EMBEDDED_JS_DEV_PROFILE = "embedded-js-dev-profile-safety";
+export const RULE_RQUICKJS_DROP_ORDER = "rquickjs-struct-drop-order";
+export const RULE_NO_UNBOUNDED_ADAPTER_BUFFERING = "no-unbounded-adapter-buffering";
 export const RULE_DEAD_GUARD_SCOPE = "dead-guard-scope";
 
 const FORBIDDEN_DRIVER_HORIZONTAL_DIRS = new Set([
@@ -217,7 +220,7 @@ function isNonProductionRustPath(rootDir, file) {
  * Blank Rust line/block comments and `#[cfg(test)]` items while
  * preserving string literals and newline offsets so line numbers stay exact.
  */
-function stripCommentsAndCfgTestKeepStrings(source) {
+export function stripCommentsAndCfgTestKeepStrings(source) {
   const chars = source.split("");
   const length = source.length;
   let index = 0;
@@ -1203,6 +1206,258 @@ function checkCleaningPassHygiene(rootDir, violations) {
   return scanned;
 }
 
+function stripTomlComment(line) {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === "\\" && inDouble) {
+      i += 1;
+      continue;
+    }
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (ch === "#" && !inSingle && !inDouble) return line.slice(0, i);
+  }
+  return line;
+}
+
+function checkEmbeddedJsDevProfile(rootDir, violations) {
+  const cargoTomlPath = path.join(rootDir, "Cargo.toml");
+  if (!fs.existsSync(cargoTomlPath)) return 0;
+  const lines = fs.readFileSync(cargoTomlPath, "utf8").split("\n");
+  const sections = new Map();
+  let currentSection = null;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const cleaned = stripTomlComment(lines[i]).trim();
+    if (!cleaned) continue;
+    const headerMatch = /^\[([^\]]+)\]$/.exec(cleaned);
+    if (headerMatch) {
+      currentSection = headerMatch[1].trim();
+      if (!sections.has(currentSection)) {
+        sections.set(currentSection, { line: i + 1, entries: new Map() });
+      }
+      continue;
+    }
+    if (!currentSection) continue;
+    const kvMatch = /^([A-Za-z0-9_-]+)\s*=\s*(.+)$/.exec(cleaned);
+    if (kvMatch) {
+      sections.get(currentSection).entries.set(kvMatch[1], {
+        value: kvMatch[2].trim(),
+        line: i + 1,
+      });
+    }
+  }
+
+  const findPackageSection = (pkg) => {
+    for (const key of [
+      `profile.dev.package.${pkg}`,
+      `profile.dev.package."${pkg}"`,
+      `profile.dev.package.'${pkg}'`,
+    ]) {
+      if (sections.has(key)) return sections.get(key);
+    }
+    return null;
+  };
+
+  for (const pkg of ["rquickjs-sys", "rquickjs-core", "zstd-sys"]) {
+    const sec = findPackageSection(pkg);
+    const optEntry = sec?.entries.get("opt-level");
+    const optNum = optEntry && /^\d+$/.test(optEntry.value) ? Number(optEntry.value) : null;
+    if (!sec || optNum === null || optNum < 2) {
+      violations.push({
+        rule: RULE_EMBEDDED_JS_DEV_PROFILE,
+        file: "Cargo.toml",
+        line: optEntry?.line ?? sec?.line ?? 1,
+        message: `missing [profile.dev.package.${pkg}] opt-level = 2; unoptimized QuickJS/zstd causes tauri:dev adapter sync timeouts`,
+      });
+    }
+  }
+
+  const wildcard = findPackageSection("*");
+  const wildcardDebug = wildcard?.entries.get("debug");
+  if (wildcardDebug && (wildcardDebug.value === "false" || wildcardDebug.value === "0")) {
+    violations.push({
+      rule: RULE_EMBEDDED_JS_DEV_PROFILE,
+      file: "Cargo.toml",
+      line: wildcardDebug.line,
+      message: `forbidden [profile.dev.package."*"] debug = ${wildcardDebug.value}; breaks macOS Apple ld sqlx-macros alignment (mis-aligned LINKEDIT string pool)`,
+    });
+  }
+  return 1;
+}
+
+function extractRustStructs(code) {
+  const structs = [];
+  const headerRe = /\bstruct\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>{}]*>)?\s*\{/g;
+  let match;
+  while ((match = headerRe.exec(code)) !== null) {
+    const name = match[1];
+    const openIdx = match.index + match[0].length - 1;
+    let depth = 1;
+    let i = openIdx + 1;
+    while (i < code.length && depth > 0) {
+      if (code[i] === "{") depth += 1;
+      else if (code[i] === "}") depth -= 1;
+      i += 1;
+    }
+    if (depth !== 0) continue;
+    const body = code.slice(openIdx + 1, i - 1);
+    const fields = [];
+    let start = 0;
+    let angle = 0;
+    let paren = 0;
+    let bracket = 0;
+    let brace = 0;
+    const pushField = (rawSegment, offset) => {
+      const trimmed = rawSegment.trim();
+      if (!trimmed) return;
+      const withoutAttrs = trimmed.replace(/#\[[\s\S]*?\]\s*/g, "").trim();
+      const fieldMatch = /^(?:pub(?:\([^)]*\))?\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([\s\S]+)$/.exec(withoutAttrs);
+      if (fieldMatch) {
+        fields.push({
+          name: fieldMatch[1],
+          type: fieldMatch[2].replace(/\s+/g, " ").trim(),
+          line: lineNumberAt(code, openIdx + 1 + offset),
+        });
+      }
+    };
+    for (let j = 0; j < body.length; j += 1) {
+      const ch = body[j];
+      if (ch === "<") angle += 1;
+      else if (ch === ">" && angle > 0) angle -= 1;
+      else if (ch === "(") paren += 1;
+      else if (ch === ")" && paren > 0) paren -= 1;
+      else if (ch === "[") bracket += 1;
+      else if (ch === "]" && bracket > 0) bracket -= 1;
+      else if (ch === "{") brace += 1;
+      else if (ch === "}" && brace > 0) brace -= 1;
+      else if (ch === "," && angle === 0 && paren === 0 && bracket === 0 && brace === 0) {
+        pushField(body.slice(start, j), start);
+        start = j + 1;
+      }
+    }
+    pushField(body.slice(start), start);
+    structs.push({ name, line: lineNumberAt(code, match.index), fields });
+  }
+  return structs;
+}
+
+function checkRquickjsStructDropOrder(rootDir, violations) {
+  const scopeDir = path.join(rootDir, "backend/conversations/src/adapters/runner/embedded_js");
+  if (!fs.existsSync(scopeDir)) return 0;
+  const runtimeTypeRe = /\b(?:rquickjs::)?(?:Async)?Runtime\b/;
+  const contextTypeRe = /\b(?:rquickjs::)?(?:Async)?Context\b/;
+  const persistentTypeRe = /\bPersistent\s*</;
+  let scanned = 0;
+
+  for (const file of walkRustFiles(scopeDir)) {
+    if (isExplicitlyTestOnlyRustFile(rootDir, file)) continue;
+    scanned += 1;
+    const raw = fs.readFileSync(file, "utf8");
+    const code = maskRustNonCode(stripTestOnlyItems(raw));
+    const structs = extractRustStructs(code);
+    const persistentHolders = new Set();
+    for (const s of structs) {
+      if (s.fields.some((f) => persistentTypeRe.test(f.type))) {
+        persistentHolders.add(s.name);
+      }
+    }
+    const holdsPersistentType = (typeStr) => {
+      if (persistentTypeRe.test(typeStr)) return true;
+      for (const holder of persistentHolders) {
+        if (new RegExp(`\\b${holder}\\b`).test(typeStr)) return true;
+      }
+      return false;
+    };
+
+    const rel = toPosix(path.relative(rootDir, file));
+    for (const s of structs) {
+      const runtimeIndices = [];
+      const contextIndices = [];
+      const persistentIndices = [];
+      s.fields.forEach((f, idx) => {
+        if (runtimeTypeRe.test(f.type)) runtimeIndices.push(idx);
+        else if (contextTypeRe.test(f.type)) contextIndices.push(idx);
+        else if (holdsPersistentType(f.type)) persistentIndices.push(idx);
+      });
+      if (runtimeIndices.length === 0) continue;
+
+      const firstRuntimeIdx = runtimeIndices[0];
+      const firstContextIdx = contextIndices.length > 0 ? contextIndices[0] : Infinity;
+      const badContext = contextIndices.find((idx) => idx > firstRuntimeIdx);
+      const badPersistent = persistentIndices.find(
+        (idx) => idx > firstContextIdx || idx > firstRuntimeIdx,
+      );
+      if (badContext !== undefined || badPersistent !== undefined) {
+        const offender = s.fields[badPersistent ?? badContext];
+        violations.push({
+          rule: RULE_RQUICKJS_DROP_ORDER,
+          file: rel,
+          line: offender?.line ?? s.line,
+          message: `struct '${s.name}' violates rquickjs drop order (field '${offender?.name ?? "?"}'); Rust drops struct fields in declaration order: declare all Persistent<...> handles before Context and declare Runtime strictly last to prevent JS_FreeRuntime SIGABRT`,
+        });
+      }
+    }
+  }
+  return scanned;
+}
+
+function checkUnboundedAdapterBuffering(rootDir, violations) {
+  const scopes = [
+    "builtin-assets/adapters/drivers",
+    "builtin-assets/adapters/wrappers",
+  ];
+  let scanned = 0;
+  const queryCallRe = /\b(?:host\.sqlite\.query|queryAll)\s*\(([\s\S]{0,400}?)\)/g;
+  const heavyTableRe = /\bFROM\s+["'`]?(?:part|message|steps|session_part|session_message)\b/i;
+
+  for (const scope of scopes) {
+    const absScope = path.join(rootDir, scope);
+    for (const file of walkFilesMatching(absScope, (_full, name) => name.endsWith(".mjs")).sort()) {
+      scanned += 1;
+      const rel = toPosix(path.relative(rootDir, file));
+      const masked = maskJsCommentsKeepStrings(fs.readFileSync(file, "utf8"));
+      const lines = masked.split("\n");
+
+      for (let i = 0; i < lines.length; i += 1) {
+        if (/\bhost\.fs\.decompressZstd\s*\(/.test(lines[i])) {
+          violations.push({
+            rule: RULE_NO_UNBOUNDED_ADAPTER_BUFFERING,
+            file: rel,
+            line: i + 1,
+            message: "avoid full-file host.fs.decompressZstd(); stream .jsonl.zst line-by-line via host.fs.forEachJsonlLine() to stay under the 128 MiB QuickJS heap cap",
+          });
+        }
+        if (/\bhost\.fs\.readText\s*\([^)]*\)\s*\.split\s*\(/.test(lines[i])) {
+          violations.push({
+            rule: RULE_NO_UNBOUNDED_ADAPTER_BUFFERING,
+            file: rel,
+            line: i + 1,
+            message: "avoid buffering whole files via host.fs.readText(...).split(); use host.fs.forEachJsonlLine() with early return false",
+          });
+        }
+      }
+
+      queryCallRe.lastIndex = 0;
+      let match;
+      while ((match = queryCallRe.exec(masked)) !== null) {
+        const inner = match[1];
+        if (heavyTableRe.test(inner) && !/\bLIMIT\s+1\b/i.test(inner)) {
+          violations.push({
+            rule: RULE_NO_UNBOUNDED_ADAPTER_BUFFERING,
+            file: rel,
+            line: lineNumberAt(masked, match.index),
+            message: "avoid buffering high-cardinality body table via query/queryAll; use host.sqlite.forEachRow() with SQL filtering and LENGTH() guards",
+          });
+        }
+      }
+    }
+  }
+  return scanned;
+}
+
 export function checkPluginArchitectureGuards(
   rootDir = process.cwd(),
   { requireScopesExist = false } = {},
@@ -1235,6 +1490,9 @@ export function checkPluginArchitectureGuards(
   const companionManifestsScanned = checkCompanionManifestNoContentScripts(resolvedRoot, violations);
   const driverDirsScanned = checkDriverHorizontalLayerDirs(resolvedRoot, violations);
   const cleaningPassesScanned = checkCleaningPassHygiene(resolvedRoot, violations);
+  const devProfileScanned = checkEmbeddedJsDevProfile(resolvedRoot, violations);
+  const rquickjsDropScanned = checkRquickjsStructDropOrder(resolvedRoot, violations);
+  const adapterBufferingScanned = checkUnboundedAdapterBuffering(resolvedRoot, violations);
 
   return {
     violations,
@@ -1249,6 +1507,9 @@ export function checkPluginArchitectureGuards(
       companionManifestsScanned,
       driverDirsScanned,
       cleaningPassesScanned,
+      devProfileScanned,
+      rquickjsDropScanned,
+      adapterBufferingScanned,
     },
   };
 }

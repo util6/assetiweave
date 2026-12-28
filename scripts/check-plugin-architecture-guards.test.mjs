@@ -10,6 +10,7 @@ import {
   RULE_CLEANING_NO_HOST_IO,
   RULE_CLEANING_PASS_HYGIENE,
   RULE_DEAD_GUARD_SCOPE,
+  RULE_EMBEDDED_JS_DEV_PROFILE,
   RULE_LAYER_BOUNDARY,
   RULE_NO_BARREL_SHELL,
   RULE_NO_BLOCKING_HTTP,
@@ -20,6 +21,8 @@ import {
   RULE_NO_FORBIDDEN_RUNTIME_PRIMITIVES,
   RULE_NO_LEGACY_WEB_CAPTURE,
   RULE_NO_OUT_OF_PACKAGE_SDK,
+  RULE_NO_UNBOUNDED_ADAPTER_BUFFERING,
+  RULE_RQUICKJS_DROP_ORDER,
   RULE_SINGLE_SOURCE_OF_TRUTH,
   checkPluginArchitectureGuards,
   formatViolation,
@@ -470,4 +473,133 @@ test("cleaning pipeline validatePipelineOrder enforces declared after dependenci
     ]),
     /duplicate/,
   );
+});
+
+test("fault-injection: embedded-js-dev-profile-safety rejects missing opt-level=2 and wildcard debug=false", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "Cargo.toml",
+      [
+        "[profile.dev]",
+        'debug = "line-tables-only"',
+        '[profile.dev.package."*"]',
+        "debug = false",
+        "[profile.dev.package.rquickjs-sys]",
+        "opt-level = 1",
+        "[profile.dev.package.rquickjs-core]",
+        "opt-level = 2",
+      ].join("\n"),
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    const hits = violations.filter((v) => v.rule === RULE_EMBEDDED_JS_DEV_PROFILE);
+    assert.equal(hits.length, 3, violations.map(formatViolation).join(" | "));
+    assert.ok(hits.some((v) => v.message.includes("rquickjs-sys")));
+    assert.ok(hits.some((v) => v.message.includes("zstd-sys")));
+    assert.ok(hits.some((v) => v.message.includes("LINKEDIT")));
+  });
+
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "Cargo.toml",
+      [
+        "[profile.dev.package.rquickjs-sys]",
+        "opt-level = 2",
+        "[profile.dev.package.rquickjs-core]",
+        "opt-level = 2",
+        "[profile.dev.package.zstd-sys]",
+        "opt-level = 2",
+      ].join("\n"),
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    assert.equal(
+      violations.filter((v) => v.rule === RULE_EMBEDDED_JS_DEV_PROFILE).length,
+      0,
+    );
+  });
+});
+
+test("fault-injection: rquickjs-struct-drop-order catches Runtime before Persistent or Context before wrapper Persistent holder", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "backend/conversations/src/adapters/runner/embedded_js/bad_a.rs",
+      [
+        "struct BadRuntimeFirst {",
+        "    runtime: Runtime,",
+        "    context: Context,",
+        "    driver_ns: Persistent<Object<'static>>,",
+        "}",
+      ].join("\n"),
+    );
+    writeTempFile(
+      root,
+      "backend/conversations/src/adapters/runner/embedded_js/bad_b.rs",
+      [
+        "struct LoadedOverlayWrapper {",
+        "    ns: Persistent<Object<'static>>,",
+        "}",
+        "struct WarmRuntime {",
+        "    context: Context,",
+        "    overlay_wrappers: Vec<LoadedOverlayWrapper>,",
+        "    _runtime: Runtime,",
+        "}",
+      ].join("\n"),
+    );
+    writeTempFile(
+      root,
+      "backend/conversations/src/adapters/runner/embedded_js/good.rs",
+      [
+        "struct LoadedOverlayWrapper {",
+        "    ns: Persistent<Object<'static>>,",
+        "}",
+        "struct WarmRuntime {",
+        "    driver_ns: Persistent<Object<'static>>,",
+        "    overlay_wrappers: Vec<LoadedOverlayWrapper>,",
+        "    context: Context,",
+        "    _runtime: Runtime,",
+        "}",
+      ].join("\n"),
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    const hits = violations.filter((v) => v.rule === RULE_RQUICKJS_DROP_ORDER);
+    assert.equal(hits.length, 2, violations.map(formatViolation).join(" | "));
+    assert.ok(hits.some((v) => v.file.endsWith("bad_a.rs")));
+    assert.ok(hits.some((v) => v.file.endsWith("bad_b.rs") && v.message.includes("overlay_wrappers")));
+  });
+});
+
+test("fault-injection: no-unbounded-adapter-buffering flags decompressZstd, readText.split, and heavy table queries", () => {
+  withFixtureRepo((root) => {
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/drivers/demo/bad.mjs",
+      [
+        "export function run(host, db, p) {",
+        "  const bytes = host.fs.decompressZstd(p);",
+        '  const lines = host.fs.readText(p).split("\\n");',
+        '  const steps = queryAll(host, db, "SELECT * FROM steps;");',
+        '  const parts = host.sqlite.query(db, "SELECT data FROM part WHERE session_id = ?", ["1"]);',
+        "  return { bytes, lines, steps, parts };",
+        "}",
+      ].join("\n"),
+    );
+    writeTempFile(
+      root,
+      "builtin-assets/adapters/drivers/demo/good.mjs",
+      [
+        "export function run(host, db, p) {",
+        "  host.fs.forEachJsonlLine(p, () => true);",
+        '  host.sqlite.forEachRow(db, "SELECT data FROM part WHERE session_id = ?", ["1"], () => true);',
+        '  const probe = queryAll(host, db, "SELECT 1 AS ok FROM steps LIMIT 1;");',
+        "  return probe;",
+        "}",
+      ].join("\n"),
+    );
+    const { violations } = checkPluginArchitectureGuards(root);
+    const hits = violations.filter((v) => v.rule === RULE_NO_UNBOUNDED_ADAPTER_BUFFERING);
+    assert.equal(hits.length, 4, violations.map(formatViolation).join(" | "));
+    assert.ok(hits.every((v) => v.file.endsWith("bad.mjs")));
+  });
 });

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -118,8 +119,10 @@ export function runCli(argv = process.argv) {
   }
 
   assertCanonicalAssetLayout();
-  validateCleaningLayer();
-  const wrapperCount = validateWrappersLayer();
+  const allMjsFiles = [];
+  allMjsFiles.push(...validateCleaningLayer());
+  const { wrapperCount, mjsFiles: wrapperMjsFiles } = validateWrappersLayer();
+  allMjsFiles.push(...wrapperMjsFiles);
 
   const index = readJson(indexPath);
   const legacyCatalog = readJson(legacyCatalogPath);
@@ -146,7 +149,8 @@ export function runCli(argv = process.argv) {
     catalogAdapterIds.add(history.adapter_id);
 
     const adapterDir = driverDirectoryForId(history.adapter_id);
-    assertGuardedAdapterArchitecture(history.adapter_id, adapterDir, { layer: "driver" });
+    const driverGuard = assertGuardedAdapterArchitecture(history.adapter_id, adapterDir, { layer: "driver" });
+    allMjsFiles.push(...driverGuard.mjsFiles);
     const packageManifestPath = path.join(adapterDir, history.package_manifest_file ?? "conversation-adapter-package.json");
     const adapterManifestPath = path.join(adapterDir, history.adapter_manifest_file ?? "conversation-adapter.json");
     const packageManifest = readJson(packageManifestPath);
@@ -255,6 +259,10 @@ export function runCli(argv = process.argv) {
 
   assertCardKindNamingConsistency(cardKindEntries);
 
+  assertAdapterEsmSyntax(allMjsFiles, {
+    validateCleaningPipelinePath: path.join(cleaningRoot, "pipeline.mjs"),
+  });
+
   if (update) {
     index.updated_at = `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
     legacyCatalog.updated_at = index.updated_at;
@@ -276,7 +284,8 @@ function validateCleaningLayer() {
   assert(pkg.kind === "cleaning_core", "cleaning-package.json kind must be cleaning_core");
   assert(pkg.entry && fs.existsSync(path.join(cleaningRoot, pkg.entry)),
     `cleaning entry file not found: ${pkg.entry}`);
-  assertGuardedAdapterArchitecture("cleaning", cleaningRoot, { layer: "cleaning" });
+  const result = assertGuardedAdapterArchitecture("cleaning", cleaningRoot, { layer: "cleaning" });
+  return result.mjsFiles;
 }
 
 function validateWrappersLayer() {
@@ -284,6 +293,7 @@ function validateWrappersLayer() {
     "missing builtin-assets/adapters/wrappers directory");
   const wrapperDirs = listSubdirectories(wrappersRoot);
   assert(wrapperDirs.length > 0, "no wrapper plugins found under builtin-assets/adapters/wrappers");
+  const mjsFiles = [];
   for (const wrapperId of wrapperDirs) {
     const dir = path.join(wrappersRoot, wrapperId);
     const pkg = readJson(path.join(dir, "conversation-adapter-package.json"));
@@ -297,9 +307,10 @@ function validateWrappersLayer() {
     assertNoForbiddenUiFields(manifest, `wrappers/${wrapperId}/conversation-adapter.json`);
     assert(manifest.runtime?.type === "embedded_js", `wrapper runtime.type must be embedded_js: ${wrapperId}`);
     assert(pkg.runtime?.protocol === "embedded-js", `wrapper package runtime.protocol must be embedded-js: ${wrapperId}`);
-    assertGuardedAdapterArchitecture(wrapperId, dir, { layer: "wrapper" });
+    const result = assertGuardedAdapterArchitecture(wrapperId, dir, { layer: "wrapper" });
+    mjsFiles.push(...result.mjsFiles);
   }
-  return wrapperDirs.length;
+  return { wrapperCount: wrapperDirs.length, mjsFiles };
 }
 
 function isAllowedMatchingWrapperTarget(driverId, targetPath) {
@@ -486,19 +497,73 @@ function isPassThroughBarrelFile(relativePath, sourceText) {
   );
 }
 
+export function assertAdapterEsmSyntax(
+  mjsFiles,
+  { validateCleaningPipelinePath = null } = {},
+) {
+  const uniqueFiles = [...new Set(mjsFiles)];
+  if (uniqueFiles.length === 0 && !validateCleaningPipelinePath) {
+    return { checkedCount: 0 };
+  }
+  const runnerScript = [
+    'import fs from "node:fs";',
+    'import vm from "node:vm";',
+    'import { pathToFileURL } from "node:url";',
+    'const payload = JSON.parse(fs.readFileSync(0, "utf8"));',
+    'for (const file of payload.files) {',
+    '  const source = fs.readFileSync(file, "utf8");',
+    '  try {',
+    '    new vm.SourceTextModule(source, { identifier: file });',
+    '  } catch (err) {',
+    '    console.error(`[ESM_SYNTAX_ERROR] ${file}: ${err?.name ?? "Error"}: ${err?.message ?? String(err)}`);',
+    '    process.exit(1);',
+    '  }',
+    '}',
+    'if (payload.validateCleaningPipelinePath) {',
+    '  try {',
+    '    const mod = await import(pathToFileURL(payload.validateCleaningPipelinePath).href);',
+    '    mod.validatePipelineOrder(mod.PIPELINE_STEPS);',
+    '  } catch (err) {',
+    '    console.error(`[PIPELINE_ORDER_ERROR] ${payload.validateCleaningPipelinePath}: ${err?.message ?? String(err)}`);',
+    '    process.exit(1);',
+    '  }',
+    '}',
+  ].join("\n");
+
+  const result = spawnSync(
+    process.execPath,
+    ["--experimental-vm-modules", "--no-warnings", "--input-type=module", "-e", runnerScript],
+    {
+      input: JSON.stringify({ files: uniqueFiles, validateCleaningPipelinePath }),
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
+  if (result.error) {
+    throw new Error(`failed to execute adapter ESM syntax check: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    const detail = (result.stderr || result.stdout || "").trim() || `exit code ${result.status}`;
+    throw new Error(`adapter ESM syntax / pipeline check failed:\n${detail}`);
+  }
+  return { checkedCount: uniqueFiles.length };
+}
+
 export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options = {}) {
   if (options.allowlist && !options.allowlist.has(adapterId)) {
-    return { guarded: false, checkedFiles: 0, warnings: [] };
+    return { guarded: false, checkedFiles: 0, warnings: [], mjsFiles: [] };
   }
   const canonicalDir = path.resolve(adapterDir);
   const exemptions = options.exemptions ?? TEMPORARY_LINE_LIMIT_EXEMPTIONS[adapterId] ?? new Set();
   const layer = options.layer ?? "driver";
   const warnings = [];
+  const mjsFiles = [];
   let checkedFiles = 0;
 
   for (const file of listFiles(canonicalDir)) {
     if (!/\.(?:mjs|cjs|js|ts|py)$/i.test(file)) continue;
     checkedFiles += 1;
+    if (file.endsWith(".mjs")) mjsFiles.push(file);
     const relative = path.relative(canonicalDir, file).split(path.sep).join("/");
     const text = fs.readFileSync(file, "utf8");
     const withoutComments = stripComments(text);
@@ -537,6 +602,9 @@ export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options 
         if (!insidePackage && !allowedSiblingWrapper) {
           throw new Error(`[${adapterId}] ${relative} imports outside package boundary: ${specifier}`);
         }
+        if (file.endsWith(".mjs") && (!fs.existsSync(target) || !fs.statSync(target).isFile())) {
+          throw new Error(`[${adapterId}] ${relative} imports missing relative module '${specifier}' (resolved: ${target})`);
+        }
       }
     }
 
@@ -561,7 +629,7 @@ export function assertGuardedAdapterArchitecture(adapterId, adapterDir, options 
     }
   }
 
-  return { guarded: true, checkedFiles, warnings };
+  return { guarded: true, checkedFiles, warnings, mjsFiles };
 }
 
 /** Resolves every catalog package to its driver directory and active release. */
