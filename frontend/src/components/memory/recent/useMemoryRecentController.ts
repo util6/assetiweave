@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemoryTasks } from "../../../app/backgroundTasks/MemoryTaskProvider";
 import {
+  memoryBacklogQueryOptions,
   memoryKeys,
   memoryProjectStateQueryOptions,
   memoryRecentSnapshotQueryOptions,
 } from "../../../app/query/memoryQueries";
+import {
+  orchestrationKeys,
+  orchestrationRunsQueryOptions,
+} from "../../../app/query/orchestrationQueries";
 import type { Translator } from "../../../i18n/I18nProvider";
 import {
   emptyMemoryScope,
@@ -117,9 +122,80 @@ export function useMemoryRecentController({
   const [generating, setGenerating] = useState(false);
   const [updatingNodeId, setUpdatingNodeId] = useState<string | null>(null);
 
-  const { task } = useMemoryTasks();
-  const isMemoryTaskRunning =
-    generating || task?.status === "pending" || task?.status === "running";
+  const { tasks, cancelTask, refresh: refreshMemoryTasks } = useMemoryTasks();
+  const activeMemoryTask = useMemo(
+    () =>
+      tasks.find(
+        (item) =>
+          item.status === "pending" ||
+          item.status === "running" ||
+          item.status === "cancelling",
+      ) ?? null,
+    [tasks],
+  );
+  const isMemoryTaskRunning = generating || Boolean(activeMemoryTask);
+
+  const backlogQuery = useQuery(memoryBacklogQueryOptions(null));
+  const latestRunQuery = useQuery(
+    orchestrationRunsQueryOptions({
+      capabilityId: "memory.cognition",
+      limit: 1,
+    }),
+  );
+  const pendingSessionCount = backlogQuery.data?.totalPendingSessions ?? 0;
+  const latestRun = latestRunQuery.data?.[0] ?? null;
+  const hasRecentRunFailure = latestRun?.status === "failed";
+
+  const lastActiveTaskRef = useRef<string | null>(null);
+  const lastProgressCurrentRef = useRef<number | null>(null);
+  const warnedRunIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const activeId = activeMemoryTask?.id ?? null;
+    const currentProgress = activeMemoryTask?.progress?.current ?? null;
+    const finishedPrevious = lastActiveTaskRef.current !== null && activeId === null;
+    const advancedProgress =
+      activeId !== null &&
+      currentProgress !== null &&
+      currentProgress !== lastProgressCurrentRef.current;
+
+    if (finishedPrevious || advancedProgress) {
+      void queryClient.invalidateQueries({
+        queryKey: memoryKeys.recentPrefix(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: memoryKeys.projectStatePrefix(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: memoryKeys.backlogPrefix(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: orchestrationKeys.root(),
+      });
+    }
+
+    lastActiveTaskRef.current = activeId;
+    lastProgressCurrentRef.current = currentProgress;
+  }, [activeMemoryTask, queryClient]);
+
+  useEffect(() => {
+    if (!latestRun || warnedRunIdRef.current === latestRun.id) return;
+    const presync = latestRun.summaryJson?.presync as
+      | Record<string, unknown>
+      | undefined;
+    const warning =
+      typeof presync?.warning === "string" && presync.warning.trim()
+        ? presync.warning.trim()
+        : null;
+    if (warning) {
+      warnedRunIdRef.current = latestRun.id;
+      notify.info({
+        messageKey: "memory.recent.presyncWarningNotice",
+        messageParams: { message: warning },
+        dedupeKey: `memory.presync-warning:${latestRun.id}`,
+      });
+    }
+  }, [latestRun]);
 
   const queryParams = useMemo(
     () => buildRecentQueryParams(timeRange),
@@ -198,24 +274,55 @@ export function useMemoryRecentController({
     }
   }, [queryClient, queryParams]);
 
-  const handleGenerateNow = useCallback(async () => {
-    setGenerating(true);
+  const handleGenerateNow = useCallback(
+    async (options?: { projectSlug?: string | null; noSync?: boolean }) => {
+      setGenerating(true);
+      try {
+        await rebuildMemoryScope(emptyMemoryScope(), {
+          target: "recent",
+          reason: "manual",
+          projectSlug: options?.projectSlug ?? null,
+          noSync: options?.noSync,
+        });
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: memoryKeys.backlogPrefix(),
+          }),
+          queryClient.invalidateQueries({
+            queryKey: orchestrationKeys.root(),
+          }),
+        ]);
+        await refreshMemoryTasks();
+        await refreshRecentSnapshot();
+      } catch (error) {
+        notify.error({
+          messageKey: "memory.recent.actionError",
+          messageParams: { message: formatErrorMessage(error) },
+          dedupeKey: "memory.recent.generate-error",
+        });
+      } finally {
+        setGenerating(false);
+      }
+    },
+    [queryClient, refreshMemoryTasks, refreshRecentSnapshot],
+  );
+
+  const handleCancelMemoryTask = useCallback(async () => {
+    if (!activeMemoryTask) return;
     try {
-      await rebuildMemoryScope(emptyMemoryScope(), {
-        target: "recent",
-        reason: "manual",
+      await cancelTask(activeMemoryTask.id);
+      notify.info({
+        messageKey: "memory.recent.cancelledNotice",
+        dedupeKey: "memory.recent.cancelled",
       });
-      await refreshRecentSnapshot();
     } catch (error) {
       notify.error({
         messageKey: "memory.recent.actionError",
         messageParams: { message: formatErrorMessage(error) },
-        dedupeKey: "memory.recent.generate-error",
+        dedupeKey: "memory.recent.cancel-error",
       });
-    } finally {
-      setGenerating(false);
     }
-  }, [refreshRecentSnapshot]);
+  }, [activeMemoryTask, cancelTask]);
 
   const handleToggleProjectHistory = useCallback(
     (projectKey: string) => {
@@ -592,24 +699,30 @@ export function useMemoryRecentController({
     effectiveOnlyLastSync;
 
   return {
+    activeMemoryTask,
+    backlogQuery,
     dateGroups,
     effectiveOnlyLastSync,
     expandedHistorySlugs,
     filteredProjects,
+    handleCancelMemoryTask,
     handleGenerateNow,
     handleReslice,
     handleStatusChange,
     handleToggleProjectHistory,
     hasActiveFilters,
+    hasRecentRunFailure,
     isMemoryTaskRunning,
     kindFilter,
     loadError,
     loading,
     loadingProjectSlugs,
     onlyLastSync,
+    pendingSessionCount,
     projectOptions,
     rawProjects,
     recentQuery,
+    refreshMemoryTasks,
     getRecentScrollTop,
     reslicing,
     rightHeaderMeta,

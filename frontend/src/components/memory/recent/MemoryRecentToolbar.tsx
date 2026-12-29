@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Filter, FolderOpen, RefreshCw, Sparkles, Tag } from "lucide-react";
+import { Filter, FolderOpen, History, RefreshCw, Sparkles, Tag } from "lucide-react";
 import { useMemo, type ComponentProps } from "react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import type { LastSyncReceipt } from "../../../types/memory";
@@ -25,6 +25,7 @@ import {
 
 export interface MemoryRecentToolbarProps {
   effectiveOnlyLastSync: boolean;
+  hasRecentRunFailure: boolean;
   isMemoryTaskRunning: boolean;
   kindFilter: RecentKindFilter;
   kindOptions: ComponentProps<
@@ -34,6 +35,7 @@ export interface MemoryRecentToolbarProps {
   loading: boolean;
   onGenerateNow: () => void;
   onKindFilterChange: (next: RecentKindFilter) => void;
+  onOpenRunsDrawer: () => void;
   onReslice: () => void;
   onSearchChange: (next: string) => void;
   onSelectProjectKey: (nextProj: string) => void;
@@ -41,6 +43,7 @@ export interface MemoryRecentToolbarProps {
   onStatusFilterChange: (next: RecentStatusFilter) => void;
   onTimeRangeChange: (next: MemoryTimeRangeSelection) => void;
   onToggleOnlyLastSync: () => void;
+  pendingSessionCount: number;
   projectOptions: ComponentProps<
     typeof ToolbarSingleSelectDropdown<string>
   >["options"];
@@ -59,6 +62,7 @@ export interface MemoryRecentToolbarProps {
 
 export function MemoryRecentToolbar({
   effectiveOnlyLastSync,
+  hasRecentRunFailure,
   isMemoryTaskRunning,
   kindFilter,
   kindOptions,
@@ -66,6 +70,7 @@ export function MemoryRecentToolbar({
   loading,
   onGenerateNow,
   onKindFilterChange,
+  onOpenRunsDrawer,
   onReslice,
   onSearchChange,
   onSelectProjectKey,
@@ -73,6 +78,7 @@ export function MemoryRecentToolbar({
   onStatusFilterChange,
   onTimeRangeChange,
   onToggleOnlyLastSync,
+  pendingSessionCount,
   projectOptions,
   reslicing,
   searchQuery,
@@ -250,8 +256,36 @@ export function MemoryRecentToolbar({
     viewOptions,
   ]);
 
-  const actions = useMemo<ResponsiveToolbarActionItem[]>(
-    () => [
+  const actions = useMemo<ResponsiveToolbarActionItem[]>(() => {
+    const generateLabel = isMemoryTaskRunning
+      ? t("memory.recent.generating")
+      : pendingSessionCount > 0
+        ? t("memory.recent.triggerGenerateWithCount", {
+            count: pendingSessionCount,
+          })
+        : t("memory.recent.triggerGenerate");
+    return [
+      {
+        id: "runs-history",
+        icon: (
+          <span className="relative inline-flex">
+            <History size={15} />
+            {hasRecentRunFailure && (
+              <span
+                aria-hidden="true"
+                className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-status-conflict"
+                data-testid="runs-history-failure-dot"
+              />
+            )}
+          </span>
+        ),
+        label: hasRecentRunFailure
+          ? t("memory.recent.runsHistoryFailedHint")
+          : t("memory.recent.runsHistory"),
+        onClick: onOpenRunsDrawer,
+        role: "direct",
+        text: t("memory.recent.runsHistory"),
+      },
       {
         id: "reslice",
         disabled: reslicing || loading,
@@ -275,19 +309,24 @@ export function MemoryRecentToolbar({
             size={15}
           />
         ),
-        label: isMemoryTaskRunning
-          ? t("memory.recent.generating")
-          : t("memory.recent.triggerGenerate"),
+        label: generateLabel,
         onClick: onGenerateNow,
         primary: true,
         role: "primary",
-        text: isMemoryTaskRunning
-          ? t("memory.recent.generating")
-          : t("memory.recent.triggerGenerate"),
+        text: generateLabel,
       },
-    ],
-    [isMemoryTaskRunning, loading, onGenerateNow, onReslice, reslicing, t],
-  );
+    ];
+  }, [
+    hasRecentRunFailure,
+    isMemoryTaskRunning,
+    loading,
+    onGenerateNow,
+    onOpenRunsDrawer,
+    onReslice,
+    pendingSessionCount,
+    reslicing,
+    t,
+  ]);
 
   return (
     <ResponsiveDataToolbar

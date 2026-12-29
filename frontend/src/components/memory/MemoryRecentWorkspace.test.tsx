@@ -32,6 +32,18 @@ const mockUpdateMemoryNodeStatus = vi.fn();
 const mockGetMemoryProjectState = vi.fn();
 const mockRebuildMemoryScope = vi.fn();
 const mockSubscribeMemoryTasks = vi.fn();
+const mockGetMemoryCognitionBacklog = vi.fn();
+const mockRetryMemoryCognitionSession = vi.fn();
+const mockRetryFailedMemoryCognitionRun = vi.fn();
+const mockListOrchestrationRuns = vi.fn();
+const mockGetOrchestrationRun = vi.fn();
+const mockCancelOrchestrationRun = vi.fn();
+const mockListAiBusinessBindings = vi.fn();
+const mockCancelMemoryTask = vi.fn();
+const mockRefreshMemoryTasks = vi.fn();
+const memoryTasksState = vi.hoisted(() => ({
+  tasks: [] as Array<Record<string, unknown>>,
+}));
 
 vi.mock("../../services/memory", () => ({
   emptyMemoryScope: () => ({
@@ -50,15 +62,32 @@ vi.mock("../../services/memory", () => ({
   rebuildMemoryScope: (scope?: unknown, options?: unknown) =>
     mockRebuildMemoryScope(scope, options),
   subscribeMemoryTasks: (cb: () => void) => mockSubscribeMemoryTasks(cb),
+  getMemoryCognitionBacklog: (slug?: string | null) =>
+    mockGetMemoryCognitionBacklog(slug),
+  retryMemoryCognitionSession: (sessionId: string) =>
+    mockRetryMemoryCognitionSession(sessionId),
+  retryFailedMemoryCognitionRun: (runId: string) =>
+    mockRetryFailedMemoryCognitionRun(runId),
+}));
+
+vi.mock("../../services/orchestration", () => ({
+  listOrchestrationRuns: (params?: unknown) =>
+    mockListOrchestrationRuns(params),
+  getOrchestrationRun: (runId: string) => mockGetOrchestrationRun(runId),
+  cancelOrchestrationRun: (runId: string) => mockCancelOrchestrationRun(runId),
+}));
+
+vi.mock("../../services/aiBindings", () => ({
+  listAiBusinessBindings: () => mockListAiBusinessBindings(),
 }));
 
 vi.mock("../../app/backgroundTasks/MemoryTaskProvider", () => ({
   useMemoryTasks: () => ({
-    task: null,
-    tasks: [],
-    cancelTask: vi.fn(),
+    task: memoryTasksState.tasks[0] ?? null,
+    tasks: memoryTasksState.tasks,
+    cancelTask: (taskId: string) => mockCancelMemoryTask(taskId),
     retryTask: vi.fn(),
-    refresh: vi.fn(),
+    refresh: () => mockRefreshMemoryTasks(),
   }),
 }));
 
@@ -192,6 +221,44 @@ describe("MemoryRecentWorkspace", () => {
       },
     });
     mockSubscribeMemoryTasks.mockResolvedValue(() => {});
+    memoryTasksState.tasks = [];
+    mockCancelMemoryTask.mockResolvedValue({});
+    mockRefreshMemoryTasks.mockResolvedValue(undefined);
+    mockGetMemoryCognitionBacklog.mockResolvedValue({
+      totalPendingSessions: 0,
+      totalPendingProjects: 0,
+      projects: [],
+    });
+    mockListOrchestrationRuns.mockResolvedValue([]);
+    mockGetOrchestrationRun.mockResolvedValue(null);
+    mockCancelOrchestrationRun.mockResolvedValue({});
+    mockRetryMemoryCognitionSession.mockResolvedValue({
+      accepted: true,
+      scheduledTaskIds: ["t-rescue"],
+      targetWatermark: null,
+      reused: false,
+    });
+    mockRetryFailedMemoryCognitionRun.mockResolvedValue({
+      accepted: true,
+      scheduledTaskIds: ["t-retry"],
+      targetWatermark: null,
+      reused: false,
+    });
+    mockListAiBusinessBindings.mockResolvedValue({
+      slots: [
+        {
+          slot: "memory.cognition",
+          workloadClass: "stateless_ephemeral",
+          requiredCapabilities: ["text_generation"],
+          providerInstanceId: "codex-main",
+          modelId: "gpt-5",
+          repairReason: null,
+          missingCapabilities: [],
+          message: null,
+          candidates: [],
+        },
+      ],
+    });
     mockGetRecentMemorySnapshot.mockResolvedValue(makeStateFixture());
     mockRefreshMemoryRecentState.mockResolvedValue(makeStateFixture());
     mockRebuildMemoryScope.mockResolvedValue({
@@ -321,6 +388,7 @@ describe("MemoryRecentWorkspace", () => {
 
     mockRebuildMemoryScope.mockRejectedValueOnce(new Error("generate boom"));
     fireEvent.click(screen.getByRole("button", { name: "AI 提炼" }));
+    fireEvent.click(await screen.findByTestId("preview-confirm-generate-btn"));
     expect(
       await within(notificationRegion).findByText(
         "状态更新失败：generate boom",
@@ -386,6 +454,7 @@ describe("MemoryRecentWorkspace", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "AI 提炼" }));
+    fireEvent.click(await screen.findByTestId("preview-confirm-generate-btn"));
     await waitFor(() => {
       expect(mockRebuildMemoryScope).toHaveBeenCalledWith(
         {
@@ -394,7 +463,12 @@ describe("MemoryRecentWorkspace", () => {
           project_path: null,
           session_id: null,
         },
-        { target: "recent", reason: "manual" },
+        {
+          target: "recent",
+          reason: "manual",
+          projectSlug: null,
+          noSync: false,
+        },
       );
     });
   });
@@ -451,6 +525,7 @@ describe("MemoryRecentWorkspace", () => {
     expect(await screen.findByText("当前时间段暂无记忆节点")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "立即 AI 提炼记忆" }));
+    fireEvent.click(await screen.findByTestId("preview-confirm-generate-btn"));
     await waitFor(() => {
       expect(mockRebuildMemoryScope).toHaveBeenCalledWith(
         {
@@ -459,7 +534,12 @@ describe("MemoryRecentWorkspace", () => {
           project_path: null,
           session_id: null,
         },
-        { target: "recent", reason: "manual" },
+        {
+          target: "recent",
+          reason: "manual",
+          projectSlug: null,
+          noSync: false,
+        },
       );
     });
   });
@@ -821,5 +901,201 @@ describe("MemoryRecentWorkspace", () => {
       await screen.findByText("Enriched Rust recent_snapshot view"),
     ).toBeTruthy();
     expect(screen.queryByText("Legacy node without kind field")).toBeNull();
+  });
+
+  it("shows 0-AI backlog count, scopes preview dialog to project/all + noSync, and handles binding issues", async () => {
+    mockGetMemoryCognitionBacklog.mockResolvedValue({
+      totalPendingSessions: 3,
+      totalPendingProjects: 2,
+      projects: [
+        {
+          projectSlug: "assetiweave",
+          projectTitle: "AssetIWeave",
+          projectPath: "/Users/demo/assetiweave",
+          pendingSessionCount: 2,
+          pendingTurnCount: 7,
+          sessions: [
+            {
+              sessionId: "sess-a1",
+              shortId: "sessa1",
+              title: "Fix T07 backlog badge",
+              adapterId: "codex",
+              turnCount: 5,
+              currentWatermark: 2,
+            },
+          ],
+        },
+        {
+          projectSlug: "other-repo",
+          projectTitle: "Other Repo",
+          projectPath: "/Users/demo/other-repo",
+          pendingSessionCount: 1,
+          pendingTurnCount: 3,
+          sessions: [
+            {
+              sessionId: "sess-b1",
+              shortId: "sessb1",
+              title: "Other repo update",
+              adapterId: "claude",
+              turnCount: 3,
+              currentWatermark: 0,
+            },
+          ],
+        },
+      ],
+    });
+    const { useMemoryUiStore } = await import("../../store/ui/memoryUiStore");
+    useMemoryUiStore.getState().setSelectedProjectKey("assetiweave");
+
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+
+    const generateBtn = await screen.findByRole("button", {
+      name: "AI 提炼 · 3",
+    });
+    fireEvent.click(generateBtn);
+
+    expect(
+      await screen.findByRole("button", { name: "仅更新当前项目（AssetIWeave）" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Fix T07 backlog badge")).toBeTruthy();
+    expect(screen.queryByText("Other repo update")).toBeNull();
+
+    // Toggle to all projects & skip presync
+    fireEvent.click(screen.getByRole("button", { name: "更新全部项目" }));
+    expect(await screen.findByText("Other repo update")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "跳过前置轻同步" }));
+    fireEvent.click(screen.getByTestId("preview-confirm-generate-btn"));
+
+    await waitFor(() => {
+      expect(mockRebuildMemoryScope).toHaveBeenCalledWith(
+        {
+          app_id: null,
+          source_id: null,
+          project_path: null,
+          session_id: null,
+        },
+        {
+          target: "recent",
+          reason: "manual",
+          projectSlug: null,
+          noSync: true,
+        },
+      );
+    });
+
+    // Broken binding disables confirm and shows open-bindings CTA
+    cleanup();
+    mockListAiBusinessBindings.mockResolvedValue({
+      slots: [
+        {
+          slot: "memory.cognition",
+          workloadClass: "stateless_ephemeral",
+          requiredCapabilities: ["text_generation"],
+          providerInstanceId: null,
+          modelId: null,
+          repairReason: "unbound",
+          missingCapabilities: [],
+          message: "尚未绑定可用模型",
+          candidates: [],
+        },
+      ],
+    });
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+    fireEvent.click(await screen.findByRole("button", { name: "AI 提炼 · 3" }));
+
+    expect(
+      await screen.findByTestId("preview-binding-issue-banner"),
+    ).toBeTruthy();
+    expect(
+      (
+        screen.getByTestId(
+          "preview-confirm-generate-btn",
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    fireEvent.click(screen.getByTestId("preview-open-bindings-btn"));
+    const { useAppUiStore } = await import("../../store/ui/appUiStore");
+    expect(useAppUiStore.getState().aiCapabilitiesRequestedTab).toBe("bindings");
+    expect(useAppUiStore.getState().aiCapabilitiesBindingFocusSlot).toBe(
+      "memory.cognition",
+    );
+  });
+
+  it("renders live progress strip with cancel action and opens runs drawer with failure dot", async () => {
+    memoryTasksState.tasks = [
+      {
+        id: "mem-task-1",
+        status: "running",
+        kind: "memory",
+        progress: {
+          current: 2,
+          total: 5,
+          note: "第 2/5 批 · assetiweave",
+        },
+        started_at: "2026-12-29T10:00:00Z",
+        finished_at: null,
+        result: null,
+        error: null,
+        detail: {},
+      },
+    ];
+    mockListOrchestrationRuns.mockResolvedValue([
+      {
+        id: "run-fail-9",
+        capabilityId: "memory.cognition",
+        status: "failed",
+        triggerKind: "manual",
+        providerInstanceId: "codex-main",
+        modelId: "gpt-5",
+        summaryJson: { batchesPlanned: 2, commitsApplied: 1 },
+        createdAt: "2026-12-29T09:50:00Z",
+        updatedAt: "2026-12-29T09:51:00Z",
+      },
+    ]);
+    mockGetOrchestrationRun.mockResolvedValue({
+      run: {
+        id: "run-fail-9",
+        capabilityId: "memory.cognition",
+        status: "failed",
+        triggerKind: "manual",
+        providerInstanceId: "codex-main",
+        modelId: "gpt-5",
+        summaryJson: { batchesPlanned: 2, commitsApplied: 1 },
+        createdAt: "2026-12-29T09:50:00Z",
+        updatedAt: "2026-12-29T09:51:00Z",
+      },
+      tasks: [],
+      attempts: [],
+      gates: [],
+    });
+
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+
+    const strip = screen.getByTestId("memory-cognition-progress-bar");
+    expect(strip.textContent).toContain("第 2/5 批 · assetiweave");
+
+    fireEvent.click(within(strip).getByRole("button", { name: "取消" }));
+    await waitFor(() => {
+      expect(mockCancelMemoryTask).toHaveBeenCalledWith("mem-task-1");
+    });
+    const notificationRegion = await screen.findByRole("region", {
+      name: "通知消息",
+    });
+    expect(
+      within(notificationRegion).getByText(
+        "已请求取消：已完成批次会保留，下次可断点续跑。",
+      ),
+    ).toBeTruthy();
+
+    expect(await screen.findByTestId("runs-history-failure-dot")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "最近一次运行存在失败批次，点击查看详情",
+      }),
+    );
+    expect(await screen.findByTestId("memory-runs-drawer-body")).toBeTruthy();
   });
 });

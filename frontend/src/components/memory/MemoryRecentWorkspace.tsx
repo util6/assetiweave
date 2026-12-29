@@ -4,18 +4,30 @@ import {
   Filter,
   GitBranch,
   Layers,
+  Loader2,
   RefreshCw,
   Sparkles,
+  Square,
 } from "lucide-react";
-import { useCallback, useMemo, useRef, useState, type UIEvent } from "react";
+import {
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type UIEvent,
+} from "react";
+import { WorkspaceContext } from "../../router/WorkspaceContext";
 import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
 import type { Translator } from "../../i18n/I18nProvider";
+import { useAppUiStore } from "../../store/ui/appUiStore";
 import type {
   MemoryNavigationTarget,
   MemoryNodeStatus,
   RecentMemoryEvent,
   RecentTreeNodeView,
 } from "../../types/memory";
+import { useAiBusinessBindings } from "../runtime/bindings/useAiBusinessBindings";
 import { useCollapsibleHeader } from "../common/CollapsibleHeader";
 import type { PillTabItem } from "../common/PillTabs";
 import { WorkspaceToolbarSlot } from "../common/WorkspacePageShell";
@@ -34,8 +46,10 @@ import { AppSkeleton } from "../foundation/skeleton";
 import { TruncatedText } from "../foundation/TruncatedText";
 import { ResizableColumns } from "../layout/ResizableColumns";
 import { Button } from "../ui/button";
+import { MemoryGeneratePreviewDialog } from "./recent/MemoryGeneratePreviewDialog";
 import { MemoryRecentSidebar } from "./recent/MemoryRecentSidebar";
 import { MemoryRecentToolbar } from "./recent/MemoryRecentToolbar";
+import { MemoryRunsDrawer } from "./recent/MemoryRunsDrawer";
 import {
   estimateMemoryStreamRowSize,
   MemoryStreamRowItem,
@@ -69,24 +83,30 @@ export function MemoryRecentWorkspace({
   t,
 }: MemoryRecentWorkspaceProps) {
   const {
+    activeMemoryTask,
+    backlogQuery,
     dateGroups,
     effectiveOnlyLastSync,
     expandedHistorySlugs,
     filteredProjects,
+    handleCancelMemoryTask,
     handleGenerateNow,
     handleReslice,
     handleStatusChange,
     handleToggleProjectHistory,
     hasActiveFilters,
+    hasRecentRunFailure,
     isMemoryTaskRunning,
     kindFilter,
     loadError,
     loading,
     loadingProjectSlugs,
     onlyLastSync,
+    pendingSessionCount,
     projectOptions,
     rawProjects,
     recentQuery,
+    refreshMemoryTasks,
     getRecentScrollTop,
     reslicing,
     rightHeaderMeta,
@@ -121,9 +141,56 @@ export function MemoryRecentWorkspace({
   });
 
   const collapsible = useCollapsibleHeader();
+  const workspace = useContext(WorkspaceContext);
+  const bindingsQuery = useAiBusinessBindings();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [initialRecentScrollTop] = useState(() => getRecentScrollTop());
+  const [previewDialogOpen, setPreviewDialogOpen] = useState(false);
+  const [runsDrawerOpen, setRunsDrawerOpen] = useState(false);
   const streamVirtualized = streamRows.length >= VIRTUALIZATION_MIN_ITEMS;
+
+  const cognitionBindingIssue = useMemo(() => {
+    const slot = bindingsQuery.data?.slots.find(
+      (item) => item.slot === "memory.cognition",
+    );
+    if (!slot) return null;
+    if (slot.repairReason != null || !slot.providerInstanceId) {
+      return (
+        slot.message ||
+        t("memory.recent.preview.bindingIssueTitle")
+      );
+    }
+    return null;
+  }, [bindingsQuery.data?.slots, t]);
+
+  const activeProjectTitle = useMemo(() => {
+    if (selectedProjectKey === "all") return null;
+    return (
+      rawProjects.find((item) => item.projectKey === selectedProjectKey)
+        ?.projectTitle ?? selectedProjectKey
+    );
+  }, [rawProjects, selectedProjectKey]);
+
+  const handleOpenPreview = useCallback(() => {
+    setPreviewDialogOpen(true);
+    void backlogQuery.refetch();
+  }, [backlogQuery]);
+
+  const handleOpenBindings = useCallback(() => {
+    setPreviewDialogOpen(false);
+    useAppUiStore.getState().requestAiCapabilitiesTab("bindings", "memory.cognition");
+    workspace?.navigateToWorkspaceRoute({
+      headerTabId: "ai-capabilities",
+      subNavId: "bindings",
+    });
+  }, [workspace]);
+
+  const activeProgressCurrent = activeMemoryTask?.progress?.current ?? 0;
+  const activeProgressTotal = activeMemoryTask?.progress?.total ?? 0;
+  const activeProgressPercent =
+    activeProgressTotal > 0
+      ? Math.min(100, Math.round((activeProgressCurrent / activeProgressTotal) * 100))
+      : null;
 
   useRestoredScrollTop({
     collapsible,
@@ -224,16 +291,18 @@ export function MemoryRecentWorkspace({
       <WorkspaceToolbarSlot>
         <MemoryRecentToolbar
           effectiveOnlyLastSync={effectiveOnlyLastSync}
+          hasRecentRunFailure={hasRecentRunFailure}
           isMemoryTaskRunning={isMemoryTaskRunning}
           kindFilter={kindFilter}
           kindOptions={kindOptions}
           lastSync={stateView?.lastSync}
           loading={loading}
-          onGenerateNow={() => void handleGenerateNow()}
+          onGenerateNow={handleOpenPreview}
           onKindFilterChange={(nextKind) => {
             setKindFilter(nextKind);
             resetPrimaryScrollToTop();
           }}
+          onOpenRunsDrawer={() => setRunsDrawerOpen(true)}
           onReslice={() => void handleReslice()}
           onSearchChange={setSearchQuery}
           onSelectProjectKey={(nextProj) => {
@@ -259,6 +328,7 @@ export function MemoryRecentWorkspace({
             setOnlyLastSync(!onlyLastSync);
             resetPrimaryScrollToTop();
           }}
+          pendingSessionCount={pendingSessionCount}
           projectOptions={projectOptions}
           reslicing={reslicing}
           searchQuery={searchQuery}
@@ -271,6 +341,42 @@ export function MemoryRecentWorkspace({
           viewTabs={viewTabs}
         />
       </WorkspaceToolbarSlot>
+
+      {activeMemoryTask && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-theme-nav-active-border/50 bg-theme-card-header/70 px-4 py-2.5"
+          data-testid="memory-cognition-progress-bar"
+          role="status"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <Loader2 className="shrink-0 animate-spin text-primary" size={15} />
+            <div className="min-w-0 flex-1 space-y-1">
+              <TruncatedText className="text-body-sm font-medium text-on-surface">
+                {activeMemoryTask.progress?.note ||
+                  t("memory.recent.generating")}
+              </TruncatedText>
+              {activeProgressPercent !== null && (
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-theme-control">
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-200"
+                    style={{ width: `${activeProgressPercent}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+          <Button
+            className="h-7 rounded-full px-3 text-caption"
+            onClick={() => void handleCancelMemoryTask()}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            <Square size={11} />
+            <span>{t("memory.recent.progressCancel")}</span>
+          </Button>
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-hidden">
         {loading ? (
@@ -298,7 +404,7 @@ export function MemoryRecentWorkspace({
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <Button
                   disabled={isMemoryTaskRunning}
-                  onClick={() => void handleGenerateNow()}
+                  onClick={handleOpenPreview}
                   size="default"
                   type="button"
                   variant="default"
@@ -471,6 +577,37 @@ export function MemoryRecentWorkspace({
           </ResizableColumns>
         )}
       </div>
+
+      {previewDialogOpen && (
+        <MemoryGeneratePreviewDialog
+          activeProjectKey={selectedProjectKey}
+          activeProjectTitle={activeProjectTitle}
+          backlog={backlogQuery.data ?? null}
+          backlogError={
+            backlogQuery.error instanceof Error
+              ? backlogQuery.error.message
+              : null
+          }
+          backlogLoading={backlogQuery.isLoading}
+          bindingIssueMessage={cognitionBindingIssue}
+          isRunning={isMemoryTaskRunning}
+          onClose={() => setPreviewDialogOpen(false)}
+          onConfirm={(options) => {
+            setPreviewDialogOpen(false);
+            void handleGenerateNow(options);
+          }}
+          onOpenBindings={handleOpenBindings}
+          t={t}
+        />
+      )}
+
+      {runsDrawerOpen && (
+        <MemoryRunsDrawer
+          onClose={() => setRunsDrawerOpen(false)}
+          onRetryStarted={() => void refreshMemoryTasks()}
+          t={t}
+        />
+      )}
     </div>
   );
 }

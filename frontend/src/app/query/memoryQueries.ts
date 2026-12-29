@@ -1,10 +1,12 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import {
+  getMemoryCognitionBacklog,
   getMemoryProjectState,
   getMemoryRecallSession,
   getRecentMemorySnapshot,
 } from "../../services/memory";
 import type {
+  MemoryCognitionBacklogView,
   MemoryProjectStateView,
   MemoryRecallSession,
   MemoryRecentQueryParams,
@@ -31,6 +33,9 @@ export const memoryKeys = {
   projectStatePrefix: () => [...memoryKeys.root(), "projectState"] as const,
   projectState: (projectSlug: string) =>
     [...memoryKeys.root(), "projectState", projectSlug] as const,
+  backlogPrefix: () => [...memoryKeys.root(), "backlog"] as const,
+  backlog: (projectSlug?: string | null) =>
+    [...memoryKeys.root(), "backlog", projectSlug ?? null] as const,
   recallSession: (sessionId: string) =>
     [...memoryKeys.root(), "recallSession", sessionId] as const,
 };
@@ -60,6 +65,18 @@ export function memoryProjectStateQueryOptions(projectSlug: string) {
     retry: false,
     gcTime: HEAVY_QUERY_GC_TIME_MS,
     staleTime: CONVERSATION_DETAIL_STALE_TIME_MS,
+  });
+}
+
+export function memoryBacklogQueryOptions(projectSlug?: string | null) {
+  return queryOptions({
+    queryKey: memoryKeys.backlog(projectSlug),
+    queryFn: (): Promise<MemoryCognitionBacklogView> =>
+      getMemoryCognitionBacklog(projectSlug),
+    networkMode: "always",
+    retry: false,
+    gcTime: HEAVY_QUERY_GC_TIME_MS,
+    staleTime: LOCAL_READ_STALE_TIME_MS,
   });
 }
 

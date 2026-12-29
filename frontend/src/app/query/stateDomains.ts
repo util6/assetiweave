@@ -11,6 +11,7 @@ import {
 } from "./brandIconQueries";
 import { catalogKeys } from "./catalogQueries";
 import { conversationKeys } from "./conversationQueries";
+import { memoryKeys } from "./memoryQueries";
 import { orchestrationKeys } from "./orchestrationQueries";
 import { providerKeys } from "./providerQueries";
 import { usageKeys } from "./usageQueries";
@@ -63,7 +64,11 @@ export const STATE_DOMAIN_PREFIXES: Record<
   // 会话目录/详情/模型标签/Skill 调用统计与派生 Token 用量统计同属 `conversations` 域；
   // 唯独 `adapters` 子树属于独立的 `adapters` 域，靠 exclusions 把两者切开。
   conversations: () => ({
-    prefixes: [conversationKeys.root(), usageKeys.root()],
+    prefixes: [
+      conversationKeys.root(),
+      usageKeys.root(),
+      memoryKeys.backlogPrefix(),
+    ],
     exclusions: [conversationKeys.adaptersPrefix()],
   }),
   adapters: () => ({
@@ -92,9 +97,15 @@ export const STATE_DOMAIN_PREFIXES: Record<
       webCompanionInstancesKey,
     ],
   }),
-  // 统一内部 AI 编排账本（ADR-0031 T07）：Run/Task/Attempt/Gate/Automation 写事务推进此域。
+  // 统一内部 AI 编排账本（ADR-0031 T07）：Run/Task/Attempt/Gate/Automation 写事务推进此域，
+  // 联动刷新 Memory 积压、近期切片与完整项目树，确保逐批落盘即刻可见。
   orchestration: () => ({
-    prefixes: [orchestrationKeys.root()],
+    prefixes: [
+      orchestrationKeys.root(),
+      memoryKeys.backlogPrefix(),
+      memoryKeys.recentPrefix(),
+      memoryKeys.projectStatePrefix(),
+    ],
   }),
   // 控制面域前缀来自 provider 键工厂。
   // 「AI 业务绑定」读模型的能力门控结论来自控制面状态快照（探活/停用/卸载），因此同属本域。

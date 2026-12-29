@@ -8,6 +8,7 @@ import {
 } from "./brandIconQueries";
 import { catalogKeys } from "./catalogQueries";
 import { conversationKeys } from "./conversationQueries";
+import { memoryKeys } from "./memoryQueries";
 import { orchestrationKeys } from "./orchestrationQueries";
 import { providerKeys } from "./providerQueries";
 import { usageKeys } from "./usageQueries";
@@ -61,6 +62,8 @@ describe("stateDomains", () => {
       { domain: "settings" as const, key: iconRegistrySettingsKey },
       { domain: "orchestration" as const, key: orchestrationKeys.runs() },
       { domain: "orchestration" as const, key: orchestrationKeys.gates() },
+      { domain: "orchestration" as const, key: memoryKeys.recent({ window: "48h" }) },
+      { domain: "orchestration" as const, key: memoryKeys.projectState("assetiweave") },
       { domain: "providers" as const, key: providerKeys.root() },
     ];
 
@@ -128,7 +131,26 @@ describe("stateDomains", () => {
     expect(stateDomainOfQueryKey(["conversations", "sessions"])).toBe(
       "conversations",
     );
-    expect(stateDomainOfQueryKey(["memory", "recent"])).toBe(null);
+    expect(stateDomainOfQueryKey(["memory", "recent"])).toBe("orchestration");
+    expect(
+      queryKeyMatchesStateDomain(
+        memoryKeys.backlog(null),
+        STATE_DOMAIN_PREFIXES.conversations(),
+      ),
+    ).toBe(true);
+    expect(
+      queryKeyMatchesStateDomain(
+        memoryKeys.backlog(null),
+        STATE_DOMAIN_PREFIXES.orchestration(),
+      ),
+    ).toBe(true);
+    expect(
+      queryKeyMatchesStateDomain(
+        memoryKeys.recent({ window: "48h" }),
+        STATE_DOMAIN_PREFIXES.conversations(),
+      ),
+    ).toBe(false);
+    expect(stateDomainOfQueryKey(["memory", "recallSession", "s1"])).toBe(null);
     expect(stateDomainOfQueryKey(["usage", "dashboard"])).toBe("conversations");
     expect(stateDomainOfQueryKey(["tasks", "x"])).toBe(null);
     expect(stateDomainOfQueryKey(providerKeys.root())).toBe("providers");
