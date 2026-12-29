@@ -32,11 +32,36 @@ function hasWorkspaceArg(args) {
   return args.some((arg) => arg === "--workspace" || arg === "--all");
 }
 
+const OUTPUT_DIAGNOSTIC_FLAGS = [
+  "--status-level",
+  "--final-status-level",
+  "--failure-output",
+  "--message-format",
+];
+
+function appendNonTtyFailureFlags(args, isTTY) {
+  if (isTTY) return args;
+  const hasExplicitOutputFlag = args.some((arg) =>
+    OUTPUT_DIAGNOSTIC_FLAGS.some((flag) => arg === flag || arg.startsWith(`${flag}=`)),
+  );
+  if (hasExplicitOutputFlag) return args;
+  return [
+    ...args,
+    "--status-level",
+    "fail",
+    "--final-status-level",
+    "fail",
+    "--failure-output",
+    "immediate",
+  ];
+}
+
 export function resolveRustTestInvocation({
   argv = [],
   env = process.env,
   cwd = process.cwd(),
   impact,
+  isTTY = Boolean(process.stdout.isTTY),
 } = {}) {
   const fullFlag = argv.includes("--full");
   const passthrough = argv.filter((arg) => arg !== "--full" && arg !== "--");
@@ -48,7 +73,7 @@ export function resolveRustTestInvocation({
     return {
       mode: "full",
       command: "cargo",
-      args: ["nextest", "run", ...scopeArgs],
+      args: appendNonTtyFailureFlags(["nextest", "run", ...scopeArgs], isTTY),
       notice: null,
     };
   }
@@ -73,7 +98,7 @@ export function resolveRustTestInvocation({
     return {
       mode: "passthrough",
       command: "cargo",
-      args: ["nextest", "run", ...passthrough],
+      args: appendNonTtyFailureFlags(["nextest", "run", ...passthrough], isTTY),
       notice,
     };
   }
@@ -95,7 +120,7 @@ export function resolveRustTestInvocation({
   return {
     mode: "scoped",
     command: "cargo",
-    args: nextest.args,
+    args: appendNonTtyFailureFlags(nextest.args, isTTY),
     notice: `[rust:test] Local scoped mode (${nextest.scopeLabel}${domainSummary}). Use \`pnpm rust:test:full\` or \`ASSETIWEAVE_ALLOW_FULL_CHECK=1\` for full workspace regression.`,
   };
 }

@@ -6,7 +6,7 @@ import { analyzeImpact } from "./change-impact.mjs";
 import { resolveRustTestInvocation } from "./rust-test-entry.mjs";
 
 test("rust:test runs full workspace in CI, with ASSETIWEAVE_ALLOW_FULL_CHECK=1, or with --full", () => {
-  const ciResult = resolveRustTestInvocation({ argv: [], env: { CI: "true" } });
+  const ciResult = resolveRustTestInvocation({ argv: [], env: { CI: "true" }, isTTY: true });
   assert.equal(ciResult.mode, "full");
   assert.equal(ciResult.command, "cargo");
   assert.deepEqual(ciResult.args, ["nextest", "run", "--workspace"]);
@@ -14,6 +14,7 @@ test("rust:test runs full workspace in CI, with ASSETIWEAVE_ALLOW_FULL_CHECK=1, 
   const allowEnvResult = resolveRustTestInvocation({
     argv: [],
     env: { ASSETIWEAVE_ALLOW_FULL_CHECK: "1" },
+    isTTY: true,
   });
   assert.equal(allowEnvResult.mode, "full");
   assert.deepEqual(allowEnvResult.args, ["nextest", "run", "--workspace"]);
@@ -21,6 +22,7 @@ test("rust:test runs full workspace in CI, with ASSETIWEAVE_ALLOW_FULL_CHECK=1, 
   const fullFlagResult = resolveRustTestInvocation({
     argv: ["--full"],
     env: {},
+    isTTY: true,
   });
   assert.equal(fullFlagResult.mode, "full");
   assert.deepEqual(fullFlagResult.args, ["nextest", "run", "--workspace"]);
@@ -67,6 +69,7 @@ test("rust:test falls back to full crate filter with --profile local for shared 
     argv: [],
     env: {},
     impact: sharedImpact,
+    isTTY: true,
   });
   assert.equal(sharedResult.mode, "scoped");
   assert.deepEqual(sharedResult.args, [
@@ -108,6 +111,7 @@ test("rust:test passes through explicit package and filterset args in local mode
   const passthrough = resolveRustTestInvocation({
     argv: ["-p", "cli", "-E", "test(skill)"],
     env: {},
+    isTTY: true,
   });
   assert.equal(passthrough.mode, "passthrough");
   assert.deepEqual(passthrough.args, ["nextest", "run", "-p", "cli", "-E", "test(skill)"]);
@@ -134,4 +138,31 @@ test("failure proof: changing backend/cli/tests/cli_tests/self_update_cli_tests.
   assert.equal(result.args[3], "default");
   assert.ok(result.args.includes("-p") && result.args.includes("cli"));
   assert.ok(!result.args.includes("local"));
+});
+
+test("non-TTY nextest runs append immediate failure diagnostics unless caller overrides output flags", () => {
+  const nonTty = resolveRustTestInvocation({
+    argv: ["--full"],
+    env: {},
+    isTTY: false,
+  });
+  assert.deepEqual(nonTty.args, [
+    "nextest",
+    "run",
+    "--workspace",
+    "--status-level",
+    "fail",
+    "--final-status-level",
+    "fail",
+    "--failure-output",
+    "immediate",
+  ]);
+
+  const explicit = resolveRustTestInvocation({
+    argv: ["--full", "--failure-output", "final"],
+    env: {},
+    isTTY: false,
+  });
+  assert.equal(explicit.args.filter((arg) => arg === "--failure-output").length, 1);
+  assert.ok(!explicit.args.includes("--status-level"));
 });

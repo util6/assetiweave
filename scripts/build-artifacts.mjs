@@ -49,6 +49,19 @@ export async function artifactUsage(root) {
   return sizes.reduce((total, size) => total + size, 0);
 }
 
+export async function artifactUsageBreakdown(root) {
+  const entries = [
+    ["target/debug", join(root, "target", "debug")],
+    ["target/release", join(root, "target", "release")],
+    ["dist", join(root, "dist")],
+  ];
+  const result = {};
+  for (const [label, dirPath] of entries) {
+    result[label] = await pathSize(dirPath, new Set());
+  }
+  return result;
+}
+
 export function maxArtifactBytes(env = process.env) {
   const rawValue = env.ASSETIWEAVE_BUILD_ARTIFACT_MAX_MB ?? String(defaultMaxArtifactMiB);
   const maxMiB = Number(rawValue);
@@ -76,10 +89,15 @@ export function formatBytes(bytes) {
   return `${value.toFixed(1)} ${unit}`;
 }
 
-export function assertWithinBudget(usage, maximum) {
+export function assertWithinBudget(usage, maximum, breakdown = null) {
   if (usage > maximum) {
+    const details = breakdown
+      ? ` (${Object.entries(breakdown)
+          .map(([label, bytes]) => `${label}=${formatBytes(bytes)}`)
+          .join(", ")})`
+      : "";
     throw new Error(
-      `Build artifacts use ${formatBytes(usage)} and exceed the ${formatBytes(maximum)} budget`,
+      `Build artifacts use ${formatBytes(usage)}${details} and exceed the ${formatBytes(maximum)} budget. Run \`pnpm artifacts:clean\` or set ASSETIWEAVE_BUILD_ARTIFACT_MAX_MB to raise the limit.`,
     );
   }
 }
@@ -316,8 +334,9 @@ async function main() {
 
   const maximum = maxArtifactBytes();
   const usage = await artifactUsage(root);
+  const breakdown = usage > maximum ? await artifactUsageBreakdown(root) : null;
 
-  assertWithinBudget(usage, maximum);
+  assertWithinBudget(usage, maximum, breakdown);
   console.log(`Build artifacts use ${formatBytes(usage)} of ${formatBytes(maximum)}.`);
 }
 

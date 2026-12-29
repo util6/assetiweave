@@ -7,6 +7,7 @@ import test from "node:test";
 
 import {
   artifactUsage,
+  artifactUsageBreakdown,
   assertWithinBudget,
   cleanArtifacts,
   maxArtifactBytes,
@@ -38,9 +39,23 @@ test("artifactUsage totals target and dist without counting dependencies", async
   );
 });
 
-test("assertWithinBudget rejects usage above the configured maximum", () => {
+test("assertWithinBudget rejects usage above the configured maximum with breakdown and remediation", async () => {
   assert.doesNotThrow(() => assertWithinBudget(12, 12));
-  assert.throws(() => assertWithinBudget(13, 12), /exceed the 12 B budget/);
+  assert.throws(
+    () => assertWithinBudget(13, 12, { "target/debug": 8, "target/release": 4, dist: 1 }),
+    /exceed the 12 B budget.*pnpm artifacts:clean.*ASSETIWEAVE_BUILD_ARTIFACT_MAX_MB/s,
+  );
+  const root = await mkdtemp(join(tmpdir(), "assetiweave-artifacts-breakdown-"));
+  await mkdir(join(root, "target", "debug"), { recursive: true });
+  await mkdir(join(root, "target", "release"), { recursive: true });
+  await mkdir(join(root, "dist"), { recursive: true });
+  await writeFile(join(root, "target", "debug", "a"), Buffer.alloc(10));
+  await writeFile(join(root, "target", "release", "b"), Buffer.alloc(20));
+  await writeFile(join(root, "dist", "c"), Buffer.alloc(30));
+  const breakdown = await artifactUsageBreakdown(root);
+  assert.ok(breakdown["target/debug"] > 0);
+  assert.ok(breakdown["target/release"] > 0);
+  assert.ok(breakdown.dist > 0);
 });
 
 test("artifactUsage counts hard-linked build files once", async () => {

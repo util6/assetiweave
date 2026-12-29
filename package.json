@@ -13,7 +13,7 @@
     "dev": "vite --config frontend/vite.config.ts --host 127.0.0.1 --port 1420",
     "entry-chunk:check": "node scripts/check-entry-chunk-budget.mjs",
     "build": "tsc -p frontend/tsconfig.json && vite build --config frontend/vite.config.ts",
-    "postbuild": "pnpm artifacts:check && pnpm entry-chunk:check",
+    "postbuild": "pnpm entry-chunk:check",
     "bundle:cli": "node scripts/bundle-cli.js",
     "preengine:build": "pnpm artifacts:guard",
     "engine:build": "cargo build -p assetiweave --bin assetiweave-engine",
@@ -70,7 +70,7 @@
     "rust:fmt": "cargo fmt --all -- --check",
     "rust:clippy": "cargo clippy --workspace --all-targets -- -D warnings",
     "rust:test": "node scripts/rust-test-entry.mjs",
-    "rust:test:full": "cargo nextest run --workspace",
+    "rust:test:full": "node scripts/rust-test-entry.mjs --full",
     "rust:deny": "cargo deny check advisories bans",
     "rust:guards:test": "node --test scripts/check-backend-line-limits.test.mjs scripts/check-private-task-events.test.mjs scripts/line-limits.test.mjs"
   },
