@@ -9,6 +9,10 @@ fn internal_memory_and_runtime_paths_are_filtered_without_hitting_user_repos() {
     for dirty in [
         "~/.assetiweave/memories/default/recent",
         "/Users/demo/.assetiweave/memory/global/run-1",
+        "@config/AssetIWeave/memory/global/abc",
+        "@config/AssetIWeave/memories/default/recent",
+        "/Users/demo/Library/Application Support/AssetIWeave/memory/global/run-1",
+        "/Users/demo/Library/Application Support/AssetIWeave/memories/default/recent",
         "~/.codex/memories",
         "/Users/demo/.codex/memories/project-a",
         "C:\\Users\\demo\\.assetiweave\\agent-runs\\exec-1",
@@ -27,6 +31,7 @@ fn internal_memory_and_runtime_paths_are_filtered_without_hitting_user_repos() {
         "~/code-space/my-memory-app",
         "~/code-space/memory",
         "~/code-space/assetiweave",
+        "~/code-space/assetiweave/memory/docs",
         "/Users/demo/code-space/probe",
     ] {
         assert!(

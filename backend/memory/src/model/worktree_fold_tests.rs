@@ -118,3 +118,30 @@ fn strips_windows_verbatim_prefixes_and_memoizes_batch_folding() {
     assert_eq!(second, first);
     assert_eq!(first, uncached);
 }
+
+#[test]
+fn folds_codex_and_claude_worktrees_without_polluting_known_repo_matching() {
+    let known = vec![
+        "~/code-space/assetiweave".to_string(),
+        "~/.codex/worktrees/47a5/assetiweave".to_string(),
+        "~/.codex/worktrees/8521/assetiweave".to_string(),
+        "~/.claude/worktrees/feat-x/assetiweave".to_string(),
+    ];
+
+    assert!(is_worktree_like_path("~/.codex/worktrees/47a5/assetiweave"));
+    assert!(is_worktree_like_path(
+        "~/.claude/worktrees/feat-x/assetiweave"
+    ));
+
+    // Codex/Claude worktrees must NOT cause ambiguity for deleted ~/.t3/worktrees/assetiweave/*
+    assert_eq!(
+        resolve_canonical_project_path("~/.t3/worktrees/assetiweave/t3-1", &known),
+        "~/code-space/assetiweave"
+    );
+
+    // Deleted ~/.codex/worktrees/<hash>/<repo_name> folds cleanly to the unique main repo
+    assert_eq!(
+        resolve_canonical_project_path("~/.codex/worktrees/eab3/assetiweave", &known),
+        "~/code-space/assetiweave"
+    );
+}

@@ -16,9 +16,13 @@ const UNPROCESSED_SCAN_PAGE_SIZE: usize = 200;
 pub(crate) const UNPROCESSED_SCAN_CAP: usize = 20_000;
 
 /// 内部记忆/运行时工作区目录段（精确段匹配，绝不宽泛拦截包含 `memory` 的普通用户项目）。
-const INTERNAL_MEMORY_OR_RUNTIME_SEGMENTS: [&str; 14] = [
+const INTERNAL_MEMORY_OR_RUNTIME_SEGMENTS: [&str; 18] = [
     "/.assetiweave/memories/",
     "/.assetiweave/memory/",
+    "@config/assetiweave/memory/",
+    "@config/assetiweave/memories/",
+    "/application support/assetiweave/memory/",
+    "/application support/assetiweave/memories/",
     "/.codex/memories/",
     "/.assetiweave/agent-runs/",
     "/.assetiweave/agent-executions/",

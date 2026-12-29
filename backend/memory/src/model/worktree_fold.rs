@@ -56,7 +56,11 @@ pub fn is_worktree_like_path(raw_path: &str) -> bool {
     if lower.is_empty() {
         return false;
     }
-    if lower.contains("/.t3/worktrees/") || lower.contains("/.worktrees/") {
+    if lower.contains("/.t3/worktrees/")
+        || lower.contains("/.codex/worktrees/")
+        || lower.contains("/.claude/worktrees/")
+        || lower.contains("/.worktrees/")
+    {
         return true;
     }
     lower
@@ -266,6 +270,21 @@ fn resolve_deleted_worktree_pattern(
         let mut parts = rest.split('/').filter(|s| !s.is_empty());
         let repo_name = parts.next()?.to_ascii_lowercase();
         let _wt_name = parts.next()?;
+        let matches: Vec<&String> = known_non_worktree
+            .iter()
+            .filter(|candidate| path_basename_lower(candidate).as_deref() == Some(&repo_name))
+            .collect();
+        if matches.len() == 1 {
+            return Some(matches[0].clone());
+        }
+    }
+
+    // Pattern 4: */.codex/worktrees/<wt_hash>/<repo_name>[/...]
+    if let Some(idx) = lower.find("/.codex/worktrees/") {
+        let rest = &normalized_path[idx + "/.codex/worktrees/".len()..];
+        let mut parts = rest.split('/').filter(|s| !s.is_empty());
+        let _wt_hash = parts.next()?;
+        let repo_name = parts.next()?.to_ascii_lowercase();
         let matches: Vec<&String> = known_non_worktree
             .iter()
             .filter(|candidate| path_basename_lower(candidate).as_deref() == Some(&repo_name))

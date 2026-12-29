@@ -89,9 +89,12 @@ pub async fn handle_memory(
                     ..Default::default()
                 })
                 .await?;
+            let all_failed = output.batches_failed > 0 && output.batches_succeeded == 0;
             match format {
                 OutputFormat::Json => {
-                    println!("{}", serde_json::to_string_pretty(&output)?);
+                    if !all_failed {
+                        println!("{}", serde_json::to_string_pretty(&output)?);
+                    }
                 }
                 OutputFormat::Table => {
                     println!(
@@ -108,12 +111,13 @@ pub async fn handle_memory(
                     );
                 }
             }
-            if output.batches_failed > 0 && output.batches_succeeded == 0 {
+            if all_failed {
                 return Err(crate::error::CliError::new(
                     "MEMORY_GENERATION_FAILED",
                     format!(
-                        "memory generation failed for all {} batch(es)",
-                        output.batches_failed
+                        "memory generation failed for all {} batch(es) (run_id={})",
+                        output.batches_failed,
+                        output.run_id.as_deref().unwrap_or("-")
                     ),
                 )
                 .into());
