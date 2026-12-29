@@ -1196,3 +1196,79 @@ async fn recent_conversation_sessions_use_last_activity_and_resolve_project_dire
     drop(reopened);
     fs::remove_dir_all(root).ok();
 }
+
+#[test]
+fn recent_node_todo_view_serializes_camel_case_and_accepts_snake_case() {
+    use crate::model::{MemoryNodeTodo, RecentNodeTodoView, TodoVerdict};
+
+    let disk_todo = MemoryNodeTodo {
+        why_pending: "Waiting for IPC test".to_string(),
+        next_step: "Run cargo nextest".to_string(),
+        verdict: TodoVerdict::Actionable,
+        reality_note: Some("Still open".to_string()),
+        checked_at: Some("2026-12-29T10:00:00Z".to_string()),
+        checked_git_head: Some("06b81226".to_string()),
+    };
+    let view = RecentTreeNodeView {
+        id: "sess1234#T4".to_string(),
+        parent_id: None,
+        status: RecentNodeStatus::Unexplored,
+        label: "Verify IPC casing".to_string(),
+        summary: "Verify IPC casing".to_string(),
+        recorded_at: Some("2026-12-29T10:00:00Z".to_string()),
+        source_session_id: Some("session-1234".to_string()),
+        turn_index: Some(4),
+        session_title: None,
+        source_agent: None,
+        session_available: None,
+        parent_summary: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: Some(RecentNodeTodoView::from(disk_todo)),
+    };
+
+    let json = serde_json::to_value(&view).expect("serialize RecentTreeNodeView");
+    let todo_json = json.get("todo").expect("todo field present");
+    assert_eq!(
+        todo_json.get("whyPending").and_then(|v| v.as_str()),
+        Some("Waiting for IPC test")
+    );
+    assert_eq!(
+        todo_json.get("nextStep").and_then(|v| v.as_str()),
+        Some("Run cargo nextest")
+    );
+    assert_eq!(
+        todo_json.get("verdict").and_then(|v| v.as_str()),
+        Some("actionable")
+    );
+    assert_eq!(
+        todo_json.get("realityNote").and_then(|v| v.as_str()),
+        Some("Still open")
+    );
+    assert_eq!(
+        todo_json.get("checkedAt").and_then(|v| v.as_str()),
+        Some("2026-12-29T10:00:00Z")
+    );
+    assert_eq!(
+        todo_json.get("checkedGitHead").and_then(|v| v.as_str()),
+        Some("06b81226")
+    );
+    assert!(todo_json.get("why_pending").is_none());
+
+    let parsed_camel: RecentNodeTodoView =
+        serde_json::from_value(todo_json.clone()).expect("deserialize camelCase todo");
+    let parsed_snake: RecentNodeTodoView = serde_json::from_value(serde_json::json!({
+        "why_pending": "Waiting for IPC test",
+        "next_step": "Run cargo nextest",
+        "verdict": "actionable",
+        "reality_note": "Still open",
+        "checked_at": "2026-12-29T10:00:00Z",
+        "checked_git_head": "06b81226"
+    }))
+    .expect("deserialize snake_case todo");
+
+    assert_eq!(parsed_camel, parsed_snake);
+}

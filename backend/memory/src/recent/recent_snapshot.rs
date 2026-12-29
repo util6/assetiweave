@@ -9,8 +9,9 @@ use super::recent_slicer::{resolve_time_range, slice_projects_to_view_and_state}
 use crate::model::{
     MemoryProjectStateView, MemoryTreeNode, NodeStatus, ProjectMemoryState, RecentMemoryItemView,
     RecentMemorySnapshotView, RecentMemoryStateView, RecentMemoryStatus, RecentNodeStatus,
-    RecentProjectView, RecentSessionReferenceView, RecentSnapshotPublicationKind, RecentStateFile,
-    RecentStateProject, RecentTopicView, RecentTreeNodeView, SourceAvailability,
+    RecentNodeTodoView, RecentProjectView, RecentSessionReferenceView,
+    RecentSnapshotPublicationKind, RecentStateFile, RecentStateProject, RecentTopicView,
+    RecentTreeNodeView, SourceAvailability,
 };
 use crate::service::MemoryService;
 use crate::storage::projection::recent_state_to_markdown;
@@ -217,7 +218,7 @@ fn convert_project_state_to_topics(p_state: &ProjectMemoryState) -> Vec<RecentTo
                         detail: node.detail.clone(),
                         status_reason: node.status_reason.clone(),
                         resolved_by_session_id: node.resolved_by_session_id.clone(),
-                        todo: node.todo.clone(),
+                        todo: node.todo.clone().map(RecentNodeTodoView::from),
                     })
                 })
                 .collect();

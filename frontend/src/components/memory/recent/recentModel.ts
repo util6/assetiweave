@@ -3,6 +3,7 @@ import type {
   LastSyncNodeAction,
   LastSyncReceipt,
   MemoryNavigationTarget,
+  MemoryNodeKind,
   MemoryNodeStatus,
   MemoryProjectStateView,
   MemoryRecentQueryParams,
@@ -24,6 +25,7 @@ export type TreeHierarchyNode = RecentTreeNodeView & {
 };
 
 export type RecentStatusFilter = "all" | "unexplored" | "completed";
+export type RecentKindFilter = "all" | MemoryNodeKind;
 export type RecentViewMode = "project" | "time";
 export type TimeRangePreset = "24h" | "48h" | "7d" | "30d" | "all" | "custom";
 
@@ -216,6 +218,19 @@ export function getStatusBadgeTone(
   }
 }
 
+export function getKindBadgeTone(
+  kind: MemoryNodeKind,
+): "primary" | "update" | "remove" {
+  switch (kind) {
+    case "task":
+      return "primary";
+    case "decision":
+      return "update";
+    case "pitfall":
+      return "remove";
+  }
+}
+
 export function buildNodeNavigationTarget(
   node: RecentTreeNodeView,
 ): MemoryNavigationTarget | null {
@@ -339,12 +354,14 @@ export function computeRecentMetrics(
 export function filterRecentProjects(
   projects: RecentProjectView[],
   {
+    kindFilter = "all",
     lastSyncNodeIds,
     onlyLastSync = false,
     projectKey,
     query,
     statusFilter,
   }: {
+    kindFilter?: RecentKindFilter;
     lastSyncNodeIds?: Set<string>;
     onlyLastSync?: boolean;
     projectKey: string;
@@ -372,13 +389,18 @@ export function filterRecentProjects(
     for (const topic of project.topics ?? []) {
       const topicMatches =
         normalizedQuery.length > 0 &&
-        topic.topic.toLowerCase().includes(normalizedQuery);
+        [topic.topic, topic.description ?? ""].some((field) =>
+          field.toLowerCase().includes(normalizedQuery),
+        );
 
       const nextNodes = topic.nodes.filter((node) => {
         if (onlyLastSync && !lastSyncNodeIds?.has(node.id)) {
           return false;
         }
         if (statusFilter !== "all" && node.status !== statusFilter) {
+          return false;
+        }
+        if (kindFilter !== "all" && node.kind !== kindFilter) {
           return false;
         }
         if (normalizedQuery.length === 0 || projectMatches || topicMatches) {
@@ -388,6 +410,12 @@ export function filterRecentProjects(
           node.id,
           node.label,
           node.summary,
+          node.context ?? "",
+          node.detail ?? "",
+          node.statusReason ?? "",
+          node.todo?.whyPending ?? "",
+          node.todo?.nextStep ?? "",
+          node.todo?.realityNote ?? "",
           node.parentSummary ?? "",
           node.sessionTitle ?? "",
           node.sourceAgent ?? "",

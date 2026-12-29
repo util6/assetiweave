@@ -6,8 +6,9 @@ use asset_core::contracts::{AppError, AppResult};
 use crate::model::{
     MemoryTreeNode, NodeStatus, ProjectMemoryState, RecentMemoryItemView, RecentMemorySnapshotView,
     RecentMemoryState, RecentMemoryStateView, RecentMemoryStatus, RecentNodeStatus,
-    RecentProjectView, RecentSessionReferenceView, RecentSnapshotPublicationKind, RecentTopicView,
-    RecentTreeNodeView, SourceAvailability, TopicTree,
+    RecentNodeTodoView, RecentProjectView, RecentSessionReferenceView,
+    RecentSnapshotPublicationKind, RecentTopicView, RecentTreeNodeView, SourceAvailability,
+    TopicTree,
 };
 use chrono::TimeZone;
 use std::collections::{HashMap, HashSet};
@@ -331,7 +332,7 @@ pub(crate) fn slice_projects_to_view_and_state(
                     detail: node.detail.clone(),
                     status_reason: node.status_reason.clone(),
                     resolved_by_session_id: node.resolved_by_session_id.clone(),
-                    todo: node.todo.clone(),
+                    todo: node.todo.clone().map(RecentNodeTodoView::from),
                 });
             }
 

@@ -59,6 +59,8 @@ export function useMemoryRecentController({
   const setStoredStatusFilter = useMemoryUiStore(
     (state) => state.setStatusFilter,
   );
+  const kindFilter = useMemoryUiStore((state) => state.kindFilter);
+  const setKindFilter = useMemoryUiStore((state) => state.setKindFilter);
   const selectedProjectKey = useMemoryUiStore(
     (state) => state.selectedProjectKey,
   );
@@ -382,6 +384,7 @@ export function useMemoryRecentController({
   const filteredProjects = useMemo(
     () =>
       filterRecentProjects(rawProjects, {
+        kindFilter,
         lastSyncNodeIds,
         onlyLastSync: effectiveOnlyLastSync,
         projectKey: selectedProjectKey,
@@ -390,6 +393,7 @@ export function useMemoryRecentController({
       }),
     [
       effectiveOnlyLastSync,
+      kindFilter,
       lastSyncNodeIds,
       rawProjects,
       searchQuery,
@@ -404,6 +408,7 @@ export function useMemoryRecentController({
         resolveExpandedRecentProject(project, {
           expandedHistory: expandedHistorySlugs.has(project.projectKey),
           fullState: fullProjectStates[project.projectKey],
+          kindFilter,
           searchQuery,
           statusFilter,
           onlyLastSync: effectiveOnlyLastSync,
@@ -415,6 +420,7 @@ export function useMemoryRecentController({
       expandedHistorySlugs,
       filteredProjects,
       fullProjectStates,
+      kindFilter,
       lastSyncNodeIds,
       searchQuery,
       statusFilter,
@@ -458,6 +464,7 @@ export function useMemoryRecentController({
             collapsedTopicKeys,
             searchQuery,
             statusFilter,
+            kindFilter,
             nodeLookup: globalNodeLookup,
             lastSyncMap,
             onlyLastSync: effectiveOnlyLastSync,
@@ -477,6 +484,7 @@ export function useMemoryRecentController({
       filteredProjects,
       fullProjectStates,
       globalNodeLookup,
+      kindFilter,
       lastSyncMap,
       lastSyncNodeIds,
       loadingProjectSlugs,
@@ -578,6 +586,7 @@ export function useMemoryRecentController({
 
   const hasActiveFilters =
     statusFilter !== "all" ||
+    kindFilter !== "all" ||
     selectedProjectKey !== "all" ||
     searchQuery.trim().length > 0 ||
     effectiveOnlyLastSync;
@@ -593,6 +602,7 @@ export function useMemoryRecentController({
     handleToggleProjectHistory,
     hasActiveFilters,
     isMemoryTaskRunning,
+    kindFilter,
     loadError,
     loading,
     loadingProjectSlugs,
@@ -607,6 +617,7 @@ export function useMemoryRecentController({
     selectedDateKey,
     selectedProjectKey,
     selectedTopicKey,
+    setKindFilter,
     setOnlyLastSync,
     setRecentScrollTop,
     setSearchQuery,

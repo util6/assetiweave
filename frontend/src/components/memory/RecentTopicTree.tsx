@@ -14,6 +14,7 @@ import {
   buildTreeHierarchy,
   parseNodeAnchor,
   type NodeAnchor,
+  type RecentKindFilter,
   type RecentStatusFilter,
   type TreeHierarchyNode,
 } from "./recent/recentModel";
@@ -29,6 +30,7 @@ export interface RecentTopicTreeProps {
   collapsedTopicKeys?: ReadonlySet<string>;
   expandedHistorySlugs?: Set<string>;
   fullProjectStates?: Record<string, MemoryProjectStateView | null>;
+  kindFilter?: RecentKindFilter;
   lastSyncMap?: Map<string, LastSyncNodeAction>;
   loadingProjectSlugs?: Set<string>;
   nodeLookup?: Map<string, RecentTreeNodeView>;
@@ -54,6 +56,7 @@ export function RecentTopicTree({
   collapsedTopicKeys: controlledCollapsedKeys,
   expandedHistorySlugs,
   fullProjectStates,
+  kindFilter = "all",
   lastSyncMap,
   loadingProjectSlugs,
   nodeLookup: externalNodeLookup,
@@ -112,6 +115,7 @@ export function RecentTopicTree({
         collapsedTopicKeys: effectiveCollapsedKeys,
         searchQuery,
         statusFilter,
+        kindFilter,
         nodeLookup: externalNodeLookup,
         lastSyncMap,
       }),
@@ -121,6 +125,7 @@ export function RecentTopicTree({
       expandedHistorySlugs,
       externalNodeLookup,
       fullProjectStates,
+      kindFilter,
       lastSyncMap,
       loadingProjectSlugs,
       searchQuery,

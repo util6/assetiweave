@@ -2,6 +2,9 @@ import clsx from "clsx";
 import {
   ArrowUpRight,
   Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
   CornerDownRight,
   ExternalLink,
   EyeOff,
@@ -9,7 +12,9 @@ import {
   RotateCcw,
   Sparkles,
 } from "lucide-react";
+import { useState } from "react";
 import type { Translator } from "../../../i18n/I18nProvider";
+import { notify } from "../../../store/notifications/notificationStore";
 import type {
   LastSyncNodeAction,
   MemoryNavigationTarget,
@@ -30,10 +35,12 @@ import {
   formatClockTime,
   formatParentAnchorLabel,
   formatShortTime,
+  getKindBadgeTone,
   getStatusBadgeTone,
   parseNodeAnchor,
   resolveNodeParentSummary,
 } from "./recentModel";
+import { buildNodeResumePrompt } from "./resumePrompt";
 
 export interface MemoryNodeCardProps {
   compactTime?: boolean;
@@ -47,8 +54,11 @@ export interface MemoryNodeCardProps {
     node: RecentTreeNodeView,
     nextStatus: MemoryNodeStatus,
   ) => void;
+  projectPath?: string | null;
+  projectTitle?: string | null;
   showParentContext?: boolean;
   t: Translator;
+  topicName?: string | null;
   updating?: boolean;
 }
 
@@ -74,10 +84,14 @@ export function MemoryNodeCard({
   nodeLookup,
   onNavigateSession,
   onStatusChange,
+  projectPath = null,
+  projectTitle = null,
   showParentContext = true,
   t,
+  topicName = null,
   updating = false,
 }: MemoryNodeCardProps) {
+  const [detailExpanded, setDetailExpanded] = useState(false);
   const parsedAnchor = parseNodeAnchor(node.id);
   const parsedParentAnchor = node.parentId
     ? parseNodeAnchor(node.parentId)
@@ -110,6 +124,52 @@ export function MemoryNodeCard({
   const isUnexplored = node.status === "unexplored";
   const isCompleted = node.status === "completed";
   const isDismissed = node.status === "dismissed";
+  const isResolved = isCompleted || isDismissed;
+  const locale = t("memory.recent.today") === "今天" ? "zh" : "en";
+
+  const trimmedContext = node.context?.trim() || null;
+  const trimmedWhyPending = node.todo?.whyPending?.trim() || null;
+  const trimmedNextStep = node.todo?.nextStep?.trim() || null;
+  const showResumeBlock =
+    isUnexplored &&
+    Boolean(trimmedContext || trimmedWhyPending || trimmedNextStep);
+
+  const trimmedDetail = node.detail?.trim() || null;
+  const trimmedStatusReason = node.statusReason?.trim() || null;
+  const trimmedResolvedBySessionId = node.resolvedBySessionId?.trim() || null;
+  const showResolvedMeta =
+    isResolved &&
+    Boolean(
+      trimmedStatusReason || trimmedDetail || trimmedResolvedBySessionId,
+    );
+  const isDetailCollapsible = Boolean(
+    trimmedDetail && trimmedDetail.length > 220,
+  );
+
+  async function handleCopyResumePrompt() {
+    const prompt = buildNodeResumePrompt({
+      locale,
+      node,
+      projectPath,
+      projectTitle,
+      topicName,
+    });
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard unavailable");
+      }
+      await navigator.clipboard.writeText(prompt);
+      notify.success({
+        messageKey: "memory.recent.resumePromptCopied",
+        dedupeKey: `memory.recent.resume-copied:${node.id}`,
+      });
+    } catch {
+      notify.error({
+        messageKey: "memory.recent.resumePromptCopyFailed",
+        dedupeKey: `memory.recent.resume-copy-error:${node.id}`,
+      });
+    }
+  }
 
   const agentDisplayName = resolveAppDisplayName(node.sourceAgent);
   const hasAgent = Boolean(node.sourceAgent?.trim());
@@ -186,6 +246,17 @@ export function MemoryNodeCard({
             >
               {t(`memory.recent.status.${node.status}`)}
             </Badge>
+
+            {node.kind && (
+              <Badge
+                className="shrink-0 whitespace-nowrap"
+                data-testid="node-kind-badge"
+                emphasis="subtle"
+                tone={getKindBadgeTone(node.kind)}
+              >
+                {t(`memory.recent.kind.${node.kind}`)}
+              </Badge>
+            )}
 
             {lastSyncAction && (
               <Badge
@@ -321,6 +392,25 @@ export function MemoryNodeCard({
               </Button>
             )}
 
+            {isUnexplored && (
+              <LazyTooltip
+                content={t("memory.recent.action.copyResumePromptHint")}
+              >
+                <Button
+                  aria-label={`${t("memory.recent.action.copyResumePrompt")}: ${node.id}`}
+                  className="h-7 shrink-0 rounded-full px-2.5 text-caption"
+                  data-testid="copy-resume-prompt-btn"
+                  onClick={() => void handleCopyResumePrompt()}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  <Copy size={11} />
+                  <span>{t("memory.recent.action.copyResumePrompt")}</span>
+                </Button>
+              </LazyTooltip>
+            )}
+
             {onNavigateSession && navTarget && (
               <LazyTooltip content={jumpButtonTooltip}>
                 <Button
@@ -352,6 +442,107 @@ export function MemoryNodeCard({
           <p className="text-[15px] font-medium leading-relaxed text-on-surface">
             {node.summary}
           </p>
+
+          {showResumeBlock && (
+            <dl
+              className="mt-2.5 space-y-1.5 border-t border-theme-card-border/45 pt-2.5 text-body-sm"
+              data-testid="node-resume-block"
+            >
+              {trimmedContext && (
+                <div className="flex items-start gap-2">
+                  <dt className="shrink-0 text-caption font-medium text-on-surface-muted">
+                    {t("memory.recent.resume.context")}
+                  </dt>
+                  <dd className="min-w-0 flex-1 text-caption leading-relaxed text-on-surface-variant">
+                    {trimmedContext}
+                  </dd>
+                </div>
+              )}
+              {trimmedWhyPending && (
+                <div className="flex items-start gap-2">
+                  <dt className="shrink-0 text-caption font-medium text-on-surface-muted">
+                    {t("memory.recent.resume.whyPending")}
+                  </dt>
+                  <dd className="min-w-0 flex-1 text-caption leading-relaxed text-on-surface-variant">
+                    {trimmedWhyPending}
+                  </dd>
+                </div>
+              )}
+              {trimmedNextStep && (
+                <div className="flex items-start gap-2">
+                  <dt className="shrink-0 text-caption font-medium text-on-surface-muted">
+                    {t("memory.recent.resume.nextStep")}
+                  </dt>
+                  <dd className="min-w-0 flex-1 text-caption leading-relaxed text-on-surface">
+                    {trimmedNextStep}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          )}
+
+          {showResolvedMeta && (
+            <div
+              className="mt-2 space-y-1.5 border-t border-theme-card-border/45 pt-2 text-caption text-on-surface-muted"
+              data-testid="node-resolved-meta"
+            >
+              {(trimmedStatusReason || trimmedResolvedBySessionId) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {trimmedStatusReason && (
+                    <span className="min-w-0 leading-relaxed text-on-surface-variant">
+                      <span className="mr-1.5 font-medium text-on-surface-muted">
+                        {t("memory.recent.resolved.reason")}
+                      </span>
+                      {trimmedStatusReason}
+                    </span>
+                  )}
+                  {trimmedResolvedBySessionId && (
+                    <span className="inline-flex shrink-0 items-center gap-1">
+                      <span>{t("memory.recent.resolved.bySession")}</span>
+                      <SessionShortIdChip
+                        sessionId={trimmedResolvedBySessionId}
+                        size="sm"
+                        t={t}
+                      />
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {trimmedDetail &&
+                (isDetailCollapsible ? (
+                  <div className="space-y-1">
+                    <Button
+                      aria-expanded={detailExpanded}
+                      className="h-6 rounded-full px-2 text-caption text-on-surface-muted"
+                      onClick={() => setDetailExpanded((prev) => !prev)}
+                      size="sm"
+                      type="button"
+                      variant="ghost"
+                    >
+                      {detailExpanded ? (
+                        <ChevronDown size={12} />
+                      ) : (
+                        <ChevronRight size={12} />
+                      )}
+                      <span>{t("memory.recent.resolved.detail")}</span>
+                    </Button>
+                    {detailExpanded && (
+                      <p className="whitespace-pre-wrap pl-1 leading-relaxed text-on-surface-variant">
+                        {trimmedDetail}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="leading-relaxed text-on-surface-muted">
+                    <span className="mr-1.5 font-medium">
+                      {t("memory.recent.resolved.detail")}
+                    </span>
+                    {trimmedDetail}
+                  </p>
+                ))}
+            </div>
+          )}
         </div>
 
         {/* Slim Bottom Zone: Only rendered when parent context exists (0 lines otherwise) */}

@@ -233,6 +233,21 @@ export interface RecentMemoryItemView {
 
 export type RecentNodeStatus = "completed" | "continued" | "unexplored";
 export type MemoryNodeStatus = RecentNodeStatus | "dismissed";
+export type MemoryNodeKind = "task" | "decision" | "pitfall";
+export type TodoVerdict =
+  | "unverified"
+  | "actionable"
+  | "already_done"
+  | "obsolete";
+
+export interface MemoryNodeTodo {
+  whyPending: string;
+  nextStep: string;
+  verdict: TodoVerdict;
+  realityNote?: string | null;
+  checkedAt?: string | null;
+  checkedGitHead?: string | null;
+}
 
 export interface MemoryTreeNode {
   id: string;
@@ -260,11 +275,18 @@ export interface RecentTreeNodeView {
   sourceAgent?: string | null;
   sessionAvailable?: boolean | null;
   parentSummary?: string | null;
+  kind?: MemoryNodeKind | null;
+  context?: string | null;
+  detail?: string | null;
+  statusReason?: string | null;
+  resolvedBySessionId?: string | null;
+  todo?: MemoryNodeTodo | null;
 }
 
 export interface RecentTopicView {
   topicId: string;
   topic: string;
+  description?: string | null;
   updatedAt: string;
   nodes: RecentTreeNodeView[];
 }

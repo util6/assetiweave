@@ -702,4 +702,124 @@ describe("MemoryRecentWorkspace", () => {
       all: false,
     });
   });
+
+  it("supports kind filtering, deep field search, topic description, and copy resume prompt", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+
+    const fixture = makeStateFixture();
+    const topic = fixture.snapshot!.projects[0].topics![0];
+    topic.description = "围绕断点恢复改造 Memory 卡片体验";
+    topic.nodes = [
+      {
+        ...topic.nodes[0],
+        kind: "task",
+        context: "先修好了 IPC camelCase 包装。",
+        todo: {
+          whyPending: "waiting-kind-filter-token",
+          nextStep: "run-vitest-next-step",
+          verdict: "unverified",
+        },
+      },
+      {
+        ...topic.nodes[1],
+        kind: "decision",
+        detail: "decision-detail-token",
+        statusReason: "已确认完成",
+      },
+      {
+        id: "sess1234#T5",
+        parentId: null,
+        status: "unexplored",
+        label: "Legacy node",
+        summary: "Legacy node without kind field",
+        recordedAt: "2026-11-11T10:00:00Z",
+        sourceSessionId: "session-uuid-1234",
+        turnIndex: 5,
+        sessionTitle: "Legacy session",
+        sourceAgent: "claude",
+        sessionAvailable: true,
+      },
+    ];
+    mockGetRecentMemorySnapshot.mockResolvedValue(fixture);
+
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+
+    expect(
+      screen.getByText("围绕断点恢复改造 Memory 卡片体验"),
+    ).toBeTruthy();
+    expect(screen.getByText("Legacy node without kind field")).toBeTruthy();
+
+    // Filter by kind = task -> hides decision and legacy node
+    const toolbar = screen.getByRole("region", { name: "近期记忆工具栏" });
+    const kindTrigger = within(toolbar).getByRole("button", {
+      name: "按类型筛选",
+    });
+    fireEvent.pointerDown(kindTrigger, {
+      button: 0,
+      ctrlKey: false,
+      clientX: 200,
+      clientY: 200,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "任务" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("Legacy node without kind field")).toBeNull();
+      expect(screen.queryByText("Enriched Rust recent_snapshot view")).toBeNull();
+    });
+    expect(screen.getByText("Add Date Rail timeline switch")).toBeTruthy();
+
+    // Copy resume prompt from workspace card -> writes clipboard + shows toast
+    fireEvent.click(screen.getByTestId("copy-resume-prompt-btn"));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+    expect(writeText.mock.calls[0]?.[0] as string).toContain(
+      "run-vitest-next-step",
+    );
+    const notificationRegion = await screen.findByRole("region", {
+      name: "通知消息",
+    });
+    expect(
+      within(notificationRegion).getByText(
+        "已复制接续 Prompt，可直接粘贴到新会话。",
+      ),
+    ).toBeTruthy();
+
+    // Search hits todo.whyPending while kind filter is active
+    const searchInput = screen.getByPlaceholderText(
+      "搜索主题、摘要、会话标题或短 ID...",
+    );
+    fireEvent.change(searchInput, {
+      target: { value: "waiting-kind-filter-token" },
+    });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+    expect(
+      await screen.findByText("Add Date Rail timeline switch"),
+    ).toBeTruthy();
+
+    // Search miss -> clear filters resets kindFilter too
+    fireEvent.change(searchInput, { target: { value: "no-match-anywhere" } });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+    expect(await screen.findByText("没有匹配的主题或节点")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+
+    expect(
+      await screen.findByText("Legacy node without kind field"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Enriched Rust recent_snapshot view"),
+    ).toBeTruthy();
+
+    // Search hits completed node detail
+    fireEvent.change(searchInput, {
+      target: { value: "decision-detail-token" },
+    });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+    expect(
+      await screen.findByText("Enriched Rust recent_snapshot view"),
+    ).toBeTruthy();
+    expect(screen.queryByText("Legacy node without kind field")).toBeNull();
+  });
 });

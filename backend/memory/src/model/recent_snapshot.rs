@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{LastSyncReceipt, MemoryNodeKind, MemoryNodeTodo, SourceAvailability};
+use super::{LastSyncReceipt, MemoryNodeKind, MemoryNodeTodo, SourceAvailability, TodoVerdict};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -60,6 +60,44 @@ pub enum RecentNodeStatus {
     Completed,
     Continued,
     Unexplored,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentNodeTodoView {
+    #[serde(default, alias = "why_pending")]
+    pub why_pending: String,
+    #[serde(default, alias = "next_step")]
+    pub next_step: String,
+    #[serde(default)]
+    pub verdict: TodoVerdict,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "reality_note"
+    )]
+    pub reality_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "checked_at")]
+    pub checked_at: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "checked_git_head"
+    )]
+    pub checked_git_head: Option<String>,
+}
+
+impl From<MemoryNodeTodo> for RecentNodeTodoView {
+    fn from(todo: MemoryNodeTodo) -> Self {
+        Self {
+            why_pending: todo.why_pending,
+            next_step: todo.next_step,
+            verdict: todo.verdict,
+            reality_note: todo.reality_note,
+            checked_at: todo.checked_at,
+            checked_git_head: todo.checked_git_head,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -129,7 +167,7 @@ pub struct RecentTreeNodeView {
     )]
     pub resolved_by_session_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub todo: Option<MemoryNodeTodo>,
+    pub todo: Option<RecentNodeTodoView>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]

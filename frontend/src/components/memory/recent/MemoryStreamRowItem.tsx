@@ -46,7 +46,7 @@ export function estimateMemoryStreamRowSize(row: MemoryStreamRow): number {
     case "project-history-banner":
       return 48;
     case "topic-header":
-      return 44;
+      return row.topic.description?.trim() ? 66 : 44;
     case "date-header":
       return 44;
     case "date-project-header":
@@ -55,7 +55,20 @@ export function estimateMemoryStreamRowSize(row: MemoryStreamRow): number {
     case "date-node": {
       const hasParent = Boolean(row.node.parentId || row.node.parentSummary);
       const longSummaryBonus = row.node.summary.length > 140 ? 24 : 0;
-      return (hasParent ? 168 : 138) + longSummaryBonus;
+      const isUnexplored = row.node.status === "unexplored";
+      let extraBlockHeight = 0;
+      if (isUnexplored) {
+        if (row.node.context?.trim()) extraBlockHeight += 28;
+        if (row.node.todo?.whyPending?.trim()) extraBlockHeight += 28;
+        if (row.node.todo?.nextStep?.trim()) extraBlockHeight += 28;
+        if (extraBlockHeight > 0) extraBlockHeight += 18;
+      } else {
+        if (row.node.statusReason?.trim()) extraBlockHeight += 22;
+        if (row.node.detail?.trim()) extraBlockHeight += 24;
+        if (row.node.resolvedBySessionId?.trim()) extraBlockHeight += 22;
+        if (extraBlockHeight > 0) extraBlockHeight += 12;
+      }
+      return (hasParent ? 168 : 138) + longSummaryBonus + extraBlockHeight;
     }
   }
 }
@@ -203,53 +216,65 @@ export const MemoryStreamRowItem = memo(function MemoryStreamRowItem({
         </Panel>
       );
 
-    case "topic-header":
+    case "topic-header": {
+      const topicDescription = row.topic.description?.trim();
       return (
         <div
-          className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-theme-card-border/55 pb-2"
+          className="flex flex-col gap-1 border-b border-dashed border-theme-card-border/55 pb-2"
           data-topic-id={row.topic.topicId}
         >
-          <Button
-            aria-expanded={!row.collapsed}
-            className="h-auto min-w-0 justify-start gap-2 rounded-xl px-2 py-1 text-left"
-            onClick={() => onToggleTopicCollapse?.(row.topicKey)}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            <span className="text-outline">
-              {row.collapsed ? (
-                <ChevronRight size={15} />
-              ) : (
-                <ChevronDown size={15} />
-              )}
-            </span>
-            <Layers className="shrink-0 text-primary" size={14} />
-            <TruncatedText
-              as="h4"
-              className="text-body-sm font-semibold text-on-surface"
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button
+              aria-expanded={!row.collapsed}
+              className="h-auto min-w-0 justify-start gap-2 rounded-xl px-2 py-1 text-left"
+              onClick={() => onToggleTopicCollapse?.(row.topicKey)}
+              size="sm"
+              type="button"
+              variant="ghost"
             >
-              {row.topic.topic}
-            </TruncatedText>
-          </Button>
+              <span className="text-outline">
+                {row.collapsed ? (
+                  <ChevronRight size={15} />
+                ) : (
+                  <ChevronDown size={15} />
+                )}
+              </span>
+              <Layers className="shrink-0 text-primary" size={14} />
+              <TruncatedText
+                as="h4"
+                className="text-body-sm font-semibold text-on-surface"
+              >
+                {row.topic.topic}
+              </TruncatedText>
+            </Button>
 
-          <div className="flex items-center gap-1.5">
-            {row.unexploredCount > 0 && (
-              <Badge tone="conflict">
-                <GitBranch className="mr-1" size={11} />
-                {t("memory.recent.unexploredCountBadge", {
-                  count: row.unexploredCount,
+            <div className="flex items-center gap-1.5">
+              {row.unexploredCount > 0 && (
+                <Badge tone="conflict">
+                  <GitBranch className="mr-1" size={11} />
+                  {t("memory.recent.unexploredCountBadge", {
+                    count: row.unexploredCount,
+                  })}
+                </Badge>
+              )}
+              <span className="font-mono text-caption text-outline">
+                {t("memory.recent.nodeCountBadge", {
+                  count: row.topic.nodes.length,
                 })}
-              </Badge>
-            )}
-            <span className="font-mono text-caption text-outline">
-              {t("memory.recent.nodeCountBadge", {
-                count: row.topic.nodes.length,
-              })}
-            </span>
+              </span>
+            </div>
           </div>
+          {topicDescription && (
+            <TruncatedText
+              as="p"
+              className="pl-7 text-caption text-on-surface-muted"
+            >
+              {topicDescription}
+            </TruncatedText>
+          )}
         </div>
       );
+    }
 
     case "project-node":
       return (
@@ -273,8 +298,11 @@ export const MemoryStreamRowItem = memo(function MemoryStreamRowItem({
                     onStatusChange(targetNode, nextStatus, row.projectKey)
                 : undefined
             }
+            projectPath={row.projectPath}
+            projectTitle={row.projectTitle}
             showParentContext
             t={t}
+            topicName={row.topicName}
             updating={updatingNodeId === row.node.id}
           />
         </div>
@@ -341,8 +369,11 @@ export const MemoryStreamRowItem = memo(function MemoryStreamRowItem({
                   onStatusChange(targetNode, nextStatus, row.projectKey)
               : undefined
           }
+          projectPath={row.projectPath}
+          projectTitle={row.projectTitle}
           showParentContext
           t={t}
+          topicName={row.topicName}
           updating={updatingNodeId === row.node.id}
         />
       );

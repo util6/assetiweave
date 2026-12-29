@@ -79,6 +79,7 @@ export function MemoryRecentWorkspace({
     handleToggleProjectHistory,
     hasActiveFilters,
     isMemoryTaskRunning,
+    kindFilter,
     loadError,
     loading,
     loadingProjectSlugs,
@@ -93,6 +94,7 @@ export function MemoryRecentWorkspace({
     selectedDateKey,
     selectedProjectKey,
     selectedTopicKey,
+    setKindFilter,
     setOnlyLastSync,
     setRecentScrollTop,
     setSearchQuery,
@@ -193,8 +195,19 @@ export function MemoryRecentWorkspace({
     [t],
   );
 
+  const kindOptions = useMemo(
+    () => [
+      { value: "all" as const, label: t("memory.recent.filterKindAll") },
+      { value: "task" as const, label: t("memory.recent.kind.task") },
+      { value: "decision" as const, label: t("memory.recent.kind.decision") },
+      { value: "pitfall" as const, label: t("memory.recent.kind.pitfall") },
+    ],
+    [t],
+  );
+
   function clearFilters() {
     setStatusFilter("all");
+    setKindFilter("all");
     setSelectedProjectKey("all");
     setSelectedTopicKey("all");
     setSelectedDateKey("all");
@@ -212,9 +225,15 @@ export function MemoryRecentWorkspace({
         <MemoryRecentToolbar
           effectiveOnlyLastSync={effectiveOnlyLastSync}
           isMemoryTaskRunning={isMemoryTaskRunning}
+          kindFilter={kindFilter}
+          kindOptions={kindOptions}
           lastSync={stateView?.lastSync}
           loading={loading}
           onGenerateNow={() => void handleGenerateNow()}
+          onKindFilterChange={(nextKind) => {
+            setKindFilter(nextKind);
+            resetPrimaryScrollToTop();
+          }}
           onReslice={() => void handleReslice()}
           onSearchChange={setSearchQuery}
           onSelectProjectKey={(nextProj) => {

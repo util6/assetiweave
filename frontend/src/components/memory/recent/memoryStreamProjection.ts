@@ -12,6 +12,7 @@ import {
   filterRecentProjects,
   groupProjectsByDateRail,
   projectStateToRecentProjectView,
+  type RecentKindFilter,
   type RecentStatusFilter,
   type TreeHierarchyNode,
 } from "./recentModel";
@@ -49,6 +50,9 @@ export type MemoryStreamRow =
       kind: "project-node";
       key: `node:${string}::${string}::${string}`;
       projectKey: string;
+      projectTitle: string;
+      projectPath: string | null;
+      topicName: string;
       node: RecentTreeNodeView;
       depth: number;
       lastSyncAction: LastSyncNodeAction | null;
@@ -74,6 +78,8 @@ export type MemoryStreamRow =
       kind: "date-node";
       key: `date-node:${string}::${string}::${string}`;
       projectKey: string;
+      projectTitle: string;
+      projectPath: string | null;
       topicName: string;
       node: RecentTreeNodeView;
       lastSyncAction: LastSyncNodeAction | null;
@@ -105,6 +111,7 @@ export interface ProjectRecentTopicStreamInput {
   collapsedTopicKeys?: ReadonlySet<string>;
   searchQuery?: string;
   statusFilter?: RecentStatusFilter;
+  kindFilter?: RecentKindFilter;
   nodeLookup?: Map<string, RecentTreeNodeView>;
   lastSyncMap?: Map<string, LastSyncNodeAction>;
   onlyLastSync?: boolean;
@@ -116,6 +123,7 @@ export function resolveExpandedRecentProject(
   {
     expandedHistory,
     fullState,
+    kindFilter = "all",
     searchQuery = "",
     statusFilter = "all",
     onlyLastSync = false,
@@ -123,6 +131,7 @@ export function resolveExpandedRecentProject(
   }: {
     expandedHistory: boolean;
     fullState?: MemoryProjectStateView | null;
+    kindFilter?: RecentKindFilter;
     searchQuery?: string;
     statusFilter?: RecentStatusFilter;
     onlyLastSync?: boolean;
@@ -134,10 +143,11 @@ export function resolveExpandedRecentProject(
   }
   const converted = projectStateToRecentProjectView(fullState, project);
   const trimmed = searchQuery.trim();
-  if (!trimmed && statusFilter === "all" && !onlyLastSync) {
+  if (!trimmed && statusFilter === "all" && kindFilter === "all" && !onlyLastSync) {
     return converted;
   }
   const filtered = filterRecentProjects([converted], {
+    kindFilter,
     lastSyncNodeIds,
     onlyLastSync,
     projectKey: "all",
@@ -156,6 +166,7 @@ export function projectRecentTopicStreamRows({
   collapsedTopicKeys,
   searchQuery = "",
   statusFilter = "all",
+  kindFilter = "all",
   nodeLookup: externalNodeLookup,
   lastSyncMap,
   onlyLastSync = false,
@@ -174,6 +185,7 @@ export function projectRecentTopicStreamRows({
     const effectiveProject = resolveExpandedRecentProject(project, {
       expandedHistory,
       fullState,
+      kindFilter,
       searchQuery,
       statusFilter,
       onlyLastSync,
@@ -272,6 +284,9 @@ export function projectRecentTopicStreamRows({
             kind: "project-node",
             key: `node:${project.projectKey}::${topic.topicId}::${branch.id}`,
             projectKey: project.projectKey,
+            projectTitle: effectiveProject.projectTitle,
+            projectPath: effectiveProject.projectPath,
+            topicName: topic.topic,
             node: branch,
             depth: branch.depth,
             lastSyncAction: lastSyncMap?.get(branch.id) ?? null,
@@ -333,6 +348,8 @@ export function projectDateRailStreamRows({
           kind: "date-node",
           key: `date-node:${day.dateKey}::${projectGroup.projectKey}::${entry.node.id}`,
           projectKey: projectGroup.projectKey,
+          projectTitle: projectGroup.projectTitle,
+          projectPath: projectGroup.projectPath,
           topicName: entry.topicName,
           node: entry.node,
           lastSyncAction: lastSyncMap?.get(entry.node.id) ?? null,

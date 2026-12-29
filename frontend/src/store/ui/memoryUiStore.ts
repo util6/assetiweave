@@ -1,6 +1,7 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import type {
   MemoryTimeRangeSelection,
+  RecentKindFilter,
   RecentStatusFilter,
   RecentViewMode,
 } from "../../components/memory/recent/recentModel";
@@ -13,6 +14,7 @@ export interface MemoryUiState {
   // Recent
   view: RecentViewMode;
   statusFilter: RecentStatusFilter;
+  kindFilter: RecentKindFilter;
   selectedProjectKey: string;
   selectedTopicKey: string;
   selectedDateKey: string;
@@ -30,6 +32,7 @@ export interface MemoryUiState {
 
   setView(view: RecentViewMode): void;
   setStatusFilter(statusFilter: RecentStatusFilter): void;
+  setKindFilter(kindFilter: RecentKindFilter): void;
   setSelectedProjectKey(projectKey: string): void;
   setSelectedTopicKey(topicKey: string): void;
   setSelectedDateKey(dateKey: string): void;
@@ -61,6 +64,7 @@ function createInitialMemoryUiState() {
     selectedDateKey: "all",
     selectedProjectKey: "all",
     selectedTopicKey: "all",
+    kindFilter: "all" as RecentKindFilter,
     statusFilter: "all" as RecentStatusFilter,
     timeRange: {
       preset: "48h",
@@ -76,6 +80,7 @@ export const useMemoryUiStore: UseBoundStore<StoreApi<MemoryUiState>> =
     ...createInitialMemoryUiState(),
     setView: (view) => set({ view }),
     setStatusFilter: (statusFilter) => set({ statusFilter }),
+    setKindFilter: (kindFilter) => set({ kindFilter }),
     setSelectedProjectKey: (selectedProjectKey) => set({ selectedProjectKey }),
     setSelectedTopicKey: (selectedTopicKey) => set({ selectedTopicKey }),
     setSelectedDateKey: (selectedDateKey) => set({ selectedDateKey }),

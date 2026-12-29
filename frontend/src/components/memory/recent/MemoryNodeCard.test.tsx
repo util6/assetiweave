@@ -1,8 +1,16 @@
 /* @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { memoryZh } from "../../../i18n/resources/zh/memory";
+import { useNotificationStore } from "../../../store/notifications/notificationStore";
 import { TooltipProvider } from "../../ui/tooltip";
 import type { Translator } from "../../../i18n/I18nProvider";
 import { builtinBrandIconSeed } from "../../../store/brandIcons/brandIconSeed";
@@ -15,10 +23,21 @@ import { MemoryNodeCard } from "./MemoryNodeCard";
 
 afterEach(() => {
   cleanup();
+  useNotificationStore.getState().clear();
   resetBrandIconRegistryForTests();
+  vi.unstubAllGlobals();
 });
 
 const t: Translator = (key) => key;
+const zhT: Translator = (key, vars) => {
+  let value = (memoryZh as Record<string, string>)[key] ?? key;
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) {
+      value = value.split(`{{${k}}}`).join(String(v));
+    }
+  }
+  return value;
+};
 
 function makeNode(sourceAgent: string | null): RecentTreeNodeView {
   return {
@@ -167,5 +186,108 @@ describe("MemoryNodeCard brand rendering", () => {
     );
 
     expect(document.body.querySelectorAll('[role="tooltip"]')).toHaveLength(0);
+  });
+});
+
+describe("MemoryNodeCard resume context & kind badge", () => {
+  it("renders kind badge, 3-item resume block, and copies resume prompt for unexplored nodes", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+
+    const node: RecentTreeNodeView = {
+      ...makeNode("codex"),
+      kind: "task",
+      context: "先修好了 IPC 大小写不一致。",
+      todo: {
+        whyPending: "还差卡片展示与单测。",
+        nextStep: "跑完 vitest 后提交 T06。",
+        verdict: "unverified",
+      },
+    };
+
+    render(
+      <TooltipProvider delayDuration={0}>
+        <MemoryNodeCard
+          node={node}
+          projectPath="/Users/demo/assetiweave"
+          projectTitle="AssetIWeave"
+          t={zhT}
+          topicName="Memory M1"
+        />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getByTestId("node-kind-badge").textContent).toBe("任务");
+    const resumeBlock = screen.getByTestId("node-resume-block");
+    expect(resumeBlock.textContent).toContain("先修好了 IPC 大小写不一致。");
+    expect(resumeBlock.textContent).toContain("还差卡片展示与单测。");
+    expect(resumeBlock.textContent).toContain("跑完 vitest 后提交 T06。");
+
+    fireEvent.click(screen.getByTestId("copy-resume-prompt-btn"));
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+    const copied = writeText.mock.calls[0]?.[0] as string;
+    expect(copied).toContain("AssetIWeave (/Users/demo/assetiweave)");
+    expect(copied).toContain("Memory M1");
+    expect(copied).toContain("先修好了 IPC 大小写不一致。");
+    expect(copied).toContain(
+      "`aiwc conversation outline sess1234 --layer outline`",
+    );
+    expect(useNotificationStore.getState().notifications[0]?.messageKey).toBe(
+      "memory.recent.resumePromptCopied",
+    );
+  });
+
+  it("hides todo block and copy resume button for completed and dismissed nodes while showing resolved meta", () => {
+    const longDetail = "这是一段很长的背景记录。".repeat(25);
+    for (const status of ["completed", "dismissed"] as const) {
+      cleanup();
+      const node: RecentTreeNodeView = {
+        ...makeNode("claude"),
+        status,
+        kind: "decision",
+        detail: longDetail,
+        statusReason: "已经在 #580 收口",
+        resolvedBySessionId: "sess9999",
+        todo: {
+          whyPending: "SHOULD_NOT_APPEAR",
+          nextStep: "SHOULD_NOT_APPEAR_NEXT",
+          verdict: "actionable",
+        },
+      };
+
+      render(
+        <TooltipProvider delayDuration={0}>
+          <MemoryNodeCard node={node} t={zhT} />
+        </TooltipProvider>,
+      );
+
+      expect(screen.queryByTestId("node-resume-block")).toBeNull();
+      expect(screen.queryByTestId("copy-resume-prompt-btn")).toBeNull();
+      expect(screen.queryByText("SHOULD_NOT_APPEAR")).toBeNull();
+      const resolvedMeta = screen.getByTestId("node-resolved-meta");
+      expect(resolvedMeta.textContent).toContain("已经在 #580 收口");
+      expect(resolvedMeta.textContent).toContain("sess9999");
+
+      const detailToggle = screen.getByRole("button", { name: "详情" });
+      expect(detailToggle.getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(detailToggle);
+      expect(detailToggle.getAttribute("aria-expanded")).toBe("true");
+      expect(resolvedMeta.textContent).toContain(longDetail);
+    }
+  });
+
+  it("renders legacy nodes without kind badge, resume block, or resolved meta", () => {
+    render(
+      <TooltipProvider delayDuration={0}>
+        <MemoryNodeCard node={makeNode("claude")} t={zhT} />
+      </TooltipProvider>,
+    );
+
+    expect(screen.queryByTestId("node-kind-badge")).toBeNull();
+    expect(screen.queryByTestId("node-resume-block")).toBeNull();
+    expect(screen.queryByTestId("node-resolved-meta")).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Filter, FolderOpen, RefreshCw, Sparkles } from "lucide-react";
+import { Filter, FolderOpen, RefreshCw, Sparkles, Tag } from "lucide-react";
 import { useMemo, type ComponentProps } from "react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import type { LastSyncReceipt } from "../../../types/memory";
@@ -18,6 +18,7 @@ import { MemoryTimeRangeDropdown } from "./MemoryTimeRangeDropdown";
 import {
   formatShortTime,
   type MemoryTimeRangeSelection,
+  type RecentKindFilter,
   type RecentStatusFilter,
   type RecentViewMode,
 } from "./recentModel";
@@ -25,9 +26,14 @@ import {
 export interface MemoryRecentToolbarProps {
   effectiveOnlyLastSync: boolean;
   isMemoryTaskRunning: boolean;
+  kindFilter: RecentKindFilter;
+  kindOptions: ComponentProps<
+    typeof ToolbarSingleSelectDropdown<RecentKindFilter>
+  >["options"];
   lastSync?: LastSyncReceipt | null;
   loading: boolean;
   onGenerateNow: () => void;
+  onKindFilterChange: (next: RecentKindFilter) => void;
   onReslice: () => void;
   onSearchChange: (next: string) => void;
   onSelectProjectKey: (nextProj: string) => void;
@@ -54,9 +60,12 @@ export interface MemoryRecentToolbarProps {
 export function MemoryRecentToolbar({
   effectiveOnlyLastSync,
   isMemoryTaskRunning,
+  kindFilter,
+  kindOptions,
   lastSync,
   loading,
   onGenerateNow,
+  onKindFilterChange,
   onReslice,
   onSearchChange,
   onSelectProjectKey,
@@ -151,6 +160,21 @@ export function MemoryRecentToolbar({
         ),
       },
       {
+        id: "kind",
+        activeCount: kindFilter !== "all" ? 1 : 0,
+        overflowPriority: 17,
+        render: () => (
+          <ToolbarSingleSelectDropdown
+            active={kindFilter !== "all"}
+            ariaLabel={t("memory.recent.filterKindAria")}
+            icon={<Tag size={14} />}
+            onChange={onKindFilterChange}
+            options={kindOptions}
+            value={kindFilter}
+          />
+        ),
+      },
+      {
         id: "project",
         activeCount: selectedProjectKey !== "all" ? 1 : 0,
         overflowPriority: 20,
@@ -206,8 +230,11 @@ export function MemoryRecentToolbar({
     return items;
   }, [
     effectiveOnlyLastSync,
+    kindFilter,
+    kindOptions,
     lastSyncCount,
     lastSyncTooltipContent,
+    onKindFilterChange,
     onSelectProjectKey,
     onSelectView,
     onStatusFilterChange,
