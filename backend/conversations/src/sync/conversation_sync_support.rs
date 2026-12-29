@@ -278,7 +278,8 @@ impl ConversationsService {
         let import_gate = self.conversations.import_gate();
         let dry_run = params.dry_run;
         let source_name_for_import = source.name.clone();
-        let summary = crate::adapters::runner::read_source_sessions_streaming(
+        let managed_root = self.kernel.config().conversation_adapter_dir();
+        let summary = crate::adapters::runner::read_source_sessions_streaming_with_shared_root(
             adapter.as_ref(),
             source,
             &known_versions,
@@ -286,6 +287,7 @@ impl ConversationsService {
             cancellation,
             &mut on_read_progress,
             progress_listener,
+            Some(&managed_root),
             |batch| {
                 let importer_cell = &importer_cell;
                 let source_name = &source_name_for_import;

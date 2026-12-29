@@ -56,8 +56,18 @@ impl ConversationsService {
             ensure_conversation_sync_not_cancelled(cancellation)?;
             let batch_payloads: Vec<crate::maintenance::reproject::ReprojectStoredSessionPayload> =
                 chunk.iter().map(|o| o.payload.clone()).collect();
-            let reprojected = crate::adapters::runner::embedded_js::run_embedded_reproject(
+            let cleaning_dir = self
+                .kernel
+                .config()
+                .conversation_adapter_dir()
+                .join(crate::adapters::runner::CLEANING_RUNTIME_DIR_NAME);
+            crate::adapters::runner::embedded_js::cleaning_runtime::ensure_cleaning_runtime_scripts_at(
+                &cleaning_dir,
+            )
+            .map_err(|err| AppError::External(err.to_string()))?;
+            let reprojected = crate::adapters::runner::embedded_js::run_embedded_reproject_at(
                 &batch_payloads,
+                Some(cleaning_dir),
                 cancellation,
             )
             .await

@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use super::external::{resolve_source_location_for_adapter, run_external_adapter_read_session};
 use super::external_manifest::{
-    run_embedded_js_from_validation, source_config_value, validate_external_adapter_for_method,
-    validate_external_adapter_manifest, validate_external_adapter_manifest_for_method,
+    source_config_value, validate_external_adapter_for_method, validate_external_adapter_manifest,
+    validate_external_adapter_manifest_for_method,
 };
 
 pub type ExternalAdapterProgressListener =
@@ -33,6 +33,7 @@ pub struct ExternalAdapterSourceReader<'a> {
     source_value: Value,
     cancellation: Option<&'a tokio_util::sync::CancellationToken>,
     progress_listener: Option<ExternalAdapterProgressListener>,
+    shared_runtime_root: Option<std::path::PathBuf>,
     warm_session:
         tokio::sync::Mutex<Option<super::embedded_js::sync_session::EmbeddedJsSyncSession>>,
 }
@@ -86,6 +87,7 @@ impl<'a> ExternalAdapterSourceReader<'a> {
             source_value,
             cancellation,
             progress_listener: None,
+            shared_runtime_root: None,
             warm_session: tokio::sync::Mutex::new(None),
         })
     }
@@ -95,6 +97,14 @@ impl<'a> ExternalAdapterSourceReader<'a> {
         progress_listener: Option<ExternalAdapterProgressListener>,
     ) -> Self {
         self.progress_listener = progress_listener;
+        self
+    }
+
+    pub(super) fn with_shared_runtime_root(
+        mut self,
+        shared_runtime_root: Option<std::path::PathBuf>,
+    ) -> Self {
+        self.shared_runtime_root = shared_runtime_root;
         self
     }
 
@@ -189,13 +199,25 @@ impl<'a> ExternalAdapterSourceReader<'a> {
                     .ok_or_else(|| {
                         InfraError::external("embedded_js manifest missing runtime entry")
                     })?;
+                let (cleaning_dir, wrappers_dir) = match self.shared_runtime_root.as_deref() {
+                    Some(root) => {
+                        let cleaning = root.join(super::embedded_js::CLEANING_RUNTIME_DIR_NAME);
+                        super::embedded_js::cleaning_runtime::ensure_cleaning_runtime_scripts_at(
+                            &cleaning,
+                        )?;
+                        let wrappers = root
+                            .join(super::embedded_js::wrappers_runtime::WRAPPERS_RUNTIME_DIR_NAME);
+                        (Some(cleaning), Some(wrappers))
+                    }
+                    None => (None, None),
+                };
                 let config = super::embedded_js::sync_session::SyncSessionConfig {
                     manifest_dir,
                     entry,
                     manifest: validation.manifest.clone(),
                     source: self.source_value.clone(),
-                    cleaning_dir: None,
-                    wrappers_dir: None,
+                    cleaning_dir,
+                    wrappers_dir,
                     continuation_rules_override: None,
                     memory_limit_bytes: super::embedded_js::DEFAULT_MEMORY_LIMIT_BYTES,
                     max_stack_size_bytes: super::embedded_js::DEFAULT_MAX_STACK_SIZE_BYTES,
@@ -222,13 +244,14 @@ impl<'a> ExternalAdapterSourceReader<'a> {
             "source": self.source_value,
             "params": params,
         });
-        run_embedded_js_from_validation(
+        super::external_manifest::run_embedded_js_from_validation_with_shared_root(
             &validation,
             method,
             request,
             Duration::from_millis(timeout_ms),
             self.cancellation,
             self.progress_listener.clone(),
+            self.shared_runtime_root.as_deref(),
         )
         .await
     }

@@ -190,9 +190,28 @@ async fn write_plugin_enablements_marker_tx(
 /// 且失败只记录告警：遗留行会被就地标记为不可运行，用户修复后下次启动重试，
 /// 不能因为一次迁移失败阻断整个启动。
 pub async fn migrate_legacy_dev_override_packages_on_startup(pool: &SqlitePool) {
-    match crate::adapters::conversation_script_catalog::migrate_legacy_dev_override_packages(pool)
-        .await
-    {
+    log_dev_override_migration_result(
+        crate::adapters::conversation_script_catalog::migrate_legacy_dev_override_packages(pool)
+            .await,
+    );
+}
+
+/// Variant accepting an explicit managed adapter root so callers never read `ASSETIWEAVE_HOME`.
+pub async fn migrate_legacy_dev_override_packages_on_startup_at(
+    pool: &SqlitePool,
+    managed_root: &std::path::Path,
+) {
+    log_dev_override_migration_result(
+        crate::adapters::conversation_script_catalog::migrate_legacy_dev_override_packages_at(
+            pool,
+            managed_root,
+        )
+        .await,
+    );
+}
+
+fn log_dev_override_migration_result(result: AppResult<usize>) {
+    match result {
         Ok(0) => {}
         Ok(migrated) => tracing::info!(
             target: "assetiweave.operation",

@@ -206,8 +206,11 @@ impl AppService {
             .await?;
             // #195：遗留 `dev_override` 迁移会复制目录并计算 hash，只在启动对账执行，
             // 不再挂在租户切换的同步请求路径上（ADR-0017）。失败只 warn，不阻断启动。
-            crate::conversations::migrate_legacy_dev_override_packages_on_startup(&pool)
-                .await;
+            crate::conversations::migrate_legacy_dev_override_packages_on_startup_at(
+                &pool,
+                &managed_root,
+            )
+            .await;
             let managed_conversation_adapters = async {
                 tokio::task::spawn_blocking(move || {
                     crate::conversations::discover_managed_conversation_adapters_at(&managed_root)

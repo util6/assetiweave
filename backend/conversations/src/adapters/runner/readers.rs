@@ -147,6 +147,36 @@ pub async fn read_source_sessions_streaming<F, Fut>(
     cancellation: Option<&tokio_util::sync::CancellationToken>,
     on_progress: &mut (dyn FnMut(usize, usize) + Send),
     progress_listener: Option<super::external::ExternalAdapterProgressListener>,
+    on_batch: F,
+) -> InfraResult<ConversationSourceReadSummary>
+where
+    F: FnMut(Vec<NormalizedConversationSession>) -> Fut + Send,
+    Fut: Future<Output = InfraResult<()>> + Send,
+{
+    read_source_sessions_streaming_with_shared_root(
+        adapter,
+        source,
+        known_versions,
+        settings,
+        cancellation,
+        on_progress,
+        progress_listener,
+        None,
+        on_batch,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn read_source_sessions_streaming_with_shared_root<F, Fut>(
+    adapter: Option<&ConversationAdapter>,
+    source: &ConversationStream,
+    known_versions: &BTreeMap<String, String>,
+    settings: &Value,
+    cancellation: Option<&tokio_util::sync::CancellationToken>,
+    on_progress: &mut (dyn FnMut(usize, usize) + Send),
+    progress_listener: Option<super::external::ExternalAdapterProgressListener>,
+    shared_runtime_root: Option<&std::path::Path>,
     mut on_batch: F,
 ) -> InfraResult<ConversationSourceReadSummary>
 where
@@ -167,7 +197,8 @@ where
     let reader =
         super::external::ExternalAdapterSourceReader::new(adapter, source, settings, cancellation)
             .await?
-            .with_progress_listener(progress_listener);
+            .with_progress_listener(progress_listener)
+            .with_shared_runtime_root(shared_runtime_root.map(std::path::Path::to_path_buf));
     let Some(discovery) = reader.discover().await? else {
         on_progress(0, 0);
         let result = reader.read(None).await?;

@@ -364,14 +364,17 @@ impl ConversationsService {
         })?;
 
         let settings = self.kernel.app_settings_value();
-        let read_result = crate::adapters::runner::run_external_adapter_read_session(
-            adapter_ref,
-            &source,
-            Some(&detail.session.external_id),
-            &settings,
-        )
-        .await
-        .map_err(|e| AppError::External(e.to_string()))?;
+        let managed_root = self.kernel.config().conversation_adapter_dir();
+        let read_result =
+            crate::adapters::runner::run_external_adapter_read_session_with_shared_root(
+                adapter_ref,
+                &source,
+                Some(&detail.session.external_id),
+                &settings,
+                Some(&managed_root),
+            )
+            .await
+            .map_err(|e| AppError::External(e.to_string()))?;
 
         let normalized = read_result
             .sessions

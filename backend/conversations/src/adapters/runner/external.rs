@@ -29,6 +29,17 @@ pub async fn run_external_adapter_read_session(
     session_id: Option<&str>,
     settings: &Value,
 ) -> InfraResult<ExternalAdapterRunResult> {
+    run_external_adapter_read_session_with_shared_root(adapter, source, session_id, settings, None)
+        .await
+}
+
+pub async fn run_external_adapter_read_session_with_shared_root(
+    adapter: &ConversationAdapter,
+    source: &ConversationStream,
+    session_id: Option<&str>,
+    _settings: &Value,
+    shared_runtime_root: Option<&Path>,
+) -> InfraResult<ExternalAdapterRunResult> {
     validate_external_adapter_for_method(adapter, source, "read_session")?;
     let manifest_path = adapter.manifest_path.as_deref().ok_or_else(|| {
         InfraError::external({
@@ -48,12 +59,14 @@ pub async fn run_external_adapter_read_session(
         "source": { "location": source_location, "config": source_config_value(source)? },
         "params": { "session_id": session_id }
     });
-    run_external_adapter_with_settings(
+    run_embedded_js_from_validation_with_shared_root(
         &validation,
         "read_session",
         request,
         Duration::from_millis(DEFAULT_READ_TIMEOUT_MS),
-        settings,
+        None,
+        None,
+        shared_runtime_root,
     )
     .await
 }
@@ -350,6 +363,14 @@ pub async fn try_run_external_adapter_with_settings(
     params: ExternalAdapterTryRunParams,
     settings: &Value,
 ) -> InfraResult<ExternalAdapterRunResult> {
+    try_run_external_adapter_with_shared_root(params, settings, None).await
+}
+
+pub async fn try_run_external_adapter_with_shared_root(
+    params: ExternalAdapterTryRunParams,
+    _settings: &Value,
+    shared_runtime_root: Option<&Path>,
+) -> InfraResult<ExternalAdapterRunResult> {
     if !params.yes {
         return Err(InfraError::external(
             "conversation.adapter.try-run requires --yes".to_string(),
@@ -403,12 +424,14 @@ pub async fn try_run_external_adapter_with_settings(
         "source": { "location": location, "config": null },
         "params": request_params
     });
-    run_external_adapter_with_settings(
+    run_embedded_js_from_validation_with_shared_root(
         &validation,
         method,
         request,
         Duration::from_millis(timeout_ms),
-        settings,
+        None,
+        None,
+        shared_runtime_root,
     )
     .await
 }

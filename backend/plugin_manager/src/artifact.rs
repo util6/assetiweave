@@ -384,6 +384,7 @@ impl ArtifactInstallOptions {
 /// it is cheap to keep for the lifetime of a service.
 pub struct ArtifactInstaller {
     http: reqwest::Client,
+    loopback_http: reqwest::Client,
     options: ArtifactInstallOptions,
 }
 
@@ -395,18 +396,40 @@ impl ArtifactInstaller {
                 message: "artifact byte and entry caps must be non-zero".to_string(),
             });
         }
+        let user_agent = format!(
+            "AssetIWeave/{} artifact-installer",
+            env!("CARGO_PKG_VERSION")
+        );
         let http = reqwest::Client::builder()
-            .user_agent(format!(
-                "AssetIWeave/{} artifact-installer",
-                env!("CARGO_PKG_VERSION")
-            ))
+            .user_agent(user_agent.clone())
             .timeout(options.download_timeout)
             .redirect(reqwest::redirect::Policy::limited(5))
             .build()
             .map_err(|error| RegistryError::ClientBuild {
                 message: error.to_string(),
             })?;
-        Ok(Self { http, options })
+        let loopback_http = reqwest::Client::builder()
+            .no_proxy()
+            .user_agent(user_agent)
+            .timeout(options.download_timeout)
+            .redirect(reqwest::redirect::Policy::limited(5))
+            .build()
+            .map_err(|error| RegistryError::ClientBuild {
+                message: error.to_string(),
+            })?;
+        Ok(Self {
+            http,
+            loopback_http,
+            options,
+        })
+    }
+
+    fn client_for_url(&self, url: &str) -> &reqwest::Client {
+        if crate::client::is_loopback_http_url(url) {
+            &self.loopback_http
+        } else {
+            &self.http
+        }
     }
 
     /// Builds an installer with [`ArtifactInstallOptions::default`].
@@ -453,8 +476,12 @@ impl ArtifactInstaller {
         progress: &ProgressReporter,
     ) -> Result<InstalledArtifact, RegistryError> {
         let artifact_path = staging.artifact_path();
+        let client = match &spec.source {
+            ArtifactSource::Remote { url } => self.client_for_url(url),
+            ArtifactSource::Local { .. } => &self.http,
+        };
         let acquired = artifact_download::acquire(
-            &self.http,
+            client,
             spec,
             artifact_path,
             expected,

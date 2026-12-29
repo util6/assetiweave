@@ -66,8 +66,19 @@ impl Default for RegistryClientConfig {
 /// Async, cache-backed reader of plugin registry documents.
 pub struct RegistryClient {
     http: reqwest::Client,
+    loopback_http: reqwest::Client,
     cache: RegistryCache,
     config: RegistryClientConfig,
+}
+
+pub(crate) fn is_loopback_http_url(raw_url: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(raw_url) else {
+        return false;
+    };
+    matches!(
+        parsed.host_str(),
+        Some("127.0.0.1" | "localhost" | "::1" | "[::1]")
+    )
 }
 
 impl RegistryClient {
@@ -89,11 +100,29 @@ impl RegistryClient {
             .map_err(|error| RegistryError::ClientBuild {
                 message: error.to_string(),
             })?;
+        let loopback_http = reqwest::Client::builder()
+            .no_proxy()
+            .user_agent(config.user_agent.clone())
+            .timeout(config.request_timeout)
+            .redirect(reqwest::redirect::Policy::limited(config.max_redirects))
+            .build()
+            .map_err(|error| RegistryError::ClientBuild {
+                message: error.to_string(),
+            })?;
         Ok(Self {
             http,
+            loopback_http,
             cache,
             config,
         })
+    }
+
+    fn client_for_url(&self, url: &str) -> &reqwest::Client {
+        if is_loopback_http_url(url) {
+            &self.loopback_http
+        } else {
+            &self.http
+        }
     }
 
     /// Builds a client whose cache lives under `$ASSETIWEAVE_HOME`.
@@ -143,7 +172,7 @@ impl RegistryClient {
         let mut response = None;
         let max_attempts = self.config.max_retries.saturating_add(1);
         for attempt in 0..max_attempts {
-            let mut request = self.http.get(url);
+            let mut request = self.client_for_url(url).get(url);
             if let Some(etag) = etag {
                 request = request.header(IF_NONE_MATCH, etag);
             }

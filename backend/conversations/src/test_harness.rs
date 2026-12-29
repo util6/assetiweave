@@ -31,7 +31,8 @@ use sqlx::SqlitePool;
 
 use crate::adapters::adapter_bootstrap::{
     initialize_plugin_enablements_once_on_startup, migrate_legacy_adapter_hashes,
-    migrate_legacy_dev_override_packages_on_startup, seed_discovered_conversation_adapters,
+    migrate_legacy_dev_override_packages_on_startup,
+    migrate_legacy_dev_override_packages_on_startup_at, seed_discovered_conversation_adapters,
 };
 use crate::adapters::adapters::list_conversation_adapters_sqlx;
 use crate::adapters::legacy_plugin_ids::{migrate_legacy_plugin_ids_on_startup, PACKAGES_DIR_NAME};
@@ -590,7 +591,7 @@ async fn bootstrap_test_host(
         )
         .await
         .unwrap_or_else(|_| serde_json::json!({}));
-    migrate_legacy_dev_override_packages_on_startup(&pool).await;
+    migrate_legacy_dev_override_packages_on_startup_at(&pool, &managed_root).await;
     let managed_adapters =
         discover_managed_conversation_adapters_at(&managed_root).unwrap_or_default();
     seed_discovered_conversation_adapters(&pool, &managed_adapters).await?;

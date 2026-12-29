@@ -71,6 +71,15 @@ async fn downloads_and_caches_the_registry_document() {
     assert!(meta.fetched_at <= Utc::now());
 }
 
+#[test]
+fn loopback_http_url_bypasses_system_proxy_only_for_local_hosts() {
+    assert!(is_loopback_http_url("http://127.0.0.1:8080/index.json"));
+    assert!(is_loopback_http_url("http://localhost:3000/index.json"));
+    assert!(is_loopback_http_url("http://[::1]:9000/index.json"));
+    assert!(!is_loopback_http_url("https://example.com/index.json"));
+    assert!(!is_loopback_http_url("not-a-url"));
+}
+
 #[tokio::test]
 async fn revalidation_reuses_the_cached_body_and_refreshes_the_timestamp() {
     let home = temp_home();

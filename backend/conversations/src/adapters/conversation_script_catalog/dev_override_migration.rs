@@ -42,12 +42,35 @@ pub async fn migrate_legacy_dev_override_packages(pool: &SqlitePool) -> AppResul
     }
     let managed_root = asset_core::runtime::app_settings::conversation_adapter_dir()
         .map_err(AppError::external)?;
+    migrate_legacy_dev_override_packages_inner(pool, packages, &managed_root).await
+}
+
+/// Variant accepting an explicit managed adapter root so callers never read `ASSETIWEAVE_HOME`.
+pub async fn migrate_legacy_dev_override_packages_at(
+    pool: &SqlitePool,
+    managed_root: &Path,
+) -> AppResult<usize> {
+    let packages = crate::adapters::packages::list_conversation_adapter_packages_sqlx(pool).await?;
+    if !packages
+        .iter()
+        .any(|package| package.origin == ConversationAdapterPackageOrigin::DevOverride)
+    {
+        return Ok(0);
+    }
+    migrate_legacy_dev_override_packages_inner(pool, packages, managed_root).await
+}
+
+async fn migrate_legacy_dev_override_packages_inner(
+    pool: &SqlitePool,
+    packages: Vec<ConversationAdapterPackage>,
+    managed_root: &Path,
+) -> AppResult<usize> {
     let mut migrated = 0;
     for mut package in packages {
         if package.origin != ConversationAdapterPackageOrigin::DevOverride {
             continue;
         }
-        match migrate_dev_override_package(pool, &mut package, &managed_root).await {
+        match migrate_dev_override_package(pool, &mut package, managed_root).await {
             Ok(()) => migrated += 1,
             Err(error) => {
                 let message = error.to_string();

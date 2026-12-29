@@ -435,6 +435,10 @@ pub(super) async fn run_embedded_js_from_validation_with_shared_root(
         .ok_or_else(|| InfraError::external("embedded_js manifest missing runtime entry"))?;
     let source = request.get("source").cloned().unwrap_or(Value::Null);
     let params = request.get("params").cloned().unwrap_or(Value::Null);
+    if let Some(root) = shared_runtime_root {
+        let cleaning_dir = root.join(super::embedded_js::CLEANING_RUNTIME_DIR_NAME);
+        super::embedded_js::cleaning_runtime::ensure_cleaning_runtime_scripts_at(&cleaning_dir)?;
+    }
     let js_request = EmbeddedJsRequest::for_driver_with_shared_root(
         manifest_dir,
         entry,

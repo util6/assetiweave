@@ -28,7 +28,8 @@ pub mod test_support;
 pub use adapters::adapter_bootstrap::normalize_conversation_paths;
 pub use adapters::adapter_bootstrap::{
     initialize_plugin_enablements_once_on_startup, migrate_legacy_adapter_hashes,
-    migrate_legacy_dev_override_packages_on_startup, reconcile_app_conversation_adapters,
+    migrate_legacy_dev_override_packages_on_startup,
+    migrate_legacy_dev_override_packages_on_startup_at, reconcile_app_conversation_adapters,
     seed_discovered_conversation_adapters,
 };
 pub use adapters::adapter_catalog::ConversationAdapterPackageUpdateStatus;

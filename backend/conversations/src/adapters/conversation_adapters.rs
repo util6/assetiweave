@@ -199,9 +199,14 @@ impl ConversationsService {
         params: crate::adapters::runner::ExternalAdapterTryRunParams,
     ) -> AppResult<crate::adapters::runner::ExternalAdapterRunResult> {
         let settings = self.kernel.app_settings_value();
-        crate::adapters::runner::try_run_external_adapter_with_settings(params, &settings)
-            .await
-            .map_err(conversation_external_error)
+        let managed_root = self.kernel.config().conversation_adapter_dir();
+        crate::adapters::runner::try_run_external_adapter_with_shared_root(
+            params,
+            &settings,
+            Some(&managed_root),
+        )
+        .await
+        .map_err(conversation_external_error)
     }
 
     pub async fn project_conversation_command_parts(
@@ -223,11 +228,17 @@ impl ConversationsService {
             .kernel
             .config()
             .conversation_adapter_dir()
-            .join("cleaning");
-        let explicit_dir = cleaning_dir.is_dir().then_some(cleaning_dir);
-        crate::adapters::runner::run_embedded_command_projection_at(&params.parts, explicit_dir)
-            .await
-            .map_err(conversation_external_error)
+            .join(crate::adapters::runner::CLEANING_RUNTIME_DIR_NAME);
+        crate::adapters::runner::embedded_js::cleaning_runtime::ensure_cleaning_runtime_scripts_at(
+            &cleaning_dir,
+        )
+        .map_err(conversation_external_error)?;
+        crate::adapters::runner::run_embedded_command_projection_at(
+            &params.parts,
+            Some(cleaning_dir),
+        )
+        .await
+        .map_err(conversation_external_error)
     }
 
     /// List the persisted conversation data streams.
