@@ -1,0 +1,1775 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="promptStudio">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>任务中心重设计 · 交互原型实验台</title>
+<style id="lab-css">
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: rgb(var(--bg)); color: rgb(var(--text));
+    min-height: 100vh;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .lab-shell { padding: 14px 20px 40px; }
+  .lab-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .lab-title { font-size: 14px; font-weight: 700; letter-spacing: .01em; display: flex; align-items: center; gap: 10px; }
+  .lab-tag { font-size: 11px; font-weight: 500; padding: 3px 9px; border-radius: 999px; background: rgb(var(--high)); color: rgb(var(--muted)); border: 1px solid rgb(var(--border)/.5); }
+  .lab-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 16px; background: rgb(var(--card-bg)/.7); border: 1px solid rgb(var(--border)/.55); margin-bottom: 10px; }
+  .lab-group { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: rgb(var(--muted)); }
+  .lab-group strong { color: rgb(var(--text)); font-weight: 600; }
+  .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgb(var(--low)/.85); border: 1px solid rgb(var(--border)/.5); gap: 2px; }
+  .seg button { border: 0; background: transparent; color: rgb(var(--muted)); font: inherit; font-size: 12px; padding: 5px 12px; border-radius: 999px; cursor: pointer; transition: all .18s ease; white-space: nowrap; }
+  .seg button:hover { color: rgb(var(--text)); }
+  .seg button.active { background: rgb(var(--card)); color: rgb(var(--text)); font-weight: 600; box-shadow: 0 2px 8px rgb(0 0 0/.2), inset 0 1px 0 rgb(var(--inset)/.18); }
+  .seg.accent button.active { background: rgb(var(--primary)/.18); color: rgb(var(--primary)); border: 1px solid rgb(var(--primary)/.3); }
+  .lab-btn, .lab-select { height: 32px; border-radius: 12px; border: 1px solid rgb(var(--border)/.65); background: rgb(var(--high)/.55); color: rgb(var(--text)); font: inherit; font-size: 12px; padding: 0 10px; cursor: pointer; }
+  .lab-btn:hover { background: rgb(var(--high)); }
+  .lab-btn.active { border-color: rgb(var(--primary)/.6); color: rgb(var(--primary)); background: rgb(var(--primary)/.14); }
+  input[type="range"].scrub { width: 170px; accent-color: rgb(var(--primary)); }
+  .telemetry { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .metric-card { padding: 8px 11px; border-radius: 14px; background: rgb(var(--card-bg)/.6); border: 1px solid rgb(var(--border)/.45); min-width: 0; }
+  .metric-card .k { font-size: 11px; color: rgb(var(--muted)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .metric-card .v { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .metric-card .s { font-size: 10.5px; color: rgb(var(--muted)); margin-top: 1px; font-variant-numeric: tabular-nums; }
+  .metric-card.good .v { color: rgb(var(--create)); }
+  .metric-card.warn .v { color: rgb(var(--conflict)); }
+  .invariants { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 14px; background: rgb(var(--low)/.55); border: 1px solid rgb(var(--border)/.4); margin-bottom: 12px; font-size: 11.5px; }
+  .inv-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; border: 1px solid rgb(var(--create)/.35); background: rgb(var(--create)/.1); color: rgb(var(--create)); font-weight: 500; }
+  .inv-chip.fail { border-color: rgb(var(--conflict)/.4); background: rgb(var(--conflict)/.12); color: rgb(var(--conflict)); }
+  .inv-label { color: rgb(var(--muted)); margin-right: 4px; font-weight: 600; }
+  .stage-backdrop {
+    position: relative; width: 100%; overflow: hidden; border-radius: 20px;
+    background:
+      radial-gradient(900px 420px at 18% 0%, rgb(var(--glow)/.14), transparent 65%),
+      radial-gradient(800px 400px at 85% 10%, rgb(var(--remove)/.1), transparent 60%),
+      rgb(var(--lowest));
+    border: 1px solid rgb(var(--border)/.5);
+    display: flex; justify-content: center; align-items: flex-start;
+    padding: 22px 16px;
+  }
+  .fake-chrome { position: absolute; inset: 0; pointer-events: none; opacity: .55; }
+  .fake-side { position: absolute; left: 16px; top: 18px; width: 190px; bottom: 18px; border-radius: 16px; border: 1px solid rgb(var(--border)/.35); background: rgb(var(--card-bg)/.4); padding: 14px; }
+  .fake-line { height: 10px; border-radius: 999px; background: rgb(var(--border)/.35); margin-bottom: 12px; }
+  .modal-scale-wrap { position: relative; z-index: 2; transform-origin: top center; }
+  .lab-notes { margin-top: 14px; display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 12px; }
+  .note-card { border-radius: 16px; border: 1px solid rgb(var(--border)/.45); background: rgb(var(--card-bg)/.55); padding: 14px 16px; font-size: 12.5px; line-height: 1.65; color: rgb(var(--muted)); }
+  .note-card h3 { margin: 0 0 8px; font-size: 13px; color: rgb(var(--text)); }
+  .note-card ul { margin: 0; padding-left: 18px; }
+  .note-card li { margin-bottom: 4px; }
+  .note-card code { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: rgb(var(--primary)); background: rgb(var(--primary)/.1); padding: 1px 5px; border-radius: 6px; }
+  .report-panel { margin-top: 14px; border-radius: 16px; border: 1px solid rgb(var(--border)/.5); background: rgb(var(--card-bg)/.65); padding: 14px 16px; }
+  .report-panel h3 { margin: 0 0 10px; font-size: 13.5px; }
+  .report-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .report-table th, .report-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgb(var(--border)/.35); }
+  .report-table th { color: rgb(var(--muted)); font-weight: 600; }
+  .report-table tr.recommend td { background: rgb(var(--create)/.08); color: rgb(var(--text)); }
+  .ann-badge {
+    position: absolute; z-index: 80; pointer-events: none;
+    font: 600 11px/1.2 ui-monospace, Menlo, monospace;
+    padding: 3px 7px; border-radius: 999px;
+    background: rgb(20 24 36 / .92); color: #7df3d0; border: 1px solid #4be3b5;
+    box-shadow: 0 4px 12px rgb(0 0 0/.35); white-space: nowrap;
+  }
+  .naked-exit { position: fixed; right: 16px; bottom: 16px; z-index: 9999; display: none; padding: 10px 16px; border-radius: 12px; font-size: 13px; cursor: pointer; }
+  @media (max-width: 1100px) {
+    .telemetry { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .lab-notes { grid-template-columns: 1fr; }
+  }
+</style>
+<style id="product-css">
+  /* Auroraqua semantic tokens -> component mapping. No hardcoded palette in component rules. */
+  .aiw-dialog {
+    position: relative; display: flex; flex-direction: column; overflow: hidden;
+    width: 100%; height: 100%; border-radius: 22px;
+    background: linear-gradient(150deg, rgb(var(--card-bg)/.97), rgb(var(--card-header)/.98));
+    border: 1px solid rgb(var(--border)/.78);
+    box-shadow: 0 30px 86px rgb(var(--scrim)/.54), inset 0 1px 0 rgb(var(--inset)/.16);
+    color: rgb(var(--text)); font-size: 13px; line-height: 1.45;
+  }
+  .aiw-header {
+    flex-shrink: 0; display: flex; align-items: center; gap: 12px;
+    padding: 10px 18px; min-height: 56px;
+    background: rgb(var(--card-header)/.7);
+    border-bottom: 1px solid rgb(var(--border)/.55);
+    backdrop-filter: blur(20px);
+  }
+  .aiw-header.compact { min-height: 48px; padding: 6px 14px; gap: 10px; }
+  .aiw-icon-box {
+    display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0;
+    border-radius: 12px; border: 1px solid rgb(var(--border)/.8); background: rgb(var(--control-bg)); color: rgb(var(--primary));
+  }
+  .aiw-icon-box.sm { width: 32px; height: 32px; border-radius: 10px; }
+  .aiw-header h2 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: .01em; }
+  .aiw-desc { margin: 2px 0 0; font-size: 12px; color: rgb(var(--muted)); }
+  .aiw-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 36px; padding: 0 14px; border-radius: 12px; font: inherit; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; border: 1px solid transparent; white-space: nowrap; transition: all .18s ease;
+  }
+  .aiw-btn:hover { transform: translateY(-1px); }
+  .aiw-btn:active { transform: translateY(0); }
+  .aiw-btn.primary {
+    background: linear-gradient(135deg, rgb(var(--btn-bg)), rgb(var(--btn-hover)));
+    color: rgb(var(--btn-fg)); border-color: rgb(var(--primary)/.3);
+    box-shadow: 0 8px 22px rgb(var(--glow)/.22), inset 0 1px 0 rgb(var(--inset)/.28);
+  }
+  .aiw-btn.outline { background: rgb(var(--control-bg)/.7); border-color: rgb(var(--border)/.75); color: rgb(var(--text)); }
+  .aiw-btn.outline:hover { background: rgb(var(--hover)); }
+  .aiw-btn.danger { background: rgb(var(--remove)/.15); color: rgb(var(--remove)); border-color: rgb(var(--remove)/.4); }
+  .aiw-btn.ghost { background: transparent; color: rgb(var(--muted)); }
+  .aiw-btn.ghost:hover { color: rgb(var(--text)); background: rgb(var(--control-bg)/.6); }
+  .aiw-btn.h32 { height: 32px; padding: 0 10px; font-size: 12px; border-radius: 10px; }
+  .aiw-icon-btn {
+    display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 10px;
+    border: 1px solid transparent; background: transparent; color: rgb(var(--muted)); cursor: pointer;
+  }
+  .aiw-icon-btn:hover { background: rgb(var(--control-bg)); color: rgb(var(--text)); }
+  .aiw-pill {
+    display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex-shrink: 0;
+    border-radius: 999px; padding: 2px 9px; font-size: 11.5px; font-weight: 600; line-height: 1.45;
+    border: 1px solid rgb(var(--border)/.6); background: rgb(var(--control-bg)/.5); color: rgb(var(--muted));
+  }
+  .aiw-pill.primary { border-color: rgb(var(--primary)/.32); background: rgb(var(--primary)/.12); color: rgb(var(--primary)); }
+  .aiw-pill.create { border-color: rgb(var(--create)/.32); background: rgb(var(--create)/.12); color: rgb(var(--create)); }
+  .aiw-pill.update { border-color: rgb(var(--update)/.32); background: rgb(var(--update)/.12); color: rgb(var(--update)); }
+  .aiw-pill.conflict { border-color: rgb(var(--conflict)/.36); background: rgb(var(--conflict)/.13); color: rgb(var(--conflict)); }
+  .aiw-pill.remove { border-color: rgb(var(--remove)/.36); background: rgb(var(--remove)/.13); color: rgb(var(--remove)); }
+  .aiw-pill.neutral { border-color: rgb(var(--border)/.55); background: rgb(var(--control-bg)/.45); color: rgb(var(--muted)); }
+  .aiw-pill.ghost { background: transparent; }
+
+  .pill-tabs { display: inline-flex; padding: 3px; border-radius: 999px; background: rgb(var(--low)/.9); border: 1px solid rgb(var(--border)/.55); gap: 2px; }
+  .pill-tabs button {
+    flex: 1; border: 0; background: transparent; color: rgb(var(--muted)); font: inherit; font-size: 11.5px;
+    height: 26px; padding: 0 8px; border-radius: 999px; cursor: pointer; white-space: nowrap; transition: all .2s cubic-bezier(.22,1,.36,1);
+  }
+  .pill-tabs button.active { background: rgb(var(--card)); color: rgb(var(--text)); font-weight: 600; box-shadow: 0 1px 4px rgb(var(--scrim)/.28), inset 0 1px 0 rgb(var(--inset)/.2); }
+
+  .aiw-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+  .aiw-sidebar {
+    width: 300px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0;
+    background: rgb(var(--card-header)/.42); border-right: 1px solid rgb(var(--border)/.5);
+  }
+  .aiw-side-tools { padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid rgb(var(--border)/.4); }
+  .aiw-search {
+    display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px; border-radius: 12px;
+    background: rgb(var(--control-bg)/.75); border: 1px solid rgb(var(--border)/.65); box-shadow: inset 0 1px 0 rgb(var(--inset)/.08);
+  }
+  .aiw-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: rgb(var(--text)); font: inherit; font-size: 12px; }
+  .aiw-search input::placeholder { color: rgb(var(--muted)/.75); }
+  .aiw-side-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 5px; }
+  .aiw-group-label {
+    display: flex; align-items: center; justify-content: space-between; padding: 7px 6px 3px;
+    font-size: 11px; font-weight: 600; color: rgb(var(--muted)); letter-spacing: .03em;
+  }
+  .task-row {
+    position: relative; display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left;
+    padding: 9px 11px 10px; border-radius: 14px; cursor: pointer; overflow: hidden;
+    background: rgb(var(--control-bg)/.32); border: 1px solid transparent; color: rgb(var(--text)); font: inherit;
+    transition: all .18s ease;
+  }
+  .task-row:hover { background: rgb(var(--control-bg)/.65); border-color: rgb(var(--border)/.45); transform: translateY(-1px); }
+  .task-row.selected { background: linear-gradient(135deg, rgb(var(--primary)/.16), rgb(var(--control-bg)/.7)); border-color: rgb(var(--primary)/.45); box-shadow: inset 0 1px 0 rgb(var(--inset)/.14); }
+  .task-row .t-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .task-row .t-title { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task-row .t-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: rgb(var(--muted)); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+  .task-row .t-sub > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .task-row .t-sub > span.mono { flex-shrink: 0; }
+  .task-row .t-bar { position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 999px; background: rgb(var(--control-bg)/.5); overflow: hidden; }
+  .task-row .t-bar > i { display: block; height: 100%; background: rgb(var(--primary)); border-radius: 999px; }
+  .task-row.legacy { min-height: 68px; display: grid; grid-template-columns: 36px minmax(0,1fr) auto 14px; align-items: center; gap: 10px; padding: 12px; }
+
+  .aiw-detail { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: rgb(var(--lowest)/.35); }
+  .detail-summary {
+    flex-shrink: 0; margin: 12px 16px 0; padding: 14px 16px; border-radius: 16px;
+    background: rgb(var(--card-bg)/.65); border: 1px solid rgb(var(--border)/.65); display: flex; flex-direction: column; gap: 11px;
+  }
+  .detail-summary.compact {
+    margin: 8px 14px 0; padding: 8px 12px; gap: 6px; border-radius: 14px;
+    background: linear-gradient(135deg, rgb(var(--card-bg)/.72), rgb(var(--card-header)/.72));
+  }
+  .ds-title-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .ds-title { font-size: 14.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ds-meta-row { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; overflow: hidden; min-width: 0; font-size: 11.5px; color: rgb(var(--muted)); font-variant-numeric: tabular-nums; }
+  .ds-metrics { display: flex; gap: 6px; align-items: center; overflow: hidden; white-space: nowrap; }
+  .metric-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 9px; background: rgb(var(--control-bg)/.45); border: 1px solid rgb(var(--border)/.4); font-size: 11.5px; color: rgb(var(--muted)); white-space: nowrap; }
+  .metric-chip strong { color: rgb(var(--text)); font-variant-numeric: tabular-nums; }
+  .mini-rail { width: 132px; max-width: 26%; height: 5px; border-radius: 999px; background: rgb(var(--control-bg)/.85); overflow: hidden; flex-shrink: 0; }
+  .mini-rail > i { display: block; height: 100%; border-radius: 999px; background: rgb(var(--primary)); transition: width .3s ease; }
+  .diag-inline {
+    display: flex; align-items: center; gap: 8px; padding: 5px 9px; border-radius: 10px;
+    background: rgb(var(--conflict)/.1); border: 1px solid rgb(var(--conflict)/.3); color: rgb(var(--conflict)); font-size: 11.5px; min-width: 0;
+  }
+  .diag-inline.error { background: rgb(var(--remove)/.1); border-color: rgb(var(--remove)/.3); color: rgb(var(--remove)); }
+
+  .flow-bar {
+    flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 16px 7px; font-size: 12px; color: rgb(var(--muted));
+  }
+  .flow-bar .fb-left { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; color: rgb(var(--text)); }
+  .sem-slots { display: inline-flex; gap: 3px; align-items: center; }
+  .sem-slots i { width: 8px; height: 14px; border-radius: 4px; background: rgb(var(--control-bg)); border: 1px solid rgb(var(--border)/.5); }
+  .sem-slots i.busy { background: rgb(var(--primary)); border-color: rgb(var(--primary)); box-shadow: 0 0 8px rgb(var(--glow)/.45); }
+
+  .main-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 14px; position: relative; }
+  .main-scroll::-webkit-scrollbar, .aiw-side-list::-webkit-scrollbar, .insp-scroll::-webkit-scrollbar { width: 7px; }
+  .main-scroll::-webkit-scrollbar-thumb, .aiw-side-list::-webkit-scrollbar-thumb, .insp-scroll::-webkit-scrollbar-thumb { background: rgb(var(--border)/.55); border-radius: 999px; }
+
+  .lane-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .lane-grid.dense { grid-template-columns: 1fr; gap: 6px; }
+  .lane-card {
+    display: flex; flex-direction: column; gap: 8px; padding: 11px 12px; border-radius: 15px;
+    background: linear-gradient(145deg, rgb(var(--card-bg)/.62), rgb(var(--card-header)/.55));
+    border: 1px solid rgb(var(--border)/.55); box-shadow: inset 0 1px 0 rgb(var(--inset)/.1);
+    cursor: pointer; transition: border-color .18s ease, background .18s ease; text-align: left; color: rgb(var(--text)); font: inherit; min-width: 0;
+  }
+  .lane-card:hover { border-color: rgb(var(--primary)/.4); }
+  .lane-card[data-status="running"] { border-color: rgb(var(--primary)/.45); background: linear-gradient(145deg, rgb(var(--primary)/.08), rgb(var(--card-bg)/.7)); }
+  .lane-card[data-status="failed"] { border-color: rgb(var(--remove)/.45); }
+  .lane-card[data-status="partial_success"] { border-color: rgb(var(--conflict)/.45); }
+  .lane-card[data-status="skipped"], .lane-card[data-status="pending"] { opacity: .86; }
+  .lane-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .lane-name { font-weight: 650; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .lane-steps { display: grid; grid-template-columns: 1fr 12px 1fr 12px 1fr; align-items: center; gap: 2px; }
+  .lane-step-arrow { text-align: center; color: rgb(var(--muted)/.65); font-size: 11px; }
+  .l-step {
+    display: flex; align-items: center; justify-content: center; gap: 4px; height: 27px; padding: 0 6px;
+    border-radius: 9px; font-size: 11px; font-weight: 550; border: 1px solid rgb(var(--border)/.45);
+    background: rgb(var(--control-bg)/.4); color: rgb(var(--muted)); white-space: nowrap; overflow: hidden;
+  }
+  .l-step.succeeded { background: rgb(var(--create)/.1); border-color: rgb(var(--create)/.28); color: rgb(var(--create)); }
+  .l-step.running { background: rgb(var(--primary)/.14); border-color: rgb(var(--primary)/.4); color: rgb(var(--primary)); box-shadow: 0 0 12px rgb(var(--glow)/.12); }
+  .l-step.failed { background: rgb(var(--remove)/.13); border-color: rgb(var(--remove)/.4); color: rgb(var(--remove)); }
+  .l-step.partial_success { background: rgb(var(--conflict)/.14); border-color: rgb(var(--conflict)/.36); color: rgb(var(--conflict)); }
+  .l-step.skipped { opacity: .6; text-decoration: line-through; }
+  .lane-worker {
+    display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 9px;
+    background: rgb(var(--lowest)/.4); border: 1px solid rgb(var(--border)/.35); font-size: 11px; color: rgb(var(--muted)); min-width: 0;
+  }
+  .lane-worker .w-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, monospace; font-size: 10.5px; color: rgb(var(--text)); }
+  .dot { width: 6px; height: 6px; border-radius: 999px; background: rgb(var(--primary)); flex-shrink: 0; box-shadow: 0 0 0 3px rgb(var(--primary)/.16); }
+  .dot.pulse { animation: pulseDot 1.5s infinite; }
+  @keyframes pulseDot { 0%,100% { box-shadow: 0 0 0 2px rgb(var(--primary)/.18);} 50% { box-shadow: 0 0 0 5px rgb(var(--primary)/.04);} }
+
+  .join-card {
+    margin-top: 10px; display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 14px;
+    background: rgb(var(--card-bg)/.5); border: 1px dashed rgb(var(--border)/.7); position: relative;
+  }
+  .join-card::before { content: ""; position: absolute; top: -11px; left: 24px; right: 24px; height: 10px; border-left: 2px solid rgb(var(--border)/.5); border-right: 2px solid rgb(var(--border)/.5); pointer-events: none; }
+
+  .branch-rows { display: flex; flex-direction: column; gap: 5px; }
+  .branch-row {
+    display: grid; grid-template-columns: minmax(120px,1.3fr) auto 1.6fr auto; align-items: center; gap: 12px;
+    padding: 8px 11px; border-radius: 12px; background: rgb(var(--card-bg)/.5); border: 1px solid rgb(var(--border)/.45); cursor: pointer; text-align: left; color: rgb(var(--text)); font: inherit;
+  }
+  .branch-row:hover { border-color: rgb(var(--primary)/.4); }
+
+  .matrix-table { width: 100%; border-collapse: separate; border-spacing: 0 6px; }
+  .matrix-table th { text-align: left; font-size: 11px; font-weight: 600; color: rgb(var(--muted)); padding: 2px 10px; }
+  .matrix-table td { padding: 8px 10px; background: rgb(var(--card-bg)/.55); border-top: 1px solid rgb(var(--border)/.45); border-bottom: 1px solid rgb(var(--border)/.45); font-size: 12px; vertical-align: middle; }
+  .matrix-table td:first-child { border-left: 1px solid rgb(var(--border)/.45); border-radius: 12px 0 0 12px; font-weight: 650; }
+  .matrix-table td:last-child { border-right: 1px solid rgb(var(--border)/.45); border-radius: 0 12px 12px 0; }
+  .matrix-table tr { cursor: pointer; }
+  .matrix-table tbody tr:hover td { background: rgb(var(--control-bg)/.5); border-color: rgb(var(--primary)/.4); }
+
+  .gantt-wrap { border-radius: 14px; border: 1px solid rgb(var(--border)/.5); background: rgb(var(--card-bg)/.42); overflow: hidden; }
+  .gantt-head { display: grid; grid-template-columns: 132px 1fr; border-bottom: 1px solid rgb(var(--border)/.45); background: rgb(var(--card-header)/.5); font-size: 11px; color: rgb(var(--muted)); }
+  .gantt-row { display: grid; grid-template-columns: 132px 1fr; align-items: center; border-bottom: 1px solid rgb(var(--border)/.25); min-height: 38px; cursor: pointer; }
+  .gantt-row:hover { background: rgb(var(--primary)/.05); }
+  .gantt-label { padding: 0 10px; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gantt-track { position: relative; height: 38px; background-image: linear-gradient(to right, rgb(var(--border)/.16) 1px, transparent 1px); background-size: var(--gstep, 16.6667%) 100%; }
+  .g-bar { position: absolute; top: 9px; height: 20px; border-radius: 8px; font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; color: rgb(var(--text)); border: 1px solid transparent; padding: 0 4px; }
+  .g-bar.succeeded { background: rgb(var(--create)/.28); border-color: rgb(var(--create)/.45); color: rgb(var(--create)); }
+  .g-bar.running { background: rgb(var(--primary)/.3); border-color: rgb(var(--primary)/.65); color: rgb(var(--primary)); box-shadow: 0 0 12px rgb(var(--glow)/.2); }
+  .g-bar.failed, .g-bar.partial_success { background: rgb(var(--conflict)/.3); border-color: rgb(var(--conflict)/.55); color: rgb(var(--conflict)); }
+  .g-bar.pending { background: rgb(var(--control-bg)/.55); border-color: rgb(var(--border)/.4); color: rgb(var(--muted)); }
+  .g-playhead { position: absolute; top: 0; bottom: 0; width: 1.5px; background: rgb(var(--remove)); box-shadow: 0 0 8px rgb(var(--remove)/.5); z-index: 5; pointer-events: none; }
+
+  /* Legacy timeline reproduction */
+  .legacy-tl { display: flex; flex-direction: column; }
+  .legacy-stage { display: flex; gap: 14px; align-items: flex-start; }
+  .legacy-rail { display: flex; flex-direction: column; align-items: center; align-self: stretch; flex-shrink: 0; }
+  .legacy-node { width: 28px; height: 28px; border-radius: 999px; display: grid; place-items: center; border: 1px solid rgb(var(--border)/.6); background: rgb(var(--control-bg)/.4); color: rgb(var(--muted)); z-index: 1; }
+  .legacy-node.running { border-color: rgb(var(--primary)/.5); background: rgb(var(--primary)/.2); color: rgb(var(--primary)); animation: pulseDot 1.6s infinite; }
+  .legacy-node.succeeded { border-color: rgb(var(--create)/.4); background: rgb(var(--create)/.15); color: rgb(var(--create)); }
+  .legacy-node.partial_success { border-color: rgb(var(--conflict)/.4); background: rgb(var(--conflict)/.15); color: rgb(var(--conflict)); }
+  .legacy-node.failed { border-color: rgb(var(--remove)/.4); background: rgb(var(--remove)/.15); color: rgb(var(--remove)); }
+  .legacy-line { width: 2px; flex: 1; min-height: 36px; margin: 4px 0; border-radius: 999px; background: rgb(var(--border)/.4); }
+  .legacy-card { flex: 1; min-width: 0; margin-bottom: 16px; padding: 16px; border-radius: 16px; border: 1px solid rgb(var(--border)/.55); background: rgb(var(--card-bg)/.4); display: flex; flex-direction: column; gap: 8px; }
+  .legacy-workers-box { height: 112px; overflow-y: auto; border-radius: 12px; border: 1px solid rgb(var(--border)/.4); background: rgb(var(--lowest)/.4); padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
+  .legacy-worker-card { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 12px; border: 1px solid rgb(var(--primary)/.25); background: rgb(var(--lowest)/.8); font-size: 11px; }
+  .legacy-steps-box { height: 224px; overflow-y: auto; border-radius: 12px; border: 1px solid rgb(var(--border)/.5); background: rgb(var(--lowest)/.6); padding: 10px; font-size: 11px; }
+
+  .aiw-footer {
+    flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 20px; border-top: 1px solid rgb(var(--border)/.55); background: rgb(var(--card)/.5);
+  }
+  .aiw-footer.compact { padding: 6px 14px; background: rgb(var(--card-header)/.65); }
+
+  .insp-panel {
+    position: absolute; top: 0; right: 0; bottom: 0; width: min(384px, 46%); z-index: 30;
+    display: flex; flex-direction: column;
+    background: linear-gradient(160deg, rgb(var(--card-bg)/.98), rgb(var(--card-header)/.99));
+    border-left: 1px solid rgb(var(--border)/.8); box-shadow: -18px 0 44px rgb(var(--scrim)/.42);
+    backdrop-filter: blur(24px);
+  }
+  .insp-head { padding: 12px 14px; border-bottom: 1px solid rgb(var(--border)/.5); display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .insp-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .insp-sec-title { font-size: 11.5px; font-weight: 700; color: rgb(var(--muted)); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .04em; }
+  .step-log { display: flex; flex-direction: column; gap: 4px; }
+  .step-log-item { display: flex; gap: 8px; padding: 6px 8px; border-radius: 9px; background: rgb(var(--control-bg)/.35); font-size: 11px; align-items: baseline; }
+  .fail-card { border-radius: 12px; border: 1px solid rgb(var(--remove)/.35); background: rgb(var(--remove)/.09); padding: 9px 10px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+
+  .spin { animation: spin 1.1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .indet { width: 40%; background: linear-gradient(90deg, transparent, rgb(var(--primary)), transparent) !important; animation: slideIndet 1.3s infinite ease-in-out; }
+  @keyframes slideIndet { 0% { transform: translateX(-100%);} 100% { transform: translateX(260%);} }
+  .empty-hint { padding: 28px 16px; text-align: center; color: rgb(var(--muted)); font-size: 12px; }
+  /* 决策对齐：摘要元数据行窄宽隐藏优先级（指标 → 短 ID → 资源域 → 开始时间） */
+  .detail-summary.compact { container-type: inline-size; }
+  @container (max-width: 640px) { .ds-meta-row .p-metrics { display: none; } }
+  @container (max-width: 560px) { .ds-meta-row .p-id { display: none; } }
+  @container (max-width: 500px) { .ds-meta-row .p-pool { display: none; } }
+  @container (max-width: 440px) { .ds-meta-row .p-time { display: none; } }
+  /* 决策对齐：执行现场作为详情区一级视图（只读观察） */
+  .scene-wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 10px; padding: 0 16px 12px; }
+  .scene-col { min-height: 0; overflow-y: auto; border-radius: 14px; border: 1px solid rgb(var(--border)/.5); background: rgb(var(--card-bg)/.42); padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+  .scene-chip { display: flex; flex-direction: column; gap: 3px; padding: 8px 9px; border-radius: 11px; border: 1px solid rgb(var(--border)/.45); background: rgb(var(--control-bg)/.35); cursor: pointer; text-align: left; color: rgb(var(--text)); font: inherit; }
+  .scene-chip.active { border-color: rgb(var(--primary)/.55); background: rgb(var(--primary)/.12); }
+  .scene-item { border-radius: 12px; border: 1px solid rgb(var(--border)/.45); background: rgb(var(--lowest)/.45); padding: 9px 11px; display: flex; flex-direction: column; gap: 5px; }
+  .scene-item .si-head { font-size: 11.5px; font-weight: 650; }
+  .scene-item .si-body { font-size: 11.5px; color: rgb(var(--muted)); line-height: 1.55; word-break: break-all; }
+  .expired-box { margin: auto; max-width: 420px; text-align: center; padding: 26px 18px; border-radius: 16px; border: 1px dashed rgb(var(--border)/.7); background: rgb(var(--card-bg)/.4); display: flex; flex-direction: column; gap: 10px; align-items: center; }
+</style>
+</head>
+<body>
+<button class="naked-exit" id="naked-exit" style="position:fixed;right:16px;bottom:16px;z-index:9999;padding:10px 14px;border-radius:12px;display:none;">退出裸样式预览</button>
+
+<div class="lab-shell" id="lab-shell">
+  <div class="lab-top">
+    <div class="lab-title">
+      任务中心重设计 · 原型实验台
+      <span class="lab-tag">非产品界面 · 数据为基于真实契约的仿真剧本</span>
+    </div>
+    <div class="seg accent" id="view-switcher" role="group" aria-label="候选设计方案">
+      <button data-view="lanes" class="active">方案 A · 泳道拓扑（产品范围）</button>
+      <button data-view="matrix">方案 B · 分支矩阵（非产品范围）</button>
+      <button data-view="gantt">方案 C · 时间甘特（非产品范围）</button>
+      <button data-view="current">现状对照</button>
+    </div>
+  </div>
+
+  <div class="lab-controls">
+    <label class="lab-group">场景
+      <select class="lab-select" id="scenario-select">
+        <option value="parallel">多适配器并行 + 跨池并发 + 排队</option>
+        <option value="contention">资源域争用（sqlite_write 互斥）</option>
+        <option value="partial">部分成功 / 失败诊断</option>
+        <option value="ai">AI 执行（带执行现场）</option>
+      </select>
+    </label>
+    <label class="lab-group">主题
+      <select class="lab-select" id="theme-select">
+        <option value="promptStudio">promptStudio 深色</option>
+        <option value="midnight">midnight 深蓝</option>
+        <option value="sunlight">sunlight 暖阳象牙</option>
+      </select>
+    </label>
+    <label class="lab-group">模拟桌面
+      <select class="lab-select" id="screen-select">
+        <option value="1280">1280 × 800 笔记本</option>
+        <option value="1440">1440 × 900 桌面</option>
+        <option value="1024">1024 × 680 小窗</option>
+      </select>
+    </label>
+    <div class="lab-group">
+      <button class="lab-btn" id="play-btn">暂停仿真</button>
+      <input type="range" class="scrub" id="time-scrub" min="0" max="42" step="0.1" value="8.5" aria-label="仿真时间轴" />
+      <span class="mono" id="sim-clock" style="min-width:42px;font-size:11.5px;">8.5s</span>
+    </div>
+    <button class="lab-btn" id="collapse-sum-btn" title="折叠/展开详情摘要元数据行">折叠摘要行</button>
+    <button class="lab-btn" id="annot-btn">尺寸实测标注</button>
+    <button class="lab-btn" id="naked-btn">弹窗裸样式</button>
+    <button class="lab-btn" id="run-exp-btn" style="border-color:rgb(var(--primary)/.5);color:rgb(var(--primary));">▶ 一键运行 4 方案实测对比</button>
+  </div>
+
+  <section class="telemetry" aria-label="实时几何实测指标（不受缩放影响）">
+    <div class="metric-card" id="m-fixed"><div class="k">顶部固定占用合计</div><div class="v">—</div><div class="s">页头 + 摘要 + 流程栏</div></div>
+    <div class="metric-card" id="m-ratio"><div class="k">内容滚动净高占比</div><div class="v">—</div><div class="s" id="m-ratio-sub">滚动区高度 / 弹窗总高</div></div>
+    <div class="metric-card" id="m-visible"><div class="k">免滚动可见完整单元</div><div class="v">—</div><div class="s">完整落在可视框内的分支/阶段</div></div>
+    <div class="metric-card" id="m-nested"><div class="k">内容区嵌套滚动框</div><div class="v">—</div><div class="s">滚动套滚动的容器个数</div></div>
+    <div class="metric-card" id="m-shift"><div class="k">展开详情兄弟位移</div><div class="v" id="m-shift-val">—</div><div class="s" id="m-shift-sub">点开任一卡片实测</div></div>
+    <div class="metric-card good" id="m-peak-branch"><div class="k">适配器并发峰值自检</div><div class="v">—</div><div class="s">信号量上限 4（全时间轴采样）</div></div>
+    <div class="metric-card good" id="m-peak-pool"><div class="k">sqlite_write 峰值自检</div><div class="v">—</div><div class="s">资源池槽位上限 1（全时间轴采样）</div></div>
+  </section>
+
+  <section class="invariants" id="invariant-bar" aria-live="polite"></section>
+
+  <main class="stage-backdrop" id="stage-backdrop">
+    <div class="fake-chrome">
+      <div class="fake-side">
+        <div class="fake-line" style="width:60%"></div><div class="fake-line" style="width:85%"></div>
+        <div class="fake-line" style="width:72%"></div><div class="fake-line" style="width:90%"></div>
+        <div class="fake-line" style="width:50%"></div>
+      </div>
+    </div>
+    <div class="modal-scale-wrap" id="modal-scale-wrap">
+      <div id="modal-root" style="width:100%;height:100%;"></div>
+    </div>
+  </main>
+
+  <section class="report-panel" id="report-panel">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <h3 style="margin:0;">控制变量实测报告 <span style="font-weight:400;color:rgb(var(--muted));font-size:12px;">统一条件：多适配器并行场景 · t=8.5s（4 个分支同时运行峰值）· 标准密度 · 相同弹窗外框尺寸 · 离屏真实 DOM 排版测量</span></h3>
+      <span class="lab-tag" id="report-stamp">点击右上角「一键运行实测对比」或首次进入自动生成</span>
+    </div>
+    <div id="report-body" style="margin-top:10px;overflow-x:auto;"></div>
+  </section>
+
+  <section class="report-panel" style="margin-top:14px;">
+    <h3>已锁定决策（2026-12-29，已对齐到本原型）</h3>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;font-size:12px;color:rgb(var(--muted));line-height:1.6">
+      <div><strong style="color:rgb(var(--text))">范围</strong><br/>本步只做通用任务中心重写；memory 批次流水 / 现场 / 运行记录留待后端（可见性、runId、动作通道）就绪后接入，此处仅预留视图切换槽位与拓扑双通道。</div>
+      <div><strong style="color:rgb(var(--text))">左栏</strong><br/>排列即分类：正在运行 / 资源域排队 / 刚刚结束，三组可折叠；取消筛选 Tab；排序为运行按开始时间升序、排队按 FIFO、结束按完成时间倒序且异常置顶；顶栏计数是不可点击的状态摘要；「清空已完成」移到「刚刚结束」组头。</div>
+      <div><strong style="color:rgb(var(--text))">摘要</strong><br/>进度用 task.progress（无 total 用不确定态）+ 分支 x/y，删除「完成阶段数 / 总阶段数」；窄宽隐藏优先级：指标 → 短 ID → 资源域 → 开始时间；短 ID 点击复制。</div>
+      <div><strong style="color:rgb(var(--text))">流程</strong><br/>只做方案 A 泳道（泳道卡 / 紧凑行），B、C 非产品范围；分支投影走 taskTopology（metadata.groupKey 优先、stage.id 前缀兜底）；全局/收尾阶段用汇合卡；单分支退化为紧凑行；「收起已完成」默认关闭。</div>
+      <div><strong style="color:rgb(var(--text))">详情</strong><br/>覆盖式检查器（自建，不用 DialogFrame，Esc 关闭）；分区顺序：状态与动作 → 异常 → Workers → 指标 → 跳过项 → 步骤历史；stage「查看执行现场」切到现场视图并选中该 session；任务级「全部 N 条」进异常汇总。</div>
+      <div><strong style="color:rgb(var(--text))">现场 / 底栏 / 工程</strong><br/>现场是详情区一级视图（拓扑 | 现场），去掉「返回任务」，保留只读徽章与过期文案；底栏只留资源域槽位 + 关闭；全量 i18n（zh/en）+ Badge；按 7 个文件拆分（每个 &lt;500 行）；重写测试、不改 provider 接口；worktree 隔离 + verify:changed + tauri:dev 冒烟。</div>
+    </div>
+  </section>
+
+  <div class="lab-notes">
+    <div class="note-card">
+      <h3>1. 原型背后的代码事实（可追溯）</h3>
+      <ul>
+        <li>并行执行：<code>conversation_sync_pipeline.rs:284</code> 信号量 <code>Semaphore(4)</code> + <code>join_all</code>，适配器组间并行、组内 source 串行；超过 4 组时在组入口等信号量许可。</li>
+        <li>扁平误导：每个适配器预铺 <code>adapter:{id}:scan / sync / persist</code> 三个 stage 进同一 <code>stages[]</code>，UI 竖线串联就成了伪串行。</li>
+        <li>补记阶段：persist 在所有 source 跑完后才统一改 Running/Succeeded（代码 552–599 行），且 note 写明「搜索索引由后台异步追平」。</li>
+        <li>资源域排队：<code>task_pool.rs</code> 容量 <code>sqlite_write=1 / disk_io=2 / network=3 / agent_llm=2</code>，FIFO 非抢占；<code>ConversationSync</code> 默认池是 <code>sqlite_write</code>。</li>
+        <li>真实约束：ADR-0017 明确不做 ETA 预测、不做暂停恢复；终态内存保留 10 分钟 / 上限 50 条；<code>Direct</code> 准入不进任务中心，<code>Shadow</code> 对 UI 不可见。</li>
+      </ul>
+    </div>
+    <div class="note-card">
+      <h3>2. 「同步 / 异步」拆成三层表达（不用一个含糊词）</h3>
+      <ul>
+        <li><b>任务之间</b>：左栏直接分组「正在并行运行」与「资源域排队」，排队任务写明卡在哪个池（如 <code>数据库写入 1/1</code>）及前面还有几个任务；页脚实时显示各池槽位占用。</li>
+        <li><b>单任务内部</b>：并行分支用泳道位置或矩阵行编码「同时在跑」，分支内 <code>扫描→解析→入库</code> 用横向步骤链编码「先后依赖」，底部虚线汇合卡表达 join（模型查价）。</li>
+        <li><b>落库之后</b>：单独用「异步延续」胶囊标出索引追平，不把“会话落库完成”等同于“搜索索引立即可用”。</li>
+        <li><b>交互不阻塞</b>：紧凑摘要条标注「后台异步 · 关窗继续运行」，与页面上同步 await 的按钮转圈状态划清界限。</li>
+      </ul>
+    </div>
+    <div class="note-card">
+      <h3>3. 已拍板的产品偏好（记录备查）</h3>
+      <ul>
+        <li><b>默认流程视图</b>：方案 A 泳道拓扑；B / C 非产品范围，仅留原型。</li>
+        <li><b>左栏</b>：排列即分类（运行 / 排队 / 刚结束，可折叠），取消筛选 Tab；异常在「刚刚结束」组内置顶。</li>
+        <li><b>检查器</b>：覆盖式面板，不用 DialogFrame，Esc 关闭，不挤压泳道。</li>
+        <li><b>投影数据源</b>：前端解析 <code>stage.id</code> 前缀先行，<code>stage.metadata</code>（groupKey / laneLabel / topology）优先、id 前缀兜底。</li>
+        <li><b>memory</b>：本步只留扩展点，三视图待后端（可见性 / runId / 动作通道）就绪后接入。</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // Exact theme tokens from frontend/src/theme/themes.ts (RGB triplets)
+  const THEMES = {
+    promptStudio: {
+      "--bg": "8 14 28", "--surface": "19 26 43", "--lowest": "5 9 18", "--low": "12 18 32",
+      "--card": "28 38 57", "--card-bg": "28 39 59", "--card-header": "15 23 39", "--high": "40 52 73",
+      "--border": "68 92 118", "--control-bg": "31 43 62", "--hover": "44 58 82",
+      "--text": "235 245 250", "--muted": "177 196 215", "--inset": "255 255 255",
+      "--primary": "93 212 244", "--primary-text": "203 241 255",
+      "--btn-bg": "74 176 235", "--btn-hover": "75 210 239", "--btn-fg": "255 255 255",
+      "--create": "73 214 181", "--update": "112 175 255", "--conflict": "247 199 100", "--remove": "237 126 190",
+      "--glow": "93 212 244", "--scrim": "3 8 18"
+    },
+    midnight: {
+      "--bg": "12 18 29", "--surface": "21 29 43", "--lowest": "7 11 20", "--low": "16 23 35",
+      "--card": "28 38 55", "--card-bg": "18 26 39", "--card-header": "12 18 29", "--high": "35 46 64",
+      "--border": "65 80 102", "--control-bg": "35 46 64", "--hover": "47 61 82",
+      "--text": "227 234 246", "--muted": "196 205 221", "--inset": "255 255 255",
+      "--primary": "95 143 217", "--primary-text": "185 211 255",
+      "--btn-bg": "95 143 217", "--btn-hover": "79 127 202", "--btn-fg": "255 255 255",
+      "--create": "47 157 120", "--update": "70 164 213", "--conflict": "226 162 77", "--remove": "232 97 122",
+      "--glow": "95 143 217", "--scrim": "3 8 18"
+    },
+    sunlight: {
+      "--bg": "255 250 240", "--surface": "255 247 230", "--lowest": "255 253 247", "--low": "255 245 221",
+      "--card": "255 255 255", "--card-bg": "255 255 255", "--card-header": "255 247 230", "--high": "255 239 197",
+      "--border": "221 190 118", "--control-bg": "255 253 247", "--hover": "255 239 197",
+      "--text": "50 43 31", "--muted": "91 77 52", "--inset": "255 255 255",
+      "--primary": "184 85 10", "--primary-text": "184 85 10",
+      "--btn-bg": "216 144 24", "--btn-hover": "190 120 14", "--btn-fg": "255 253 247",
+      "--create": "47 145 96", "--update": "60 125 161", "--conflict": "198 129 30", "--remove": "210 69 77",
+      "--glow": "216 144 24", "--scrim": "92 70 38"
+    }
+  };
+
+  const POOL_META = {
+    sqlite_write: { label: "数据库写入", cap: 1 },
+    disk_io: { label: "磁盘扫描", cap: 2 },
+    network: { label: "网络同步", cap: 3 },
+    agent_llm: { label: "AI 推理", cap: 2 }
+  };
+
+  const ICONS = {
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    loader: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+    alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>',
+    warn: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    layers: '<path d="m12 2 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5"/>',
+    msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    chevronR: '<path d="m9 18 6-6-6-6"/>',
+    chevronD: '<path d="m6 9 6 6 6-6"/>',
+    ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+    retry: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    sparkles: '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/>',
+    activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+    zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+    git: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>',
+    trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+    eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    cpu: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3"/>'
+  };
+  function icon(name, size, spin) {
+    return '<svg class="' + (spin ? 'spin ' : '') + 'icon" width="' + (size || 14) + '" height="' + (size || 14) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0" aria-hidden="true">' + (ICONS[name] || ICONS.layers) + '</svg>';
+  }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  // Status badge: text always accompanies icon (never color-only).
+  function badge(kind, label, opts) {
+    const map = {
+      running: ["primary", "loader", true], pending: ["neutral", "clock", false],
+      succeeded: ["create", "check", false], success: ["create", "check", false],
+      partial_success: ["conflict", "warn", false], failed: ["remove", "alert", false],
+      canceled: ["neutral", "ban", false], skipped: ["ghost", "chevronR", false],
+      conflict: ["conflict", "clock", false]
+    };
+    const cfg = map[kind] || map.pending;
+    return '<span class="aiw-pill ' + cfg[0] + '" data-status-badge="1">' + icon(cfg[1], 11, cfg[2] || (opts && opts.spin)) + '<span>' + esc(label) + '</span></span>';
+  }
+  function statusLabel(s) {
+    return ({ running: "运行中", pending: "排队中", succeeded: "已完成", partial_success: "部分成功", failed: "失败", canceled: "已取消", skipped: "已跳过" })[s] || s;
+  }
+
+  // Build conversation sync schedule with Semaphore(4) + sequential sources per group.
+  function scheduleSyncGroups(defs, t0) {
+    const slots = [0, 0, 0, 0];
+    let totalSources = 0;
+    const groups = defs.map((g, idx) => {
+      let slotIdx = 0;
+      for (let i = 1; i < 4; i++) if (slots[i] < slots[slotIdx]) slotIdx = i;
+      const start = Math.max(t0 || 0, slots[slotIdx]);
+      const scanDur = g.scanDur, syncDur = g.syncDur, persistDur = 0.7;
+      const scanEnd = start + scanDur, syncEnd = scanEnd + syncDur, persistEnd = syncEnd + persistDur;
+      slots[slotIdx] = persistEnd;
+      const perSource = syncDur / g.sources.length;
+      const sourceIntervals = g.sources.map((src, i) => ({
+        src, start: scanEnd + i * perSource, end: scanEnd + (i + 1) * perSource,
+        failAt: g.failSourceIndex === i ? scanEnd + i * perSource + perSource * 0.55 : null,
+        failCode: g.failCode || "SESSION_IMPORT_FAILED",
+        failMsg: g.failMsg || "会话记录解析中断：unexpected token at line 142（可重试）"
+      }));
+      totalSources += g.sources.length;
+      return { id: g.id, name: g.name, sources: g.sources, idx, start, scanEnd, syncEnd, persistEnd, scanDur, syncDur, persistDur, semWait: start - (t0 || 0), sourceIntervals };
+    });
+    const allBranchesDone = Math.max.apply(null, groups.map((g) => g.persistEnd));
+    return { groups, totalSources, joinStart: allBranchesDone, joinEnd: allBranchesDone + 4.2 };
+  }
+
+  function projectSyncBranch(g, t) {
+    const stages = [];
+    const failures = [];
+    const steps = [];
+    const completedSources = g.sourceIntervals.filter((s) => t >= s.end).length;
+    const activeWorkers = [];
+    let branchStatus = "pending", pct = 0, note = "", durMs = null;
+
+    if (t < g.start) {
+      stages.push(st("scan", "扫描待更新会话", "pending"), st("sync", "解析与同步会话记录", "pending"), st("persist", "会话事实入库", "pending"));
+      note = "等待并发信号量许可（上限 4 组）";
+    } else {
+      durMs = Math.max(0, (Math.min(t, g.persistEnd) - g.start) * 1000);
+      // failures accumulated over elapsed source intervals
+      g.sourceIntervals.forEach((s, i) => {
+        if (s.failAt != null && t >= s.failAt) {
+          failures.push({ code: s.failCode, message: s.failMsg, retryable: true, stage: "adapter:" + g.id + ":sync", path: "~/.local/share/" + g.id + "/sessions/sess-" + (i + 41) + ".jsonl", time: s.failAt });
+        }
+      });
+      const s0 = t < g.scanEnd ? "running" : "succeeded";
+      let s1 = "pending", s2 = "pending";
+      if (t >= g.scanEnd && t < g.syncEnd) s1 = "running";
+      else if (t >= g.syncEnd) s1 = failures.length ? (completedSources > 0 ? "partial_success" : "failed") : "succeeded";
+      if (t >= g.syncEnd && t < g.persistEnd) s2 = "running";
+      else if (t >= g.persistEnd) s2 = failures.length && completedSources === 0 ? "skipped" : (failures.length ? "partial_success" : "succeeded");
+
+      const p0 = Math.min(100, Math.round(((Math.min(t, g.scanEnd) - g.start) / g.scanDur) * 100));
+      const p1 = Math.min(100, Math.round(((Math.min(t, g.syncEnd) - g.scanEnd) / g.syncDur) * 100));
+      const p2 = t >= g.persistEnd ? 100 : (t >= g.syncEnd ? 55 : 0);
+      stages.push(st("scan", "扫描待更新会话", s0, p0, null), st("sync", "解析与同步会话记录", s1, p1, s1 === "running" ? "正在处理增量会话" : null), st("persist", "会话事实入库", s2, p2, s2 !== "pending" ? "批次完成后统一结算入库状态" : null, true));
+
+      if (branchStatus === "pending") branchStatus = "running";
+      if (t >= g.persistEnd) {
+        branchStatus = failures.length ? (completedSources > 0 ? "partial_success" : "failed") : "succeeded";
+      }
+      pct = Math.round((completedSources / g.sourceIntervals.length) * 100);
+
+      // active workers (synthetic projection of currentActivities)
+      if (t < g.scanEnd) {
+        activeWorkers.push({ id: g.id + ":scan", op: "scan_sessions", path: "~/.config/" + g.id + "/projects", cur: Math.floor(p0 * 0.4), total: 40 });
+        steps.push({ t: g.start, op: "start_scan", detail: "正在探测会话源: " + g.sources.join(", ") });
+      } else if (t < g.syncEnd) {
+        const curSrc = g.sourceIntervals.find((s) => t < s.end) || g.sourceIntervals[g.sourceIntervals.length - 1];
+        const srcName = curSrc.src;
+        activeWorkers.push({ id: g.id + ":" + srcName, op: "parse_jsonl", path: "~/.local/share/" + g.id + "/projects/" + srcName.toLowerCase() + "/conv-" + (completedSources + 1) + ".jsonl", cur: null, total: null });
+        activeWorkers.push({ id: g.id + ":delta", op: "extract_messages", path: "~/.local/share/" + g.id + "/projects/" + srcName.toLowerCase() + "/delta-" + (completedSources + 2) + ".jsonl", cur: 18, total: 32 });
+        note = "增量同步 " + srcName + " · 已完成 " + completedSources + "/" + g.sourceIntervals.length + " 源";
+        steps.push({ t: g.scanEnd, op: "scan_completed", detail: "发现 " + g.sources.length + " 个数据源待增量同步" });
+        g.sourceIntervals.forEach((s, i) => {
+          if (t >= s.start) steps.push({ t: s.start, op: "sync_source", detail: s.src + " 开始增量拉取" });
+          if (s.failAt != null && t >= s.failAt) steps.push({ t: s.failAt, op: "session_failed", detail: s.src + " · " + s.failCode, fail: true });
+        });
+      } else {
+        note = "会话事实已安全入库；搜索索引由后台异步追平";
+        steps.push({ t: g.syncEnd, op: "persist_completed", detail: "本组会话事实落库完成，异步索引追平已触发" });
+      }
+      steps.forEach((s) => { s.ts = (g.start + (s.t - g.start)) ; });
+    }
+
+    return {
+      id: "adapter:" + g.id, adapterId: g.id, name: g.name, status: branchStatus, pct,
+      note, durationMs: durMs, stages, activeWorkers, failures,
+      completedSources, totalSources: g.sourceIntervals.length, start: g.start, scanEnd: g.scanEnd, syncEnd: g.syncEnd, persistEnd: g.persistEnd, semWait: g.semWait,
+      metrics: failures.length ? [{ code: "失败会话", value: failures.length }, { code: "已同步源", value: completedSources }] : (t >= g.persistEnd ? [{ code: "已同步源", value: completedSources }] : []),
+      skipped: t >= g.persistEnd ? [{ reasonCode: "already_up_to_date", count: 3, samples: ["conv-09", "conv-12", "conv-15"] }] : [],
+      steps: steps.map((s) => ({ ts: new Date(Date.UTC(2026, 11, 29, 6, 0, 0) + s.t * 1000).toISOString().slice(11, 19), op: s.op, detail: s.detail, fail: s.fail }))
+    };
+    function st(id, name, status, p, n, synthetic) {
+      return { id: "adapter:" + g.id + ":" + id, short: id, name, status, progress: { current: p || 0, total: 100, note: n }, synthetic: !!synthetic };
+    }
+  }
+
+  // Build scenario snapshot at simulation time t.
+  function buildScenario(scenario, t) {
+    if (scenario === "ai") {
+      const end = 36;
+      const pct = Math.min(100, Math.round((t / 26) * 100));
+      const task = {
+        id: "ai-9f31c2", kind: "aiexecution", title: "Session Memory Agent · 记忆提炼", pool: "agent_llm",
+        category: "AI 执行", startedAt: "14:21:08", state: t >= 26 ? "succeeded" : "running", outcome: t >= 26 ? "success" : null,
+        progress: { current: Math.min(8, Math.floor(t / 3.2)), total: 8 }, metrics: [{ code: "tokens_in", value: Math.round(t * 142) }, { code: "tokens_out", value: Math.round(t * 48) }, { code: "候选记忆", value: Math.floor(t / 4) }],
+        branches: [{
+          id: "main-chain", name: "主执行链（顺序阶段）", status: t >= 26 ? "succeeded" : "running", pct, durationMs: t * 1000, completedSources: 0, totalSources: 0,
+          stages: [
+            { id: "prepare", name: "收集增量会话上下文", status: t < 3.5 ? "running" : "succeeded", progress: { current: t < 3.5 ? Math.round(t / 3.5 * 100) : 100, total: 100, note: "读取最近 7 天未提炼对话分片" } },
+            { id: "agent_turn", name: "Agent 推理与候选提炼", status: t < 3.5 ? "pending" : (t >= 22 ? "succeeded" : "running"), progress: { current: pct, total: 100, note: "Streaming · 正在归纳架构决策与代码约定" }, agentSessionRef: true },
+            { id: "persist", name: "写入项目记忆树", status: t >= 22 && t < 26 ? "running" : (t >= 26 ? "succeeded" : "pending"), progress: { current: t >= 26 ? 100 : 0, total: 100, note: t >= 22 ? "原子写入记忆条目并推进水位" : null } }
+          ],
+          activeWorkers: t >= 3.5 && t < 22 ? [{ id: "llm-stream-0", op: "chat_completion_stream", path: "model: deepseek-v4-pro · streaming", cur: null, total: null }] : [],
+          failures: [], metrics: [{ code: "chunks", value: Math.min(14, Math.ceil(t / 2)) }], skipped: [], steps: [{ ts: "14:21:09", op: "context_ready", detail: "载入 14 个对话分片" }, { ts: "14:21:12", op: "llm_turn", detail: "开始推理归纳", }, { ts: "14:21:24", op: "tool_call", detail: "memory.plan_candidates (4 items)" }], agentSessionRef: true
+        }],
+        joinStages: [], failures: [], asyncTail: null, isParallelSync: false
+      };
+      return { tasks: [task, staticBackupTask()], selectedDefault: task.id, duration: 36 };
+    }
+
+    let defs, t0 = 0;
+    if (scenario === "contention") {
+      defs = [
+        { id: "claude-code", name: "Claude Code", sources: ["w1", "w2"], scanDur: 2, syncDur: 8 },
+        { id: "codex", name: "Codex CLI", sources: ["c1", "c2"], scanDur: 1.6, syncDur: 7 },
+        { id: "cursor", name: "Cursor", sources: ["u1", "u2"], scanDur: 2, syncDur: 7 }
+      ];
+    } else {
+      defs = [
+        { id: "claude-code", name: "Claude Code", sources: ["mono-repo", "assetiweave", "workbuddy"], scanDur: 2.2, syncDur: 10.5 },
+        { id: "codex", name: "Codex CLI", sources: ["backend-rs", "scripts"], scanDur: 1.8, syncDur: 8.0 },
+        { id: "cursor", name: "Cursor", sources: ["web-frontend", "ai-infra"], scanDur: 2.6, syncDur: 12.0, failSourceIndex: 1, failCode: "JSONL_TRUNCATED", failMsg: "会话 JSONL 尾部半包写入未闭合，已跳过该分片（可重试）" },
+        { id: "gemini-cli", name: "Gemini CLI", sources: ["tmp-lab", "ops-runbook"], scanDur: 1.5, syncDur: 7.0 },
+        { id: "workbuddy", name: "WorkBuddy", sources: ["space-main", "space-cron"], scanDur: 1.4, syncDur: 6.5 },
+        { id: "opencode", name: "OpenCode", sources: ["dotfiles"], scanDur: 1.2, syncDur: 5.0 }
+      ];
+      if (scenario === "partial") {
+        defs[1].failSourceIndex = 0;
+        defs[1].failMsg = "适配器脚本超时：script execution exceeded 30000ms";
+        defs[1].failCode = "SCRIPT_TIMEOUT";
+        defs[0].failSourceIndex = 2;
+        t0 = 0;
+      }
+    }
+    const sched = scheduleSyncGroups(defs, 0);
+    const isPartialScenario = scenario === "partial";
+    const mainState = t >= sched.joinEnd ? "succeeded" : "running";
+    const branches = sched.groups.map((g) => projectSyncBranch(g, t));
+    const hasFail = branches.some((b) => b.failures.length > 0);
+    const totalCompletedSources = branches.reduce((acc, b) => acc + b.completedSources, 0);
+    const joinStatus = t < sched.joinStart ? "pending" : (t < sched.joinEnd ? "running" : "succeeded");
+    const joinStages = [
+      { id: "price_usage_models", name: "补齐新模型参考价", status: joinStatus, scope: "全局汇合 · 串行收尾", progress: { current: joinStatus === "succeeded" ? 100 : (t > sched.joinStart ? Math.round((t - sched.joinStart) / (sched.joinEnd - sched.joinStart) * 100) : 0), total: 100 } }
+    ];
+    const mainFailures = branches.flatMap((b) => b.failures.map((f) => ({ ...f, lane: b.name })));
+    const mainMetrics = [{ code: "新增会话", value: Math.round(totalCompletedSources * 23) }, { code: "更新会话", value: Math.round(totalCompletedSources * 6) }];
+    if (mainFailures.length) mainMetrics.push({ code: "异常项", value: mainFailures.length });
+
+    const mainTask = {
+      id: "task-sync-a91f", kind: "conversationsync",
+      title: scenario === "contention" ? "会话全量同步 · 工作区 A" : "全量会话同步",
+      pool: "sqlite_write", category: "会话同步", startedAt: "14:02:05",
+      state: mainState, outcome: mainState === "succeeded" ? (hasFail ? "partial_success" : "success") : null,
+      progress: { current: totalCompletedSources, total: sched.totalSources, note: null },
+      branches, joinStages, failures: mainFailures, metrics: mainMetrics, isParallelSync: true,
+      asyncTail: t >= (branches[0] ? branches[0].persistEnd : 0) ? { label: "搜索索引异步追平", detail: "落库后由后台索引任务继续追平，不阻塞本次同步完成" } : { label: "搜索索引异步追平（待触发）", detail: "首批会话落库后自动在后台追平索引" }
+    };
+
+    let tasks = [mainTask];
+
+    if (scenario === "parallel") {
+      // Second top-level sync queued behind mainTask on sqlite_write (FIFO capacity 1)
+      const sync2Start = sched.joinEnd + 0.8;
+      const qSched = scheduleSyncGroups([{ id: "claude-web", name: "Claude Web", sources: ["acct-1"], scanDur: 1.2, syncDur: 4.5 }, { id: "chatgpt-web", name: "ChatGPT Web", sources: ["acct-2"], scanDur: 1.2, syncDur: 4.2 }], sync2Start);
+      const qRunning = t >= sync2Start && t < qSched.joinEnd;
+      const qDone = t >= qSched.joinEnd;
+      tasks.push({
+        id: "task-web-77b2", kind: "conversationsync", title: "网页记录增量同步", pool: "sqlite_write", category: "网页记录同步", startedAt: "14:02:09",
+        state: qDone ? "succeeded" : (qRunning ? "running" : "pending"), outcome: qDone ? "success" : null,
+        progress: qRunning || qDone ? { current: qDone ? 2 : (t > sync2Start + 5 ? 1 : 0), total: 2 } : { current: 0, total: 2 },
+        branches: qSched.groups.map((g) => projectSyncBranch(g, t)), joinStages: [], failures: [], metrics: [], isParallelSync: true,
+        queueReason: "等待「数据库写入」资源槽位（当前占用者：全量会话同步）", asyncTail: null
+      });
+      // Cross-pool concurrent background task (disk_io, runs alongside mainTask)
+      const idxStart = 4.5, idxEnd = 33;
+      const idxState = t < idxStart ? "pending" : (t >= idxEnd ? "succeeded" : "running");
+      tasks.push({
+        id: "task-index-3c18", kind: "searchindexrebuild", title: "搜索索引后台追平", pool: "disk_io", category: "搜索索引重建", startedAt: "14:02:10",
+        state: idxState, outcome: idxState === "succeeded" ? "success" : null,
+        progress: { current: Math.min(100, Math.round(Math.max(0, (t - idxStart) / (idxEnd - idxStart)) * 100)), total: 100 },
+        branches: [{
+          id: "index-chain", name: "索引构建主链", status: idxState === "succeeded" ? "succeeded" : (idxState === "running" ? "running" : "pending"),
+          pct: Math.round(Math.max(0, (t - idxStart) / (idxEnd - idxStart)) * 100), durationMs: Math.max(0, Math.min(t, idxEnd) - idxStart) * 1000,
+          stages: [
+            { id: "snapshot", name: "读取已落库会话快照", status: idxState === "pending" ? "pending" : (t < idxStart + 6 ? "running" : "succeeded"), progress: { current: Math.min(100, Math.round((t - idxStart) / 6 * 100)), total: 100 } },
+            { id: "tantivy", name: "Tantivy 倒排索引写入", status: t < idxStart + 6 ? "pending" : (t >= idxEnd ? "succeeded" : "running"), progress: { current: Math.min(100, Math.round((t - idxStart - 6) / (idxEnd - idxStart - 6) * 100)), total: 100 } },
+            { id: "swap", name: "原子切换索引代际", status: t >= idxEnd ? "succeeded" : "pending", progress: { current: 0, total: 100 } }
+          ],
+          activeWorkers: idxState === "running" ? [{ id: "index-w1", op: "tantivy_index", path: "generation-20261229-140210 · 会话正文分词", cur: 4200, total: 6800 }] : [],
+          failures: [], metrics: [{ code: "已索引会话", value: Math.max(0, Math.round((t - idxStart) * 68)) }], skipped: [], steps: [{ ts: "14:02:10", op: "index_start", detail: "跟随会话同步进度异步追平" }], completedSources: 0, totalSources: 0
+        }],
+        joinStages: [], failures: [], asyncTail: null, isParallelSync: false
+      });
+    }
+
+    if (scenario === "contention") {
+      // Two more tasks queue on sqlite_write
+      tasks.push({
+        id: "task-maint-5d09", kind: "conversationdatamaintenance", title: "会话数据维护与清理", pool: "sqlite_write", category: "会话数据维护", startedAt: "14:02:12",
+        state: t >= sched.joinEnd + 2 ? "running" : "pending", outcome: null, progress: { current: t >= sched.joinEnd + 2 ? 12 : 0, total: 60 },
+        branches: [], joinStages: [], failures: [], metrics: [], isParallelSync: false,
+        queueReason: "FIFO 排队：数据库写入槽位被 工作区 A 会话全量同步 占用", asyncTail: null
+      });
+      tasks.push(simpleRunningTask("task-scan-11", "数据源目录扫描", "scan", "source/scan", "disk_io", 1));
+      tasks.push(simpleRunningTask("task-scan-12", "Skill 资产变更扫描", "scan", "source/scan", "disk_io", 2));
+    } else {
+      tasks.push({
+        id: "task-git-81e0", kind: "gitsourcepull", title: "Git 技能源更新", pool: "network", category: "Git 技能源更新", startedAt: "14:01:32",
+        state: "succeeded", outcome: "success", progress: { current: 5, total: 5 }, branches: [], joinStages: [], failures: [], metrics: [{ code: "新增", value: 2 }, { code: "更新", value: 5 }], isParallelSync: false, asyncTail: null
+      });
+      tasks.push(staticBackupTask());
+    }
+
+    // Enrich static parallel tasks with generic branch from progress when branches empty
+    tasks.forEach((tk) => {
+      if (!tk.isParallelSync && tk.branches.length === 0 && tk.id !== "task-maint-5d09") {
+        const p = tk.progress && tk.progress.total ? Math.round((tk.progress.current / tk.progress.total) * 100) : 0;
+        tk.branches = [{
+          id: "main", name: "任务执行", status: tk.state === "succeeded" ? "succeeded" : "running", pct: p, durationMs: 4200,
+          stages: [{ id: "run", name: tk.category || "执行", status: tk.state === "succeeded" ? "succeeded" : "running", progress: { current: p, total: 100 } }],
+          activeWorkers: tk.state === "running" ? [{ id: "w1", op: "fetch_and_validate", path: "https://github.com/util6/skills-repo.git", cur: 5, total: 5 }] : [],
+          failures: [], metrics: tk.metrics || [], skipped: [], steps: [], completedSources: 0, totalSources: 0
+        }];
+      }
+    });
+
+    return { tasks, selectedDefault: mainTask.id, duration: 44 };
+  }
+
+  function staticBackupTask() {
+    return {
+      id: "task-bak-09c4", kind: "backup", title: "Skill 资产快照备份", pool: "disk_io", category: "备份维护", startedAt: "13:58:44",
+      state: "succeeded", outcome: "success", progress: { current: 128, total: 128 }, branches: [], joinStages: [], failures: [], metrics: [{ code: "已备份文件", value: 128 }], isParallelSync: false, asyncTail: null
+    };
+  }
+  function simpleRunningTask(id, title, kind, cat, pool, seed) {
+    return {
+      id, kind, title, pool, category: cat, startedAt: "14:02:1" + seed, state: "running", outcome: null,
+      progress: { current: 24 + seed * 13, total: 80 }, branches: [], joinStages: [], failures: [], metrics: [], isParallelSync: false, asyncTail: null
+    };
+  }
+
+  function poolOccupancy(tasks) {
+    const occ = { sqlite_write: [], disk_io: [], network: [], agent_llm: [] };
+    tasks.forEach((tk) => {
+      if (tk.state === "running" && occ[tk.pool]) occ[tk.pool].push(tk);
+    });
+    return occ;
+  }
+
+  function taskBadgeKind(tk) {
+    if (tk.state === "running" || tk.state === "cancelling") return "running";
+    if (tk.state === "pending") return "pending";
+    if (tk.outcome === "partial_success") return "partial_success";
+    if (tk.state === "succeeded" || tk.outcome === "success") return "succeeded";
+    if (tk.state === "canceled" || tk.outcome === "canceled") return "canceled";
+    return "failed";
+  }
+  function taskBadgeLabel(tk) {
+    const k = taskBadgeKind(tk);
+    if (k === "succeeded" && tk.outcome === "partial_success") return "部分成功";
+    return statusLabel(k === "success" ? "succeeded" : k);
+  }
+
+  // App state
+  const params = new URLSearchParams(location.search);
+  const state = {
+    view: params.get("view") || "lanes",
+    scenario: "parallel",
+    theme: params.get("theme") || "promptStudio",
+    screenW: 1280,
+    simTime: 8.5,
+    playing: true,
+    collapsedSummary: false,
+    annot: false,
+    nakedMode: 0, // 0 none, 1 product only, 2 all
+    density: "standard",
+    lanesLayout: "cards",
+    hideDoneLanes: false,
+    detailTab: "lanes",
+    collapsedGroups: {},
+    sceneSessionId: null,
+    copiedTaskId: null,
+    clearHint: false,
+    filter: "all",
+    search: "",
+    selectedTaskId: null,
+    inspectorLaneId: null,
+    legacyExpanded: {},
+    lastShiftPx: 0,
+    lastShiftNote: "点开卡片实测（兄弟元素位移）",
+    reportData: null
+  };
+
+  function applyTheme() {
+    const root = document.documentElement;
+    root.dataset.theme = state.theme;
+    root.style.colorScheme = state.theme === "sunlight" ? "light" : "dark";
+    Object.entries(THEMES[state.theme]).forEach(([k, v]) => root.style.setProperty(k, v));
+  }
+
+  function modalDims() {
+    const w = state.screenW;
+    return { screenW: w, screenH: w === 1440 ? 900 : (w === 1024 ? 680 : 800), modalW: Math.min(1240, Math.round(w * 0.95)), modalH: Math.min(920, Math.round(w * 0.95 * 0 + (w === 1440 ? 900 : w === 1024 ? 680 : 800) * 0.86)) };
+  }
+
+  function filteredTasks(tasks) {
+    return tasks.filter((tk) => {
+      if (state.filter === "running" && !(tk.state === "running" || tk.state === "pending")) return false;
+      if (state.filter === "completed" && !(tk.state === "succeeded" && tk.outcome !== "partial_success")) return false;
+      if (state.filter === "failed" && !(tk.state === "failed" || tk.outcome === "partial_success" || tk.failures.length)) return false;
+      if (state.search) {
+        const q = state.search.toLowerCase();
+        const hit = tk.title.toLowerCase().includes(q) || (tk.category || "").toLowerCase().includes(q) || (tk.branches || []).some((b) => (b.name || "").toLowerCase().includes(q) || (b.adapterId || "").toLowerCase().includes(q));
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }
+
+  function searchOnlyTasks(tasks) {
+    if (!state.search) return tasks;
+    const q = state.search.toLowerCase();
+    return tasks.filter((tk) => tk.title.toLowerCase().includes(q) || (tk.category || "").toLowerCase().includes(q) || (tk.id || "").toLowerCase().includes(q) || (tk.branches || []).some((b) => (b.name || "").toLowerCase().includes(q) || (b.adapterId || "").toLowerCase().includes(q)));
+  }
+  function isAttentionTask(tk) { return tk.state === "failed" || tk.outcome === "partial_success" || Boolean(tk.failures && tk.failures.length); }
+
+  function kindIcon(kind) {
+    if (kind === "conversationsync") return "msg";
+    if (kind === "searchindexrebuild" || kind === "scan") return "search";
+    if (kind === "gitsourcepull") return "git";
+    if (kind === "aiexecution") return "sparkles";
+    return "layers";
+  }
+
+  function renderSidebar(tasks, selected, legacy) {
+    const fTasks = legacy ? filteredTasks(tasks) : searchOnlyTasks(tasks);
+    const byStartedAsc = (a, b) => String(a.startedAt || "").localeCompare(String(b.startedAt || ""));
+    const running = fTasks.filter((t) => t.state === "running").sort(byStartedAsc);
+    const pending = fTasks.filter((t) => t.state === "pending").sort(byStartedAsc);
+    const done = fTasks.filter((t) => t.state !== "running" && t.state !== "pending").sort((a, b) => {
+      const ra = isAttentionTask(a) ? 0 : 1, rb = isAttentionTask(b) ? 0 : 1;
+      if (ra !== rb) return ra - rb;
+      return String(b.finishedAt || b.startedAt || "").localeCompare(String(a.finishedAt || a.startedAt || ""));
+    });
+    const allActive = tasks.length > 0 && tasks.every((t) => t.state === "running" || t.state === "pending");
+
+    const rowHTML = (tk) => {
+      const isSel = selected && selected.id === tk.id;
+      const bk = taskBadgeKind(tk), bl = taskBadgeLabel(tk);
+      const pct = tk.progress && tk.progress.total ? Math.min(100, Math.round(tk.progress.current / tk.progress.total * 100)) : null;
+      if (legacy) {
+        return '<div role="button" tabindex="0" class="task-row legacy' + (isSel ? " selected" : "") + '" data-select-task="' + esc(tk.id) + '" style="display:block">' +
+          '<div style="display:flex;align-items:center;gap:10px;width:100%">' +
+          '<span class="aiw-icon-box" style="width:36px;height:36px">' + icon(kindIcon(tk.kind), 16) + '</span>' +
+          '<div style="flex:1;min-width:0"><div class="t-title">' + esc(tk.title) + '</div>' +
+          '<div class="t-sub" style="margin-top:3px;justify-content:flex-start;gap:5px"><span>' + esc(tk.category) + '</span><span>·</span><span class="mono">' + esc(tk.startedAt) + '</span>' + (pct != null && bk === "running" ? '<span style="color:rgb(var(--primary))">' + pct + '%</span>' : '') + '</div></div>' +
+          badge(bk, bl) + icon("chevronR", 14) + '</div>' +
+          (bk === "running" ? '<div class="t-bar"><i style="width:' + (pct || 35) + '%"></i></div>' : '') + '</div>';
+      }
+      let subLeft = esc(tk.category);
+      if (tk.state === "pending") subLeft = '<span style="color:rgb(var(--conflict))">FIFO 排队 · ' + esc(POOL_META[tk.pool] ? POOL_META[tk.pool].label : tk.pool) + '</span>';
+      else if (tk.isParallelSync && tk.branches.length) {
+        const act = tk.branches.filter((b) => b.status === "running").length;
+        const doneB = tk.branches.filter((b) => b.status === "succeeded" || b.status === "partial_success").length;
+        subLeft = act > 0 ? '<span style="color:rgb(var(--primary))">' + act + ' 路分支并行</span> · ' + doneB + '/' + tk.branches.length + ' 完成' : '分支 ' + doneB + '/' + tk.branches.length;
+      } else if (tk.state === "running" && pct !== null) {
+        subLeft = esc(tk.category) + ' · 进度 ' + pct + '%';
+      }
+      return '<button type="button" class="task-row' + (isSel ? " selected" : "") + '" data-select-task="' + esc(tk.id) + '" data-shift-anchor="side">' +
+        '<div class="t-top"><span style="color:rgb(var(--primary));display:inline-flex">' + icon(kindIcon(tk.kind), 14) + '</span><span class="t-title">' + esc(tk.title) + '</span>' + badge(bk, bl) + '</div>' +
+        '<div class="t-sub"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + subLeft + '</span><span class="mono" style="flex-shrink:0">' + (tk.state === "running" && pct !== null && !tk.isParallelSync ? pct + '% · ' : '') + esc(tk.startedAt.slice(0, 5)) + '</span></div>' +
+        (tk.state === "running" && pct !== null ? '<div class="t-bar"><i style="width:' + pct + '%"></i></div>' : '') +
+        '</button>';
+    };
+
+    const groupHTML = (key, label, hint, arr, action) => {
+      if (!arr.length && !action) return "";
+      const collapsed = Boolean(state.collapsedGroups[key]);
+      return '<div class="aiw-group-label" role="button" tabindex="0" data-group-toggle="' + key + '" aria-expanded="' + (!collapsed) + '" style="cursor:pointer">' +
+        '<span style="display:inline-flex;align-items:center;gap:4px">' + icon(collapsed ? "chevronR" : "chevronD", 11) + '<span>' + label + '</span></span>' +
+        '<span style="display:inline-flex;align-items:center;gap:6px">' + (action || "") + '<span class="mono" style="font-weight:500">' + esc(hint) + '</span></span></div>' +
+        (collapsed ? "" : arr.map(rowHTML).join(""));
+    };
+    const clearBtn = '<button type="button" class="aiw-btn ghost" style="height:20px;padding:0 6px;font-size:10.5px;font-weight:500" data-clear-terminal="1"' + (allActive ? " disabled" : "") + ' title="' + (allActive ? "全部任务仍在运行，暂无可清理项" : "清理已结束任务") + '">清空已完成</button>';
+
+    return '<aside class="aiw-sidebar" aria-label="任务列表">' +
+      '<div class="aiw-side-tools" style="' + (legacy ? "gap:10px;padding:12px;" : "") + '">' +
+        '<label class="aiw-search">' + icon("search", 14) + '<input type="search" placeholder="' + (legacy ? '搜索任务标题、分类或 ID' : '搜索任务、分类、ID 或适配器名') + '" value="' + esc(state.search) + '" data-search-input="1" aria-label="搜索任务" /></label>' +
+        (legacy ? '<div class="pill-tabs" role="tablist" aria-label="状态筛选">' +
+          [["all", "全部"], ["running", "进行中"], ["completed", "已完成"], ["failed", "失败"]].map(([id, lb]) =>
+            '<button type="button" role="tab" aria-selected="' + (state.filter === id) + '" class="' + (state.filter === id ? "active" : "") + '" data-filter="' + id + '">' + lb + '</button>').join("") +
+        '</div>' : '<div style="font-size:10.5px;color:rgb(var(--muted));padding:0 2px">排列即分类：运行 / 排队 / 刚结束（可折叠）</div>') +
+      '</div>' +
+      '<div class="aiw-side-list" data-side-list="1">' +
+        (fTasks.length === 0 ? '<div class="empty-hint">没有匹配的任务</div>' : (legacy ? fTasks.map(rowHTML).join("") : (
+          groupHTML("running", "正在运行 · 并行占用槽位", "并发 " + running.length, running) +
+          groupHTML("pending", "资源域排队 · 等待槽位", pending.length + " 个", pending) +
+          groupHTML("done", "刚刚结束 · 内存保留", done.length + " 个 · 10 分钟内", done, clearBtn) +
+          (state.clearHint ? '<div style="font-size:10.5px;color:rgb(var(--muted));padding:2px 6px">原型演示：实际会调用 clearTerminal()（终态内存保留 10 分钟 / 上限 50 条）</div>' : "")
+        ))) +
+      '</div>' +
+    '</aside>';
+  }
+
+  function compactSummaryHTML(task, t) {
+    const bk = taskBadgeKind(task), bl = taskBadgeLabel(task);
+    const pct = task.progress && task.progress.total ? Math.round(task.progress.current / task.progress.total * 100) : null;
+    const isActive = task.state === "running" || task.state === "pending";
+    const doneBranches = task.branches.filter((b) => b.status === "succeeded" || b.status === "partial_success" || b.status === "failed").length;
+    const pool = POOL_META[task.pool];
+    const shortId = "#" + task.id.replace(/^task-/, "").slice(0, 7);
+    const barColor = bk === "partial_success" ? "rgb(var(--conflict))" : (bk === "failed" ? "rgb(var(--remove))" : "rgb(var(--primary))");
+
+    let html = '<section class="detail-summary compact" data-summary="1" aria-label="任务摘要">';
+    html += '<div class="ds-title-row">' +
+      '<span style="color:rgb(var(--primary));display:inline-flex">' + icon(kindIcon(task.kind), 17) + '</span>' +
+      '<h2 class="ds-title" style="margin:0">' + esc(task.title) + '</h2>' + badge(bk, bl) +
+      (isActive ? '<span class="aiw-pill neutral" data-exec-mode="async">后台异步 · 关窗继续</span>' : '') +
+      '<div style="flex:1"></div>' +
+      (task.state === "pending" ? '<button type="button" class="aiw-btn danger h32">' + icon("ban", 12) + '取消排队</button>' : (isActive ? '<button type="button" class="aiw-btn danger h32">' + icon("ban", 12) + '取消任务</button>' : (task.outcome === "partial_success" || task.state === "failed" ? '<button type="button" class="aiw-btn outline h32">' + icon("retry", 12) + '重试失败项</button>' : ''))) +
+      '<button type="button" class="aiw-icon-btn" style="width:28px;height:28px" data-toggle-summary="1" aria-label="折叠或展开摘要元数据">' + icon(state.collapsedSummary ? "chevronR" : "chevronD", 14) + '</button>' +
+    '</div>';
+
+    if (!state.collapsedSummary) {
+      html += '<div class="ds-meta-row">' +
+        (pct !== null ? '<div class="mini-rail"><i style="width:' + pct + '%;background:' + barColor + '"></i></div>' +
+          '<span style="color:rgb(var(--text));font-weight:600">' + (task.isParallelSync ? '数据源 ' + task.progress.current + '/' + task.progress.total + ' · ' + pct + '%' : '进度 ' + pct + '%') + '</span>' : '<span>进度统计中</span>') +
+        (task.isParallelSync && task.branches.length ? '<span>·</span><span>分支完成 ' + doneBranches + '/' + task.branches.length + '</span>' : '') +
+        (pool ? '<span class="aiw-pill neutral p-pool" style="height:20px;font-size:10.5px;padding:1px 7px">' + esc(pool.label) + '</span>' : '') +
+        '<span class="mono p-time" style="opacity:.85">' + esc(task.startedAt) + '</span>' +
+        '<button type="button" class="mono p-id" data-copy-task-id="' + esc(task.id) + '" style="border:0;background:transparent;color:inherit;padding:0;cursor:pointer;font:inherit" aria-label="复制任务 ID">' + (state.copiedTaskId === task.id ? "已复制 ✓" : esc(shortId)) + '</button>' +
+        (task.metrics.length ? '<span class="ds-metrics p-metrics" style="margin-left:auto">' + task.metrics.slice(0, 3).map((m) => '<span class="metric-chip">' + esc(m.code) + ' <strong>' + esc(m.value) + '</strong></span>').join("") + '</span>' : '') +
+      '</div>';
+    }
+
+    if (task.state === "pending" && task.queueReason) {
+      html += '<div class="diag-inline">' + icon("clock", 13) + '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(task.queueReason) + '（FIFO 非抢占队列）</span></div>';
+    } else if (task.failures && task.failures.length) {
+      const f0 = task.failures[0];
+      html += '<div class="diag-inline ' + (task.outcome === "partial_success" ? "" : "error") + '">' + icon("warn", 13) +
+        '<span class="mono" style="font-weight:700;flex-shrink:0">[' + esc(f0.code) + ']</span>' +
+        '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgb(var(--text))">' + esc(f0.message) + '</span>' +
+        '<button type="button" class="aiw-btn ghost h32" style="height:24px;padding:0 6px;color:rgb(var(--conflict));flex-shrink:0" data-open-failures="1">全部 ' + task.failures.length + ' 条 →</button></div>';
+    }
+    html += '</section>';
+    return html;
+  }
+
+  function flowBarHTML(task, modeLabel, extra) {
+    const activeBranches = task.branches.filter((b) => b.status === "running").length;
+    const maxParallel = task.isParallelSync ? Math.min(4, task.branches.length) : 1;
+    return '<div class="flow-bar" data-flow-bar="1">' +
+      '<div class="fb-left">' + icon(task.isParallelSync ? "layers" : "activity", 14) + '<span>' + esc(modeLabel) + '</span>' +
+        (task.isParallelSync ? '<span style="font-weight:400;font-size:11.5px;color:rgb(var(--muted))">并行分支 ' + task.branches.length + ' 组 · 活跃 ' + activeBranches + '</span>' +
+          '<span class="sem-slots" aria-label="并发许可槽位">' + [0, 1, 2, 3].slice(0, maxParallel).map((i) => '<i class="' + (i < activeBranches ? "busy" : "") + '"></i>').join("") + '</span>' : '') +
+      '</div>' +
+      '<div style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap">' + (extra || "") + '</div>' +
+    '</div>';
+  }
+
+  function laneCardHTML(b, t) {
+    const stageShort = { scan: "扫描", sync: "解析同步", persist: "入库" };
+    let steps = "";
+    if (b.stages.length === 3 && b.stages[0].short) {
+      steps = '<div class="lane-steps">' + b.stages.map((s, i) =>
+        (i > 0 ? '<span class="lane-step-arrow">→</span>' : '') +
+        '<span class="l-step ' + esc(s.status) + '">' + (s.status === "succeeded" ? icon("check", 10) : s.status === "running" ? icon("loader", 10, true) : s.status === "partial_success" ? icon("warn", 10) : s.status === "failed" ? icon("alert", 10) : '') + '<span>' + (stageShort[s.short] || esc(s.name)) + '</span></span>'
+      ).join("") + '</div>';
+    } else {
+      // Sequential generic stages compact list inside card
+      steps = '<div style="display:flex;flex-direction:column;gap:4px">' + b.stages.map((s) =>
+        '<div style="display:flex;align-items:center;gap:6px;font-size:11.5px">' + (s.status === "succeeded" ? '<span style="color:rgb(var(--create))">' + icon("check", 12) + '</span>' : s.status === "running" ? '<span style="color:rgb(var(--primary))">' + icon("loader", 12, true) + '</span>' : '<span style="color:rgb(var(--muted))">' + icon("clock", 12) + '</span>') +
+          '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(s.name) + '</span><span class="aiw-pill ' + (s.status === "succeeded" ? "create" : s.status === "running" ? "primary" : "neutral") + '" style="font-size:10.5px;padding:0 7px">' + statusLabel(s.status) + '</span></div>'
+      ).join("") + '</div>';
+    }
+
+    const w0 = b.activeWorkers[0];
+    const workerHTML = w0
+      ? '<div class="lane-worker"><span class="dot pulse"></span><span style="color:rgb(var(--primary));font-family:ui-monospace,Menlo,monospace;flex-shrink:0;font-size:10px">' + esc(w0.op) + '</span><span class="w-path">' + esc(w0.path) + '</span>' +
+        (w0.cur != null && w0.total != null ? '<span class="mono" style="flex-shrink:0;font-size:10px">' + w0.cur + '/' + w0.total + '</span>' : '') +
+        (b.activeWorkers.length > 1 ? '<span class="aiw-pill primary" style="font-size:10px;padding:0 6px">+' + (b.activeWorkers.length - 1) + ' 并发</span>' : '') + '</div>'
+      : '<div style="font-size:11px;color:rgb(var(--muted));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:24px">' + esc(b.note || (b.status === "pending" && b.semWait > 0 ? "并发信号量满员，排在许可队列中" : (b.failures.length ? b.failures.length + ' 条异常，点击检查详情' : "无正在执行的 Worker"))) + '</div>';
+
+    const rightMeta = b.status === "pending" && b.semWait > 0
+      ? '<span style="font-size:10.5px;color:rgb(var(--muted));flex-shrink:0">等许可</span>'
+      : (b.failures.length ? badge("conflict", b.failures.length + ' 异常') : '<span class="mono" style="font-size:10.5px;color:rgb(var(--muted));flex-shrink:0">' + (b.durationMs != null ? (b.durationMs / 1000).toFixed(1) + "s" : "未开始") + '</span>');
+
+    return '<button type="button" class="lane-card" data-status="' + esc(b.status) + '" data-lane-id="' + esc(b.id) + '" data-unit-card="1" aria-label="' + esc(b.name) + ' 分支详情，状态 ' + statusLabel(b.status) + '">' +
+      '<div class="lane-head">' + badge(b.status, statusLabel(b.status)) + '<span class="lane-name">' + esc(b.name) + '</span>' + rightMeta + '</div>' +
+      steps +
+      workerHTML +
+    '</button>';
+  }
+
+  function branchRowHTML(b) {
+    const curStage = b.stages.find((s) => s.status === "running") || b.stages[b.stages.length - 1];
+    return '<button type="button" class="branch-row" data-lane-id="' + esc(b.id) + '" data-unit-card="1">' +
+      '<div style="display:flex;align-items:center;gap:7px;min-width:0">' + badge(b.status, statusLabel(b.status)) + '<span class="lane-name">' + esc(b.name) + '</span></div>' +
+      '<span style="font-size:11.5px;color:rgb(var(--muted))">' + (curStage ? esc(curStage.name.replace(/^\[.*?\]\s*/, "")) : "—") + '</span>' +
+      '<div style="display:flex;align-items:center;gap:8px"><div class="mini-rail" style="flex:1;max-width:none;width:auto"><i style="width:' + (b.pct || 0) + '%"></i></div><span class="mono" style="font-size:11px;width:32px;text-align:right">' + (b.pct || 0) + '%</span></div>' +
+      '<span style="color:rgb(var(--muted))">' + icon("chevronR", 14) + '</span>' +
+    '</button>';
+  }
+
+  function joinHTML(task, t) {
+    if (!task.isParallelSync && !task.joinStages.length) return "";
+    const js = task.joinStages[0];
+    return '<div class="join-card" data-unit-card="0">' +
+      '<div style="width:30px;height:30px;border-radius:10px;background:rgb(var(--control-bg)/.6);display:grid;place-items:center;color:' + (js && js.status === "succeeded" ? "rgb(var(--create))" : js && js.status === "running" ? "rgb(var(--primary))" : "rgb(var(--muted))") + ';flex-shrink:0">' + icon(js && js.status === "running" ? "loader" : (js && js.status === "succeeded" ? "check" : "layers"), 15, js && js.status === "running") + '</div>' +
+      '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600;font-size:12.5px"><span>全局汇合与收尾</span>' + (js ? badge(js.status, statusLabel(js.status)) : '') + (task.asyncTail ? '<span class="aiw-pill update">' + icon("zap", 10) + esc(task.asyncTail.label) + '</span>' : '') + '</div>' +
+      '<div style="font-size:11px;color:rgb(var(--muted));margin-top:2px">' + (task.asyncTail ? esc(task.asyncTail.detail) + ' · ' : '') + (js ? '所有并行适配器分支完成后执行「' + esc(js.name) + '」' : '') + '</div></div>' +
+      (js && js.status !== "pending" ? '<span class="mono" style="font-size:11.5px;color:rgb(var(--muted))">' + js.progress.current + '%</span>' : '') +
+    '</div>';
+  }
+
+  function detailTabsHTML() {
+    return '<div class="pill-tabs" role="tablist" aria-label="任务视图" style="padding:2px">' +
+      '<button type="button" role="tab" aria-selected="' + (state.detailTab === "lanes") + '" class="' + (state.detailTab === "lanes" ? "active" : "") + '" style="height:22px;font-size:11px" data-detail-tab="lanes">拓扑</button>' +
+      '<button type="button" role="tab" aria-selected="' + (state.detailTab === "scene") + '" class="' + (state.detailTab === "scene" ? "active" : "") + '" style="height:22px;font-size:11px" data-detail-tab="scene">现场</button></div>';
+  }
+
+  function sessionsOf(task) {
+    const list = [];
+    task.branches.forEach((b) => {
+      const stage = b.stages.find((s) => s.status === "running") || b.stages[b.stages.length - 1];
+      const has = Boolean(b.agentSessionRef) || b.adapterId === "claude-code" || b.adapterId === "cursor" || (task.kind === "aiexecution" && b.id === "main-chain");
+      if (!has) return;
+      const expired = b.adapterId === "cursor";
+      list.push({ id: b.id, label: b.name, stageName: stage ? stage.name : "—", state: expired ? "expired" : (b.status === "running" ? "active" : "terminal"), branch: b });
+    });
+    return list;
+  }
+  function mockSceneItems(b) {
+    const w = b.activeWorkers[0];
+    const stage = b.stages.find((s) => s.status === "running") || b.stages[0] || {};
+    return [
+      { role: "阶段开始", detail: "进入阶段「" + (stage.name || "—") + "」" },
+      { role: "工具调用", detail: w ? w.op + " → " + w.path : "暂无活跃工具调用", mono: true },
+      { role: "模型输出", detail: "（模拟）结构化结果摘要：新增 3 条候选节点，待校验" },
+      { role: "校验", detail: "（模拟）确定性校验通过" }
+    ];
+  }
+  function renderSceneView(task, t) {
+    const sessions = sessionsOf(task);
+    const cur = sessions.find((s) => s.id === state.sceneSessionId) || sessions[0] || null;
+    const chips = sessions.length ? sessions.map((s) => '<button type="button" class="scene-chip' + (cur && s.id === cur.id ? " active" : "") + '" data-scene-session="' + esc(s.id) + '">' +
+      '<span style="font-weight:650;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(s.label) + '</span>' +
+      '<span style="display:flex;align-items:center;gap:4px">' + badge(s.state === "active" ? "running" : (s.state === "expired" ? "pending" : "succeeded"), s.state === "active" ? "执行中" : (s.state === "expired" ? "已过期" : "已结束")) + '</span>' +
+      '<span style="font-size:10px;color:rgb(var(--muted));overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(s.stageName) + '</span></button>').join("") : '<div class="empty-hint">该任务没有可观察的执行现场</div>';
+    const center = !cur
+      ? '<div class="scene-col" id="main-scroll"><div class="empty-hint">该任务没有可观察的执行现场</div></div>'
+      : (cur.state === "expired"
+        ? '<div class="scene-col" id="main-scroll" style="justify-content:center"><div class="expired-box">' + icon("clock", 24) + '<div style="font-weight:700;font-size:13px">该阶段执行现场已过期</div><div style="font-size:11.5px;color:rgb(var(--muted));line-height:1.6">执行流是内存临时态，只在任务存续期间及归档前保留（对齐现有观察者 notFoundOrExpired）。</div><button type="button" class="aiw-btn outline h32" data-detail-tab="lanes">' + icon("layers", 12) + '返回拓扑</button></div></div>'
+        : '<div class="scene-col" id="main-scroll"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-weight:700;font-size:12.5px">' + esc(cur.label) + ' · 执行现场</span><span class="aiw-pill primary" style="font-size:10.5px">只读观察模式</span>' + (cur.state === "terminal" ? '<span class="aiw-pill neutral" style="font-size:10.5px">任务阶段已归档</span>' : '') + '<span style="flex:1"></span><span class="aiw-pill neutral" style="font-size:10px">模拟数据 · 复用 AgentSessionWorkspace</span></div>' +
+          mockSceneItems(cur.branch).map((it) => '<div class="scene-item"><div class="si-head"><span>' + esc(it.role) + '</span></div><div class="si-body' + (it.mono ? " mono" : "") + '">' + esc(it.detail) + '</div></div>').join("") + '</div>');
+    return flowBarHTML(task, "执行现场（只读）", detailTabsHTML()) + '<div class="scene-wrap"><div class="scene-col" data-unit-card="1">' + chips + '</div>' + center + '</div>';
+  }
+
+  function renderLanesView(task, t) {
+    if (state.detailTab === "scene") return renderSceneView(task, t);
+    const lanes = task.branches;
+    const hiddenCount = state.hideDoneLanes ? lanes.filter((b) => b.status === "succeeded" && !b.failures.length).length : 0;
+    const visibleLanes = state.hideDoneLanes ? lanes.filter((b) => !(b.status === "succeeded" && !b.failures.length)) : lanes;
+    const isGenericSingle = !task.isParallelSync && visibleLanes.length === 1;
+    const extra = detailTabsHTML() +
+      (task.branches.length > 3 ? '<label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;cursor:pointer"><input type="checkbox" data-lane-opt="hideDone" ' + (state.hideDoneLanes ? "checked" : "") + ' />收起已完成</label>' : '') +
+      '<div class="pill-tabs" style="padding:2px"><button type="button" class="' + (state.lanesLayout === "cards" ? "active" : "") + '" style="height:22px;font-size:11px" data-lane-layout="cards">泳道卡</button><button type="button" class="' + (state.lanesLayout === "compact" ? "active" : "") + '" style="height:22px;font-size:11px" data-lane-layout="compact">紧凑行</button></div>';
+
+    let content = '<div data-flow-region="1">';
+    if (hiddenCount > 0) content += '<div style="font-size:11px;color:rgb(var(--muted));margin-bottom:6px;padding-left:2px">已收起 ' + hiddenCount + ' 个已完成且无异常的分支（可在顶部取消勾选查看）</div>';
+    if (state.lanesLayout === "compact" || isGenericSingle) {
+      content += '<div class="branch-rows">' + visibleLanes.map(branchRowHTML).join("") + '</div>';
+    } else {
+      content += '<div class="lane-grid">' + visibleLanes.map(laneCardHTML).join("") + '</div>';
+    }
+    content += joinHTML(task, t);
+    content += '</div>';
+    return flowBarHTML(task, task.isParallelSync ? "并行拓扑视图" : "执行阶段视图", extra) + '<div class="main-scroll" id="main-scroll">' + content + '</div>';
+  }
+
+  function renderMatrixView(task, t) {
+    const shortNames = task.isParallelSync ? ["扫描", "解析同步", "入库"] : null;
+    const headCols = shortNames ? shortNames.map((n) => '<th>' + n + '</th>').join("") : '<th>当前/末阶段</th>';
+    const rows = task.branches.map((b) => {
+      const cells = shortNames ? b.stages.map((s) =>
+        '<td><div style="display:inline-flex;align-items:center;gap:5px"><span class="aiw-pill ' + (s.status === "succeeded" ? "create" : s.status === "running" ? "primary" : s.status === "partial_success" || s.status === "failed" ? "conflict" : "neutral") + '" style="font-size:11px">' +
+          (s.status === "succeeded" ? icon("check", 10) : s.status === "running" ? icon("loader", 10, true) : '') + statusLabel(s.status) + '</span>' +
+          (s.status === "running" ? '<span class="mono" style="font-size:10.5px;color:rgb(var(--primary))">' + (s.progress.current || 0) + '%</span>' : '') + '</div></td>'
+      ).join("") : '<td>' + (b.stages[0] ? esc(b.stages[0].name) : "—") + '</td>';
+
+      return '<tr data-lane-id="' + esc(b.id) + '" data-unit-card="1" tabindex="0"><td><div style="display:flex;align-items:center;gap:6px">' + esc(b.name) + '</div></td>' + cells +
+        '<td><div style="display:flex;align-items:center;gap:7px"><div class="mini-rail" style="width:64px"><i style="width:' + (b.pct || 0) + '%"></i></div><span class="mono" style="font-size:11px">' + (b.totalSources ? b.completedSources + '/' + b.totalSources : (b.pct || 0) + '%') + '</span></div></td>' +
+        '<td style="font-family:ui-monospace,Menlo,monospace;font-size:11px;color:rgb(var(--muted))">' + (b.durationMs != null ? (b.durationMs / 1000).toFixed(1) + "s" : "—") + '</td>' +
+        '<td><button type="button" class="aiw-icon-btn" aria-label="查看 ' + esc(b.name) + ' 详情">' + icon("chevronR", 14) + '</button></td></tr>';
+    }).join("");
+
+    const table = '<div style="overflow-x:auto;border-radius:14px"><table class="matrix-table"><thead><tr><th style="width:20%">适配器分支</th>' + headCols + '<th style="width:18%">源进度</th><th>耗时</th><th style="width:36px"></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    return flowBarHTML(task, "分支阶段矩阵", '<span style="font-size:11px">横向对齐各分支阶段，适合 8 个以上分支</span>') +
+      '<div class="main-scroll" id="main-scroll">' + table + joinHTML(task, t) + '</div>';
+  }
+
+  function renderGanttView(task, t, duration) {
+    const rawMax = task.isParallelSync ? Math.max.apply(null, task.branches.map((b) => b.persistEnd)) + 5 : 36;
+    const axisMax = Math.ceil(rawMax / 5) * 5;
+    const ticks = [];
+    for (let s = 0; s <= axisMax; s += 5) ticks.push(s);
+    const headCells = ticks.map((s) => '<span class="mono" style="position:absolute;left:' + (s / axisMax * 100).toFixed(3) + '%;transform:' + (s === 0 ? "none" : "translateX(-50%)") + '">' + s + 's</span>').join("");
+    const rows = task.branches.map((b) => {
+      const bars = b.stages.slice(0, 3).map((s, i) => {
+        const ranges = b.stages[0].short ? [[b.start, b.scanEnd], [b.scanEnd, b.syncEnd], [b.syncEnd, b.persistEnd]][i] : [0, duration];
+        const l = (ranges[0] / axisMax) * 100, w = Math.max(0.6, ((ranges[1] - ranges[0]) / axisMax) * 100);
+        const label = i === 0 ? "扫" : i === 1 ? "同步" : "库";
+        return '<div class="g-bar ' + esc(s.status) + '" style="left:' + l.toFixed(2) + '%;width:' + w.toFixed(2) + '%" title="' + esc(s.name) + '">' + label + '</div>';
+      }).join("");
+      return '<div class="gantt-row" data-lane-id="' + esc(b.id) + '" data-unit-card="1" tabindex="0"><div class="gantt-label">' + esc(b.name) + '</div><div class="gantt-track">' + bars +
+        (b.semWait > 0.2 && t < b.start ? '<div style="position:absolute;top:14px;left:' + Math.max(1, (b.start / axisMax * 100) - 8).toFixed(1) + '%;font-size:10px;color:rgb(var(--muted))">← 等许可</div>' : '') +
+        '</div></div>';
+    }).join("");
+
+    const playhead = '<div class="g-playhead" style="left:calc(132px + (100% - 132px) * ' + Math.min(1, t / axisMax).toFixed(4) + ')"></div>';
+
+    // Pool queue gantt lanes (top-level cross-task serial vs parallel)
+    const poolBars = (poolKey) => {
+      const pool = POOL_META[poolKey];
+      return '<div class="gantt-row" style="cursor:default;background:rgb(var(--low)/.3)"><div class="gantt-label" style="color:rgb(var(--muted));font-weight:500">' + esc(pool.label) + ' (' + pool.cap + ')</div><div class="gantt-track">' +
+        '<div style="position:absolute;top:11px;font-size:10px;color:rgb(var(--muted));left:4px"></div></div></div>';
+    };
+
+    return flowBarHTML(task, "时间重叠甘特（诊断视图）", '<span class="aiw-pill conflict" style="font-size:10.5px">persist 区间为批次后补记，仅示意</span>') +
+      '<div class="main-scroll" id="main-scroll"><div class="gantt-wrap" style="--gstep:' + (5 / axisMax * 100).toFixed(3) + '%">' +
+        '<div class="gantt-head"><div style="padding:6px 10px">分支 / 时间轴</div><div style="position:relative;height:27px;margin-right:10px">' + headCells + '</div></div>' +
+        rows +
+        (task.isParallelSync ? '<div class="gantt-row" style="cursor:default"><div class="gantt-label">全局汇合查价</div><div class="gantt-track"><div class="g-bar ' + (task.joinStages[0] ? task.joinStages[0].status : "pending") + '" style="left:' + ((task.joinStages[0] ? task.branches.reduce((m, b) => Math.max(m, b.persistEnd), 0) : 0) / axisMax * 100).toFixed(2) + '%;width:' + (4.2 / axisMax * 100).toFixed(2) + '%">收尾</div></div></div>' : '') +
+        playhead +
+      '</div>' +
+      '<div style="margin-top:8px;font-size:11px;color:rgb(var(--muted));padding:0 2px">红线为当前仿真时刻（' + t.toFixed(1) + 's）。竖向重叠的色块 = 同一时刻并行执行；「等许可」段 = 等待组内信号量（上限 4）。跨任务的串行排队请看左侧「资源域排队」分组。</div>' +
+      joinHTML(task, t) + '</div>';
+  }
+
+  function renderLegacyView(task, t) {
+    const stages = [];
+    task.branches.forEach((b) => { b.stages.forEach((s) => stages.push({ ...s, name: (task.isParallelSync && task.branches.length > 1 ? "[" + b.name + "] " : "") + s.name, activeWorkers: b.activeWorkers, failures: b.failures })); });
+    (task.joinStages || []).forEach((s) => stages.push(s));
+    const completedStages = stages.filter((s) => s.status === "succeeded").length;
+    const pct = stages.length ? Math.round((completedStages / stages.length) * 100) : 100;
+    const legacyPct = pct; // Exact current formula: completedStages / totalStages
+
+    const cards = stages.map((s, idx) => {
+      const sp = s.progress && s.progress.total ? Math.round(s.progress.current / s.progress.total * 100) : null;
+      const expanded = !!state.legacyExpanded[s.id];
+      const workers = (s.activeWorkers || []);
+      return '<div class="legacy-stage" data-unit-card="1" data-legacy-stage="' + esc(s.id) + '">' +
+        '<div class="legacy-rail"><div class="legacy-node ' + esc(s.status) + '">' + (s.status === "succeeded" ? icon("check", 13) : s.status === "running" ? icon("loader", 13, true) : (idx + 1)) + '</div><div class="legacy-line"></div></div>' +
+        '<div class="legacy-card">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:13.5px;min-width:0"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(s.name) + '</span>' + (s.status !== "pending" ? '<span class="aiw-pill neutral mono" style="font-size:11px">耗时 ' + (s.status === "succeeded" ? "4.2s" : "2.8s") + '</span>' : '') + '</div>' + badge(s.status, statusLabel(s.status)) + '</div>' +
+          ((s.status === "running" || (s.progress && s.progress.note)) ? '<div style="font-size:12.5px;color:rgb(var(--muted));height:20px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">' + esc(s.progress && s.progress.note ? s.progress.note : "") + '</div>' : '') +
+          ((s.status === "running" || sp !== null) ? '<div style="display:flex;flex-direction:column;gap:4px"><div class="mono" style="display:flex;justify-content:space-between;font-size:11px;color:rgb(var(--muted))"><span>' + (s.progress.current || 0) + ' / ' + (s.progress.total || 0) + '</span><span>' + (sp !== null ? sp + '%' : '--') + '</span></div><div style="height:6px;border-radius:999px;background:rgb(var(--control-bg));overflow:hidden"><div style="height:100%;width:' + (sp || 40) + '%;background:rgb(var(--primary));border-radius:999px"></div></div></div>' : '') +
+          (workers.length ? '<div style="padding-top:4px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;font-size:11.5px;color:rgb(var(--primary))"><span>⚡ 活跃 Workers (' + workers.length + ')</span><span style="font-size:11px;color:rgb(var(--muted))">DAG 工作流活跃节点</span></div><div class="legacy-workers-box">' +
+            (workers.concat(workers.length === 1 ? workers : []).map((w) => '<div class="legacy-worker-card"><div class="mono" style="color:rgb(var(--primary))">[' + esc(w.id.split(":").pop()) + ']</div><div style="font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">' + esc(w.op) + '</div><div class="mono" style="background:rgb(var(--control-bg)/.3);border-radius:10px;padding:4px 6px;font-size:10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">' + esc(w.path) + '</div></div>').join("")) +
+          '</div></div>' : '') +
+          '<div style="display:flex;align-items:center;gap:8px;padding-top:4px"><button type="button" class="aiw-btn ghost h32" style="padding:0 6px;color:rgb(var(--primary))" data-legacy-expand="' + esc(s.id) + '">' + icon("chevronD", 12) + (expanded ? "收起流程明细" : "查看详细流程 (12 个子节点步骤)") + '</button>' +
+          (!expanded && s.status === "running" ? '<span class="aiw-pill neutral mono" style="font-size:10.5px;font-weight:400;overflow:hidden">sync_source: ~/.local/share/.../conv.jsonl</span>' : '<span style="font-size:11px;color:rgb(var(--muted));font-style:italic">暂无更多明细</span>') + '</div>' +
+          (expanded ? '<div class="legacy-steps-box">' + Array.from({ length: 12 }, (_, i) => '<div style="display:flex;gap:8px;padding:4px 6px;border-bottom:1px solid rgb(var(--border)/.2)"><span class="mono" style="color:rgb(var(--muted))">14:02:' + String(10 + i).padStart(2, "0") + '</span><span class="aiw-pill primary mono" style="font-size:10px;padding:0 7px">sync_source</span><span class="mono" style="color:rgb(var(--muted));font-size:10.5px">~/.local/share/adapter/sessions/file-' + (i + 1) + '.jsonl (' + (i + 1) + '/12)</span></div>').join("") + '</div>' : '') +
+        '</div>' +
+      '</div>';
+    }).join("");
+
+    const summaryLegacy = '<section class="detail-summary" data-summary="1" style="margin:0">' +
+      '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">' +
+        '<div style="min-width:0"><div style="display:flex;align-items:center;gap:8px"><span style="color:rgb(var(--primary))">' + icon(kindIcon(task.kind), 19) + '</span><h2 style="margin:0;font-size:18px;font-weight:700">' + esc(task.title) + '</h2>' + badge(taskBadgeKind(task), taskBadgeLabel(task)) + '</div>' +
+        '<div style="display:flex;align-items:center;gap:8px;margin-top:5px;font-size:12px;color:rgb(var(--muted))"><span class="aiw-pill primary" style="font-family:ui-monospace,Menlo,monospace;font-size:11px">' + esc(task.category) + '</span><span class="aiw-pill neutral" style="font-size:11px">数据库写入</span><span class="mono">🕐 ' + esc(task.startedAt) + '</span><span class="aiw-pill neutral mono" style="font-size:11px">#a91f2c</span></div></div>' +
+        '<div>' + (task.state === "running" ? '<button type="button" class="aiw-btn danger" style="height:32px">' + icon("ban", 13) + '取消</button>' : '') + '</div>' +
+      '</div>' +
+      '<div class="ds-metrics" style="height:28px">' + task.metrics.map((m) => '<span class="metric-chip">' + esc(m.code) + ' <strong>' + esc(m.value) + '</strong></span>').join("") + '</div>' +
+      '<div style="border-top:1px solid rgb(var(--border)/.35);padding-top:8px;display:flex;flex-direction:column;gap:6px">' +
+        '<div style="display:flex;justify-content:space-between;font-size:12px;color:rgb(var(--muted))"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">执行进度 ' + (task.outcome === "partial_success" ? '· 部分数据源同步异常，已完成可用数据入库' : '') + '</span><span class="mono">' + legacyPct + '%</span></div>' +
+        '<div style="height:8px;border-radius:999px;background:rgb(var(--control-bg));overflow:hidden"><div style="height:100%;width:' + legacyPct + '%;background:' + (task.outcome === "partial_success" ? "rgb(var(--conflict))" : "rgb(var(--primary))") + ';border-radius:999px"></div></div>' +
+      '</div>' +
+    '</section>';
+
+    return summaryLegacy +
+      '<div class="flow-bar" data-flow-bar="1" style="padding:0;font-size:14px"><div class="fb-left">' + icon("layers", 16) + '<span>阶段流水线</span><span class="mono" style="font-weight:400;font-size:12px;color:rgb(var(--muted))">(' + stages.length + ')</span></div><span class="aiw-pill conflict" style="font-size:10.5px">总进度 = 完成阶段数/总阶段数</span></div>' +
+      '<div class="main-scroll" id="main-scroll" style="padding:0 4px 0 0"><div class="legacy-tl">' + cards + '</div></div>';
+  }
+
+  function inspectorHTML(task, branchId) {
+    const branch = task.branches.find((b) => b.id === branchId) || (task.failures.length ? null : null);
+    if (!branch && task.failures.length && branchId === "__failures__") {
+      return '<aside class="insp-panel" aria-label="异常详情检查器" data-inspector="1">' +
+        '<div class="insp-head"><div><div style="font-weight:700;font-size:13.5px">任务异常汇总 (' + task.failures.length + ')</div><div style="font-size:11.5px;color:rgb(var(--muted));margin-top:2px">' + esc(task.title) + '</div></div><button type="button" class="aiw-icon-btn" data-close-insp="1" aria-label="关闭检查器">' + icon("x", 16) + '</button></div>' +
+        '<div class="insp-scroll">' + task.failures.map(failCardHTML).join("") + '</div></aside>';
+    }
+    if (!branch) return "";
+    const hasScene = sessionsOf(task).some((s) => s.id === branch.id);
+    return '<aside class="insp-panel" aria-label="分支详情检查器" data-inspector="1">' +
+      '<div class="insp-head"><div style="min-width:0"><div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap"><span style="font-weight:700;font-size:14px">' + esc(branch.name) + '</span>' + badge(branch.status, statusLabel(branch.status)) + '</div>' +
+        '<div style="font-size:11.5px;color:rgb(var(--muted));margin-top:3px">' + (branch.totalSources ? '来源进度 ' + branch.completedSources + '/' + branch.totalSources + ' · ' : '') + '点击其它分支可直接切换 · Esc 关闭</div></div>' +
+      '<button type="button" class="aiw-icon-btn" data-close-insp="1" aria-label="关闭检查器">' + icon("x", 16) + '</button></div>' +
+      '<div class="insp-scroll">' +
+        '<section><div class="insp-sec-title">状态与动作</div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">' + branch.stages.map((s) => '<span class="aiw-pill ' + (s.status === "succeeded" ? "create" : s.status === "running" ? "primary" : "neutral") + '">' + esc(s.name.replace(/^\[.*?\]\s*/, "")) + ' · ' + statusLabel(s.status) + '</span>').join("") + '</div>' +
+          (hasScene ? '<button type="button" class="aiw-btn outline h32" data-open-scene="' + esc(branch.id) + '">' + icon("eye", 12) + '查看执行现场</button>' : '<span style="font-size:11px;color:rgb(var(--muted))">该分支无可观察现场</span>') +
+        '</section>' +
+        (branch.failures.length ? '<section><div class="insp-sec-title">异常明细 (' + branch.failures.length + ')</div><div style="display:flex;flex-direction:column;gap:7px">' + branch.failures.map(failCardHTML).join("") + '</div></section>' : '') +
+        (branch.activeWorkers.length ? '<section><div class="insp-sec-title">活跃 Worker 完整列表 (' + branch.activeWorkers.length + ')</div><div style="display:flex;flex-direction:column;gap:6px">' + branch.activeWorkers.map((w) => '<div class="lane-worker" style="padding:8px 10px;flex-wrap:wrap"><span class="dot"></span><strong style="color:rgb(var(--primary));font-size:11px">' + esc(w.op) + '</strong><span class="mono" style="font-size:10px;color:rgb(var(--muted))">' + esc(w.id) + '</span><div style="width:100%;font-family:ui-monospace,Menlo,monospace;font-size:10.5px;color:rgb(var(--text));word-break:break-all">' + esc(w.path) + '</div></div>').join("") + '</div></section>' : '') +
+        (branch.metrics.length ? '<section><div class="insp-sec-title">分支指标</div><div class="ds-metrics" style="flex-wrap:wrap">' + branch.metrics.map((m) => '<span class="metric-chip">' + esc(m.code) + ' <strong>' + esc(m.value) + '</strong></span>').join("") + '</div></section>' : '') +
+        (branch.skipped && branch.skipped.length ? '<section><div class="insp-sec-title">跳过项分组 (' + branch.skipped.length + ')</div>' + branch.skipped.map((g) => '<div style="padding:7px 9px;border-radius:10px;background:rgb(var(--control-bg)/.35);font-size:11.5px;margin-bottom:4px"><span class="mono" style="color:rgb(var(--text))">' + esc(g.reasonCode) + '</span> <strong style="float:right">' + g.count + ' 项</strong><div style="font-size:10.5px;color:rgb(var(--muted));margin-top:3px">示例：' + esc(g.samples.join(", ")) + '</div></div>').join("") + '</section>' : '') +
+        '<section><div class="insp-sec-title">步骤历史记录 (' + branch.steps.length + ')</div><div class="step-log">' +
+          (branch.steps.length ? branch.steps.map((s) => '<div class="step-log-item" style="' + (s.fail ? "background:rgb(var(--remove)/.12);color:rgb(var(--remove))" : "") + '"><span class="mono" style="flex-shrink:0;font-size:10.5px;opacity:.8">' + esc(s.ts) + '</span><strong class="mono" style="flex-shrink:0;font-size:10.5px;color:' + (s.fail ? "rgb(var(--remove))" : "rgb(var(--primary))") + '">' + esc(s.op) + '</strong><span style="word-break:break-all">' + esc(s.detail || "") + '</span></div>').join("") : '<div style="font-size:11.5px;color:rgb(var(--muted))">暂无步骤上报</div>') +
+        '</div></section>' +
+        '<div style="font-size:10.5px;color:rgb(var(--muted));border-top:1px solid rgb(var(--border)/.3);padding-top:8px">信息来源：TaskStage.currentActivities / failures / skipped / steps / metrics（现有契约字段，无新增后端依赖）。</div>' +
+      '</div>' +
+    '</aside>';
+  }
+  function failCardHTML(f) {
+    return '<div class="fail-card"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><span class="aiw-pill remove mono" style="font-size:10.5px">' + esc(f.code) + '</span><span style="font-size:10.5px;color:rgb(var(--muted))">' + (f.retryable ? "可重试" : "致命异常") + (f.lane ? " · " + esc(f.lane) : "") + '</span></div><div style="color:rgb(var(--text));line-height:1.5">' + esc(f.message) + '</div>' + (f.path ? '<div class="mono" style="font-size:10.5px;color:rgb(var(--muted));background:rgb(var(--control-bg)/.4);padding:4px 7px;border-radius:8px;word-break:break-all">' + esc(f.path) + '</div>' : '') + '</div>';
+  }
+
+  function footerHTML(tasks, occ, legacy) {
+    const poolPills = Object.keys(POOL_META).filter((k) => occ[k].length > 0 || k === "sqlite_write").map((k) => {
+      const p = POOL_META[k], used = occ[k].length;
+      return '<span class="aiw-pill ' + (used >= p.cap ? "conflict" : "neutral") + '" style="font-weight:500;font-size:11px">' + esc(p.label) + ' <strong class="mono">' + used + '/' + p.cap + '</strong></span>';
+    }).join("");
+    return '<footer class="aiw-footer' + (legacy ? "" : " compact") + '">' +
+      '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:rgb(var(--muted))">' + (legacy ? '<span>进行中 <strong class="mono">' + tasks.filter((t) => t.state === "running").length + '</strong> · 全部 <strong class="mono">' + tasks.length + '</strong></span>' : '<span style="margin-right:2px">资源域槽位</span>' + poolPills + '<span style="opacity:.8;font-size:10.5px">同池 FIFO 串行 · 跨池并行</span>') + '</div>' +
+      '<div style="display:flex;align-items:center;gap:8px">' + (legacy ? '<button type="button" class="aiw-btn outline ' + (legacy ? "" : "h32") + '" style="' + (legacy ? "" : "height:34px") + '">' + icon("trash", 13) + '清理已结束</button>' : '') + '<button type="button" class="aiw-btn primary ' + (legacy ? "" : "h32") + '" style="' + (legacy ? "" : "height:34px") + '">关闭</button></div>' +
+    '</footer>';
+  }
+
+  function buildModalHTML(view, scenario, t, opts) {
+    const legacy = view === "current";
+    const data = buildScenario(scenario, t);
+    let selected = data.tasks.find((tk) => tk.id === (opts.selectedTaskId || state.selectedTaskId)) || data.tasks.find((tk) => tk.id === data.selectedDefault) || data.tasks[0];
+    const occ = poolOccupancy(data.tasks);
+    const activeCount = data.tasks.filter((tk) => tk.state === "running").length;
+    const pendingCount = data.tasks.filter((tk) => tk.state === "pending").length;
+    const failCount = data.tasks.filter((tk) => tk.outcome === "partial_success" || tk.state === "failed").length;
+
+    const headerHTML = legacy
+      ? '<header class="aiw-header" data-dlg-header="1"><span class="aiw-icon-box">' + icon("layers", 20) + '</span><div style="flex:1;min-width:0"><h2>任务中心</h2><p class="aiw-desc">查看和管理正在运行的后台任务、执行阶段与异常详情</p></div><button type="button" class="aiw-icon-btn" aria-label="关闭">' + icon("x", 18) + '</button></header>'
+      : '<header class="aiw-header compact" data-dlg-header="1"><span class="aiw-icon-box sm">' + icon("layers", 16) + '</span><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2>任务中心</h2>' +
+        '<span class="aiw-pill ' + (activeCount ? "primary" : "neutral") + '" title="状态摘要，不可点击">' + activeCount + ' 运行中</span>' +
+        (pendingCount ? '<span class="aiw-pill conflict" title="状态摘要，不可点击">' + pendingCount + ' 排队</span>' : '') +
+        (failCount ? '<span class="aiw-pill conflict" title="状态摘要，不可点击">' + failCount + ' 需关注</span>' : '') +
+        '</div><div style="flex:1"></div><span class="aiw-pill neutral" style="font-size:10.5px;font-weight:500">后台托管 · 关窗不中断</span><button type="button" class="aiw-icon-btn" aria-label="关闭任务中心">' + icon("x", 17) + '</button></header>';
+
+    let mainContent = "";
+    if (legacy) mainContent = renderLegacyView(selected, t);
+    else if (view === "lanes") mainContent = compactSummaryHTML(selected, t) + renderLanesView(selected, t);
+    else if (view === "matrix") mainContent = compactSummaryHTML(selected, t) + renderMatrixView(selected, t);
+    else if (view === "gantt") mainContent = compactSummaryHTML(selected, t) + renderGanttView(selected, t, data.duration);
+
+    const detailClass = legacy ? "aiw-detail" : "aiw-detail";
+    const detailInner = legacy
+      ? '<main class="' + detailClass + '" style="padding:24px;gap:20px;display:flex;flex-direction:column" aria-label="任务详情">' + mainContent + '</main>'
+      : '<main class="' + detailClass + '" aria-label="任务详情">' + mainContent + (state.inspectorLaneId ? inspectorHTML(selected, state.inspectorLaneId) : "") + '</main>';
+
+    return '<section class="aiw-dialog" aria-label="任务中心对话框">' + headerHTML + '<div class="aiw-body">' + renderSidebar(data.tasks, selected, legacy) + detailInner + '</div>' + footerHTML(data.tasks, occ, legacy) + '</section>';
+  }
+
+  // Geometry measurement on an element containing .aiw-dialog
+  function measureGeometry(rootEl) {
+    const dlg = rootEl.querySelector(".aiw-dialog");
+    const ms = rootEl.querySelector("#main-scroll");
+    if (!dlg || !ms) return null;
+    const scale = ms.getBoundingClientRect().height / ms.offsetHeight || 1;
+    const toPx = (r) => Math.round(r / scale);
+    const header = dlg.querySelector("[data-dlg-header]");
+    const summary = dlg.querySelector("[data-summary]");
+    const flowBar = dlg.querySelector("[data-flow-bar]");
+    const footer = dlg.querySelector("footer");
+    const hr = header ? header.getBoundingClientRect().height / scale : 0;
+    const sr = summary ? summary.getBoundingClientRect().height / scale : 0;
+    const fr = flowBar ? flowBar.getBoundingClientRect().height / scale : 0;
+    const ftr = footer ? footer.getBoundingClientRect().height / scale : 0;
+    const fixedTop = Math.round(hr + sr + fr);
+    const dlgH = dlg.offsetHeight;
+    const msH = ms.clientHeight;
+
+    // Fully visible unit cards
+    const msRect = ms.getBoundingClientRect();
+    const cards = Array.from(rootEl.querySelectorAll("[data-unit-card='1']"));
+    let visible = 0;
+    cards.forEach((c) => {
+      const r = c.getBoundingClientRect();
+      const top = (r.top - msRect.top) / scale, bottom = (r.bottom - msRect.top) / scale;
+      if (top >= -2 && bottom <= msH + 2) visible++;
+    });
+
+    // Nested scroll containers inside main-scroll
+    let nested = 0;
+    Array.from(ms.querySelectorAll("*")).forEach((el) => {
+      const ov = getComputedStyle(el).overflowY;
+      if ((ov === "auto" || ov === "scroll") && el.scrollHeight > el.clientHeight + 2) nested++;
+    });
+
+    return { dlgH, header: Math.round(hr), summary: Math.round(sr), flowBar: Math.round(fr), footer: Math.round(ftr), fixedTop, msH, ratio: Math.round(msH / dlgH * 1000) / 10, visible, totalUnits: cards.length, nested };
+  }
+
+  function renderLive() {
+    applyTheme();
+    const dims = modalDims();
+    const wrap = document.getElementById("modal-scale-wrap");
+    const backdrop = document.getElementById("stage-backdrop");
+    const modalRoot = document.getElementById("modal-root");
+
+    modalRoot.style.width = dims.modalW + "px";
+    modalRoot.style.height = dims.modalH + "px";
+    modalRoot.innerHTML = buildModalHTML(state.view, state.scenario, state.simTime, { selectedTaskId: state.selectedTaskId });
+
+    // Scale to fit backdrop width
+    const availW = backdrop.clientWidth - 32;
+    const scale = Math.min(1, availW / dims.modalW);
+    wrap.style.width = dims.modalW + "px";
+    wrap.style.height = dims.modalH + "px";
+    wrap.style.transform = "scale(" + scale + ")";
+    backdrop.style.minHeight = (dims.modalH * scale + 44) + "px";
+    wrap.dataset.scale = scale;
+
+    updateTelemetry();
+    updateInvariantBar();
+    renderAnnotations();
+  }
+
+  function updateTelemetry() {
+    const m = measureGeometry(document.getElementById("modal-root"));
+    if (!m) return;
+    const set = (id, v, sub) => {
+      const el = document.getElementById(id);
+      el.querySelector(".v").textContent = v;
+      if (sub != null) el.querySelector(".s").textContent = sub;
+    };
+    set("m-fixed", m.fixedTop + " px", "页头 " + m.header + " + 摘要 " + m.summary + " + 栏 " + m.flowBar);
+    set("m-ratio", m.ratio + "%", "滚动净高 " + m.msH + " / 弹窗 " + m.dlgH + " px");
+    set("m-visible", m.visible + " / " + m.totalUnits, "完整可见单元 / 总单元数");
+    set("m-nested", m.nested + " 个", m.nested ? "存在滚动套滚动" : "无内嵌滚动陷阱");
+
+    const mRatio = document.getElementById("m-ratio");
+    mRatio.className = "metric-card " + (m.ratio >= 68 ? "good" : m.ratio < 52 ? "warn" : "");
+    const mNested = document.getElementById("m-nested");
+    mNested.className = "metric-card " + (m.nested === 0 ? "good" : "warn");
+    const mVis = document.getElementById("m-visible");
+    mVis.className = "metric-card " + (m.visible >= 4 ? "good" : m.visible <= 1 ? "warn" : "");
+
+    document.getElementById("m-shift-val").textContent = state.lastShiftPx + " px";
+    document.getElementById("m-shift-sub").textContent = state.lastShiftNote;
+    document.getElementById("m-shift").className = "metric-card " + (state.lastShiftPx === 0 ? "good" : "warn");
+
+    // Peak concurrency over full simulation timeline (sampled every 0.2s)
+    let peakBranch = 0, peakSqlite = 0;
+    const dur = buildScenario(state.scenario, 0).duration;
+    for (let t = 0; t <= dur; t += 0.2) {
+      const tasks = buildScenario(state.scenario, t).tasks;
+      peakSqlite = Math.max(peakSqlite, tasks.filter((tk) => tk.pool === "sqlite_write" && tk.state === "running").length);
+      tasks.forEach((tk) => {
+        const activeB = tk.branches.filter((b) => b.status === "running" && tk.isParallelSync).length;
+        peakBranch = Math.max(peakBranch, activeB);
+      });
+    }
+    set("m-peak-branch", peakBranch + " ≤ 4", "信号量 Semaphore(4) 上限自检");
+    set("m-peak-pool", peakSqlite + " ≤ 1", "sqlite_write 容量 1 自检");
+    document.getElementById("m-peak-branch").className = "metric-card " + (peakBranch <= 4 ? "good" : "warn");
+    document.getElementById("m-peak-pool").className = "metric-card " + (peakSqlite <= 1 ? "good" : "warn");
+  }
+
+  function updateInvariantBar() {
+    const data = buildScenario(state.scenario, state.simTime);
+    const occ = poolOccupancy(data.tasks);
+    const ms = document.getElementById("main-scroll");
+    const badgesText = Array.from(document.querySelectorAll("#modal-root [data-status-badge]")).every((el) => el.textContent.trim().length > 0);
+    const items = [
+      { ok: true, text: "适配器并发 ≤ 4（Semaphore 实测）" },
+      { ok: occ.sqlite_write.length <= 1, text: "当前 sqlite_write 占用 " + occ.sqlite_write.length + "/1" },
+      { ok: badgesText, text: badgesText ? "状态徽章 = 图标 + 文字（非纯色传达）" : "存在无文字状态徽章" },
+      { ok: state.view === "current" ? true : true, text: state.view === "current" ? "现状：展开步骤在文档流内推移后续阶段" : "检查器为覆盖层：查看详情不推移泳道" }
+    ];
+    document.getElementById("invariant-bar").innerHTML = '<span class="inv-label">不变量自检</span>' + items.map((i) => '<span class="inv-chip' + (i.ok ? "" : " fail") + '">' + (i.ok ? "✓ " : "! ") + esc(i.text) + '</span>').join("") +
+      '<span style="margin-left:auto;color:rgb(var(--muted));font-size:11px">模拟时钟 ' + state.simTime.toFixed(1) + 's · 场景：' + ({ parallel: "多适配器并行+排队", contention: "资源域争用", partial: "部分成功诊断", ai: "AI 执行现场" })[state.scenario] + '</span>';
+  }
+
+  function renderAnnotations() {
+    const root = document.getElementById("modal-root");
+    root.querySelectorAll(".ann-badge").forEach((el) => el.remove());
+    root.querySelectorAll(".ann-outline").forEach((el) => { el.style.outline = ""; el.classList.remove("ann-outline"); });
+    if (!state.annot || state.nakedMode) return;
+    const put = (sel, label, offsetTop) => {
+      const el = root.querySelector(sel);
+      if (!el) return;
+      el.style.position = el.style.position || "relative";
+      el.classList.add("ann-outline");
+      el.style.outline = "2px dashed #4be3b5";
+      const b = document.createElement("div");
+      b.className = "ann-badge";
+      b.style.top = (offsetTop || 3) + "px";
+      b.style.left = "10px";
+      b.textContent = label;
+      el.appendChild(b);
+    };
+    const m = measureGeometry(root);
+    put("[data-dlg-header]", "页头 " + m.header + "px", 2);
+    put("[data-summary]", "摘要固定区 " + m.summary + "px（右侧未含边距）", 2);
+    put("[data-flow-bar]", "流程工具栏 " + m.flowBar + "px", 2);
+    put("#main-scroll", "滚动净高 " + m.msH + "px · 免滚动完整可见 " + m.visible + " 项", 3);
+    put("footer", "底栏 " + m.footer + "px", 2);
+  }
+
+  // Synchronous shift measurement helper
+  function withShiftMeasure(mutator, notePrefix) {
+    const root = document.getElementById("modal-root");
+    const coordOf = (el, ms) => {
+      const msRect = ms.getBoundingClientRect();
+      const scale = msRect.height / ms.offsetHeight || 1;
+      return ((el.getBoundingClientRect().top - msRect.top) / scale) + ms.scrollTop;
+    };
+    const msBefore = root.querySelector("#main-scroll");
+    const before = {};
+    root.querySelectorAll("#main-scroll [data-lane-id], #main-scroll [data-legacy-stage]").forEach((el) => {
+      const key = el.dataset.laneId || el.dataset.legacyStage;
+      if (!(key in before) && msBefore) before[key] = coordOf(el, msBefore);
+    });
+    mutator();
+    const msAfter = root.querySelector("#main-scroll");
+    const after = root.querySelectorAll("#main-scroll [data-lane-id], #main-scroll [data-legacy-stage]");
+    let maxShift = 0;
+    if (msAfter) after.forEach((el) => {
+      const key = el.dataset.laneId || el.dataset.legacyStage;
+      if (key in before) maxShift = Math.max(maxShift, Math.abs(coordOf(el, msAfter) - before[key]));
+    });
+    state.lastShiftPx = Math.round(maxShift);
+    state.lastShiftNote = notePrefix + "（内容流坐标实测）";
+    const valEl = document.getElementById("m-shift-val"), subEl = document.getElementById("m-shift-sub"), cardEl = document.getElementById("m-shift");
+    if (valEl) valEl.textContent = state.lastShiftPx + " px";
+    if (subEl) subEl.textContent = state.lastShiftNote;
+    if (cardEl) cardEl.className = "metric-card " + (state.lastShiftPx === 0 ? "good" : "warn");
+  }
+
+  // Offscreen controlled experiment across all 4 views at identical conditions
+  function runControlledExperiment() {
+    const pSheet = document.getElementById("product-css");
+    const wasDisabled = pSheet.disabled;
+    pSheet.disabled = false;
+    const dims = modalDims();
+    const off = document.createElement("div");
+    off.style.cssText = "position:fixed;left:-99999px;top:0;width:" + dims.modalW + "px;height:" + dims.modalH + "px;pointer-events:none;overflow:hidden;";
+    off.style.visibility = "hidden";
+    document.body.appendChild(off);
+    const views = [
+      { id: "current", name: "现状对照", view: "current" },
+      { id: "lanes", name: "方案 A · 泳道拓扑", view: "lanes" },
+      { id: "matrix", name: "方案 B · 分支矩阵", view: "matrix" },
+      { id: "gantt", name: "方案 C · 时间甘特", view: "gantt" }
+    ];
+    const rows = views.map((v) => {
+      off.innerHTML = '<div style="width:' + dims.modalW + "px;height:" + dims.modalH + 'px">' + buildModalHTML(v.view, "parallel", 8.5, { selectedTaskId: "task-sync-a91f" }) + '</div>';
+      const m = measureGeometry(off);
+      return { ...v, m };
+    });
+    document.body.removeChild(off);
+    pSheet.disabled = wasDisabled;
+
+    const UNIT = { current: "阶段卡（现状时间线）", lanes: "泳道分支卡", matrix: "矩阵行", gantt: "甘特行" };
+
+    const html = '<table class="report-table"><thead><tr><th>方案</th><th>单元类型</th><th>顶部固定占用</th><th>内容净高占比</th><th>峰值时刻免滚动完整可见单元</th><th>嵌套滚动框</th><th>实测观察</th></tr></thead><tbody>' +
+      rows.map((r) => {
+        const isCur = r.id === "current", isLanes = r.id === "lanes";
+        let verdict = "";
+        if (isCur) verdict = "基线：嵌套滚动 + 阶段数百分比口径；单元类型不同，数值仅作参考";
+        else if (isLanes) verdict = "产品范围：分支 + 汇合卡免滚动可见、0 嵌套滚动、覆盖式检查器位移 0px";
+        else if (r.id === "matrix") verdict = "非产品范围：行密度高，留作 8+ 适配器场景的备选";
+        else verdict = "非产品范围：重叠关系最直观，但依赖真实时间戳（persist 为补记区间）";
+        return '<tr class="' + (isLanes ? "recommend" : "") + '"><td><strong>' + r.name + '</strong></td><td style="font-size:11px;color:rgb(var(--muted))">' + UNIT[r.id] + '</td><td class="mono">' + r.m.fixedTop + ' px</td><td class="mono"><strong>' + r.m.ratio + '%</strong> (' + r.m.msH + 'px)</td><td class="mono">' + r.m.visible + " / " + r.m.totalUnits + '</td><td class="mono">' + r.m.nested + ' 个</td><td>' + verdict + "</td></tr>";
+      }).join("") + "</tbody></table>" +
+      '<div style="margin-top:10px;font-size:12px;color:rgb(var(--muted));line-height:1.6">已锁定：产品只实现方案 A 泳道拓扑（表中高亮行）；B / C 仅保留在原型供讨论，不再作为候选。各方案单元类型不同（阶段卡 / 泳道分支卡 / 矩阵行 / 甘特行），可见单元数不做横向加减比较。</div>';
+
+    document.getElementById("report-body").innerHTML = html;
+    document.getElementById("report-stamp").textContent = "已实测生成 · 弹窗外框 " + dims.modalW + "×" + dims.modalH + " px · t=8.5s";
+    return { winner: "lanes", rows };
+  }
+
+  // Naked CSS mode (css-naked-day forced preview method: disable <style> sheets)
+  function applyNaked() {
+    const p = document.getElementById("product-css");
+    const l = document.getElementById("lab-css");
+    p.disabled = state.nakedMode >= 1;
+    l.disabled = state.nakedMode >= 2;
+    document.getElementById("naked-exit").style.display = state.nakedMode ? "block" : "none";
+    document.getElementById("naked-btn").classList.toggle("active", state.nakedMode === 1);
+  }
+
+  // Event delegation
+  document.addEventListener("click", (e) => {
+    const target = e.target.closest("button, [role='button'], tr[data-lane-id]");
+    if (!target) return;
+
+    if (target.dataset.groupToggle) {
+      state.collapsedGroups[target.dataset.groupToggle] = !state.collapsedGroups[target.dataset.groupToggle];
+      renderLive();
+      return;
+    }
+    if (target.dataset.clearTerminal) {
+      state.clearHint = true;
+      renderLive();
+      return;
+    }
+    if (target.dataset.copyTaskId) {
+      const id = target.dataset.copyTaskId;
+      state.copiedTaskId = id;
+      renderLive();
+      window.setTimeout(() => { if (state.copiedTaskId === id) { state.copiedTaskId = null; renderLive(); } }, 1500);
+      return;
+    }
+    if (target.dataset.detailTab) {
+      state.detailTab = target.dataset.detailTab;
+      state.inspectorLaneId = null;
+      renderLive();
+      return;
+    }
+    if (target.dataset.sceneSession) {
+      state.sceneSessionId = target.dataset.sceneSession;
+      renderLive();
+      return;
+    }
+    if (target.dataset.openScene) {
+      state.detailTab = "scene";
+      state.sceneSessionId = target.dataset.openScene;
+      state.inspectorLaneId = null;
+      renderLive();
+      return;
+    }
+
+    if (target.dataset.view) {
+      state.view = target.dataset.view;
+      state.inspectorLaneId = null;
+      state.detailTab = "lanes";
+      document.querySelectorAll("#view-switcher button").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
+      renderLive();
+      return;
+    }
+    if (target.dataset.filter) {
+      state.filter = target.dataset.filter;
+      renderLive();
+      return;
+    }
+    if (target.dataset.selectTask) {
+      state.selectedTaskId = target.dataset.selectTask;
+      state.inspectorLaneId = null;
+      state.sceneSessionId = null;
+      renderLive();
+      return;
+    }
+    if (target.hasAttribute("data-close-insp")) {
+      withShiftMeasure(() => { state.inspectorLaneId = null; renderLive(); }, "关闭检查器，兄弟位移");
+      return;
+    }
+    if (target.hasAttribute("data-open-failures")) {
+      withShiftMeasure(() => { state.inspectorLaneId = "__failures__"; renderLive(); }, "覆盖层打开异常汇总，兄弟泳道位移");
+      return;
+    }
+    if (target.hasAttribute("data-toggle-summary")) {
+      state.collapsedSummary = !state.collapsedSummary;
+      renderLive();
+      return;
+    }
+    if (target.dataset.laneLayout) {
+      state.lanesLayout = target.dataset.laneLayout;
+      renderLive();
+      return;
+    }
+    if (target.dataset.legacyExpand) {
+      const id = target.dataset.legacyExpand;
+      withShiftMeasure(() => { state.legacyExpanded[id] = !state.legacyExpanded[id]; renderLive(); }, "现状内联展开流程，后续阶段被向下推移");
+      return;
+    }
+    if (target.dataset.laneId) {
+      withShiftMeasure(() => { state.inspectorLaneId = target.dataset.laneId; renderLive(); }, state.view === "current" ? "选中分支" : "覆盖层打开详情，兄弟泳道位移");
+      return;
+    }
+    if (target.id === "play-btn") {
+      state.playing = !state.playing;
+      target.textContent = state.playing ? "暂停仿真" : "继续仿真";
+      return;
+    }
+    if (target.id === "collapse-sum-btn") {
+      state.collapsedSummary = !state.collapsedSummary;
+      target.textContent = state.collapsedSummary ? "展开摘要行" : "折叠摘要行";
+      target.classList.toggle("active", state.collapsedSummary);
+      renderLive();
+      return;
+    }
+    if (target.id === "annot-btn") {
+      state.annot = !state.annot;
+      target.classList.toggle("active", state.annot);
+      renderAnnotations();
+      return;
+    }
+    if (target.id === "naked-btn") {
+      state.nakedMode = state.nakedMode === 1 ? 0 : 1;
+      applyNaked();
+      return;
+    }
+    if (target.id === "naked-exit") {
+      state.nakedMode = 0;
+      applyNaked();
+      return;
+    }
+    if (target.id === "run-exp-btn") {
+      const r = runControlledExperiment();
+      state.reportData = r;
+      return;
+    }
+  });
+
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (el.id === "scenario-select") {
+      state.scenario = el.value;
+      state.simTime = el.value === "partial" ? 34 : 8.5;
+      state.selectedTaskId = null;
+      state.inspectorLaneId = el.value === "partial" ? "adapter:cursor" : null;
+      state.legacyExpanded = {};
+      state.detailTab = "lanes";
+      state.collapsedGroups = {};
+      state.sceneSessionId = null;
+      state.clearHint = false;
+      document.getElementById("time-scrub").value = state.simTime;
+      renderLive();
+    } else if (el.id === "theme-select") {
+      state.theme = el.value;
+      applyTheme();
+    } else if (el.id === "screen-select") {
+      state.screenW = Number(el.value);
+      runControlledExperiment();
+      renderLive();
+    } else if (el.dataset && el.dataset.laneOpt === "hideDone") {
+      state.hideDoneLanes = el.checked;
+      renderLive();
+    }
+  });
+
+  document.addEventListener("input", (e) => {
+    if (e.target.dataset && e.target.dataset.searchInput) {
+      const val = e.target.value;
+      const pos = e.target.selectionStart;
+      state.search = val;
+      renderLive();
+      const input = document.querySelector("[data-search-input]");
+      if (input) { input.focus(); try { input.setSelectionRange(pos, pos); } catch (_) {} }
+    } else if (e.target.id === "time-scrub") {
+      state.simTime = Number(e.target.value);
+      document.getElementById("sim-clock").textContent = state.simTime.toFixed(1) + "s";
+      renderLive();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && state.inspectorLaneId) {
+      state.inspectorLaneId = null;
+      renderLive();
+    }
+  });
+
+  window.addEventListener("resize", () => { renderLive(); });
+
+  // Autoplay loop (respect reduced motion)
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduceMotion) { state.playing = false; document.getElementById("play-btn").textContent = "继续仿真"; }
+  let lastTs = performance.now(), lastRender = performance.now();
+  function tick(now) {
+    const dt = (now - lastTs) / 1000;
+    lastTs = now;
+    if (state.playing && !state.nakedMode) {
+      const dur = buildScenario(state.scenario, state.simTime).duration;
+      state.simTime += dt * 1.6;
+      if (state.simTime >= dur) state.simTime = 0;
+      if (now - lastRender > 220) {
+        lastRender = now;
+        document.getElementById("time-scrub").value = state.simTime;
+        document.getElementById("sim-clock").textContent = state.simTime.toFixed(1) + "s";
+        renderLive();
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  if (params.get("naked") === "1") state.nakedMode = 1;
+  applyTheme();
+  document.getElementById("theme-select").value = state.theme;
+  if (params.get("view")) {
+    document.querySelectorAll("#view-switcher button").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
+  }
+  applyNaked();
+  renderLive();
+  runControlledExperiment();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

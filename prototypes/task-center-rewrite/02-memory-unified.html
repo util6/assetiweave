@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="promptStudio">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>任务中心统一 · 记忆认知与执行现场 原型 v2</title>
+<style id="lab-css">
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif; background: rgb(var(--bg)); color: rgb(var(--text)); min-height: 100vh; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .lab-shell { padding: 14px 20px 40px; }
+  .lab-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .lab-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .lab-tag { font-size: 11px; font-weight: 500; padding: 3px 9px; border-radius: 999px; background: rgb(var(--high)); color: rgb(var(--muted)); border: 1px solid rgb(var(--border)/.5); }
+  .lab-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 16px; background: rgb(var(--card-bg)/.7); border: 1px solid rgb(var(--border)/.55); margin-bottom: 10px; }
+  .lab-group { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: rgb(var(--muted)); }
+  .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgb(var(--low)/.85); border: 1px solid rgb(var(--border)/.5); gap: 2px; }
+  .seg button { border: 0; background: transparent; color: rgb(var(--muted)); font: inherit; font-size: 12px; padding: 5px 12px; border-radius: 999px; cursor: pointer; transition: all .18s ease; white-space: nowrap; }
+  .seg button:hover { color: rgb(var(--text)); }
+  .seg button.active { background: rgb(var(--card)); color: rgb(var(--text)); font-weight: 600; box-shadow: 0 2px 8px rgb(0 0 0/.2), inset 0 1px 0 rgb(var(--inset)/.18); }
+  .seg.accent button.active { background: rgb(var(--primary)/.18); color: rgb(var(--primary)); border: 1px solid rgb(var(--primary)/.3); }
+  .lab-btn, .lab-select { height: 32px; border-radius: 12px; border: 1px solid rgb(var(--border)/.65); background: rgb(var(--high)/.55); color: rgb(var(--text)); font: inherit; font-size: 12px; padding: 0 10px; cursor: pointer; }
+  .lab-btn:hover { background: rgb(var(--high)); }
+  .lab-btn.active { border-color: rgb(var(--primary)/.6); color: rgb(var(--primary)); background: rgb(var(--primary)/.14); }
+  input[type="range"].scrub { width: 170px; accent-color: rgb(var(--primary)); }
+  .telemetry { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .metric-card { padding: 8px 11px; border-radius: 14px; background: rgb(var(--card-bg)/.6); border: 1px solid rgb(var(--border)/.45); min-width: 0; }
+  .metric-card .k { font-size: 11px; color: rgb(var(--muted)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .metric-card .v { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .metric-card .s { font-size: 10.5px; color: rgb(var(--muted)); margin-top: 1px; font-variant-numeric: tabular-nums; }
+  .metric-card.good .v { color: rgb(var(--create)); }
+  .metric-card.warn .v { color: rgb(var(--conflict)); }
+  .invariants { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 14px; background: rgb(var(--low)/.55); border: 1px solid rgb(var(--border)/.4); margin-bottom: 12px; font-size: 11.5px; }
+  .inv-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; border: 1px solid rgb(var(--create)/.35); background: rgb(var(--create)/.1); color: rgb(var(--create)); font-weight: 500; }
+  .inv-chip.fail { border-color: rgb(var(--conflict)/.4); background: rgb(var(--conflict)/.12); color: rgb(var(--conflict)); }
+  .inv-chip.todo { border-color: rgb(var(--update)/.4); background: rgb(var(--update)/.12); color: rgb(var(--update)); }
+  .inv-label { color: rgb(var(--muted)); margin-right: 4px; font-weight: 600; }
+  .stage-backdrop { position: relative; width: 100%; overflow: hidden; border-radius: 20px; background: radial-gradient(900px 420px at 18% 0%, rgb(var(--glow)/.14), transparent 65%), radial-gradient(800px 400px at 85% 10%, rgb(var(--remove)/.1), transparent 60%), rgb(var(--lowest)); border: 1px solid rgb(var(--border)/.5); display: flex; justify-content: center; align-items: flex-start; padding: 22px 16px; }
+  .modal-scale-wrap { position: relative; z-index: 2; transform-origin: top center; }
+  .lab-notes { margin-top: 14px; display: grid; grid-template-columns: 1.05fr 1fr 1fr; gap: 12px; }
+  .note-card { border-radius: 16px; border: 1px solid rgb(var(--border)/.45); background: rgb(var(--card-bg)/.55); padding: 14px 16px; font-size: 12.5px; line-height: 1.65; color: rgb(var(--muted)); }
+  .note-card h3 { margin: 0 0 8px; font-size: 13px; color: rgb(var(--text)); }
+  .note-card ul { margin: 0; padding-left: 18px; }
+  .note-card li { margin-bottom: 5px; }
+  .note-card code { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: rgb(var(--primary)); background: rgb(var(--primary)/.1); padding: 1px 5px; border-radius: 6px; }
+  .report-panel { margin-top: 14px; border-radius: 16px; border: 1px solid rgb(var(--border)/.5); background: rgb(var(--card-bg)/.65); padding: 14px 16px; }
+  .report-panel h3 { margin: 0 0 10px; font-size: 13.5px; }
+  .report-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .report-table th, .report-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgb(var(--border)/.35); vertical-align: top; }
+  .report-table th { color: rgb(var(--muted)); font-weight: 600; }
+  .report-table tr.recommend td { background: rgb(var(--create)/.08); color: rgb(var(--text)); }
+  .entry-mock-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .entry-mock { border-radius: 16px; border: 1px solid rgb(var(--border)/.5); background: rgb(var(--card-bg)/.5); padding: 12px 14px; }
+  .entry-mock h4 { margin: 0 0 8px; font-size: 12.5px; display: flex; align-items: center; gap: 8px; }
+  .mock-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 14px; background: rgb(var(--control-bg)/.45); border: 1px solid rgb(var(--border)/.45); }
+  .ann-badge { position: absolute; z-index: 80; pointer-events: none; font: 600 11px/1.2 ui-monospace, Menlo, monospace; padding: 3px 7px; border-radius: 999px; background: rgb(20 24 36 / .92); color: #7df3d0; border: 1px solid #4be3b5; box-shadow: 0 4px 12px rgb(0 0 0/.35); white-space: nowrap; }
+  @media (max-width: 1100px) { .telemetry { grid-template-columns: repeat(4, minmax(0, 1fr)); } .lab-notes, .entry-mock-grid { grid-template-columns: 1fr; } }
+</style>
+<style id="product-css">
+  .aiw-dialog { position: relative; display: flex; flex-direction: column; overflow: hidden; width: 100%; height: 100%; border-radius: 22px; background: linear-gradient(150deg, rgb(var(--card-bg)/.97), rgb(var(--card-header)/.98)); border: 1px solid rgb(var(--border)/.78); box-shadow: 0 30px 86px rgb(var(--scrim)/.54), inset 0 1px 0 rgb(var(--inset)/.16); color: rgb(var(--text)); font-size: 13px; line-height: 1.45; }
+  .aiw-header { flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 10px 18px; min-height: 56px; background: rgb(var(--card-header)/.7); border-bottom: 1px solid rgb(var(--border)/.55); }
+  .aiw-header.compact { min-height: 48px; padding: 6px 14px; gap: 10px; }
+  .aiw-icon-box { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 12px; border: 1px solid rgb(var(--border)/.8); background: rgb(var(--control-bg)); color: rgb(var(--primary)); }
+  .aiw-icon-box.sm { width: 32px; height: 32px; border-radius: 10px; }
+  .aiw-header h2 { margin: 0; font-size: 15px; font-weight: 700; }
+  .aiw-desc { margin: 2px 0 0; font-size: 12px; color: rgb(var(--muted)); }
+  .aiw-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 12px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; border: 1px solid transparent; white-space: nowrap; transition: all .18s ease; }
+  .aiw-btn:hover { transform: translateY(-1px); }
+  .aiw-btn.primary { background: linear-gradient(135deg, rgb(var(--btn-bg)), rgb(var(--btn-hover))); color: rgb(var(--btn-fg)); border-color: rgb(var(--primary)/.3); box-shadow: 0 8px 22px rgb(var(--glow)/.22), inset 0 1px 0 rgb(var(--inset)/.28); }
+  .aiw-btn.outline { background: rgb(var(--control-bg)/.7); border-color: rgb(var(--border)/.75); color: rgb(var(--text)); }
+  .aiw-btn.danger { background: rgb(var(--remove)/.15); color: rgb(var(--remove)); border-color: rgb(var(--remove)/.4); }
+  .aiw-btn.ghost { background: transparent; color: rgb(var(--muted)); }
+  .aiw-btn.ghost:hover { color: rgb(var(--text)); background: rgb(var(--control-bg)/.6); }
+  .aiw-btn.h32 { height: 32px; padding: 0 10px; font-size: 12px; border-radius: 10px; }
+  .aiw-icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: rgb(var(--muted)); cursor: pointer; }
+  .aiw-icon-btn:hover { background: rgb(var(--control-bg)); color: rgb(var(--text)); }
+  .aiw-pill { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex-shrink: 0; border-radius: 999px; padding: 2px 9px; font-size: 11.5px; font-weight: 600; line-height: 1.45; border: 1px solid rgb(var(--border)/.6); background: rgb(var(--control-bg)/.5); color: rgb(var(--muted)); }
+  .aiw-pill.primary { border-color: rgb(var(--primary)/.32); background: rgb(var(--primary)/.12); color: rgb(var(--primary)); }
+  .aiw-pill.create { border-color: rgb(var(--create)/.32); background: rgb(var(--create)/.12); color: rgb(var(--create)); }
+  .aiw-pill.update { border-color: rgb(var(--update)/.32); background: rgb(var(--update)/.12); color: rgb(var(--update)); }
+  .aiw-pill.conflict { border-color: rgb(var(--conflict)/.36); background: rgb(var(--conflict)/.13); color: rgb(var(--conflict)); }
+  .aiw-pill.remove { border-color: rgb(var(--remove)/.36); background: rgb(var(--remove)/.13); color: rgb(var(--remove)); }
+  .aiw-pill.neutral { border-color: rgb(var(--border)/.55); background: rgb(var(--control-bg)/.45); color: rgb(var(--muted)); }
+  .aiw-pill.ghost { background: transparent; }
+  .src-tag { display: inline-flex; align-items: center; gap: 3px; border-radius: 999px; padding: 0 7px; font-size: 10px; font-weight: 700; letter-spacing: .02em; height: 17px; flex-shrink: 0; }
+  .src-tag.now { background: rgb(var(--create)/.14); color: rgb(var(--create)); border: 1px solid rgb(var(--create)/.35); }
+  .src-tag.todo { background: rgb(var(--conflict)/.16); color: rgb(var(--conflict)); border: 1px dashed rgb(var(--conflict)/.5); }
+  .pill-tabs { display: inline-flex; padding: 3px; border-radius: 999px; background: rgb(var(--low)/.9); border: 1px solid rgb(var(--border)/.55); gap: 2px; }
+  .pill-tabs button { flex: 1; border: 0; background: transparent; color: rgb(var(--muted)); font: inherit; font-size: 11.5px; height: 26px; padding: 0 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; transition: all .2s cubic-bezier(.22,1,.36,1); }
+  .pill-tabs button.active { background: rgb(var(--card)); color: rgb(var(--text)); font-weight: 600; box-shadow: 0 1px 4px rgb(var(--scrim)/.28), inset 0 1px 0 rgb(var(--inset)/.2); }
+
+  .aiw-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+  .aiw-sidebar { width: 292px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; background: rgb(var(--card-header)/.42); border-right: 1px solid rgb(var(--border)/.5); }
+  .aiw-side-tools { padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid rgb(var(--border)/.4); }
+  .aiw-search { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px; border-radius: 12px; background: rgb(var(--control-bg)/.75); border: 1px solid rgb(var(--border)/.65); }
+  .aiw-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: rgb(var(--text)); font: inherit; font-size: 12px; }
+  .aiw-search input::placeholder { color: rgb(var(--muted)/.75); }
+  .aiw-side-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 5px; }
+  .aiw-group-label { display: flex; align-items: center; justify-content: space-between; padding: 7px 6px 3px; font-size: 11px; font-weight: 600; color: rgb(var(--muted)); letter-spacing: .03em; }
+  .task-row { position: relative; display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; padding: 9px 11px 10px; border-radius: 14px; cursor: pointer; overflow: hidden; background: rgb(var(--control-bg)/.32); border: 1px solid transparent; color: rgb(var(--text)); font: inherit; transition: all .18s ease; }
+  .task-row:hover { background: rgb(var(--control-bg)/.65); border-color: rgb(var(--border)/.45); }
+  .task-row.selected { background: linear-gradient(135deg, rgb(var(--primary)/.16), rgb(var(--control-bg)/.7)); border-color: rgb(var(--primary)/.45); }
+  .task-row .t-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .task-row .t-title { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task-row .t-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: rgb(var(--muted)); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+  .task-row .t-sub > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .task-row .t-sub > span.mono { flex-shrink: 0; }
+  .task-row .t-bar { position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 999px; background: rgb(var(--control-bg)/.5); overflow: hidden; }
+  .task-row .t-bar > i { display: block; height: 100%; background: rgb(var(--primary)); border-radius: 999px; }
+
+  .aiw-detail { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: rgb(var(--lowest)/.35); }
+  .detail-summary { flex-shrink: 0; margin: 8px 14px 0; padding: 8px 12px; gap: 6px; border-radius: 14px; background: linear-gradient(135deg, rgb(var(--card-bg)/.72), rgb(var(--card-header)/.72)); border: 1px solid rgb(var(--border)/.65); display: flex; flex-direction: column; }
+  .ds-title-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .ds-title { font-size: 14.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+  .ds-meta-row { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; overflow: hidden; min-width: 0; font-size: 11.5px; color: rgb(var(--muted)); font-variant-numeric: tabular-nums; }
+  .ds-metrics { display: flex; gap: 6px; align-items: center; overflow: hidden; white-space: nowrap; }
+  .metric-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 9px; background: rgb(var(--control-bg)/.45); border: 1px solid rgb(var(--border)/.4); font-size: 11.5px; color: rgb(var(--muted)); white-space: nowrap; }
+  .metric-chip strong { color: rgb(var(--text)); font-variant-numeric: tabular-nums; }
+  .mini-rail { width: 132px; max-width: 26%; height: 5px; border-radius: 999px; background: rgb(var(--control-bg)/.85); overflow: hidden; flex-shrink: 0; }
+  .mini-rail > i { display: block; height: 100%; border-radius: 999px; background: rgb(var(--primary)); transition: width .3s ease; }
+  .diag-inline { display: flex; align-items: center; gap: 8px; padding: 5px 9px; border-radius: 10px; background: rgb(var(--conflict)/.1); border: 1px solid rgb(var(--conflict)/.3); color: rgb(var(--conflict)); font-size: 11.5px; min-width: 0; }
+  .diag-inline.error { background: rgb(var(--remove)/.1); border-color: rgb(var(--remove)/.3); color: rgb(var(--remove)); }
+
+  .flow-bar { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 16px 7px; font-size: 12px; color: rgb(var(--muted)); }
+  .flow-bar .fb-left { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; color: rgb(var(--text)); }
+  .stage-strip { display: inline-flex; align-items: center; gap: 4px; }
+  .stage-strip .s-node { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid rgb(var(--border)/.5); background: rgb(var(--control-bg)/.4); color: rgb(var(--muted)); }
+  .stage-strip .s-node.running { border-color: rgb(var(--primary)/.45); background: rgb(var(--primary)/.14); color: rgb(var(--primary)); }
+  .stage-strip .s-node.succeeded { border-color: rgb(var(--create)/.35); background: rgb(var(--create)/.12); color: rgb(var(--create)); }
+  .stage-strip .s-node.failed { border-color: rgb(var(--remove)/.4); background: rgb(var(--remove)/.13); color: rgb(var(--remove)); }
+  .stage-strip .s-arrow { color: rgb(var(--muted)/.6); font-size: 11px; }
+
+  .main-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 14px; position: relative; }
+  .main-scroll::-webkit-scrollbar, .aiw-side-list::-webkit-scrollbar, .insp-scroll::-webkit-scrollbar, .scene-col::-webkit-scrollbar { width: 7px; }
+  .main-scroll::-webkit-scrollbar-thumb, .aiw-side-list::-webkit-scrollbar-thumb, .insp-scroll::-webkit-scrollbar-thumb, .scene-col::-webkit-scrollbar-thumb { background: rgb(var(--border)/.55); border-radius: 999px; }
+
+  /* Serial batch queue */
+  .batch-rail { display: flex; flex-direction: column; }
+  .batch-item { display: flex; gap: 10px; align-items: stretch; }
+  .batch-rail-col { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; width: 26px; }
+  .batch-node { width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; font-size: 11px; font-weight: 700; border: 1px solid rgb(var(--border)/.6); background: rgb(var(--control-bg)/.45); color: rgb(var(--muted)); flex-shrink: 0; }
+  .batch-node.running { border-color: rgb(var(--primary)/.55); background: rgb(var(--primary)/.2); color: rgb(var(--primary)); box-shadow: 0 0 0 4px rgb(var(--primary)/.1); }
+  .batch-node.succeeded { border-color: rgb(var(--create)/.4); background: rgb(var(--create)/.15); color: rgb(var(--create)); }
+  .batch-node.failed { border-color: rgb(var(--remove)/.45); background: rgb(var(--remove)/.16); color: rgb(var(--remove)); }
+  .batch-line { width: 2px; flex: 1; min-height: 10px; margin: 3px 0; border-radius: 999px; background: rgb(var(--border)/.4); }
+  .batch-line.done { background: rgb(var(--create)/.4); }
+  .batch-card { flex: 1; min-width: 0; margin-bottom: 8px; padding: 9px 12px; border-radius: 13px; background: linear-gradient(145deg, rgb(var(--card-bg)/.6), rgb(var(--card-header)/.5)); border: 1px solid rgb(var(--border)/.5); display: flex; flex-direction: column; gap: 6px; cursor: pointer; text-align: left; color: rgb(var(--text)); font: inherit; transition: border-color .18s ease; }
+  .batch-card:hover { border-color: rgb(var(--primary)/.45); }
+  .batch-card[data-status="running"] { border-color: rgb(var(--primary)/.5); background: linear-gradient(145deg, rgb(var(--primary)/.09), rgb(var(--card-bg)/.7)); }
+  .batch-card[data-status="failed"] { border-color: rgb(var(--remove)/.45); }
+  .batch-card[data-status="pending"] { opacity: .82; }
+  .batch-card .b-head { display: flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; }
+  .batch-card .b-name { font-weight: 650; font-size: 12.5px; }
+  .batch-card .b-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: rgb(var(--muted)); font-variant-numeric: tabular-nums; }
+  .batch-card .b-live { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 9px; background: rgb(var(--lowest)/.4); border: 1px solid rgb(var(--border)/.35); font-size: 11px; color: rgb(var(--muted)); min-width: 0; }
+  .batch-card .b-live .w-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, monospace; font-size: 10.5px; color: rgb(var(--text)); }
+  .dot { width: 6px; height: 6px; border-radius: 999px; background: rgb(var(--primary)); flex-shrink: 0; }
+  .dot.pulse { animation: pulseDot 1.5s infinite; }
+  @keyframes pulseDot { 0%,100% { box-shadow: 0 0 0 2px rgb(var(--primary)/.18);} 50% { box-shadow: 0 0 0 5px rgb(var(--primary)/.04);} }
+  .tail-card { margin-top: 4px; display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 14px; background: rgb(var(--card-bg)/.5); border: 1px dashed rgb(var(--border)/.7); }
+
+  /* Scene (Agent 现场式) */
+  .scene-wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: 172px minmax(0, 1fr) 296px; gap: 10px; padding: 0 14px 12px; }
+  .scene-col { min-height: 0; overflow-y: auto; border-radius: 14px; border: 1px solid rgb(var(--border)/.5); background: rgb(var(--card-bg)/.42); padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+  .scene-col h4 { margin: 0 0 2px; font-size: 11.5px; color: rgb(var(--muted)); letter-spacing: .03em; font-weight: 700; }
+  .batch-chip { display: flex; flex-direction: column; gap: 3px; padding: 8px 9px; border-radius: 11px; border: 1px solid rgb(var(--border)/.45); background: rgb(var(--control-bg)/.35); cursor: pointer; text-align: left; color: rgb(var(--text)); font: inherit; }
+  .batch-chip.active { border-color: rgb(var(--primary)/.55); background: rgb(var(--primary)/.12); }
+  .scene-item { border-radius: 12px; border: 1px solid rgb(var(--border)/.45); background: rgb(var(--lowest)/.45); padding: 9px 11px; display: flex; flex-direction: column; gap: 5px; }
+  .scene-item .si-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; font-weight: 650; }
+  .scene-item .si-body { font-size: 11.5px; color: rgb(var(--muted)); line-height: 1.55; }
+  .scene-item.todo { border-style: dashed; border-color: rgb(var(--conflict)/.45); background: rgb(var(--conflict)/.06); }
+  .tool-call { border-radius: 10px; background: rgb(var(--control-bg)/.5); border: 1px solid rgb(var(--border)/.4); padding: 6px 8px; font-family: ui-monospace, Menlo, monospace; font-size: 10.5px; color: rgb(var(--text)); display: flex; flex-direction: column; gap: 3px; }
+  .kv-list { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
+  .kv-list .kv { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 4px 7px; border-radius: 9px; background: rgb(var(--control-bg)/.3); }
+  .kv-list .kv span:first-child { color: rgb(var(--muted)); }
+  .kv-list .kv strong { font-variant-numeric: tabular-nums; }
+  .expired-box { margin: auto; max-width: 420px; text-align: center; padding: 26px 18px; border-radius: 16px; border: 1px dashed rgb(var(--border)/.7); background: rgb(var(--card-bg)/.4); display: flex; flex-direction: column; gap: 10px; align-items: center; }
+
+  /* Ledger */
+  .ledger-table { width: 100%; border-collapse: separate; border-spacing: 0 5px; }
+  .ledger-table th { text-align: left; font-size: 11px; font-weight: 600; color: rgb(var(--muted)); padding: 2px 9px; }
+  .ledger-table td { padding: 8px 9px; background: rgb(var(--card-bg)/.5); border-top: 1px solid rgb(var(--border)/.4); border-bottom: 1px solid rgb(var(--border)/.4); font-size: 12px; vertical-align: middle; }
+  .ledger-table td:first-child { border-left: 1px solid rgb(var(--border)/.4); border-radius: 12px 0 0 12px; }
+  .ledger-table td:last-child { border-right: 1px solid rgb(var(--border)/.4); border-radius: 0 12px 12px 0; }
+  .ledger-table tbody tr { cursor: pointer; }
+  .ledger-table tbody tr.selected td { background: rgb(var(--primary)/.12); border-color: rgb(var(--primary)/.45); }
+  .ledger-detail { margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 10px; }
+
+  /* Legacy MemoryRunsDrawer reproduction */
+  .drawer-repro { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 16px; min-height: 0; flex: 1; }
+  .drawer-list { display: flex; flex-direction: column; gap: 8px; border-right: 1px solid rgb(var(--border)/.55); padding-right: 12px; overflow-y: auto; }
+  .drawer-run { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; padding: 12px; border-radius: 12px; border: 1px solid rgb(var(--border)/.6); background: rgb(var(--card)/.6); cursor: pointer; color: rgb(var(--text)); font: inherit; }
+  .drawer-run.selected { border-color: rgb(var(--primary)/.6); background: rgb(var(--hover)/.8); }
+  .drawer-detail { display: flex; flex-direction: column; gap: 14px; min-width: 0; overflow-y: auto; }
+  .panel-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 12px; border-radius: 14px; background: rgb(var(--lowest)/.45); border: 1px solid rgb(var(--border)/.45); }
+  .panel-4 .p-k { font-size: 11.5px; color: rgb(var(--muted)); margin: 0; }
+  .panel-4 .p-v { font-size: 12px; font-weight: 600; margin: 2px 0 0; }
+  .drawer-batch { border-radius: 12px; border: 1px solid rgb(var(--border)/.55); background: rgb(var(--card)/.7); padding: 8px 12px; font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+
+  .aiw-footer { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 14px; border-top: 1px solid rgb(var(--border)/.55); background: rgb(var(--card-header)/.65); }
+  .insp-panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(392px, 47%); z-index: 30; display: flex; flex-direction: column; background: linear-gradient(160deg, rgb(var(--card-bg)/.98), rgb(var(--card-header)/.99)); border-left: 1px solid rgb(var(--border)/.8); box-shadow: -18px 0 44px rgb(var(--scrim)/.42); }
+  .insp-head { padding: 12px 14px; border-bottom: 1px solid rgb(var(--border)/.5); display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .insp-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .insp-sec-title { font-size: 11.5px; font-weight: 700; color: rgb(var(--muted)); margin-bottom: 6px; letter-spacing: .04em; }
+  .mini-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  .mini-table th, .mini-table td { text-align: left; padding: 5px 7px; border-bottom: 1px solid rgb(var(--border)/.3); }
+  .mini-table th { color: rgb(var(--muted)); font-weight: 600; }
+  .fail-card { border-radius: 12px; border: 1px solid rgb(var(--remove)/.35); background: rgb(var(--remove)/.09); padding: 9px 10px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+  .spin { animation: spin 1.1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .empty-hint { padding: 24px 16px; text-align: center; color: rgb(var(--muted)); font-size: 12px; }
+</style>
+</head>
+<body>
+<button id="naked-exit" style="position:fixed;right:16px;bottom:16px;z-index:9999;padding:10px 14px;border-radius:12px;display:none;">退出裸样式预览</button>
+
+<div class="lab-shell">
+  <div class="lab-top">
+    <div class="lab-title">
+      任务中心统一 · 记忆认知与执行现场 原型 v2
+      <span class="lab-tag">沿用 v1 方案 A · 数据为基于真实契约的仿真剧本</span>
+      <span class="lab-tag">v1 原型保持不变可对照</span>
+    </div>
+    <div class="seg accent" id="view-switcher" role="group" aria-label="记忆任务视图">
+      <button data-view="batches" class="active">目标 · 批次流水</button>
+      <button data-view="scene">目标 · 执行现场</button>
+      <button data-view="ledger">目标 · 运行记录</button>
+      <button data-view="drawer">现状 · 独立抽屉对照</button>
+    </div>
+  </div>
+
+  <div class="lab-controls">
+    <label class="lab-group">场景
+      <select class="lab-select" id="scenario-select">
+        <option value="running">记忆认知运行中（5 批串行）</option>
+        <option value="fail">失败与回退诊断（预算超限 + 连带失败 + 跳过会话）</option>
+        <option value="archive">已结束 · 现场已过期（回退运行记录）</option>
+        <option value="mixed">记忆 + 会话同步并行运行（跨任务）</option>
+      </select>
+    </label>
+    <label class="lab-group">主题
+      <select class="lab-select" id="theme-select">
+        <option value="promptStudio">promptStudio 深色</option>
+        <option value="midnight">midnight 深蓝</option>
+        <option value="sunlight">sunlight 暖阳象牙</option>
+      </select>
+    </label>
+    <label class="lab-group">模拟桌面
+      <select class="lab-select" id="screen-select">
+        <option value="1280">1280 × 800 笔记本</option>
+        <option value="1440">1440 × 900 桌面</option>
+        <option value="1024">1024 × 680 小窗</option>
+      </select>
+    </label>
+    <div class="lab-group">
+      <button class="lab-btn" id="play-btn">暂停仿真</button>
+      <input type="range" class="scrub" id="time-scrub" min="0" max="40" step="0.1" value="14" aria-label="仿真时间轴" />
+      <span class="mono" id="sim-clock" style="min-width:42px;font-size:11.5px;">14.0s</span>
+    </div>
+    <button class="lab-btn" id="annot-btn">尺寸实测标注</button>
+    <button class="lab-btn" id="naked-btn">弹窗裸样式</button>
+    <button class="lab-btn" id="run-exp-btn" style="border-color:rgb(var(--primary)/.5);color:rgb(var(--primary));">▶ 一键运行 4 视图实测对比</button>
+  </div>
+
+  <section class="telemetry" aria-label="实时几何实测指标（不受缩放影响）">
+    <div class="metric-card" id="m-fixed"><div class="k">顶部固定占用合计</div><div class="v">—</div><div class="s">页头 + 摘要 + 视图栏</div></div>
+    <div class="metric-card" id="m-ratio"><div class="k">内容净高占比</div><div class="v">—</div><div class="s">内容区 / 弹窗总高</div></div>
+    <div class="metric-card" id="m-visible"><div class="k">免滚动可见完整单元</div><div class="v">—</div><div class="s">完整落在可视框内的批次/记录</div></div>
+    <div class="metric-card" id="m-nested"><div class="k">真·嵌套滚动框</div><div class="v">—</div><div class="s">滚动容器内再套滚动容器</div></div>
+    <div class="metric-card" id="m-shift"><div class="k">展开详情兄弟位移</div><div class="v" id="m-shift-val">—</div><div class="s" id="m-shift-sub">点开批次卡实测</div></div>
+    <div class="metric-card good" id="m-serial"><div class="k">批次并发峰值自检</div><div class="v">—</div><div class="s">串行执行，应恒为 1</div></div>
+    <div class="metric-card good" id="m-pool"><div class="k">agent_llm 槽位自检</div><div class="v">—</div><div class="s">资源池容量 2（全时间轴采样）</div></div>
+  </section>
+
+  <section class="invariants" id="invariant-bar" aria-live="polite"></section>
+
+  <main class="stage-backdrop" id="stage-backdrop">
+    <div class="modal-scale-wrap" id="modal-scale-wrap">
+      <div id="modal-root" style="width:100%;height:100%;"></div>
+    </div>
+  </main>
+
+  <section class="report-panel" style="margin-top:14px;">
+    <h3>记忆页面入口对照 <span style="font-weight:400;color:rgb(var(--muted));font-size:12px;">左：现状（记忆页自带进度胶囊 + 独立运行记录抽屉）｜右：目标（单一入口跳任务中心，运行记录不再独立）</span></h3>
+    <div class="entry-mock-grid" id="entry-mock"></div>
+  </section>
+
+  <section class="report-panel" id="report-panel">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <h3 style="margin:0;">控制变量实测报告 <span style="font-weight:400;color:rgb(var(--muted));font-size:12px;">统一条件：失败与回退诊断场景 · t=14s（第 2 批执行中）· 相同弹窗外框 · 离屏真实 DOM 排版测量</span></h3>
+      <span class="lab-tag" id="report-stamp">首次进入自动生成</span>
+    </div>
+    <div id="report-body" style="margin-top:10px;overflow-x:auto;"></div>
+  </section>
+
+  <div class="lab-notes">
+    <div class="note-card">
+      <h3>1. 记忆认知为什么进不了任务中心（代码事实）</h3>
+      <ul>
+        <li>它<b>已经</b>走 ADR-0017 三阶段流水线：<code>memory.cognition.prepare / explore / commit</code>（扫描未处理会话 → 探索并验证记忆演进 → 提交主题树与水位）。</li>
+        <li>但 <code>TaskSpec::new(TaskKind::Memory, None)</code> 未覆盖准入，<code>TaskKind::Memory</code> 默认 <code>Shadow</code> → <code>resolved_user_visible()</code> 强制 <code>false</code> → 任务中心 <code>list_public_tasks(user_visible_only)</code> 永远看不到它。</li>
+        <li>于是前端长出三套并行模型：<code>MemoryTaskProvider</code>（TaskRuntime 快照）+ <code>MemoryRunsDrawer</code>（orchestration 持久账本）+ 任务中心（不含记忆）。</li>
+        <li>执行拓扑与会话同步相反：批次是<b>串行</b> <code>for (idx, batch) in batches.iter_mut().enumerate()</code>，进度文案 <code>第 {current}/{total} 批 · {project_slug}</code>；资源域 <code>agent_llm</code>（容量 2），冲突键 <code>memory:cognition</code> + 默认 <code>Reject</code> 单飞。</li>
+        <li>能力位：<code>cancellable=true / retryable=false</code>；重试只存在于账本层（<code>retry_failed_memory_cognition_run</code>、<code>retry_memory_cognition_session</code>）。任一批次失败会让整个任务在 commit 阶段判失败。</li>
+      </ul>
+    </div>
+    <div class="note-card">
+      <h3>2. 「执行现场」今天能拿到什么、还缺什么</h3>
+      <ul>
+        <li><b>现有字段（原型绿色标签）</b>：批次 <code>cursorJson</code> 的 <code>actualChannel / channelFallbackReason / stepsTaken / commitsApplied / skippedSessions</code>；<code>attempts[]</code> 的 <code>modelId / elapsedMs / usageJson / repairCount / stopReason</code>；run <code>summaryJson</code>（含 <code>presync.warning</code>、<code>channelsUsed</code>）。</li>
+        <li><b>待后端提供（原型虚线琥珀标签）</b>：探索步骤流与工具调用明细（<code>exploration.rs</code> 内 <code>steps_taken</code>、<code>call_cli_batch</code> 命令）、系统/批次提示原文、模型结构化输出原文。记忆认知<b>没有</b> <code>agentSessionRef</code>，所以不能直接复用现有 <code>TaskAgentSessionObserver</code>。</li>
+        <li>执行流是内存临时态：现有观察者对 <code>notFoundOrExpired</code> 会提示「只在任务存续期间及归档前保留」——所以现场必须与持久账本互为兜底，原型里做了过期回退。</li>
+        <li>有 <code>agentSessionRef</code> 的任务（AI 执行）继续复用只读 <code>AgentSessionWorkspace</code>，与记忆批次现场共用同一外壳。</li>
+      </ul>
+    </div>
+    <div class="note-card">
+      <h3>3. 留给你在另一个 Session 讨论的后端迁移点</h3>
+      <ul>
+        <li><b>可见性</b>：记忆认知改 <code>Managed</code>（或显式 <code>with_user_visible(true)</code> 且不能是 <code>Shadow</code>），否则任务中心列表拿不到。</li>
+        <li><b>列表真相源</b>：实时任务来自 <code>TaskRuntime</code>（终态仅保留 10 分钟 / 50 条），历史来自 orchestration 账本（持久）。统一后左栏如何合并两类来源、谁负责分页与清理。</li>
+        <li><b>现场数据</b>：是否把探索步骤/工具调用写入 <code>TaskStage.steps</code> 或 <code>currentActivities</code>，或为记忆认知补一个会话引用以复用现有观察者。</li>
+        <li><b>单飞策略</b>：现在同键 <code>Reject</code>；统一后第二个记忆请求是排队、合并还是拒绝，UI 需要对应文案。</li>
+        <li><b>重试语义</b>：任务级 <code>retryable=false</code>，但账本层有批次/会话重试；统一后「重试失败批次」是否升级为任务能力。</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const THEMES = {
+    promptStudio: { "--bg": "8 14 28", "--surface": "19 26 43", "--lowest": "5 9 18", "--low": "12 18 32", "--card": "28 38 57", "--card-bg": "28 39 59", "--card-header": "15 23 39", "--high": "40 52 73", "--border": "68 92 118", "--control-bg": "31 43 62", "--hover": "44 58 82", "--text": "235 245 250", "--muted": "177 196 215", "--inset": "255 255 255", "--primary": "93 212 244", "--btn-bg": "74 176 235", "--btn-hover": "75 210 239", "--btn-fg": "255 255 255", "--create": "73 214 181", "--update": "112 175 255", "--conflict": "247 199 100", "--remove": "237 126 190", "--glow": "93 212 244", "--scrim": "3 8 18" },
+    midnight: { "--bg": "12 18 29", "--surface": "21 29 43", "--lowest": "7 11 20", "--low": "16 23 35", "--card": "28 38 55", "--card-bg": "18 26 39", "--card-header": "12 18 29", "--high": "35 46 64", "--border": "65 80 102", "--control-bg": "35 46 64", "--hover": "47 61 82", "--text": "227 234 246", "--muted": "196 205 221", "--inset": "255 255 255", "--primary": "95 143 217", "--btn-bg": "95 143 217", "--btn-hover": "79 127 202", "--btn-fg": "255 255 255", "--create": "47 157 120", "--update": "70 164 213", "--conflict": "226 162 77", "--remove": "232 97 122", "--glow": "95 143 217", "--scrim": "3 8 18" },
+    sunlight: { "--bg": "255 250 240", "--surface": "255 247 230", "--lowest": "255 253 247", "--low": "255 245 221", "--card": "255 255 255", "--card-bg": "255 255 255", "--card-header": "255 247 230", "--high": "255 239 197", "--border": "221 190 118", "--control-bg": "255 253 247", "--hover": "255 239 197", "--text": "50 43 31", "--muted": "91 77 52", "--inset": "255 255 255", "--primary": "184 85 10", "--btn-bg": "216 144 24", "--btn-hover": "190 120 14", "--btn-fg": "255 253 247", "--create": "47 145 96", "--update": "60 125 161", "--conflict": "198 129 30", "--remove": "210 69 77", "--glow": "216 144 24", "--scrim": "92 70 38" }
+  };
+
+  const POOL_META = { sqlite_write: { label: "数据库写入", cap: 1 }, disk_io: { label: "磁盘扫描", cap: 2 }, network: { label: "网络同步", cap: 3 }, agent_llm: { label: "AI 推理", cap: 2 } };
+  const CHANNEL_LABEL = { controlled_acp_sandbox: "ACP 沙箱", in_process_proxy_fallback: "进程内回退" };
+
+  const ICONS = {
+    check: '<path d="M20 6 9 17l-5-5"/>', loader: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+    alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>',
+    warn: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>', clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    layers: '<path d="m12 2 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5"/>',
+    brain: '<path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 4.44-2.04Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-4.44-2.04Z"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    chevronR: '<path d="m9 18 6-6-6-6"/>', chevronD: '<path d="m6 9 6 6 6-6"/>',
+    ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>', retry: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    sparkles: '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/>',
+    history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+    eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+    zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>', trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+    tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+    db: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>'
+  };
+  function icon(name, size, spin) {
+    return '<svg class="' + (spin ? "spin " : "") + '" width="' + (size || 14) + '" height="' + (size || 14) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0" aria-hidden="true">' + (ICONS[name] || ICONS.layers) + "</svg>";
+  }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+  function badge(kind, label) {
+    const map = { running: ["primary", "loader", true], pending: ["neutral", "clock", false], queued: ["neutral", "clock", false], succeeded: ["create", "check", false], success: ["create", "check", false], partial_success: ["conflict", "warn", false], failed: ["remove", "alert", false], cancelled: ["neutral", "ban", false], canceled: ["neutral", "ban", false], skipped: ["ghost", "chevronR", false], awaiting_gate: ["conflict", "clock", false] };
+    const cfg = map[kind] || map.pending;
+    return '<span class="aiw-pill ' + cfg[0] + '" data-status-badge="1">' + icon(cfg[1], 11, cfg[2]) + "<span>" + esc(label) + "</span></span>";
+  }
+  function statusLabel(s) { return ({ running: "执行中", pending: "待执行", queued: "排队中", succeeded: "已完成", failed: "失败", cancelled: "已取消", canceled: "已取消", skipped: "已跳过", awaiting_gate: "等待闸门" })[s] || s; }
+  function srcTag(kind) { return kind === "now" ? '<span class="src-tag now" title="现有契约字段即可实现">现有字段</span>' : '<span class="src-tag todo" title="需要后端补充数据">待后端</span>'; }
+  function fmtSec(ms) { return ms == null ? "—" : (ms / 1000).toFixed(1) + "s"; }
+
+  // Memory cognition batches (serial). Field names mirror orchestration ledger payloads.
+  const MEM_BATCH_DEFS = [
+    { key: "assetiweave#0", slug: "assetiweave", sessions: [{ shortId: "a1f3", title: "任务中心弹窗重设计", turnCount: 46, watermark: 31 }, { shortId: "b7c2", title: "memory 运行记录统一进任务中心", turnCount: 28, watermark: 12 }], maxSteps: 14, dur: 6.4, channel: "controlled_acp_sandbox", model: "deepseek-v4-pro", commits: 5, nodes: 11, watermarks: 4, tokIn: 21400, tokOut: 2380, skipped: [] },
+    { key: "workbuddy#0", slug: "workbuddy", sessions: [{ shortId: "c3e9", title: "Skill 市场卡片密度调整", turnCount: 22, watermark: 9 }, { shortId: "d40a", title: "Worktree 隔离与验证脚本", turnCount: 35, watermark: 20 }], maxSteps: 10, dur: 5.2, channel: "controlled_acp_sandbox", model: "deepseek-v4-pro", commits: 3, nodes: 6, watermarks: 3, tokIn: 14200, tokOut: 1620, skipped: [] },
+    { key: "assetiweave#1", slug: "assetiweave", sessions: [{ shortId: "e77b", title: "会话同步并发信号量排查", turnCount: 51, watermark: 40 }], maxSteps: 12, dur: 5.8, channel: "in_process_proxy_fallback", fallbackReason: "acp_sandbox_unavailable：Provider 握手超时（30000ms），回退进程内代理", model: "deepseek-v4-pro", commits: 2, nodes: 4, watermarks: 2, tokIn: 11800, tokOut: 1310, skipped: [{ sessionId: "sess-c9d4", shortId: "c9d4", title: "Worktree 隔离验证", reason: "turn_window_locked：同一会话窗口正被另一批次写入" }] },
+    { key: "dotfiles#0", slug: "dotfiles", sessions: [{ shortId: "f02d", title: "zsh 启动耗时优化", turnCount: 17, watermark: 6 }], maxSteps: 8, dur: 4.6, channel: "controlled_acp_sandbox", model: "deepseek-v4-pro", commits: 1, nodes: 2, watermarks: 1, tokIn: 7300, tokOut: 820, skipped: [] },
+    { key: "assetiweave#2", slug: "assetiweave", sessions: [{ shortId: "a1f3", title: "任务中心弹窗重设计", turnCount: 46, watermark: 38 }], maxSteps: 12, dur: 5.4, channel: "controlled_acp_sandbox", model: "deepseek-v4-pro", commits: 4, nodes: 7, watermarks: 3, tokIn: 15600, tokOut: 1740, skipped: [] }
+  ];
+  const PREP_DUR = 2.6, COMMIT_DUR = 1.6;
+
+  function buildMemoryTimeline() {
+    let cursor = PREP_DUR;
+    const batches = MEM_BATCH_DEFS.map((d, i) => { const start = cursor, end = start + d.dur; cursor = end; return Object.assign({}, d, { idx: i, start, end }); });
+    return { batches, exploreEnd: cursor, total: cursor + COMMIT_DUR };
+  }
+  const MEM_TL = buildMemoryTimeline();
+
+  function projectMemory(t, variant) {
+    const failIdx = variant === "fail" ? 0 : -1;
+    const failedSessionIds = new Set();
+    const batches = MEM_TL.batches.map((b) => {
+      let status = "pending", steps = 0, elapsedMs = null, error = null, blocked = false;
+      if (t >= b.start && t < b.end) {
+        status = "running";
+        const p = (t - b.start) / b.dur;
+        steps = Math.max(1, Math.min(b.maxSteps, Math.floor(p * b.maxSteps * (b.idx === failIdx ? 1.05 : 0.92)) + 1));
+        elapsedMs = (t - b.start) * 1000;
+      } else if (t >= b.end) {
+        elapsedMs = b.dur * 1000;
+        if (b.idx === failIdx) {
+          status = "failed";
+          steps = b.maxSteps;
+          error = { code: "exploration_step_budget_exceeded", message: "capability 'memory.cognition' exceeded exploration step budget (" + b.maxSteps + ")", retryable: true };
+          b.sessions.forEach((s) => failedSessionIds.add(s.shortId));
+        } else if (b.sessions.some((s) => failedSessionIds.has(s.shortId))) {
+          status = "failed"; blocked = true; steps = 0;
+          error = { code: "prior_window_failed", message: "skipped because an earlier turn window for this session failed", retryable: true };
+        } else {
+          status = "succeeded";
+          steps = Math.max(1, Math.round(b.maxSteps * 0.82));
+        }
+      }
+      return Object.assign({}, b, { status, stepsTaken: steps, elapsedMs, error, blocked });
+    });
+    // second pass: mark blocked for batches that start after a failed batch sharing a session
+    if (failIdx >= 0) {
+      const failedIds = new Set(MEM_TL.batches[failIdx].sessions.map((s) => s.shortId));
+      batches.forEach((b) => {
+        if (b.idx > failIdx && t >= b.start && b.sessions.some((s) => failedIds.has(s.shortId))) {
+          b.status = "failed"; b.blocked = true; b.stepsTaken = 0;
+          b.error = { code: "prior_window_failed", message: "skipped because an earlier turn window for this session failed", retryable: true };
+        }
+      });
+    }
+
+    const anyFailed = batches.some((b) => b.status === "failed");
+    const doneCount = batches.filter((b) => b.status === "succeeded" || b.status === "failed").length;
+    const runningBatch = batches.find((b) => b.status === "running");
+    const exploreState = t < PREP_DUR ? "pending" : (t < MEM_TL.exploreEnd ? "running" : "succeeded");
+    const commitState = t < MEM_TL.exploreEnd ? "pending" : (t < MEM_TL.total ? "running" : (anyFailed ? "failed" : "succeeded"));
+    const prepareState = t < PREP_DUR ? "running" : "succeeded";
+    const taskState = t >= MEM_TL.total ? (anyFailed ? "failed" : "succeeded") : "running";
+    const commits = batches.filter((b) => b.status === "succeeded").reduce((a, b) => a + b.commits, 0);
+    const nodes = batches.filter((b) => b.status === "succeeded").reduce((a, b) => a + b.nodes, 0);
+    const watermarks = batches.filter((b) => b.status === "succeeded").reduce((a, b) => a + b.watermarks, 0);
+    const tokIn = batches.filter((b) => b.status === "succeeded" || b.status === "running").reduce((a, b) => a + Math.round(b.tokIn * (b.status === "running" ? (t - b.start) / b.dur : 1)), 0);
+    const tokOut = batches.filter((b) => b.status === "succeeded" || b.status === "running").reduce((a, b) => a + Math.round(b.tokOut * (b.status === "running" ? (t - b.start) / b.dur : 1)), 0);
+    const skipped = batches.flatMap((b) => (b.status === "succeeded" || b.status === "running" ? b.skipped.map((s) => Object.assign({ batchKey: b.key }, s)) : []));
+    const channelsUsed = Array.from(new Set(batches.filter((b) => b.status !== "pending").map((b) => b.channel)));
+    const failedCount = batches.filter((b) => b.status === "failed").length;
+
+    return {
+      id: "memory-7c4e91", kind: "memory", title: "更新项目记忆树", category: "记忆认知", pool: "agent_llm",
+      conflictKey: "memory:cognition", conflictPolicy: "Reject（单飞）", startedAt: "14:32:05",
+      state: taskState, outcome: taskState === "succeeded" ? "success" : null,
+      cancellable: taskState === "running", retryable: false,
+      stages: [
+        { id: "memory.cognition.prepare", name: "扫描未处理会话", status: prepareState },
+        { id: "memory.cognition.explore", name: "探索并验证记忆演进", status: exploreState },
+        { id: "memory.cognition.commit", name: "提交主题树与水位", status: commitState }
+      ],
+      progress: { current: runningBatch ? runningBatch.idx : doneCount, total: batches.length, note: runningBatch ? "第 " + (runningBatch.idx + 1) + "/" + batches.length + " 批 · " + runningBatch.slug : (t < PREP_DUR ? "扫描未处理会话" : (taskState === "running" ? "提交主题树与水位" : null)) },
+      batches, commits, nodes, watermarks, tokIn, tokOut, skipped, channelsUsed, failedCount, anyFailed,
+      errorSummary: taskState === "failed" ? "memory.cognition failed for " + failedCount + " of " + batches.length + " batch(es)" : null,
+      presyncWarning: "预同步跳过 1 个数据源：claude-code（插件目录缺失，已按不可用跳过）",
+      runId: "run-2e18",
+      sessionExpired: variant === "archive",
+      metrics: [
+        { code: "提交", value: commits }, { code: "节点更新", value: nodes }, { code: "水位推进", value: watermarks },
+        { code: "tokens", value: tokIn + tokOut }
+      ]
+    };
+  }
+
+  const ARCHIVED_RUNS = [
+    { id: "run-9f2c", status: "succeeded", trigger: "manual", model: "deepseek-v4-pro", createdAt: "13:41:02", finishedAt: "13:42:19", batchesPlanned: 4, batchesFailed: 0, commitsApplied: 9, channelsUsed: ["controlled_acp_sandbox"], elapsedMs: 77000, tokens: 51200, skipped: 0, errorCode: null, presyncWarning: null },
+    { id: "run-7a1b", status: "failed", trigger: "automation", model: "deepseek-v4-pro", createdAt: "12:58:10", finishedAt: "12:59:44", batchesPlanned: 6, batchesFailed: 2, commitsApplied: 7, channelsUsed: ["controlled_acp_sandbox", "in_process_proxy_fallback"], elapsedMs: 94000, tokens: 68400, skipped: 2, errorCode: "exploration_step_budget_exceeded", presyncWarning: "预同步跳过 1 个数据源" },
+    { id: "run-5d30", status: "cancelled", trigger: "cli", model: "deepseek-v4-pro", createdAt: "11:20:33", finishedAt: "11:21:02", batchesPlanned: 3, batchesFailed: 0, commitsApplied: 1, channelsUsed: ["controlled_acp_sandbox"], elapsedMs: 29000, tokens: 18300, skipped: 0, errorCode: null, presyncWarning: null }
+  ];
+  const TRIGGER_LABEL = { manual: "手动", automation: "自动化", cli: "CLI", internal: "内部" };
+
+  function syncStubTask() {
+    return {
+      id: "task-sync-a91f", kind: "conversationsync", title: "全量会话同步", category: "会话同步", pool: "sqlite_write", startedAt: "14:31:40",
+      state: "running", progress: { current: 5, total: 12 }, parallelBranches: 4, branchTotal: 6, metrics: [{ code: "新增会话", value: 115 }]
+    };
+  }
+  function aiStubTask() {
+    return { id: "ai-9f31c2", kind: "aiexecution", title: "Session Memory Agent · 记忆召回", category: "AI 执行", pool: "agent_llm", startedAt: "14:32:20", state: "running", progress: { current: 3, total: 8 }, metrics: [{ code: "tokens", value: 1840 }] };
+  }
+
+  function buildScenario(scenario, t) {
+    const variant = scenario === "fail" ? "fail" : (scenario === "archive" ? "archive" : "running");
+    const mem = projectMemory(scenario === "archive" ? MEM_TL.total + 5 : t, variant);
+    const tasks = [mem];
+    if (scenario === "mixed") { tasks.push(syncStubTask()); tasks.push(aiStubTask()); }
+    return { tasks, selectedDefault: mem.id, duration: 40, memory: mem };
+  }
+
+  const params = new URLSearchParams(location.search);
+  const state = {
+    view: params.get("view") || "batches",
+    scenario: "running",
+    theme: params.get("theme") || "promptStudio",
+    screenW: 1280,
+    simTime: 14,
+    playing: true,
+    annot: false,
+    nakedMode: params.get("naked") === "1" ? 1 : 0,
+    filter: "all",
+    search: "",
+    selectedTaskId: null,
+    selectedBatchIdx: 1,
+    batchPinned: false,
+    inspectorBatchIdx: null,
+    selectedRunId: "run-7a1b",
+    lastShiftPx: 0,
+    lastShiftNote: "点开批次卡实测（兄弟位移）"
+  };
+
+  function applyTheme() {
+    const root = document.documentElement;
+    root.dataset.theme = state.theme;
+    root.style.colorScheme = state.theme === "sunlight" ? "light" : "dark";
+    Object.entries(THEMES[state.theme]).forEach(([k, v]) => root.style.setProperty(k, v));
+  }
+  function modalDims() {
+    const w = state.screenW;
+    const h = w === 1440 ? 900 : (w === 1024 ? 680 : 800);
+    return { modalW: Math.min(1240, Math.round(w * 0.95)), modalH: Math.min(920, Math.round(h * 0.86)) };
+  }
+
+  function taskBadgeKind(tk) { return tk.state === "running" ? "running" : (tk.state === "failed" ? "failed" : (tk.state === "succeeded" ? "succeeded" : "pending")); }
+  function taskRowHTML(tk, isSel, opts) {
+    const bk = taskBadgeKind(tk);
+    const pct = tk.progress && tk.progress.total ? Math.round(tk.progress.current / tk.progress.total * 100) : null;
+    let sub = esc(tk.category);
+    if (tk.kind === "memory") sub = tk.state === "running" ? '<span style="color:rgb(var(--primary))">串行批次 ' + tk.progress.current + "/" + tk.progress.total + "</span> · 提交 " + tk.commits : "提交 " + tk.commits + " · 节点 " + tk.nodes;
+    else if (tk.parallelBranches) sub = '<span style="color:rgb(var(--primary))">' + tk.parallelBranches + " 路分支并行</span> · " + tk.branchTotal + " 组";
+    return '<div role="button" tabindex="0" class="task-row' + (isSel ? " selected" : "") + '" data-select-task="' + esc(tk.id) + '">' +
+      '<div class="t-top"><span style="color:rgb(var(--primary));display:inline-flex">' + icon(tk.kind === "memory" ? "brain" : (tk.kind === "aiexecution" ? "sparkles" : "layers"), 14) + '</span><span class="t-title">' + esc(tk.title) + "</span>" + badge(bk, statusLabel(bk)) + "</div>" +
+      '<div class="t-sub"><span>' + sub + '</span><span class="mono">' + (pct !== null && bk === "running" ? pct + "% · " : "") + esc(tk.startedAt.slice(0, 5)) + "</span></div>" +
+      (bk === "running" && pct !== null ? '<div class="t-bar"><i style="width:' + pct + '%"></i></div>' : "") +
+      "</div>";
+  }
+  function runRowHTML(run, isSel) {
+    return '<div role="button" tabindex="0" class="task-row' + (isSel ? " selected" : "") + '" data-select-run="' + esc(run.id) + '">' +
+      '<div class="t-top"><span style="color:rgb(var(--muted));display:inline-flex">' + icon("history", 14) + '</span><span class="t-title">记忆认知 · ' + esc(TRIGGER_LABEL[run.trigger] || run.trigger) + '运行</span>' + badge(run.status, statusLabel(run.status)) + "</div>" +
+      '<div class="t-sub"><span>提交 ' + run.commitsApplied + " · 批次 " + (run.batchesPlanned - run.batchesFailed) + "/" + run.batchesPlanned + '</span><span class="mono">' + esc(run.createdAt.slice(0, 5)) + "</span></div></div>";
+  }
+
+  function renderSidebar(data) {
+    const mem = data.memory;
+    const tasks = data.tasks;
+    const f = tasks.filter((tk) => {
+      if (state.filter === "running" && tk.state !== "running") return false;
+      if (state.filter === "failed" && tk.state !== "failed") return false;
+      if (state.search) {
+        const q = state.search.toLowerCase();
+        const hit = tk.title.toLowerCase().includes(q) || (tk.category || "").toLowerCase().includes(q) || (tk.batches || []).some((b) => (b.slug || "").toLowerCase().includes(q) || (b.key || "").toLowerCase().includes(q));
+        if (!hit) return false;
+      }
+      return true;
+    });
+    const running = f.filter((t) => t.state === "running"), others = f.filter((t) => t.state !== "running");
+    const q = state.search.toLowerCase();
+    const runsFiltered = ARCHIVED_RUNS.filter((r) => !q || [r.id, TRIGGER_LABEL[r.trigger] || r.trigger, r.model, r.status].join(" ").toLowerCase().includes(q));
+    const group = (label, hint, arr) => arr.length ? '<div class="aiw-group-label"><span>' + label + '</span><span class="mono" style="font-weight:500">' + esc(hint) + "</span></div>" + arr.join("") : "";
+    return '<aside class="aiw-sidebar" aria-label="任务列表">' +
+      '<div class="aiw-side-tools"><label class="aiw-search">' + icon("search", 14) + '<input type="search" placeholder="搜索任务、分类或项目名" value="' + esc(state.search) + '" data-search-input="1" aria-label="搜索任务" /></label>' +
+      '<div class="pill-tabs" role="tablist">' + [["all", "全部"], ["running", "进行中"], ["failed", "失败"]].map(([id, lb]) => '<button type="button" role="tab" aria-selected="' + (state.filter === id) + '" class="' + (state.filter === id ? "active" : "") + '" data-filter="' + id + '">' + lb + "</button>").join("") + "</div></div>" +
+      '<div class="aiw-side-list">' +
+        group("正在运行 · 并行占用槽位", "并发 " + running.length, running.map((tk) => taskRowHTML(tk, tk.id === (state.selectedTaskId || data.selectedDefault)))) +
+        group("刚刚结束 · 内存保留", others.length, others.map((tk) => taskRowHTML(tk, tk.id === state.selectedTaskId))) +
+        '<div class="aiw-group-label"><span>运行记录 · 持久账本</span><span class="mono" style="font-weight:500">' + (q ? runsFiltered.length + "/" + ARCHIVED_RUNS.length : "最近 " + ARCHIVED_RUNS.length) + " 条</span></div>" +
+        runsFiltered.map((r) => runRowHTML(r, r.id === state.selectedRunId)).join("") +
+      "</div></aside>";
+  }
+
+  function summaryHTML(mem) {
+    const pct = mem.progress.total ? Math.round(mem.progress.current / mem.progress.total * 100) : 0;
+    const bk = mem.state === "running" ? "running" : (mem.state === "failed" ? "failed" : "succeeded");
+    let html = '<section class="detail-summary" data-summary="1" aria-label="任务摘要">';
+    html += '<div class="ds-title-row"><span style="color:rgb(var(--primary));display:inline-flex">' + icon("brain", 17) + '</span><h2 class="ds-title">' + esc(mem.title) + "</h2>" + badge(bk, statusLabel(bk)) +
+      '<span class="aiw-pill neutral">后台异步 · 关窗继续</span><span class="aiw-pill neutral" title="冲突键 memory:cognition，默认策略 Reject">单飞 memory:cognition</span>' +
+      (mem.presyncWarning ? '<span class="aiw-pill conflict" style="max-width:210px;overflow:hidden;text-overflow:ellipsis" title="' + esc(mem.presyncWarning) + '">' + icon("warn", 10) + "预同步跳过 1 个数据源</span>" : "") +
+      '<div style="flex:1"></div>' +
+      (mem.cancellable ? '<button type="button" class="aiw-btn danger h32">' + icon("ban", 12) + "取消任务</button>" : "") +
+      (mem.state === "failed" ? '<button type="button" class="aiw-btn outline h32">' + icon("retry", 12) + "重试失败批次</button>" : "") +
+      "</div>";
+    html += '<div class="ds-meta-row"><div class="mini-rail"><i style="width:' + pct + '%;background:' + (mem.state === "failed" ? "rgb(var(--remove))" : "rgb(var(--primary))") + '"></i></div>' +
+      '<span style="color:rgb(var(--text));font-weight:600">' + (mem.state === "running" ? esc(mem.progress.note || "运行中") : (mem.state === "failed" ? "任务失败 · " + mem.failedCount + " 批未完成" : "全部批次完成")) + "</span>" +
+      '<span>·</span><span>批次 ' + mem.batches.filter((b) => b.status === "succeeded").length + "/" + mem.batches.length + "</span>" +
+      '<span class="aiw-pill neutral" style="height:20px;font-size:10.5px;padding:1px 7px">AI 推理</span>' +
+      '<span class="mono">' + esc(mem.startedAt) + '</span><span class="mono">#' + esc(mem.id.replace("memory-", "")) + "</span>" +
+      '<span class="ds-metrics" style="margin-left:auto">' + mem.metrics.map((m) => '<span class="metric-chip">' + esc(m.code) + " <strong>" + esc(m.value) + "</strong></span>").join("") + "</span></div>";
+    if (mem.errorSummary) html += '<div class="diag-inline error">' + icon("alert", 13) + '<span class="mono" style="font-weight:700;flex-shrink:0">[' + esc(mem.batches.find((b) => b.error && !b.blocked)?.error.code || "BATCH_FAILED") + "]</span><span style=\"overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgb(var(--text))\">" + esc(mem.errorSummary) + "</span></div>";
+    html += "</section>";
+    return html;
+  }
+
+  function stageStripHTML(mem) {
+    return '<span class="stage-strip">' + mem.stages.map((s, i) => (i > 0 ? '<span class="s-arrow">→</span>' : "") + '<span class="s-node ' + esc(s.status) + '">' + (s.status === "succeeded" ? icon("check", 10) : s.status === "running" ? icon("loader", 10, true) : s.status === "failed" ? icon("alert", 10) : "") + esc(s.name) + "</span>").join("") + "</span>";
+  }
+  function viewTabsHTML() {
+    const tabs = [["batches", "批次流水"], ["scene", "执行现场"], ["ledger", "运行记录"]];
+    return '<div class="pill-tabs" role="tablist" aria-label="任务视图">' + tabs.map(([id, lb]) => '<button type="button" role="tab" aria-selected="' + (state.view === id) + '" class="' + (state.view === id ? "active" : "") + '" data-view="' + id + '">' + lb + "</button>").join("") + "</div>";
+  }
+  function flowBarHTML(mem, left) {
+    return '<div class="flow-bar" data-flow-bar="1"><div class="fb-left">' + icon("list", 14) + "<span>" + esc(left) + "</span>" + stageStripHTML(mem) + '</div><div style="display:flex;align-items:center;gap:6px">' + viewTabsHTML() + "</div></div>";
+  }
+
+  function batchCardHTML(b, mem) {
+    const isRunning = b.status === "running";
+    const live = isRunning ? '<div class="b-live"><span class="dot pulse"></span><span class="mono" style="color:rgb(var(--primary));font-size:10px;flex-shrink:0">step ' + b.stepsTaken + "/" + b.maxSteps + '</span><span class="w-path">call_cli_batch → conversation outline ' + esc(b.sessions[0].shortId) + " · card get " + esc(b.sessions[0].shortId) + '-02</span><span class="src-tag todo">步骤流待后端</span></div>' : "";
+    const err = b.error ? '<div class="fail-card" style="padding:6px 8px;font-size:11px"><span class="aiw-pill remove mono" style="font-size:10px">' + esc(b.error.code) + '</span><span style="color:rgb(var(--text))">' + esc(b.error.message) + "</span></div>" : "";
+    return '<div class="batch-item" data-unit-card="1" data-batch-idx="' + b.idx + '">' +
+      '<div class="batch-rail-col"><div class="batch-node ' + esc(b.status) + '">' + (b.status === "succeeded" ? icon("check", 12) : b.status === "running" ? icon("loader", 12, true) : b.status === "failed" ? icon("alert", 12) : (b.idx + 1)) + '</div><div class="batch-line' + (b.status === "succeeded" ? " done" : "") + '"></div></div>' +
+      '<button type="button" class="batch-card" data-status="' + esc(b.status) + '" data-batch-open="' + b.idx + '" data-lane-id="batch-' + b.idx + '" aria-label="第 ' + (b.idx + 1) + " 批 " + esc(b.slug) + " 详情，状态 " + statusLabel(b.status) + '">' +
+        '<div class="b-head"><span class="b-name">第 ' + (b.idx + 1) + " 批 · " + esc(b.slug) + "</span>" + badge(b.status, statusLabel(b.status)) +
+          '<span class="aiw-pill ' + (b.channel === "in_process_proxy_fallback" ? "conflict" : "neutral") + '" style="font-size:10.5px;padding:0 7px">' + esc(CHANNEL_LABEL[b.channel]) + "</span>" +
+          (b.fallbackReason ? '<span class="aiw-pill conflict" style="font-size:10px;padding:0 6px" title="' + esc(b.fallbackReason) + '">渠道回退</span>' : "") +
+          '<span style="flex:1"></span><span class="mono" style="font-size:10.5px;color:rgb(var(--muted))">' + esc(b.key) + " · " + fmtSec(b.elapsedMs) + "</span></div>" +
+        '<div class="b-meta"><span>' + b.sessions.length + " 个会话</span><span>·</span><span>窗口水位 " + b.sessions.map((s) => s.watermark).join(" / ") + '</span><span>·</span><span>步骤 ' + b.stepsTaken + "/" + b.maxSteps + '</span><span>·</span><span>提交 ' + (b.status === "succeeded" ? b.commits : (b.status === "pending" ? "—" : 0)) + '</span><span>·</span><span>节点 ' + (b.status === "succeeded" ? b.nodes : (b.status === "pending" ? "—" : 0)) + "</span>" +
+          (b.skipped.length ? '<span class="aiw-pill conflict" style="font-size:10px;padding:0 6px">跳过 ' + b.skipped.length + " 会话</span>" : "") + "</div>" +
+        (b.fallbackReason ? '<div style="font-size:10.5px;color:rgb(var(--conflict));overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(b.fallbackReason) + "</div>" : "") +
+        live + err +
+      "</button></div>";
+  }
+
+  function batchesViewHTML(mem) {
+    const cards = mem.batches.map((b) => batchCardHTML(b, mem)).join("");
+    const skipped = mem.skipped.length ? '<div class="tail-card" style="border-style:solid;border-color:rgb(var(--conflict)/.4)">' + icon("warn", 15) + '<div style="flex:1;min-width:0;font-size:11.5px"><div style="font-weight:650;color:rgb(var(--conflict))">被跳过的会话 ' + mem.skipped.length + " 个</div><div style=\"color:rgb(var(--muted));overflow:hidden;text-overflow:ellipsis;white-space:nowrap\">" + esc(mem.skipped.map((s) => s.shortId + "（" + s.reason.split("：")[0] + "）").join("、")) + '</div></div><button type="button" class="aiw-btn outline h32">' + icon("retry", 12) + "补跑会话</button></div>" : "";
+    return flowBarHTML(mem, "串行批次队列") +
+      '<div class="main-scroll" id="main-scroll"><div class="batch-rail">' + cards + "</div>" +
+      '<div class="tail-card" data-unit-card="0">' + icon(mem.stages[2].status === "running" ? "loader" : (mem.stages[2].status === "failed" ? "alert" : (mem.stages[2].status === "succeeded" ? "check" : "db")), 15, mem.stages[2].status === "running") +
+        '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600;font-size:12.5px"><span>提交主题树与水位</span>' + badge(mem.stages[2].status, statusLabel(mem.stages[2].status)) + "</div>" +
+        '<div style="font-size:11px;color:rgb(var(--muted));margin-top:2px">全部批次结束后统一提交；任一批次失败会让整个任务在提交阶段判失败（已成功的批次提交不回滚）</div></div>' +
+        '<span class="mono" style="font-size:11px;color:rgb(var(--muted))">提交 ' + mem.commits + " · 节点 " + mem.nodes + " · 水位 " + mem.watermarks + "</span></div>" +
+      skipped + "</div>";
+  }
+
+  function sceneItemsHTML(b) {
+    const s0 = b.sessions[0];
+    const toolCalls = [
+      "call_cli_batch → conversation outline " + s0.shortId,
+      "call_cli_batch → conversation card get " + s0.shortId + "-02",
+      "call_cli_batch → memory topic list " + b.slug
+    ];
+    return [
+      { role: "系统提示", src: "todo", body: "memory.cognition.v2 指引 + 只读记忆工具集 + 输出契约 memory_cognition_output（当前不回传原文）" },
+      { role: "批次提示", src: "todo", body: "会话窗口 " + b.sessions.map((s) => s.shortId + "（水位 " + s.watermark + "）").join("、") + " + 既有主题列表（避免重复建节点）" },
+      { role: "探索步骤流", src: "todo", body: "exploration.rs 内部逐步执行，steps_taken 预算 " + b.maxSteps + "；工具调用示例：", tools: toolCalls },
+      { role: "模型结构化输出", src: "todo", body: "按 memory_cognition_output JSON Schema 返回候选节点 / Todo 块 / 技能缺口提醒（当前只保留统计与校验结果）" },
+      { role: "确定性校验", src: "now", body: "verify_batch_output 校验窗口与既有主题；repairCount 上限 1（attempts[].repairCount / stopReason）" },
+      { role: "渠道与回退", src: "now", body: "actualChannel = " + b.channel + (b.fallbackReason ? "；回退原因：" + b.fallbackReason : "；无回退") },
+      { role: "批次提交结果", src: "now", body: "commitsApplied=" + (b.status === "succeeded" ? b.commits : 0) + " · nodeUpdates=" + (b.status === "succeeded" ? b.nodes : 0) + " · watermarksAdvanced=" + (b.status === "succeeded" ? b.watermarks : 0) }
+    ].map((it) => '<div class="scene-item' + (it.src === "todo" ? " todo" : "") + '"><div class="si-head"><span>' + esc(it.role) + "</span>" + srcTag(it.src) + "</div><div class=\"si-body\">" + esc(it.body) + "</div>" +
+      (it.tools ? it.tools.map((tc) => '<div class="tool-call">' + icon("tool", 11) + "<span>" + esc(tc) + "</span></div>").join("") : "") + "</div>").join("");
+  }
+
+  function sceneViewHTML(mem) {
+    if (!state.batchPinned) {
+      const running = mem.batches.find((x) => x.status === "running");
+      const lastDone = mem.batches.filter((x) => x.status !== "pending").slice(-1)[0];
+      if (running) state.selectedBatchIdx = running.idx;
+      else if (lastDone) state.selectedBatchIdx = lastDone.idx;
+    }
+    const b = mem.batches[Math.min(state.selectedBatchIdx, mem.batches.length - 1)];
+    const expired = mem.sessionExpired;
+    const chips = mem.batches.map((x) => '<button type="button" class="batch-chip' + (x.idx === b.idx ? " active" : "") + '" data-scene-batch="' + x.idx + '">' +
+      '<div style="display:flex;align-items:center;gap:5px"><span class="mono" style="font-size:10.5px;color:rgb(var(--muted))">#' + (x.idx + 1) + '</span><span style="font-weight:650;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(x.slug) + "</span></div>" +
+      '<div style="display:flex;align-items:center;gap:4px">' + badge(x.status, statusLabel(x.status)) + "</div></button>").join("");
+    const center = expired
+      ? '<div class="scene-col" style="justify-content:center"><div class="expired-box">' + icon("history", 26) + '<div style="font-weight:700;font-size:13.5px">该批次执行现场已过期</div><div style="font-size:11.5px;color:rgb(var(--muted));line-height:1.6">探索执行流是内存临时态，只在任务存续期间及归档前保留（与现有 Agent 现场观察者的 notFoundOrExpired 一致）。<br/>持久保留的是运行账本：批次状态、尝试明细、提交统计与跳过会话。</div><button type="button" class="aiw-btn primary h32" data-view="ledger">' + icon("list", 12) + "查看运行记录</button></div></div>"
+      : '<div class="scene-col" data-scene-center="1"><h4>第 ' + (b.idx + 1) + " 批 · " + esc(b.slug) + " · 只读现场</h4>" + sceneItemsHTML(b) + "</div>";
+    const right = '<div class="scene-col"><h4>本批产出与尝试</h4>' +
+      '<div class="kv-list">' +
+        [["渠道", CHANNEL_LABEL[b.channel]], ["模型", b.model], ["步骤", b.stepsTaken + " / " + b.maxSteps], ["耗时", fmtSec(b.elapsedMs)], ["tokens 入/出", b.tokIn + " / " + b.tokOut], ["提交 / 节点 / 水位", (b.status === "succeeded" ? b.commits + " / " + b.nodes + " / " + b.watermarks : "—")], ["repair 次数", "0 / 上限 1"]].map(([k, v]) => '<div class="kv"><span>' + esc(k) + "</span><strong>" + esc(v) + "</strong></div>").join("") +
+      "</div>" +
+      '<div class="insp-sec-title" style="margin-top:6px">尝试记录 attempts[]</div>' +
+      '<table class="mini-table"><thead><tr><th>#</th><th>模型</th><th>耗时</th><th>tokens</th></tr></thead><tbody>' +
+        '<tr><td>1</td><td class="mono">' + esc(b.model) + '</td><td class="mono">' + fmtSec(b.elapsedMs) + '</td><td class="mono">' + (b.tokIn + b.tokOut) + "</td></tr>" +
+      "</tbody></table>" + srcTag("now") +
+      (b.skipped.length ? '<div class="insp-sec-title" style="margin-top:6px">跳过会话</div>' + b.skipped.map((s) => '<div class="fail-card" style="border-color:rgb(var(--conflict)/.4);background:rgb(var(--conflict)/.08)"><span class="aiw-pill conflict mono" style="font-size:10px">' + esc(s.shortId) + '</span><span style="color:rgb(var(--text));font-size:11px">' + esc(s.reason) + '</span><button type="button" class="aiw-btn outline h32" style="height:26px">' + icon("retry", 11) + "补跑该会话</button></div>").join("") : "") +
+      "</div>";
+    return flowBarHTML(mem, "执行现场（只读）") +
+      '<div class="scene-wrap" data-scene-wrap="1"><div class="scene-col" data-unit-card="1"><h4>批次</h4>' + chips + "</div>" + center + right + "</div>";
+  }
+
+  function ledgerViewHTML(mem) {
+    const run = ARCHIVED_RUNS.find((r) => r.id === state.selectedRunId) || ARCHIVED_RUNS[0];
+    const rows = ARCHIVED_RUNS.map((r) => '<tr class="' + (r.id === run.id ? "selected" : "") + '" data-select-run="' + esc(r.id) + '" data-unit-card="1" tabindex="0">' +
+      '<td class="mono" style="font-size:11px">' + esc(r.id) + "</td><td>" + badge(r.status, statusLabel(r.status)) + "</td><td>" + esc(TRIGGER_LABEL[r.trigger] || r.trigger) + '</td><td class="mono" style="font-size:11px">' + esc(r.model) + "</td>" +
+      '<td class="mono">' + (r.batchesPlanned - r.batchesFailed) + "/" + r.batchesPlanned + '</td><td class="mono">' + r.commitsApplied + '</td><td class="mono">' + fmtSec(r.elapsedMs) + '</td><td class="mono">' + r.tokens + '</td><td class="mono" style="font-size:11px">' + esc(r.createdAt) + "</td></tr>").join("");
+    return flowBarHTML(mem, "运行记录（持久账本）") +
+      '<div class="main-scroll" id="main-scroll">' +
+      '<div style="font-size:11px;color:rgb(var(--muted));padding:0 2px 6px">来源：orchestration 账本（<code style="font-family:ui-monospace,Menlo,monospace">listOrchestrationRuns(capabilityId=memory.cognition, limit=20)</code> + runDetail）。任务中心实时任务来自 TaskRuntime（终态仅内存保留 10 分钟），两者统一后由同一左栏呈现。 <span class="src-tag now">现有字段</span></div>' +
+      '<div style="overflow-x:auto"><table class="ledger-table"><thead><tr><th>运行 ID</th><th>状态</th><th>触发</th><th>模型</th><th>批次</th><th>提交</th><th>耗时</th><th>tokens</th><th>创建时间</th></tr></thead><tbody>' + rows + "</tbody></table></div>" +
+      '<div class="ledger-detail">' +
+        '<div style="border-radius:14px;border:1px solid rgb(var(--border)/.5);background:rgb(var(--card-bg)/.45);padding:12px">' +
+          '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><span style="font-weight:700">' + esc(run.id) + "</span>" + badge(run.status, statusLabel(run.status)) + '<span style="flex:1"></span>' +
+            (run.status === "running" || run.status === "queued" ? '<button type="button" class="aiw-btn outline h32">' + icon("ban", 12) + "取消运行</button>" : "") +
+            (run.batchesFailed > 0 ? '<button type="button" class="aiw-btn outline h32">' + icon("retry", 12) + "重试失败批次</button>" : "") + "</div>" +
+          (run.errorCode ? '<div class="diag-inline error" style="margin-bottom:8px">' + icon("alert", 13) + '<span class="mono" style="font-weight:700">[' + esc(run.errorCode) + "]</span><span style=\"color:rgb(var(--text))\">该运行有 " + run.batchesFailed + " 个批次失败</span></div>" : "") +
+          (run.presyncWarning ? '<div class="diag-inline" style="margin-bottom:8px">' + icon("warn", 13) + '<span style="color:rgb(var(--text))">' + esc(run.presyncWarning) + "</span></div>" : "") +
+          '<div class="insp-sec-title">批次明细（runDetail.tasks[]）</div>' +
+          '<table class="mini-table"><thead><tr><th>项目</th><th>状态</th><th>步骤</th><th>提交</th><th>渠道</th></tr></thead><tbody>' +
+            [["assetiweave", "succeeded", 11, 3, "ACP 沙箱"], ["workbuddy", run.batchesFailed > 0 ? "failed" : "succeeded", run.batchesFailed > 0 ? 12 : 8, run.batchesFailed > 0 ? 0 : 2, "ACP 沙箱"], ["dotfiles", "succeeded", 6, 1, run.channelsUsed.length > 1 ? "进程内回退" : "ACP 沙箱"]].map((r) => "<tr><td>" + r[0] + "</td><td>" + badge(r[1], statusLabel(r[1])) + '</td><td class="mono">' + r[2] + '</td><td class="mono">' + r[3] + "</td><td>" + r[4] + "</td></tr>").join("") +
+          "</tbody></table></div>" +
+        '<div style="border-radius:14px;border:1px solid rgb(var(--border)/.5);background:rgb(var(--card-bg)/.45);padding:12px;display:flex;flex-direction:column;gap:8px">' +
+          '<div class="insp-sec-title">运行指标</div><div class="kv-list">' +
+            [["模型", run.model], ["渠道", run.channelsUsed.map((c) => CHANNEL_LABEL[c] || c).join(" / ")], ["耗时", fmtSec(run.elapsedMs)], ["tokens", run.tokens], ["跳过会话", run.skipped + " 个"]].map(([k, v]) => '<div class="kv"><span>' + esc(k) + "</span><strong>" + esc(v) + "</strong></div>").join("") +
+          "</div>" +
+          (run.skipped ? '<div class="insp-sec-title">可补跑的跳过会话</div><div class="fail-card" style="border-color:rgb(var(--conflict)/.4);background:rgb(var(--conflict)/.08)"><span class="aiw-pill conflict mono" style="font-size:10px">c9d4</span><span style="font-size:11px;color:rgb(var(--text))">turn_window_locked：同一会话窗口正被另一批次写入</span><button type="button" class="aiw-btn outline h32" style="height:26px">' + icon("retry", 11) + "补跑该会话</button></div>" : "") +
+        "</div>" +
+      "</div></div>";
+  }
+
+  // Faithful-ish reproduction of MemoryRunsDrawer (max-w-4xl, 17rem list + detail)
+  function drawerReproHTML(mem) {
+    const run = ARCHIVED_RUNS.find((r) => r.id === state.selectedRunId) || ARCHIVED_RUNS[0];
+    const list = ARCHIVED_RUNS.map((r) => '<button type="button" class="drawer-run' + (r.id === run.id ? " selected" : "") + '" data-select-run="' + esc(r.id) + '" data-unit-card="1">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">' + badge(r.status, statusLabel(r.status)) + '<span class="mono" style="font-size:11.5px;color:rgb(var(--muted))">' + esc(TRIGGER_LABEL[r.trigger] || r.trigger) + "</span></div>" +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:rgb(var(--muted))"><span>' + esc(r.createdAt) + "</span><span>" + r.batchesPlanned + " · 提交 " + r.commitsApplied + "</span></div></button>").join("");
+    return '<section class="aiw-dialog" aria-label="记忆运行记录抽屉（现状复刻）" style="max-width:896px;margin:0 auto">' +
+      '<header class="aiw-header" data-dlg-header="1"><span class="aiw-icon-box">' + icon("history", 20) + '</span><div style="flex:1;min-width:0"><h2>记忆运行记录</h2><p class="aiw-desc">查看记忆认知运行的历史、批次明细与失败原因</p></div><button type="button" class="aiw-icon-btn" aria-label="关闭">' + icon("x", 18) + "</button></header>" +
+      '<div class="aiw-body" style="padding:16px"><div class="drawer-repro"><div class="drawer-list">' + list + "</div>" +
+        '<div class="drawer-detail" id="main-scroll">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><div style="display:flex;align-items:center;gap:8px">' + badge(run.status, statusLabel(run.status)) + '<span class="mono" style="font-size:11.5px;color:rgb(var(--muted))">' + esc(run.id) + '</span></div><div style="display:flex;gap:8px">' + (run.batchesFailed > 0 ? '<button type="button" class="aiw-btn outline h32">' + icon("retry", 12) + "重试失败批次</button>" : "") + "</div></div>" +
+          (run.presyncWarning ? '<div class="diag-inline">' + icon("warn", 13) + '<span style="color:rgb(var(--text))">预同步警告：' + esc(run.presyncWarning) + "</span></div>" : "") +
+          '<div class="panel-4"><div><p class="p-k">模型</p><p class="p-v mono">' + esc(run.model) + '</p></div><div><p class="p-k">渠道</p><p class="p-v">' + esc(run.channelsUsed.map((c) => CHANNEL_LABEL[c] || c).join(" / ")) + '</p></div><div><p class="p-k">耗时</p><p class="p-v mono">' + fmtSec(run.elapsedMs) + '</p></div><div><p class="p-k">tokens</p><p class="p-v mono">' + run.tokens + "</p></div></div>" +
+          '<section style="display:flex;flex-direction:column;gap:8px"><h3 style="margin:0;font-size:12.5px">批次（' + run.batchesPlanned + "）</h3>" +
+            [["assetiweave", "succeeded", 11, 3], ["workbuddy", run.batchesFailed > 0 ? "failed" : "succeeded", run.batchesFailed > 0 ? 12 : 8, run.batchesFailed > 0 ? 0 : 2], ["dotfiles", "succeeded", 6, 1]].map((r) => '<div class="drawer-batch" data-unit-card="1"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><div style="display:flex;align-items:center;gap:8px">' + badge(r[1], statusLabel(r[1])) + '<span style="font-weight:600">' + r[0] + '</span></div><span class="mono" style="color:rgb(var(--muted))">步骤 ' + r[2] + " · 提交 " + r[3] + "</span></div>" + (r[1] === "failed" ? '<p style="margin:0;color:rgb(var(--remove))">错误：exploration_step_budget_exceeded</p>' : "") + "</div>").join("") +
+          "</section>" +
+          (run.skipped ? '<section style="display:flex;flex-direction:column;gap:8px"><h3 style="margin:0;font-size:12.5px">被跳过的会话（' + run.skipped + "）</h3><div class=\"drawer-batch\"><div style=\"display:flex;align-items:center;justify-content:space-between;gap:8px\"><span class=\"mono\">c9d4</span><button type=\"button\" class=\"aiw-btn outline h32\" style=\"height:26px\">补跑</button></div><p style=\"margin:0;color:rgb(var(--muted))\">turn_window_locked：同一会话窗口正被另一批次写入</p></div></section>" : "") +
+        "</div></div></div></section>";
+  }
+
+  function batchInspectorHTML(mem, idx) {
+    const b = mem.batches[idx];
+    if (!b) return "";
+    return '<aside class="insp-panel" aria-label="批次详情检查器" data-inspector="1">' +
+      '<div class="insp-head"><div style="min-width:0"><div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap"><span style="font-weight:700;font-size:14px">第 ' + (b.idx + 1) + " 批 · " + esc(b.slug) + "</span>" + badge(b.status, statusLabel(b.status)) + '</div><div style="font-size:11.5px;color:rgb(var(--muted));margin-top:3px">批次键 ' + esc(b.key) + " · 点击其它批次可直接切换 · Esc 关闭</div></div>" +
+      '<button type="button" class="aiw-icon-btn" data-close-insp="1" aria-label="关闭检查器">' + icon("x", 16) + "</button></div>" +
+      '<div class="insp-scroll">' +
+        (b.error ? '<section><div class="insp-sec-title">异常</div><div class="fail-card"><span class="aiw-pill remove mono" style="font-size:10.5px">' + esc(b.error.code) + '</span><span style="color:rgb(var(--text))">' + esc(b.error.message) + '</span><span style="font-size:10.5px;color:rgb(var(--muted))">' + (b.blocked ? "连带失败：同会话更早窗口失败导致本批跳过" : "可重试") + "</span></div></section>" : "") +
+        '<section><div class="insp-sec-title">会话窗口（payloadJson.sessions[]）' + srcTag("now") + '</div><table class="mini-table"><thead><tr><th>会话</th><th>标题</th><th>轮次</th><th>水位</th></tr></thead><tbody>' +
+          b.sessions.map((s) => '<tr><td class="mono">' + esc(s.shortId) + "</td><td>" + esc(s.title) + '</td><td class="mono">' + s.turnCount + '</td><td class="mono">' + s.watermark + "</td></tr>").join("") + "</tbody></table></section>" +
+        '<section><div class="insp-sec-title">执行指标（cursorJson + attempts[]）' + srcTag("now") + '</div><div class="kv-list">' +
+          [["渠道 actualChannel", CHANNEL_LABEL[b.channel] + (b.fallbackReason ? "（回退）" : "")], ["回退原因", b.fallbackReason || "无"], ["模型", b.model], ["步骤 stepsTaken", b.stepsTaken + " / 预算 " + b.maxSteps], ["耗时 elapsedMs", fmtSec(b.elapsedMs)], ["tokens 入 / 出", b.tokIn + " / " + b.tokOut], ["提交 commitsApplied", b.status === "succeeded" ? b.commits : 0], ["节点 nodeUpdates", b.status === "succeeded" ? b.nodes : 0], ["水位 watermarksAdvanced", b.status === "succeeded" ? b.watermarks : 0]].map(([k, v]) => '<div class="kv"><span>' + esc(k) + "</span><strong>" + esc(v) + "</strong></div>").join("") + "</div></section>" +
+        (b.skipped.length ? '<section><div class="insp-sec-title">跳过会话 skippedSessions[]' + srcTag("now") + "</div>" + b.skipped.map((s) => '<div class="fail-card" style="border-color:rgb(var(--conflict)/.4);background:rgb(var(--conflict)/.08)"><span class="aiw-pill conflict mono" style="font-size:10px">' + esc(s.shortId) + '</span><span style="font-size:11px;color:rgb(var(--text))">' + esc(s.reason) + '</span><button type="button" class="aiw-btn outline h32" style="height:26px">' + icon("retry", 11) + "补跑该会话</button></div>").join("") + "</section>" : "") +
+        '<section><div class="insp-sec-title">探索步骤流' + srcTag("todo") + '</div><div class="scene-item todo"><div class="si-body">当前后端未把 exploration 内部步骤与工具调用外发；此处按目标态占位。落地可选：写入 TaskStage.steps / currentActivities，或补一个会话引用复用现有只读 AgentSessionWorkspace。</div></div></section>' +
+      "</div></aside>";
+  }
+
+  function footerHTML(data) {
+    const occ = { sqlite_write: 0, disk_io: 0, network: 0, agent_llm: 0 };
+    data.tasks.forEach((tk) => { if (tk.state === "running" && occ[tk.pool] != null) occ[tk.pool]++; });
+    const pills = Object.keys(POOL_META).filter((k) => occ[k] > 0 || k === "agent_llm").map((k) => {
+      const p = POOL_META[k], used = occ[k];
+      return '<span class="aiw-pill ' + (used >= p.cap ? "conflict" : "neutral") + '" style="font-weight:500;font-size:11px">' + esc(p.label) + ' <strong class="mono">' + used + "/" + p.cap + "</strong></span>";
+    }).join("");
+    return '<footer class="aiw-footer"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:rgb(var(--muted))"><span>资源域槽位</span>' + pills + '<span style="opacity:.8;font-size:10.5px">同池 FIFO 串行 · 跨池并行 · 记忆认知单飞</span></div>' +
+      '<div style="display:flex;align-items:center;gap:8px"><button type="button" class="aiw-btn outline h32">' + icon("trash", 13) + "清理已结束</button><button type=\"button\" class=\"aiw-btn primary h32\">关闭</button></div></footer>";
+  }
+
+  function buildModalHTML(view, scenario, t, opts) {
+    const data = buildScenario(scenario, t);
+    const mem = data.memory;
+    if (view === "drawer") {
+      return '<div style="width:100%;height:100%;display:flex;align-items:stretch;justify-content:center">' + drawerReproHTML(mem) + "</div>";
+    }
+    const header = '<header class="aiw-header compact" data-dlg-header="1"><span class="aiw-icon-box sm">' + icon("layers", 16) + '</span><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2>任务中心</h2>' +
+      '<button type="button" class="aiw-pill primary" data-filter="running" style="cursor:pointer">' + data.tasks.filter((x) => x.state === "running").length + " 运行中</button>" +
+      (mem.state === "failed" ? '<button type="button" class="aiw-pill conflict" data-filter="failed" style="cursor:pointer">1 需关注</button>' : "") +
+      '</div><div style="flex:1"></div><span class="aiw-pill neutral" style="font-size:10.5px;font-weight:500">后台托管 · 关窗不中断</span><button type="button" class="aiw-icon-btn" aria-label="关闭任务中心">' + icon("x", 17) + "</button></header>";
+
+    const selectedTask = data.tasks.find((tk) => tk.id === state.selectedTaskId);
+    const detailBody = selectedTask && selectedTask.kind !== "memory"
+      ? '<div class="main-scroll" id="main-scroll"><div class="empty-hint">该任务沿用 v1 方案 A 泳道拓扑渲染（会话同步为并行分支）。本原型聚焦记忆认知统一与执行现场。<br/>切换左栏「更新项目记忆树」查看。</div></div>'
+      : (view === "batches" ? batchesViewHTML(mem) : (view === "scene" ? sceneViewHTML(mem) : ledgerViewHTML(mem)));
+
+    return '<section class="aiw-dialog" aria-label="任务中心对话框">' + header +
+      '<div class="aiw-body">' + renderSidebar(data) +
+      '<main class="aiw-detail" aria-label="任务详情">' + (selectedTask && selectedTask.kind !== "memory" ? "" : summaryHTML(mem)) + detailBody +
+      (state.inspectorBatchIdx != null && !(selectedTask && selectedTask.kind !== "memory") ? batchInspectorHTML(mem, state.inspectorBatchIdx) : "") +
+      "</main></div>" + footerHTML(data) + "</section>";
+  }
+
+  // True nested-scroll detection (scroll container inside another scroll container)
+  function isScrollable(el) { const ov = getComputedStyle(el).overflowY; return (ov === "auto" || ov === "scroll") && el.scrollHeight > el.clientHeight + 2; }
+  function measureGeometry(rootEl) {
+    const dlg = rootEl.querySelector(".aiw-dialog");
+    const ms = rootEl.querySelector("#main-scroll") || rootEl.querySelector("[data-scene-wrap]");
+    if (!dlg || !ms) return null;
+    const msRect = ms.getBoundingClientRect();
+    const scale = msRect.height / ms.offsetHeight || 1;
+    const hr = (rootEl.querySelector("[data-dlg-header]") || { getBoundingClientRect: () => ({ height: 0 }) }).getBoundingClientRect().height / scale;
+    const sr = (rootEl.querySelector("[data-summary]") || { getBoundingClientRect: () => ({ height: 0 }) }).getBoundingClientRect().height / scale;
+    const fr = (rootEl.querySelector("[data-flow-bar]") || { getBoundingClientRect: () => ({ height: 0 }) }).getBoundingClientRect().height / scale;
+    const ftr = (rootEl.querySelector("footer") || { getBoundingClientRect: () => ({ height: 0 }) }).getBoundingClientRect().height / scale;
+    const dlgH = dlg.offsetHeight;
+    const msH = ms.clientHeight;
+    const cards = Array.from(rootEl.querySelectorAll("[data-unit-card='1']"));
+    let visible = 0;
+    const msTop = msRect.top, msHpx = msRect.height;
+    cards.forEach((c) => { const r = c.getBoundingClientRect(); if (r.top >= msTop - 2 && r.bottom <= msTop + msHpx + 2) visible++; });
+    let nested = 0;
+    Array.from(ms.querySelectorAll("*")).forEach((el) => {
+      if (!isScrollable(el)) return;
+      let p = el.parentElement;
+      while (p && p !== ms) { if (isScrollable(p)) { nested++; break; } p = p.parentElement; }
+    });
+    return { dlgH, header: Math.round(hr), summary: Math.round(sr), flowBar: Math.round(fr), footer: Math.round(ftr), fixedTop: Math.round(hr + sr + fr), msH, ratio: Math.round(msH / dlgH * 1000) / 10, visible, totalUnits: cards.length, nested };
+  }
+
+  function renderLive() {
+    applyTheme();
+    const dims = modalDims();
+    const wrap = document.getElementById("modal-scale-wrap");
+    const backdrop = document.getElementById("stage-backdrop");
+    const modalRoot = document.getElementById("modal-root");
+    modalRoot.style.width = dims.modalW + "px";
+    modalRoot.style.height = dims.modalH + "px";
+    modalRoot.innerHTML = buildModalHTML(state.view, state.scenario, state.simTime, {});
+    const availW = backdrop.clientWidth - 32;
+    const scale = Math.min(1, availW / dims.modalW);
+    wrap.style.width = dims.modalW + "px";
+    wrap.style.height = dims.modalH + "px";
+    wrap.style.transform = "scale(" + scale + ")";
+    backdrop.style.minHeight = dims.modalH * scale + 44 + "px";
+    updateTelemetry();
+    updateInvariants();
+    renderAnnotations();
+    renderEntryMock();
+  }
+
+  function setMetric(id, v, sub) { const el = document.getElementById(id); el.querySelector(".v").textContent = v; if (sub != null) el.querySelector(".s").textContent = sub; }
+  function updateTelemetry() {
+    const m = measureGeometry(document.getElementById("modal-root"));
+    if (!m) return;
+    setMetric("m-fixed", m.fixedTop + " px", "页头 " + m.header + " + 摘要 " + m.summary + " + 栏 " + m.flowBar);
+    setMetric("m-ratio", m.ratio + "%", "内容区 " + m.msH + " / 弹窗 " + m.dlgH + " px");
+    setMetric("m-visible", m.visible + " / " + m.totalUnits, "完整可见单元 / 总单元数");
+    setMetric("m-nested", m.nested + " 个", m.nested ? "存在滚动套滚动" : "无滚动套滚动");
+    document.getElementById("m-ratio").className = "metric-card " + (m.ratio >= 66 ? "good" : m.ratio < 52 ? "warn" : "");
+    document.getElementById("m-nested").className = "metric-card " + (m.nested === 0 ? "good" : "warn");
+    document.getElementById("m-visible").className = "metric-card " + (m.visible >= 4 ? "good" : m.visible <= 1 ? "warn" : "");
+    document.getElementById("m-shift-val").textContent = state.lastShiftPx + " px";
+    document.getElementById("m-shift-sub").textContent = state.lastShiftNote;
+    document.getElementById("m-shift").className = "metric-card " + (state.lastShiftPx === 0 ? "good" : "warn");
+
+    // Serial invariant: at most 1 running batch at any time; agent_llm pool <= 2
+    let peakBatches = 0, peakPool = 0;
+    for (let tt = 0; tt <= 40; tt += 0.2) {
+      const d = buildScenario(state.scenario, tt);
+      peakBatches = Math.max(peakBatches, d.memory.batches.filter((b) => b.status === "running").length);
+      peakPool = Math.max(peakPool, d.tasks.filter((tk) => tk.pool === "agent_llm" && tk.state === "running").length);
+    }
+    setMetric("m-serial", peakBatches + " = 1", "串行 for-loop 批次执行自检");
+    setMetric("m-pool", peakPool + " ≤ 2", "agent_llm 容量自检");
+    document.getElementById("m-serial").className = "metric-card " + (peakBatches === 1 ? "good" : "warn");
+    document.getElementById("m-pool").className = "metric-card " + (peakPool <= 2 ? "good" : "warn");
+  }
+
+  function updateInvariants() {
+    const data = buildScenario(state.scenario, state.simTime);
+    const mem = data.memory;
+    const badgesOk = Array.from(document.querySelectorAll("#modal-root [data-status-badge]")).every((el) => el.textContent.trim().length > 0);
+    const todoCount = document.querySelectorAll("#modal-root .src-tag.todo").length;
+    const items = [
+      { cls: "", text: "批次串行：任一时刻最多 1 批执行中（当前 " + mem.batches.filter((b) => b.status === "running").length + "）" },
+      { cls: "", text: "单飞：冲突键 memory:cognition（Reject）" },
+      { cls: badgesOk ? "" : "fail", text: badgesOk ? "状态徽章 = 图标 + 文字（非纯色传达）" : "存在无文字状态徽章" },
+      { cls: "todo", text: "现场视图含 " + todoCount + " 处「待后端」数据标记" }
+    ];
+    document.getElementById("invariant-bar").innerHTML = '<span class="inv-label">不变量自检</span>' + items.map((i) => '<span class="inv-chip ' + i.cls + '">' + (i.cls === "fail" ? "! " : i.cls === "todo" ? "⚑ " : "✓ ") + esc(i.text) + "</span>").join("") +
+      '<span style="margin-left:auto;color:rgb(var(--muted));font-size:11px">模拟时钟 ' + state.simTime.toFixed(1) + "s · 场景：" + ({ running: "记忆认知运行中", fail: "失败与回退诊断", archive: "已结束·现场过期", mixed: "跨任务并行" })[state.scenario] + "</span>";
+  }
+
+  function renderAnnotations() {
+    const root = document.getElementById("modal-root");
+    root.querySelectorAll(".ann-badge").forEach((el) => el.remove());
+    root.querySelectorAll("[style*='outline']").forEach((el) => { if (el.dataset.ann) { el.style.outline = ""; delete el.dataset.ann; } });
+    if (!state.annot || state.nakedMode) return;
+    const put = (sel, label) => {
+      const el = root.querySelector(sel);
+      if (!el) return;
+      el.style.position = el.style.position || "relative";
+      el.style.outline = "2px dashed #4be3b5";
+      el.dataset.ann = "1";
+      const b = document.createElement("div");
+      b.className = "ann-badge";
+      b.style.top = "2px"; b.style.left = "10px";
+      b.textContent = label;
+      el.appendChild(b);
+    };
+    const m = measureGeometry(root);
+    if (!m) return;
+    put("[data-dlg-header]", "页头 " + m.header + "px");
+    put("[data-summary]", "摘要固定区 " + m.summary + "px");
+    put("[data-flow-bar]", "视图栏 " + m.flowBar + "px");
+    put("#main-scroll, [data-scene-wrap]", "内容区 " + m.msH + "px · 免滚动完整可见 " + m.visible + " 项");
+    put("footer", "底栏 " + m.footer + "px");
+  }
+
+  function withShiftMeasure(mutator, notePrefix) {
+    const root = document.getElementById("modal-root");
+    const coordOf = (el, ms) => { const r = ms.getBoundingClientRect(); const sc = r.height / ms.offsetHeight || 1; return ((el.getBoundingClientRect().top - r.top) / sc) + ms.scrollTop; };
+    const msBefore = root.querySelector("#main-scroll") || root.querySelector("[data-scene-wrap]");
+    const before = {};
+    if (msBefore) root.querySelectorAll("[data-lane-id]").forEach((el) => { const k = el.dataset.laneId; if (!(k in before)) before[k] = coordOf(el, msBefore); });
+    mutator();
+    const msAfter = root.querySelector("#main-scroll") || root.querySelector("[data-scene-wrap]");
+    let maxShift = 0;
+    if (msAfter) root.querySelectorAll("[data-lane-id]").forEach((el) => { const k = el.dataset.laneId; if (k in before) maxShift = Math.max(maxShift, Math.abs(coordOf(el, msAfter) - before[k])); });
+    state.lastShiftPx = Math.round(maxShift);
+    state.lastShiftNote = notePrefix + "（内容流坐标实测）";
+    const valEl = document.getElementById("m-shift-val"), subEl = document.getElementById("m-shift-sub"), cardEl = document.getElementById("m-shift");
+    if (valEl) valEl.textContent = state.lastShiftPx + " px";
+    if (subEl) subEl.textContent = state.lastShiftNote;
+    if (cardEl) cardEl.className = "metric-card " + (state.lastShiftPx === 0 ? "good" : "warn");
+  }
+
+  function renderEntryMock() {
+    const mem = buildScenario(state.scenario, state.simTime).memory;
+    const note = mem.progress.note || "记忆认知运行中";
+    const el = document.getElementById("entry-mock");
+    if (!el) return;
+    el.innerHTML =
+      '<div class="entry-mock"><h4><span class="aiw-pill conflict">现状</span>记忆页面工具栏（自带进度胶囊 + 独立抽屉）</h4><div class="mock-toolbar">' +
+        '<span class="aiw-btn outline h32">生成记忆</span><span class="aiw-btn outline h32">重新切片</span><span class="aiw-btn outline h32">' + icon("history", 12) + "运行记录</span>" +
+        '<span style="flex:1"></span>' +
+        '<span class="aiw-pill primary" style="gap:6px;padding:3px 6px 3px 10px">' + icon("loader", 12, true) + '<span style="max-width:180px;overflow:hidden;text-overflow:ellipsis">' + esc(note) + '</span><span class="aiw-btn outline" style="height:22px;padding:0 8px;font-size:11px;border-radius:999px">取消</span></span>' +
+      '</div><div style="font-size:11.5px;color:rgb(var(--muted));margin-top:7px">问题：进度与取消在记忆页、运行历史在独立抽屉、任务中心里都看不到这条任务；同一个运行有三套数据模型。</div></div>' +
+      '<div class="entry-mock"><h4><span class="aiw-pill create">目标</span>记忆页面工具栏（单一入口 → 任务中心）</h4><div class="mock-toolbar">' +
+        '<span class="aiw-btn outline h32">生成记忆</span><span class="aiw-btn outline h32">重新切片</span>' +
+        '<span style="flex:1"></span>' +
+        '<span class="aiw-pill primary" style="cursor:pointer" data-open-task-center="1">' + icon("loader", 12, mem.state === "running") + "<span>" + esc(note) + '</span><span style="opacity:.75">→ 任务中心</span></span>' +
+      '</div><div style="font-size:11.5px;color:rgb(var(--muted));margin-top:7px">运行历史、取消、重试、批次明细与执行现场全部在任务中心；记忆页只保留一个可点击的状态入口（点击定位到该任务并选中对应批次）。</div></div>';
+  }
+
+  function runControlledExperiment() {
+    const pSheet = document.getElementById("product-css");
+    const wasDisabled = pSheet.disabled;
+    pSheet.disabled = false;
+    const dims = modalDims();
+    const off = document.createElement("div");
+    off.style.cssText = "position:fixed;left:-99999px;top:0;width:" + dims.modalW + "px;height:" + dims.modalH + "px;pointer-events:none;overflow:hidden;visibility:hidden;";
+    document.body.appendChild(off);
+    const views = [
+      { id: "drawer", name: "现状 · 独立抽屉（max-w-4xl）", view: "drawer" },
+      { id: "batches", name: "目标 · 批次流水", view: "batches" },
+      { id: "scene", name: "目标 · 执行现场", view: "scene" },
+      { id: "ledger", name: "目标 · 运行记录", view: "ledger" }
+    ];
+    const savedView = state.view, savedScenario = state.scenario, savedInsp = state.inspectorBatchIdx, savedSel = state.selectedTaskId;
+    state.scenario = "fail"; state.inspectorBatchIdx = null; state.selectedTaskId = null;
+    const rows = views.map((v) => {
+      off.innerHTML = '<div style="width:' + dims.modalW + "px;height:" + dims.modalH + 'px">' + buildModalHTML(v.view, "fail", 14, {}) + "</div>";
+      const m = measureGeometry(off);
+      return Object.assign({}, v, { m });
+    });
+    state.view = savedView; state.scenario = savedScenario; state.inspectorBatchIdx = savedInsp; state.selectedTaskId = savedSel;
+    document.body.removeChild(off);
+    pSheet.disabled = wasDisabled;
+
+    const targets = rows.filter((r) => r.m && r.id !== "drawer");
+    const bestRatio = Math.max.apply(null, targets.map((r) => r.m.ratio));
+    const bestVisible = Math.max.apply(null, targets.map((r) => r.m.visible));
+    const ratioTies = targets.filter((r) => r.m.ratio === bestRatio).length;
+    const visibleTies = targets.filter((r) => r.m.visible === bestVisible).length;
+    const UNIT = { drawer: "运行行（外框 896px · 无左栏）", batches: "批次卡", scene: "批次选择器", ledger: "运行行" };
+    const html = '<table class="report-table"><thead><tr><th>视图</th><th>单元类型</th><th>顶部固定占用</th><th>内容净高占比</th><th>免滚动完整可见单元</th><th>真·嵌套滚动</th><th>实测观察</th></tr></thead><tbody>' +
+      rows.map((r) => {
+        if (!r.m) return '<tr><td>' + r.name + '</td><td colspan="6">该视图无滚动主区（多栏各自滚动），不参与此项比较</td></tr>';
+        let verdict = "";
+        if (r.id === "drawer") verdict = "基线：独立抽屉，任务中心内看不到这条任务；外框与左栏不同，数值不与目标视图横向比较";
+        else if (r.id === "scene") verdict = "三栏并列各自滚动（不是嵌套），现场信息最密；探索步骤流需后端补";
+        else if (r.id === "ledger") verdict = "持久账本表格，历史可查；与实时任务列表的合并方式待后端确定";
+        else verdict = "串行队列 + 提交收尾，一屏可读全部批次状态";
+        const tags = r.id === "drawer" ? "" : (r.m.ratio === bestRatio && ratioTies === 1 ? ' <span class="aiw-pill create" style="font-size:10px;padding:0 6px">净高最高</span>' : "") + (r.m.visible === bestVisible && visibleTies === 1 ? ' <span class="aiw-pill create" style="font-size:10px;padding:0 6px">可见单元最多</span>' : "");
+        return "<tr><td><strong>" + r.name + '</strong></td><td style="font-size:11px;color:rgb(var(--muted))">' + UNIT[r.id] + '</td><td class="mono">' + r.m.fixedTop + ' px</td><td class="mono"><strong>' + r.m.ratio + '%</strong> (' + r.m.msH + 'px)</td><td class="mono">' + r.m.visible + " / " + r.m.totalUnits + '</td><td class="mono">' + r.m.nested + ' 个</td><td>' + verdict + tags + "</td></tr>";
+      }).join("") + "</tbody></table>" +
+      '<div style="margin-top:10px;font-size:12px;color:rgb(var(--muted));line-height:1.6">实测只裁决「空间与可见性」，不裁决「哪个视图该做默认」：三个目标视图的单元类型不同（批次卡 / 批次选择器 / 运行行），彼此<b>互补而非替代</b>——批次流水回答「跑到第几批、哪批失败」，执行现场回答「这一批正在做什么」，运行记录回答「历史上发生过什么」。现状抽屉因外框（max-w-4xl）与无左栏结构不同，其数值仅作基线参考。</div>';
+    document.getElementById("report-body").innerHTML = html;
+    document.getElementById("report-stamp").textContent = "已实测生成 · 弹窗外框 " + dims.modalW + "×" + dims.modalH + " px · 失败诊断场景 t=14s";
+  }
+
+  function applyNaked() {
+    document.getElementById("product-css").disabled = state.nakedMode >= 1;
+    document.getElementById("lab-css").disabled = state.nakedMode >= 2;
+    document.getElementById("naked-exit").style.display = state.nakedMode ? "block" : "none";
+    document.getElementById("naked-btn").classList.toggle("active", state.nakedMode === 1);
+  }
+
+  document.addEventListener("click", (e) => {
+    const target = e.target.closest("button, [role='button'], tr[data-select-run]");
+    if (!target) return;
+    if (target.dataset.view) {
+      state.view = target.dataset.view;
+      state.inspectorBatchIdx = null;
+      state.batchPinned = false;
+      document.querySelectorAll("#view-switcher button").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
+      renderLive();
+      return;
+    }
+    if (target.dataset.filter) { state.filter = target.dataset.filter; renderLive(); return; }
+    if (target.dataset.selectTask) { state.selectedTaskId = target.dataset.selectTask; state.inspectorBatchIdx = null; renderLive(); return; }
+    if (target.dataset.selectRun) { state.selectedRunId = target.dataset.selectRun; state.selectedTaskId = null; if (state.view !== "ledger") { state.view = "ledger"; document.querySelectorAll("#view-switcher button").forEach((b) => b.classList.toggle("active", b.dataset.view === "ledger")); } renderLive(); return; }
+    if (target.dataset.sceneBatch != null) { state.selectedBatchIdx = Number(target.dataset.sceneBatch); state.batchPinned = true; renderLive(); return; }
+    if (target.dataset.batchOpen != null) {
+      const idx = Number(target.dataset.batchOpen);
+      withShiftMeasure(() => { state.inspectorBatchIdx = idx; state.selectedBatchIdx = idx; renderLive(); }, "覆盖层打开批次详情，兄弟批次位移");
+      return;
+    }
+    if (target.hasAttribute("data-close-insp")) { withShiftMeasure(() => { state.inspectorBatchIdx = null; renderLive(); }, "关闭检查器，兄弟批次位移"); return; }
+    if (target.hasAttribute("data-open-task-center")) { state.view = "batches"; state.inspectorBatchIdx = null; document.querySelectorAll("#view-switcher button").forEach((b) => b.classList.toggle("active", b.dataset.view === "batches")); renderLive(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    if (target.id === "play-btn") { state.playing = !state.playing; target.textContent = state.playing ? "暂停仿真" : "继续仿真"; return; }
+    if (target.id === "annot-btn") { state.annot = !state.annot; target.classList.toggle("active", state.annot); renderAnnotations(); return; }
+    if (target.id === "naked-btn") { state.nakedMode = state.nakedMode === 1 ? 0 : 1; applyNaked(); return; }
+    if (target.id === "naked-exit") { state.nakedMode = 0; applyNaked(); return; }
+    if (target.id === "run-exp-btn") { runControlledExperiment(); return; }
+  });
+
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (el.id === "scenario-select") {
+      state.scenario = el.value;
+      state.simTime = el.value === "archive" ? 40 : (el.value === "fail" ? 14 : 14);
+      state.inspectorBatchIdx = el.value === "fail" ? 0 : null;
+      state.batchPinned = false;
+      state.selectedTaskId = null;
+      document.getElementById("time-scrub").value = state.simTime;
+      renderLive();
+    } else if (el.id === "theme-select") { state.theme = el.value; applyTheme(); }
+    else if (el.id === "screen-select") { state.screenW = Number(el.value); runControlledExperiment(); renderLive(); }
+  });
+
+  document.addEventListener("input", (e) => {
+    if (e.target.dataset && e.target.dataset.searchInput) {
+      const val = e.target.value, pos = e.target.selectionStart;
+      state.search = val;
+      renderLive();
+      const input = document.querySelector("[data-search-input]");
+      if (input) { input.focus(); try { input.setSelectionRange(pos, pos); } catch (_) {} }
+    } else if (e.target.id === "time-scrub") {
+      state.simTime = Number(e.target.value);
+      document.getElementById("sim-clock").textContent = state.simTime.toFixed(1) + "s";
+      renderLive();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.inspectorBatchIdx != null) { state.inspectorBatchIdx = null; renderLive(); } });
+  window.addEventListener("resize", () => { renderLive(); });
+
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduceMotion) { state.playing = false; document.getElementById("play-btn").textContent = "继续仿真"; }
+  let lastTs = performance.now(), lastRender = performance.now();
+  function tick(now) {
+    const dt = (now - lastTs) / 1000;
+    lastTs = now;
+    if (state.playing && !state.nakedMode && state.scenario !== "archive") {
+      state.simTime += dt * 1.6;
+      if (state.simTime >= 40) state.simTime = 0;
+      if (now - lastRender > 240) {
+        lastRender = now;
+        document.getElementById("time-scrub").value = state.simTime;
+        document.getElementById("sim-clock").textContent = state.simTime.toFixed(1) + "s";
+        renderLive();
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  applyTheme();
+  document.getElementById("theme-select").value = state.theme;
+  document.querySelectorAll("#view-switcher button").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
+  applyNaked();
+  renderLive();
+  runControlledExperiment();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
