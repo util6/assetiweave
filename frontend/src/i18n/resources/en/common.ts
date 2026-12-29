@@ -452,8 +452,6 @@ export const commonEn = {
   "logViewer.levels.error": "ERROR",
   "tasks.page.eyebrow": "System",
   "tasks.page.title": "Task Center",
-  "tasks.page.description":
-    "Monitor background tasks, stage execution pipelines, and failure audits in one place.",
   "tasks.filter.all": "All",
   "tasks.filter.running": "Running",
   "asset.invocations.unit": "calls",
@@ -504,7 +502,6 @@ export const commonEn = {
   "tasks.group.queued": "Queued by Pool",
   "tasks.group.finished": "Just Finished",
   "tasks.group.toggle": "Collapse or expand {{group}}",
-  "tasks.group.empty": "No tasks in this group",
   "tasks.group.clearFinished": "Clear Finished",
   "tasks.summary.running": "Running",
   "tasks.summary.queued": "Queued",
@@ -513,7 +510,6 @@ export const commonEn = {
   // —— Task Center rewrite: compact summary ——
   "tasks.detail.progress": "Progress",
   "tasks.detail.branches": "Branches {{done}}/{{total}}",
-  "tasks.detail.metricsPending": "Waiting for stage metrics...",
   "tasks.detail.resourcePool": "Pool: {{pool}}",
   "tasks.detail.category": "Category: {{category}}",
   "tasks.detail.startedAt": "Started: {{time}}",
@@ -531,6 +527,7 @@ export const commonEn = {
 
   // —— Task Center rewrite: lane topology ——
   "tasks.lanes.title": "Execution Topology",
+  "tasks.lanes.summary": "{{total}} parallel lanes · {{active}} active",
   "tasks.lanes.empty": "This task has not reported any stages yet",
   "tasks.lanes.collapseDone": "Collapse completed",
   "tasks.lanes.concurrent": "+{{count}} concurrent",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { Badge } from "../foundation/Badge";
 import { Button } from "../ui/button";
@@ -20,6 +20,8 @@ import {
 const POLL_INTERVAL_MS = 1500;
 
 export interface TaskCenterSessionViewProps {
+  /** 嵌入顶栏右侧的视图切换槽位（「拓扑 | 现场」）。 */
+  headerRight?: ReactNode;
   /** 可选的多会话列表；多于一个时渲染 chip 选择器。 */
   sessionRefs: AgentSessionRef[];
   /** 初始定位的会话。 */
@@ -34,6 +36,7 @@ export interface TaskCenterSessionViewProps {
  * - 修复轮询 effect 闭包读旧 `result` 导致终态仍继续轮询的问题（改用 ref 读取最新值）。
  */
 export function TaskCenterSessionView({
+  headerRight,
   initialSessionRef,
   sessionRefs,
 }: TaskCenterSessionViewProps) {
@@ -144,18 +147,21 @@ export function TaskCenterSessionView({
       className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-theme-control-border bg-theme-card/60"
       data-testid="task-agent-session-observer"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-theme-control-border/60 bg-theme-card-header/70 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-theme-control-border/60 bg-theme-card-header/70 px-3.5 py-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="text-body-sm font-semibold text-on-surface">
             {t("tasks.scene.title")}
           </span>
           <Badge tone="primary">{t("tasks.scene.readOnly")}</Badge>
+          {isTerminal ? (
+            <span className="text-caption text-on-surface-variant">
+              {t("tasks.scene.archived")}
+            </span>
+          ) : null}
         </div>
 
-        {isTerminal ? (
-          <span className="text-caption text-on-surface-variant">
-            {t("tasks.scene.archived")}
-          </span>
+        {headerRight ? (
+          <div className="flex shrink-0 items-center gap-2">{headerRight}</div>
         ) : null}
       </div>
 

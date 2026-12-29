@@ -205,7 +205,7 @@ describe("TaskCenterModal", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("当 open=true 时渲染弹窗标题与三组任务列表", async () => {
+  it("当 open=true 时渲染弹窗标题与非空分组，并隐藏空的运行/排队分组", async () => {
     renderModal();
 
     await waitFor(() => {
@@ -214,8 +214,33 @@ describe("TaskCenterModal", () => {
       expect(within(taskList).getByText("会话同步")).toBeTruthy();
       expect(within(taskList).getByText("会话记忆提取")).toBeTruthy();
       expect(screen.getByTestId("task-group-running")).toBeTruthy();
+      expect(screen.queryByTestId("task-group-queued")).toBeNull();
+      expect(screen.getByTestId("task-group-finished")).toBeTruthy();
+      expect(screen.queryByText("该分组暂无任务")).toBeNull();
+    });
+  });
+
+  it("存在排队任务时渲染全部三组任务列表", async () => {
+    mockTasks = [
+      ...mockTasks,
+      task({
+        id: "task-pending-extra",
+        title: "排队中的同步任务",
+        state: "pending",
+        resourcePool: "sqlite_write",
+      }),
+    ];
+    renderModal();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("task-group-running")).toBeTruthy();
       expect(screen.getByTestId("task-group-queued")).toBeTruthy();
       expect(screen.getByTestId("task-group-finished")).toBeTruthy();
+      expect(
+        within(screen.getByTestId("task-group-queued")).getByText(
+          "排队中的同步任务",
+        ),
+      ).toBeTruthy();
     });
   });
 
@@ -331,15 +356,38 @@ describe("TaskCenterModal", () => {
     expect(mockOnClose).toHaveBeenCalled();
   });
 
-  it("顶栏计数为不可点击的状态摘要", async () => {
+  it("顶栏计数为不可点击的状态摘要，排队与需关注为零时自动隐藏", async () => {
     renderModal();
 
     const summary = screen.getByTestId("task-status-summary");
     expect(within(summary).getByText("运行中")).toBeTruthy();
-    expect(within(summary).getByText("排队")).toBeTruthy();
+    expect(within(summary).queryByText("排队")).toBeNull();
     expect(within(summary).getByText("需关注")).toBeTruthy();
-    // 计数徽章本身不可点击（视图切换按钮在摘要容器之外）
     expect(summary.querySelectorAll("button")).toHaveLength(0);
+
+    cleanup();
+    mockTasks = [
+      ...mockTasks,
+      task({ id: "task-pending-summary", title: "排队任务", state: "pending" }),
+    ];
+    renderModal();
+
+    const summaryWithQueued = screen.getByTestId("task-status-summary");
+    expect(within(summaryWithQueued).getByText("运行中")).toBeTruthy();
+    expect(within(summaryWithQueued).getByText("排队")).toBeTruthy();
+    expect(within(summaryWithQueued).getByText("需关注")).toBeTruthy();
+    expect(summaryWithQueued.querySelectorAll("button")).toHaveLength(0);
+
+    cleanup();
+    mockTasks = [
+      task({ id: "task-only-done", title: "仅已完成", state: "succeeded" }),
+    ];
+    renderModal();
+
+    const summaryOnlyDone = screen.getByTestId("task-status-summary");
+    expect(within(summaryOnlyDone).getByText("运行中")).toBeTruthy();
+    expect(within(summaryOnlyDone).queryByText("排队")).toBeNull();
+    expect(within(summaryOnlyDone).queryByText("需关注")).toBeNull();
   });
 
   it("完美兼容纯 camelCase 格式任务数据与活跃 worker 列表", async () => {
@@ -449,7 +497,12 @@ describe("TaskCenterModal", () => {
       expect(
         within(screen.getByTestId("task-group-queued")).getByText("排队任务"),
       ).toBeTruthy();
-      // 资源域标签出现在摘要元数据行
+      expect(screen.queryByTestId("task-detail-meta-row")).toBeNull();
+    });
+
+    fireEvent.click(screen.getByTestId("task-detail-toggle-meta"));
+
+    await waitFor(() => {
       expect(
         within(screen.getByTestId("task-detail-meta-row")).getByText(
           "数据库写入",
@@ -487,7 +540,8 @@ describe("TaskCenterModal", () => {
     ];
     renderModal();
 
-    const chip = screen.getByTestId("task-detail-id-chip");
+    fireEvent.click(screen.getByTestId("task-detail-toggle-meta"));
+    const chip = await screen.findByTestId("task-detail-id-chip");
     fireEvent.click(chip);
 
     await waitFor(() => {
@@ -677,23 +731,23 @@ describe("TaskCenterModal", () => {
     });
   });
 
-  // ———————————————————— 底栏与空态 ————————————————————
+  // ———————————————————— 顶栏收口与无底栏 ————————————————————
 
-  it("底栏只保留资源域槽位、调度说明与关闭", async () => {
+  it("移除弹窗底栏，并将资源域槽位与调度说明收口至顶栏", async () => {
     renderModal();
 
     await waitFor(() => {
-      const pools = screen.getByTestId("task-footer-pools");
+      expect(document.querySelector("footer")).toBeNull();
+      const pools = screen.getByTestId("task-header-pools");
       expect(within(pools).getByText("资源域槽位")).toBeTruthy();
       expect(within(pools).getByText(/数据库写入/)).toBeTruthy();
       expect(within(pools).getByText("1 运行")).toBeTruthy();
       expect(within(pools).getByText(/同池 FIFO 串行/)).toBeTruthy();
-      // 底栏不再有「清空已完成」
       expect(screen.queryByRole("button", { name: /清空已完成/ })).toBeNull();
     });
   });
 
-  it("有排队任务时底栏显示运行与排队数而非 misleading 分数", async () => {
+  it("有排队任务时顶栏显示运行与排队数而非 misleading 分数", async () => {
     mockTasks = [
       task({
         id: "task-run",
@@ -717,9 +771,86 @@ describe("TaskCenterModal", () => {
     renderModal();
 
     await waitFor(() => {
-      const pools = screen.getByTestId("task-footer-pools");
+      const pools = screen.getByTestId("task-header-pools");
       expect(within(pools).getByText("1 运行 · 2 排队")).toBeTruthy();
       expect(within(pools).queryByText("1/3")).toBeNull();
+    });
+  });
+
+  it("终态成功且无 progress.total 时显示 100% 而非处理中不确定态", async () => {
+    mockTasks = [
+      task({
+        id: "task-done-no-total",
+        title: "会话记录同步",
+        kind: "ConversationSync",
+        state: "succeeded",
+        outcome: "success",
+        progress: null,
+        resultSummary: "成功同步 5 个数据源",
+        stages: [
+          stage("adapter:codex:persist", "codex", "succeeded"),
+          stage("adapter:claude:persist", "claude", "succeeded"),
+        ],
+      }),
+    ];
+    renderModal();
+
+    await waitFor(() => {
+      const summary = screen.getByTestId("task-detail-summary");
+      expect(within(summary).getByText("100%")).toBeTruthy();
+      expect(within(summary).queryByText("处理中")).toBeNull();
+      expect(summary.querySelector('[data-indeterminate="true"]')).toBeNull();
+      expect(within(summary).getByText(/分支 2\/2/)).toBeTruthy();
+      expect(within(summary).getByText("成功同步 5 个数据源")).toBeTruthy();
+    });
+  });
+
+  it("摘要次要元数据默认折叠，点击展开按钮可显隐且异常诊断常驻", async () => {
+    mockTasks = [
+      task({
+        id: "task-meta-collapse",
+        title: "元数据折叠测试",
+        kind: "ConversationSync",
+        state: "failed",
+        outcome: "failure",
+        resourcePool: "sqlite_write",
+        errorSummary: "写入失败",
+        progress: { current: 1, total: 2 },
+        stages: [stage("adapter:codex:sync", "codex", "failed")],
+      }),
+    ];
+    renderModal();
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("task-detail-meta-row")).toBeNull();
+      expect(screen.getByTestId("task-detail-progress-track")).toBeTruthy();
+      expect(screen.getByTestId("task-detail-branches")).toBeTruthy();
+      expect(screen.getByTestId("task-detail-diagnostics")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByTestId("task-detail-toggle-meta"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("task-detail-meta-row")).toBeTruthy();
+      expect(
+        within(screen.getByTestId("task-detail-meta-row")).getByText(
+          "数据库写入",
+        ),
+      ).toBeTruthy();
+    });
+  });
+
+  it("拓扑与现场视图切换嵌入流程栏内，左栏任务行完整展示分类且无悬空分隔符", async () => {
+    renderModal();
+
+    await waitFor(() => {
+      const flowBar = screen.getByTestId("task-flow-bar");
+      expect(within(flowBar).getByText("执行拓扑")).toBeTruthy();
+      expect(within(flowBar).getByTestId("task-view-switch")).toBeTruthy();
+
+      const row = screen.getByTestId("task-row-task-sync-1");
+      expect(within(row).getByText("全量会话同步")).toBeTruthy();
+      expect(row.textContent).not.toContain("•");
     });
   });
 

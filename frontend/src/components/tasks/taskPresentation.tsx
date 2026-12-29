@@ -173,8 +173,23 @@ export function StageStatusBadge({ status }: { status: StageStatus }) {
   }
 }
 
+export type ProgressFillTone = "primary" | "create" | "conflict" | "remove";
+
+const PROGRESS_FILL_TONE_CLASS: Record<ProgressFillTone, string> = {
+  primary: "bg-primary",
+  create: "bg-status-create",
+  conflict: "bg-status-conflict",
+  remove: "bg-status-remove",
+};
+
 /** 进度条填充：null 为不确定态动画，数值夹紧到 [0, 100]。 */
-export function ProgressFill({ percent }: { percent: number | null }) {
+export function ProgressFill({
+  percent,
+  tone = "primary",
+}: {
+  percent: number | null;
+  tone?: ProgressFillTone;
+}) {
   if (percent === null) {
     return (
       <div
@@ -185,7 +200,7 @@ export function ProgressFill({ percent }: { percent: number | null }) {
   }
   return (
     <div
-      className="h-full rounded-full bg-primary transition-all duration-300"
+      className={`h-full rounded-full transition-all duration-300 ${PROGRESS_FILL_TONE_CLASS[tone]}`}
       style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
     />
   );

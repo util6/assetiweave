@@ -437,8 +437,6 @@ export const commonZh = {
   "logViewer.levels.error": "ERROR",
   "tasks.page.eyebrow": "系统",
   "tasks.page.title": "任务中心",
-  "tasks.page.description":
-    "统一查看与管理后台任务执行进度、Stage 阶段流水线与错误审计",
   "tasks.filter.all": "全部",
   "tasks.filter.running": "进行中",
   "asset.invocations.unit": "次调用",
@@ -485,7 +483,6 @@ export const commonZh = {
   "tasks.group.queued": "资源域排队",
   "tasks.group.finished": "刚刚结束",
   "tasks.group.toggle": "折叠或展开{{group}}",
-  "tasks.group.empty": "该分组暂无任务",
   "tasks.group.clearFinished": "清空已结束",
   "tasks.summary.running": "运行中",
   "tasks.summary.queued": "排队",
@@ -494,7 +491,6 @@ export const commonZh = {
   // —— 任务中心重写：紧凑摘要 ——
   "tasks.detail.progress": "执行进度",
   "tasks.detail.branches": "分支 {{done}}/{{total}}",
-  "tasks.detail.metricsPending": "等待阶段指标上报...",
   "tasks.detail.resourcePool": "资源域：{{pool}}",
   "tasks.detail.category": "分类：{{category}}",
   "tasks.detail.startedAt": "开始于：{{time}}",
@@ -512,6 +508,7 @@ export const commonZh = {
 
   // —— 任务中心重写：泳道拓扑 ——
   "tasks.lanes.title": "执行拓扑",
+  "tasks.lanes.summary": "并行分支 {{total}} 组 · 活跃 {{active}}",
   "tasks.lanes.empty": "该任务尚未上报阶段划分",
   "tasks.lanes.collapseDone": "收起已完成",
   "tasks.lanes.concurrent": "+{{count}} 并发",

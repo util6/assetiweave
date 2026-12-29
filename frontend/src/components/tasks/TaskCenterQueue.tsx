@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, ListTodo, Trash2 } from "lucide-react";
+import { ChevronDown, ListTodo, Trash2 } from "lucide-react";
 import clsx from "clsx";
 import { ToolbarSearch } from "../common/DataToolbar";
 import { TruncatedText } from "../foundation/TruncatedText";
@@ -151,6 +151,11 @@ function TaskQueueRow({
   const percent = calculateProgressPercent(task.progress);
   const startedAt = task.startedAt ?? task.started_at;
   const isActive = isRunningTask(task);
+  const categoryLabel = formatTaskCategoryLabel(
+    task.category,
+    task.kind,
+    (key) => t(key),
+  );
 
   return (
     <button
@@ -161,7 +166,7 @@ function TaskQueueRow({
       }
       aria-pressed={isSelected}
       className={clsx(
-        "conversation-row group relative grid min-h-[56px] w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 overflow-hidden px-3 py-2 text-left transition-all cursor-pointer",
+        "conversation-row group relative flex w-full flex-col gap-1 overflow-hidden px-2.5 py-2 text-left transition-all cursor-pointer",
         isSelected ? "text-on-surface" : "",
       )}
       data-selected={isSelected}
@@ -169,56 +174,31 @@ function TaskQueueRow({
       onClick={() => onSelect(task.id)}
       type="button"
     >
-      <span
-        className={clsx(
-          "grid size-8 shrink-0 place-items-center rounded-xl border transition-colors",
-          isSelected
-            ? "border-primary/50 bg-primary/20 text-primary shadow-sm"
-            : "border-theme-control-border bg-theme-control text-primary/80 group-hover:border-primary/30 group-hover:text-primary",
-        )}
-      >
-        <TaskKindIcon className="size-4" kind={task.kind} />
-      </span>
-
-      <div className="min-w-0 flex-1">
-        <div className="flex h-5 items-center gap-2">
-          <TruncatedText className="text-body-sm font-semibold text-on-surface">
-            {task.title}
-          </TruncatedText>
-        </div>
-        <div className="mt-0.5 flex h-4 min-w-0 items-center gap-1.5 whitespace-nowrap text-code-sm text-on-surface-variant">
-          <TruncatedText className="capitalize">
-            {formatTaskCategoryLabel(task.category, task.kind, (key) => t(key))}
-          </TruncatedText>
-          <span aria-hidden="true" className="shrink-0">
-            •
-          </span>
-          <span className="shrink-0 font-mono tabular-nums">
-            {formatTimeShort(startedAt)}
-          </span>
-          {isActive && percent !== null ? (
-            <>
-              <span aria-hidden="true" className="shrink-0">
-                ·
-              </span>
-              <span className="shrink-0 font-mono tabular-nums text-primary">
-                {percent}%
-              </span>
-            </>
-          ) : null}
-        </div>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <TaskKindIcon
+          className="size-3.5 shrink-0 text-primary"
+          kind={task.kind}
+        />
+        <TruncatedText className="min-w-0 flex-1 text-body-sm font-semibold text-on-surface">
+          {task.title}
+        </TruncatedText>
+        <TaskStateBadge outcome={task.outcome} state={task.state} />
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
-        <TaskStateBadge outcome={task.outcome} state={task.state} />
-        <ChevronRight
-          className={clsx(
-            "size-4 transition-transform duration-200 group-hover:translate-x-0.5",
-            isSelected
-              ? "text-primary"
-              : "text-on-surface-variant group-hover:text-on-surface",
-          )}
-        />
+      <div className="flex min-w-0 items-center justify-between gap-2 text-caption text-on-surface-variant">
+        {categoryLabel ? (
+          <TruncatedText className="min-w-0 flex-1 capitalize">
+            {categoryLabel}
+          </TruncatedText>
+        ) : (
+          <span className="min-w-0 flex-1" />
+        )}
+        <div className="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
+          {isActive && percent !== null ? (
+            <span className="text-primary">{percent}%</span>
+          ) : null}
+          <span>{formatTimeShort(startedAt)}</span>
+        </div>
       </div>
 
       {isActive ? (
@@ -279,7 +259,7 @@ export function TaskCenterQueue({
 
   return (
     <aside className="flex h-full w-full flex-col bg-theme-card-header/40">
-      <div className="flex flex-col gap-2 border-b border-theme-control-border p-3">
+      <div className="flex flex-col gap-2 border-b border-theme-control-border p-2.5">
         <ToolbarSearch
           ariaLabel={t("tasks.search.placeholder")}
           className="w-full !min-w-0"
@@ -305,6 +285,9 @@ export function TaskCenterQueue({
           </div>
         ) : (
           groups.map((group) => {
+            if (group.tasks.length === 0 && group.id !== "finished") {
+              return null;
+            }
             const isCollapsed = collapsed[group.id];
             return (
               <section
@@ -360,11 +343,7 @@ export function TaskCenterQueue({
                   ) : null}
                 </div>
 
-                {isCollapsed ? null : group.tasks.length === 0 ? (
-                  <p className="px-3 py-2 text-caption text-on-surface-variant">
-                    {t("tasks.group.empty")}
-                  </p>
-                ) : (
+                {isCollapsed || group.tasks.length === 0 ? null : (
                   <div className="flex flex-col gap-1">
                     {group.tasks.map((task) => (
                       <TaskQueueRow

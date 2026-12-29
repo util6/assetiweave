@@ -52,8 +52,8 @@ function collectSessionRefs(task: TaskView): AgentSessionRef[] {
   return refs;
 }
 
-/** 底栏资源域槽位：只展示运行/排队计数与调度规则，不镜像后端容量常量（避免重复真相源）。 */
-function ResourcePoolFooter({ tasks }: { tasks: TaskView[] }) {
+/** 顶栏资源域槽位：展示活跃池运行/排队计数与调度规则，不镜像后端容量常量（避免重复真相源）。 */
+function ResourcePoolHeader({ tasks }: { tasks: TaskView[] }) {
   const { t } = useI18n();
   const pools = useMemo(() => {
     const usage = new Map<string, { running: number; queued: number }>();
@@ -73,9 +73,9 @@ function ResourcePoolFooter({ tasks }: { tasks: TaskView[] }) {
   }, [tasks]);
 
   return (
-    <div
-      className="flex min-w-0 flex-wrap items-center gap-2 text-caption text-on-surface-variant"
-      data-testid="task-footer-pools"
+    <span
+      className="inline-flex flex-wrap items-center gap-2 text-caption text-on-surface-variant"
+      data-testid="task-header-pools"
     >
       {pools.length > 0 ? (
         <>
@@ -95,12 +95,13 @@ function ResourcePoolFooter({ tasks }: { tasks: TaskView[] }) {
               </span>
             </Badge>
           ))}
+          <span aria-hidden="true">·</span>
         </>
       ) : null}
       <span className="text-code-xs text-outline">
         {t("tasks.footer.poolPolicyHint")}
       </span>
-    </div>
+    </span>
   );
 }
 
@@ -268,39 +269,38 @@ function TaskCenterModalContent({ onClose }: { onClose: () => void }) {
     [activeSceneRef, t],
   );
 
+  const viewSwitch = (
+    <div className="flex shrink-0 items-center" data-testid="task-view-switch">
+      <PillTabs<DetailView>
+        activeId={detailView}
+        items={viewTabItems}
+        onSelect={setDetailView}
+        size="sm"
+      />
+    </div>
+  );
+
   return (
     <DialogFrame
       className="flex h-[86vh] max-h-[920px] w-[95vw] max-w-[1240px] flex-col overflow-hidden"
       closeLabel={t("common.close")}
       contentClassName="flex min-h-0 flex-1 overflow-hidden p-0"
-      description={t("tasks.page.description")}
-      footer={
-        <div className="flex w-full items-center justify-between gap-3">
-          <ResourcePoolFooter tasks={tasks} />
-          <Button
-            className="ml-auto shrink-0"
-            onClick={onClose}
-            size="default"
-            type="button"
-            variant="default"
-          >
-            {t("common.close")}
-          </Button>
-        </div>
-      }
+      description={<ResourcePoolHeader tasks={tasks} />}
       headerActions={
         <div
           className="flex shrink-0 items-center gap-2"
           data-testid="task-status-summary"
         >
-          <Badge tone="primary">
+          <Badge tone={runningCount > 0 ? "primary" : "neutral"}>
             {t("tasks.summary.running")}
             <span className="ml-1 font-mono tabular-nums">{runningCount}</span>
           </Badge>
-          <Badge tone="neutral">
-            {t("tasks.summary.queued")}
-            <span className="ml-1 font-mono tabular-nums">{queuedCount}</span>
-          </Badge>
+          {queuedCount > 0 ? (
+            <Badge tone="conflict">
+              {t("tasks.summary.queued")}
+              <span className="ml-1 font-mono tabular-nums">{queuedCount}</span>
+            </Badge>
+          ) : null}
           {attentionCount > 0 ? (
             <Badge tone="conflict">
               {t("tasks.summary.attention")}
@@ -311,7 +311,9 @@ function TaskCenterModalContent({ onClose }: { onClose: () => void }) {
           ) : null}
         </div>
       }
-      icon={<ListTodo className="size-5 text-primary" />}
+      headerClassName="min-h-14 gap-3 px-4 py-2.5"
+      icon={<ListTodo className="size-4 text-primary" />}
+      iconClassName="size-9 rounded-xl"
       onClose={onClose}
       size="2xl"
       title={t("tasks.page.title")}
@@ -319,11 +321,11 @@ function TaskCenterModalContent({ onClose }: { onClose: () => void }) {
       <ResizableColumns
         className="h-full min-h-0 w-full flex-1"
         columns={[
-          { defaultWeight: 0.29, maxSize: "50%", minSize: "22%" },
-          { defaultWeight: 0.71, minSize: "50%" },
+          { defaultWeight: 0.25, maxSize: "42%", minSize: "20%" },
+          { defaultWeight: 0.75, minSize: "58%" },
         ]}
         scrollBarMode="auto"
-        storageKey="assetiweave.taskCenterColumns.v1"
+        storageKey="assetiweave.taskCenterColumns.v2"
       >
         <TaskCenterQueue
           actionBusy={actionBusy}
@@ -333,74 +335,58 @@ function TaskCenterModalContent({ onClose }: { onClose: () => void }) {
           tasks={tasks}
         />
 
-        <main className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-surface p-5">
+        <main className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-surface p-0">
           {selectedTask ? (
-            <div className="flex min-h-0 flex-1 flex-col gap-3">
-              {/* 详情区一级视图切换：拓扑 | 现场 */}
-              <div
-                className="flex shrink-0 items-center justify-end"
-                data-testid="task-view-switch"
-              >
-                <PillTabs<DetailView>
-                  activeId={detailView}
-                  items={viewTabItems}
-                  onSelect={setDetailView}
-                  size="sm"
-                />
-              </div>
-
-              {detailView === "scene" && activeSceneRef ? (
+            detailView === "scene" && activeSceneRef ? (
+              <div className="flex min-h-0 flex-1 flex-col p-3">
                 <TaskCenterSessionView
+                  headerRight={viewSwitch}
                   initialSessionRef={activeSceneRef}
                   key={selectedTask.id}
                   sessionRefs={sessionRefs}
                 />
-              ) : (
-                <div className="flex min-h-0 flex-1 flex-col gap-4">
-                  <TaskCenterSummary
-                    actionBusy={actionBusy}
-                    onCancel={(task) => void handleCancel(task)}
-                    onOpenFailures={() =>
-                      setInspectingTarget({ kind: "failures" })
+              </div>
+            ) : (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <TaskCenterSummary
+                  actionBusy={actionBusy}
+                  onCancel={(task) => void handleCancel(task)}
+                  onOpenFailures={() =>
+                    setInspectingTarget({ kind: "failures" })
+                  }
+                  onRetry={(task) => void handleRetry(task)}
+                  task={selectedTask}
+                  topology={topology}
+                />
+
+                <TaskCenterLanes
+                  headerRight={viewSwitch}
+                  inspectingTarget={inspectingTarget}
+                  onInspect={(target) =>
+                    setInspectingTarget((prev) =>
+                      isSameInspectorTarget(prev, target) ? null : target,
+                    )
+                  }
+                  topology={topology}
+                />
+
+                {inspectorState ? (
+                  <TaskCenterInspector
+                    isFailuresView={inspectorState.isFailuresView}
+                    laneLabel={inspectorState.label}
+                    onClose={() => setInspectingTarget(null)}
+                    onViewSession={handleOpenScene}
+                    stages={inspectorState.stages}
+                    taskErrorSummary={
+                      selectedTask.errorSummary ?? selectedTask.error_summary
                     }
-                    onRetry={(task) => void handleRetry(task)}
-                    task={selectedTask}
-                    topology={topology}
+                    taskFailures={inspectorState.taskFailures}
                   />
-
-                  <div
-                    className="flex min-h-0 flex-1 flex-col overflow-y-auto pr-1"
-                    data-testid="task-detail-timeline-scroll"
-                  >
-                    <TaskCenterLanes
-                      inspectingTarget={inspectingTarget}
-                      onInspect={(target) =>
-                        setInspectingTarget((prev) =>
-                          isSameInspectorTarget(prev, target) ? null : target,
-                        )
-                      }
-                      topology={topology}
-                    />
-                  </div>
-
-                  {inspectorState ? (
-                    <TaskCenterInspector
-                      isFailuresView={inspectorState.isFailuresView}
-                      laneLabel={inspectorState.label}
-                      onClose={() => setInspectingTarget(null)}
-                      onViewSession={handleOpenScene}
-                      stages={inspectorState.stages}
-                      taskErrorSummary={
-                        selectedTask.errorSummary ?? selectedTask.error_summary
-                      }
-                      taskFailures={inspectorState.taskFailures}
-                    />
-                  ) : null}
-                </div>
-              )}
-            </div>
+                ) : null}
+              </div>
+            )
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center text-center text-on-surface-variant">
+            <div className="flex flex-1 flex-col items-center justify-center p-5 text-center text-on-surface-variant">
               <EmptyState
                 description={t("tasks.empty.select")}
                 icon={<ListTodo className="size-10 stroke-1 text-outline" />}
