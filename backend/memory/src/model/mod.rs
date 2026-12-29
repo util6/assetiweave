@@ -17,6 +17,7 @@ pub mod slug;
 pub mod tree;
 pub mod watermarks;
 pub mod work_order;
+pub mod worktree_fold;
 
 pub use batch::*;
 pub use coverage::*;
@@ -33,6 +34,7 @@ pub use slug::*;
 pub use tree::*;
 pub use watermarks::*;
 pub use work_order::*;
+pub use worktree_fold::*;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

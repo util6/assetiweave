@@ -53,8 +53,9 @@ pub use context_handoff::{
     CONTEXT_HANDOFF_CAPABILITY_ID,
 };
 pub use memory_cognition::{
-    MemoryCognitionBatchPreview, MemoryCognitionCapability, MemoryCognitionInput,
-    MemoryCognitionOutput, MEMORY_COGNITION_CAPABILITY_ID, MEMORY_COGNITION_GUIDANCE_VERSION,
+    run_memory_presync, MemoryCognitionBatchPreview, MemoryCognitionCapability,
+    MemoryCognitionInput, MemoryCognitionOutput, MemoryPresyncOutcome,
+    MEMORY_COGNITION_CAPABILITY_ID, MEMORY_COGNITION_GUIDANCE_VERSION,
 };
 pub use memory_recall::{
     MemoryRecallCapability, MemoryRecallInput, MemoryRecallOutput, MEMORY_RECALL_CAPABILITY_ID,

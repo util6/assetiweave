@@ -16,13 +16,13 @@ mod types;
 
 pub use capabilities::{
     builtin_capability_contracts, get_builtin_capability_schema, list_builtin_capabilities,
-    CardTranslationCapability, CardTranslationInput, CardTranslationOutput,
+    run_memory_presync, CardTranslationCapability, CardTranslationInput, CardTranslationOutput,
     ContextHandoffCapability, ContextHandoffInput, ContextHandoffOutput,
     MemoryCognitionBatchPreview, MemoryCognitionCapability, MemoryCognitionInput,
-    MemoryCognitionOutput, MemoryRecallCapability, MemoryRecallInput, MemoryRecallOutput,
-    PromptOptimizationCapability, PromptOptimizationInput, PromptOptimizationOutput,
-    SessionTitleCapability, SessionTitleInput, SessionTitleOutput, TopicGroupProposal,
-    TopicGroupingCapability, TopicGroupingInput, TopicGroupingOutput,
+    MemoryCognitionOutput, MemoryPresyncOutcome, MemoryRecallCapability, MemoryRecallInput,
+    MemoryRecallOutput, PromptOptimizationCapability, PromptOptimizationInput,
+    PromptOptimizationOutput, SessionTitleCapability, SessionTitleInput, SessionTitleOutput,
+    TopicGroupProposal, TopicGroupingCapability, TopicGroupingInput, TopicGroupingOutput,
     CARD_TRANSLATION_CAPABILITY_ID, CONTEXT_HANDOFF_CAPABILITY_ID,
     CONVERSATION_TOPIC_GROUPING_CAPABILITY_ID, CONVERSATION_TOPIC_GROUPING_GUIDANCE_VERSION,
     MEMORY_COGNITION_CAPABILITY_ID, MEMORY_COGNITION_GUIDANCE_VERSION, MEMORY_RECALL_CAPABILITY_ID,

@@ -24,15 +24,16 @@ mod test_support;
 
 pub use model::{
     compute_global_consolidation_fingerprint, compute_project_consolidation_fingerprint,
-    is_node_ablated, legacy_project_slug_prefix, lookup_watermark_in_index,
+    is_node_ablated, is_worktree_like_path, legacy_project_slug_prefix, lookup_watermark_in_index,
     normalize_legacy_recall_block_id, normalize_legacy_recall_turn_id, project_path_to_slug,
-    redact_memory_text, remove_session_watermark_keys, BatchMemoryCommitItem,
-    BatchMemoryCommitOutcome, BatchMemoryCommitPlan, BoundedMemoryBudgetPolicy, CandidateSession,
-    CandidateSessionCoverage, CandidateSessionSummary, ContinuableMemoryItemView,
-    GlobalConsolidationInput, GlobalConsolidationOperation, GlobalConsolidationResult,
-    GlobalMemory, GlobalMemoryJob, GlobalMemoryJobStatus, GlobalMemorySource, GlobalMemoryVersion,
-    GlobalMemoryVersionStatus, L2CandidateReferenceView, L2MemoryItemView, L2ProjectMemoryView,
-    L2PromotionCandidate, L2SourceAvailabilityItem, L2SourceReferenceView, L2SupersededIndexItem,
+    redact_memory_text, remove_session_watermark_keys, resolve_canonical_project_path,
+    resolve_canonical_project_slug, BatchMemoryCommitItem, BatchMemoryCommitOutcome,
+    BatchMemoryCommitPlan, BoundedMemoryBudgetPolicy, CandidateSession, CandidateSessionCoverage,
+    CandidateSessionSummary, ContinuableMemoryItemView, GlobalConsolidationInput,
+    GlobalConsolidationOperation, GlobalConsolidationResult, GlobalMemory, GlobalMemoryJob,
+    GlobalMemoryJobStatus, GlobalMemorySource, GlobalMemoryVersion, GlobalMemoryVersionStatus,
+    L2CandidateReferenceView, L2MemoryItemView, L2ProjectMemoryView, L2PromotionCandidate,
+    L2SourceAvailabilityItem, L2SourceReferenceView, L2SupersededIndexItem,
     L3CandidateReferenceView, L3GlobalMemoryView, L3MemoryItemView, L3PromotionCandidate,
     L3SourceReferenceView, L3SupersededIndexItem, LastSyncNodeAction, LastSyncNodeEntry,
     LastSyncReceipt, MemoryCommitResult, MemoryExecutionWorkOrder, MemoryGenerationCoverage,
@@ -90,8 +91,9 @@ pub use recent::recent_snapshot::{
     convert_recent_memory_state_to_file, convert_recent_state_file_to_view,
 };
 pub use recent::{
-    RecentConversationSession, RecentConversationSessionListParams, RecentConversationView,
-    UnprocessedSessionScanParams,
+    is_internal_memory_or_runtime_path, MemoryBacklogProjectSummary, MemoryBacklogSessionPreview,
+    MemoryCognitionBacklogView, RecentConversationSession, RecentConversationSessionListParams,
+    RecentConversationView, UnprocessedMemoryCandidate, UnprocessedSessionScanParams,
 };
 pub use runtime::MemoryRuntime;
 pub use service::{MemoryConversationQueryPort, MemoryReferenceStore, MemoryService};

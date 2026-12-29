@@ -2,7 +2,10 @@
 
 mod commit;
 mod prepare;
+mod presync;
 mod verify;
+
+pub use presync::{run_memory_presync, MemoryPresyncOutcome};
 
 use std::collections::BTreeMap;
 
