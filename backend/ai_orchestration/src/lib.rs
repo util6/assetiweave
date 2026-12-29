@@ -6,6 +6,7 @@
 mod capabilities;
 mod cli_policy;
 mod engine;
+mod memory_cognition_pipeline;
 mod params;
 mod runs;
 mod runtime;

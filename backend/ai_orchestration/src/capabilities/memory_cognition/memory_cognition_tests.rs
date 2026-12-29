@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use asset_core::contracts::AppResult;
 use conversations::{
@@ -7,7 +7,9 @@ use conversations::{
     ConversationPartRole, ConversationSourceKind, ConversationStream, NormalizedConversationPart,
     NormalizedConversationSession, NormalizedConversationTurn,
 };
+use memory::NodeStatus;
 
+use super::prepare::SessionWindowSpec;
 use super::verify::verify_batch_output;
 use super::*;
 use crate::engine::VerificationOutcome;
@@ -101,7 +103,7 @@ async fn seed_unprocessed_session(
             adapter_id: Some("adapter-mem-test".to_string()),
             source_id: Some("stream-mem-test".to_string()),
             query: None,
-            limit: Some(10),
+            limit: Some(20),
             offset: None,
             project_path: None,
             since: None,
@@ -122,32 +124,102 @@ async fn seed_unprocessed_session(
 }
 
 #[test]
-fn verifier_rejects_general_topic_out_of_batch_session_and_missing_coverage() {
-    let allowed = HashSet::from(["s1".to_string(), "s2".to_string()]);
-    let turn_counts =
-        std::collections::HashMap::from([("s1".to_string(), 2u32), ("s2".to_string(), 3u32)]);
-    let existing_nodes = HashSet::from(["node-existing".to_string()]);
+fn verifier_enforces_hygiene_kind_todo_fields_and_intra_batch_chaining() {
+    let windows = HashMap::from([
+        (
+            "s1".to_string(),
+            SessionWindowSpec {
+                short_id: "aaaa1111".to_string(),
+                window_start_turn: 2,
+                window_end_turn: 4,
+            },
+        ),
+        (
+            "s2".to_string(),
+            SessionWindowSpec {
+                short_id: "bbbb2222".to_string(),
+                window_start_turn: 1,
+                window_end_turn: 3,
+            },
+        ),
+    ]);
+    let existing_nodes = HashSet::from(["old00001#T1".to_string()]);
+
     let bad = r#"{
         "commits": [
-            { "session_id": "s1", "topic_id": "general", "status": "completed", "turn_index": 9, "parent_node_id": "ghost-node", "summary": "bad" },
-            { "session_id": "foreign-id", "topic_id": "sqlite", "status": "completed", "summary": "x" }
+            { "session_id": "s1", "topic_id": "misc", "kind": "todo", "status": "unexplored", "turn_index": 1, "parent_node_id": "ghost-node", "summary": "[aaaa1111#T1] bad" },
+            { "session_id": "foreign-id", "topic_id": "sqlite-wal", "kind": "task", "status": "completed", "turn_index": 1, "summary": "短" }
+        ],
+        "node_updates": [
+            { "node_id": "missing#T9", "new_status": "unexplored", "status_reason": "" }
         ],
         "skipped_sessions": [
             { "session_id": "s1", "reason": "overlap" }
         ]
     }"#;
-    match verify_batch_output(bad, &allowed, &turn_counts, &existing_nodes) {
+    match verify_batch_output(bad, &windows, &existing_nodes) {
         VerificationOutcome::NeedsRepair { diagnostics } => {
-            assert!(diagnostics.iter().any(|d| d.contains("general")));
-            assert!(diagnostics.iter().any(|d| d.contains("foreign-id")));
-            assert!(diagnostics.iter().any(|d| d.contains("s2")));
-            assert!(diagnostics.iter().any(|d| d.contains("turn_index")));
-            assert!(diagnostics.iter().any(|d| d.contains("ghost-node")));
+            assert!(diagnostics.iter().any(|d| d.contains("misc")));
+            assert!(diagnostics.iter().any(|d| d.contains("kind")));
+            assert!(diagnostics.iter().any(|d| d.contains("turn_index 1")));
+            assert!(diagnostics.iter().any(|d| d.contains("anchor prefix")));
             assert!(diagnostics
                 .iter()
-                .any(|d| d.contains("both commits and skipped_sessions")));
+                .any(|d| d.contains("context is required")));
+            assert!(diagnostics
+                .iter()
+                .any(|d| d.contains("why_pending is required")));
+            assert!(diagnostics
+                .iter()
+                .any(|d| d.contains("next_step is required")));
+            assert!(diagnostics.iter().any(|d| d.contains("foreign-id")));
+            assert!(diagnostics.iter().any(|d| d.contains("length")));
+            assert!(diagnostics.iter().any(|d| d.contains("missing#T9")));
+            assert!(diagnostics.iter().any(|d| d.contains("status_reason")));
+            assert!(diagnostics.iter().any(|d| d.contains("s2")));
         }
         VerificationOutcome::Valid(_) => panic!("must reject invalid batch output"),
+    }
+
+    // Intra-batch chaining: s2 references s1's newly created node aaaa1111#T2 and updates old00001#T1.
+    let good = r#"{
+        "commits": [
+            {
+                "session_id": "s1",
+                "topic_id": "sqlite-wal",
+                "topic_name": "SQLite WAL 稳定性",
+                "kind": "decision",
+                "status": "completed",
+                "turn_index": 2,
+                "summary": "决定将本地库切换到 WAL 模式提升并发读",
+                "detail": "减少读写锁冲突",
+                "unexplored_branches": [
+                    { "turn_index": 2, "kind": "task", "summary": "补充跨进程写锁超时压测", "why_pending": "本轮仅改配置未跑压测", "next_step": "编写并发读写集成测试" }
+                ]
+            },
+            {
+                "session_id": "s2",
+                "topic_id": "sqlite-wal",
+                "parent_node_id": "aaaa1111#T2",
+                "kind": "task",
+                "status": "completed",
+                "turn_index": 1,
+                "summary": "补充完成 WAL 跨进程并发读压测校验"
+            }
+        ],
+        "node_updates": [
+            { "node_id": "aaaa1111#T2.1", "new_status": "completed", "status_reason": "压测已在后续会话补齐", "resolved_by_session_id": "s2" },
+            { "node_id": "old00001#T1", "new_status": "dismissed", "status_reason": "旧锁方案已弃用" }
+        ]
+    }"#;
+    match verify_batch_output(good, &windows, &existing_nodes) {
+        VerificationOutcome::Valid(draft) => {
+            assert_eq!(draft.commits.len(), 2);
+            assert_eq!(draft.node_updates.len(), 2);
+        }
+        VerificationOutcome::NeedsRepair { diagnostics } => {
+            panic!("expected valid intra-batch chaining, got {diagnostics:?}");
+        }
     }
 }
 
@@ -164,6 +236,7 @@ async fn dry_run_performs_zero_llm_calls_and_invalid_binding_records_failed_run(
             &ctx,
             MemoryCognitionInput {
                 dry_run: true,
+                no_sync: true,
                 ..Default::default()
             },
         )
@@ -180,9 +253,14 @@ async fn dry_run_performs_zero_llm_calls_and_invalid_binding_records_failed_run(
             .is_empty()
     );
 
-    // Without binding, run MUST return Err and persist Failed ledger record (never Ok).
     let err = MemoryCognitionCapability::new()
-        .run(&ctx, MemoryCognitionInput::default())
+        .run(
+            &ctx,
+            MemoryCognitionInput {
+                no_sync: true,
+                ..Default::default()
+            },
+        )
         .await
         .expect_err("unbound slot must fail");
     assert!(err.code().contains("ai_binding") || err.to_string().contains("ai_binding"));
@@ -194,16 +272,13 @@ async fn dry_run_performs_zero_llm_calls_and_invalid_binding_records_failed_run(
 }
 
 #[tokio::test]
-async fn happy_path_repairs_once_commits_node_and_advances_watermark_while_failed_batch_preserves_watermark(
-) {
+async fn happy_path_repairs_once_fixes_self_ablation_and_failed_batch_preserves_watermark() {
     let port = FakePort::with_ok_responses(vec![
-        // First response rejected for topic_id="general"
         ok_resp(
-            r#"{"action":"final","payload":{"commits":[{"session_id":"PLACEHOLDER","topic_id":"general","status":"completed","summary":"bad"}]}}"#,
+            r#"{"action":"final","payload":{"commits":[{"session_id":"PLACEHOLDER","topic_id":"general","status":"unexplored","summary":"bad"}]}}"#,
         ),
-        // Second response valid
         ok_resp(
-            r#"{"action":"final","payload":{"commits":[{"session_id":"PLACEHOLDER","topic_id":"sqlite-wal","topic_name":"SQLite WAL","status":"completed","turn_index":1,"summary":"Switched storage to WAL mode"}]}}"#,
+            r#"{"action":"final","payload":{"commits":[{"session_id":"PLACEHOLDER","topic_id":"sqlite-wal","topic_name":"SQLite WAL","kind":"task","status":"unexplored","turn_index":1,"summary":"将本地存储切换至 WAL 模式以减少锁冲突","context":"处理多进程并发读写报错","todo":{"why_pending":"本轮只完成了方案调研","next_step":"修改数据库连接初始化参数并补单测"},"unexplored_branches":[{"turn_index":1,"kind":"task","summary":"核查 WAL 文件在桌面退出时的回收策略","why_pending":"尚未验证关闭路径","next_step":"检查 shutdown 钩子并补测试"}]}]}}"#,
         ),
     ]);
     let (_dir, ctx) = test_ctx(
@@ -218,7 +293,6 @@ async fn happy_path_repairs_once_commits_node_and_advances_watermark_while_faile
     let sid = seed_unprocessed_session(&ctx, "ext-run-1", "/code/demo", "wal design")
         .await
         .expect("seed");
-    // Patch real session_id into queued mock responses.
     for r in port.responses.lock().expect("lock").iter_mut().flatten() {
         r.text = r.text.replace("PLACEHOLDER", &sid);
     }
@@ -228,6 +302,7 @@ async fn happy_path_repairs_once_commits_node_and_advances_watermark_while_faile
             &ctx,
             MemoryCognitionInput {
                 trigger_kind: Some(RunTriggerKind::Cli),
+                no_sync: true,
                 ..Default::default()
             },
         )
@@ -237,6 +312,11 @@ async fn happy_path_repairs_once_commits_node_and_advances_watermark_while_faile
     assert_eq!(out.batches_failed, 0);
     assert_eq!(out.commits_applied, 1);
     assert_eq!(out.watermarks_advanced, 1);
+    assert_eq!(
+        out.presync.as_ref().map(|p| p.status.as_str()),
+        Some("skipped")
+    );
+
     let run_id = out.run_id.expect("run id");
     let detail = get_run_detail(ctx.kernel().read_pool(), &run_id)
         .await
@@ -251,21 +331,44 @@ async fn happy_path_repairs_once_commits_node_and_advances_watermark_while_faile
         Some(1)
     );
 
-    // Seed a second session and force verification failure twice -> watermark stays None!
+    // Self-ablation fix: both unexplored main node and its unexplored sibling remain active.
+    let state = ctx
+        .memory()
+        .get_project_memory_state("code-demo")
+        .await
+        .unwrap()
+        .unwrap();
+    let tree = state.topic_trees.get("sqlite-wal").unwrap();
+    let active = tree.active_unexplored_nodes();
+    assert_eq!(active.len(), 2, "both unexplored siblings must stay active");
+    assert!(active.iter().all(|n| n.status == NodeStatus::Unexplored));
+    assert!(active.iter().all(|n| n.parent_id.is_none()));
+
+    // Aggregated last_sync.json written once at end of run.
+    let last_sync = ctx.memory().get_memory_last_sync().await.unwrap().unwrap();
+    assert_eq!(last_sync.nodes.len(), 2);
+
+    // Second session fails twice -> watermark stays None, and retry_run_id targets only that failed session.
     let sid2 = seed_unprocessed_session(&ctx, "ext-fail-2", "/code/fail-proj", "bad batch")
         .await
         .expect("seed 2");
     {
         let mut queue = port.responses.lock().expect("lock");
-        queue.push_back(Ok(ok_resp(
-            &format!(r#"{{"action":"final","payload":{{"commits":[{{"session_id":"{sid2}","topic_id":"general","status":"completed","summary":"bad"}}]}}}}"#),
-        )));
-        queue.push_back(Ok(ok_resp(
-            &format!(r#"{{"action":"final","payload":{{"commits":[{{"session_id":"{sid2}","topic_id":"general","status":"completed","summary":"still bad"}}]}}}}"#),
-        )));
+        queue.push_back(Ok(ok_resp(&format!(
+            r#"{{"action":"final","payload":{{"commits":[{{"session_id":"{sid2}","topic_id":"general","status":"completed","summary":"bad"}}]}}}}"#
+        ))));
+        queue.push_back(Ok(ok_resp(&format!(
+            r#"{{"action":"final","payload":{{"commits":[{{"session_id":"{sid2}","topic_id":"general","status":"completed","summary":"still bad"}}]}}}}"#
+        ))));
     }
     let fail_out = MemoryCognitionCapability::new()
-        .run(&ctx, MemoryCognitionInput::default())
+        .run(
+            &ctx,
+            MemoryCognitionInput {
+                no_sync: true,
+                ..Default::default()
+            },
+        )
         .await
         .expect("returns structured run summary");
     assert_eq!(fail_out.batches_failed, 1);
@@ -278,4 +381,33 @@ async fn happy_path_repairs_once_commits_node_and_advances_watermark_while_faile
             .expect("wm2"),
         None
     );
+
+    let failed_run_id = fail_out.run_id.expect("failed run id");
+    let retry_preview = MemoryCognitionCapability::new()
+        .run(
+            &ctx,
+            MemoryCognitionInput {
+                dry_run: true,
+                retry_run_id: Some(failed_run_id),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("retry preview ok");
+    assert_eq!(retry_preview.sessions_discovered, 1);
+    assert_eq!(retry_preview.previews[0].session_ids, vec![sid2.clone()]);
+
+    let explicit_preview = MemoryCognitionCapability::new()
+        .run(
+            &ctx,
+            MemoryCognitionInput {
+                dry_run: true,
+                session_ids: Some(vec![sid2.clone()]),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("session filter preview ok");
+    assert_eq!(explicit_preview.sessions_discovered, 1);
+    assert_eq!(explicit_preview.previews[0].session_ids, vec![sid2]);
 }

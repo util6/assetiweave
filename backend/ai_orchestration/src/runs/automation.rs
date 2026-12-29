@@ -459,6 +459,7 @@ pub async fn trigger_automation(
                             .map(|n| n as usize),
                         dry_run: false,
                         trigger_kind: Some(RunTriggerKind::Automation),
+                        ..Default::default()
                     },
                 )
                 .await?;

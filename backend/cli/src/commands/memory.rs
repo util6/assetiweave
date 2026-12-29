@@ -77,6 +77,7 @@ pub async fn handle_memory(
                     max_sessions_per_batch: None,
                     dry_run: g.dry_run,
                     trigger_kind: Some(asset_service::ai_orchestration::RunTriggerKind::Cli),
+                    ..Default::default()
                 })
                 .await?;
             match format {

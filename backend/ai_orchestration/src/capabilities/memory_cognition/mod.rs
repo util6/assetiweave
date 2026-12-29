@@ -1,24 +1,26 @@
-//! Bounded-agentic `memory.cognition` capability built on T08 dual-channel exploration (ADR-0031 T09).
+//! Bounded-agentic `memory.cognition` capability built on dual-channel exploration (ADR-0031 T09 / M1).
 
 mod commit;
 mod prepare;
 mod presync;
+mod prompt_builder;
 mod verify;
 
-pub use presync::{run_memory_presync, MemoryPresyncOutcome};
-
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use agent_contracts::AiBusinessSlot;
 use asset_core::contracts::{AppError, AppResult, DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES};
 use async_trait::async_trait;
+use memory::LastSyncReceipt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+pub use presync::{run_memory_presync, MemoryPresyncOutcome};
 
 use crate::capabilities::{read_only_memory_tools, stop_reason_str, structured_output_mode_str};
 use crate::engine::{
     execute_exploration, resolve_capability_binding, CapabilityContract, CapabilityExecContext,
-    ExplorationSpec, OutputContract, RegisteredCapability,
+    ExplorationChannel, ExplorationSpec, OutputContract, RegisteredCapability,
 };
 use crate::runs::{
     create_run, create_run_task, record_run_attempt, transition_run, transition_run_task,
@@ -27,8 +29,7 @@ use crate::runs::{
 use crate::types::{CapabilityId, ExecutionShape};
 
 pub const MEMORY_COGNITION_CAPABILITY_ID: &str = "memory.cognition";
-pub const MEMORY_COGNITION_GUIDANCE_VERSION: &str = "memory.cognition.v1";
-const DEFAULT_MAX_SESSIONS_PER_BATCH: usize = 5;
+pub const MEMORY_COGNITION_GUIDANCE_VERSION: &str = "memory.cognition.v2";
 
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +42,12 @@ pub struct MemoryCognitionInput {
     pub dry_run: bool,
     #[serde(default, alias = "trigger_kind")]
     pub trigger_kind: Option<RunTriggerKind>,
+    #[serde(default, alias = "no_sync")]
+    pub no_sync: bool,
+    #[serde(default, alias = "session_ids")]
+    pub session_ids: Option<Vec<String>>,
+    #[serde(default, alias = "retry_run_id")]
+    pub retry_run_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -49,6 +56,10 @@ pub struct MemoryCognitionBatchPreview {
     pub batch_key: String,
     pub project_slug: String,
     pub session_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_start_turn: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_end_turn: Option<u32>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -64,8 +75,19 @@ pub struct MemoryCognitionOutput {
     pub batches_failed: usize,
     pub batches_cancelled: usize,
     pub commits_applied: usize,
+    #[serde(default)]
+    pub node_updates_applied: usize,
     pub watermarks_advanced: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presync: Option<MemoryPresyncOutcome>,
     pub previews: Vec<MemoryCognitionBatchPreview>,
+}
+
+fn channel_str(channel: ExplorationChannel) -> &'static str {
+    match channel {
+        ExplorationChannel::ControlledAcpSandbox => "controlled_acp_sandbox",
+        ExplorationChannel::InProcessProxyFallback => "in_process_proxy_fallback",
+    }
 }
 
 fn memory_cognition_contract() -> CapabilityContract {
@@ -73,7 +95,7 @@ fn memory_cognition_contract() -> CapabilityContract {
         id: CapabilityId::parse(MEMORY_COGNITION_CAPABILITY_ID)
             .expect("valid memory.cognition capability id"),
         display_name: "Memory Cognition".to_string(),
-        description: "Incrementally distills unprocessed conversations into project topic trees with L1->L2/L3 read-only drill-down and strict batch verification".to_string(),
+        description: "Incrementally distills unprocessed conversations into plain-language project topic trees with L1 push-pull preloading, permanent Todo blocks, skill-gap reminders, and atomic batch commits".to_string(),
         shape: ExecutionShape::BoundedAgentic,
         default_slot: AiBusinessSlot::MemoryCognition,
         tools: read_only_memory_tools(),
@@ -87,6 +109,8 @@ fn memory_cognition_contract() -> CapabilityContract {
         max_repair_attempts: 1,
     }
 }
+
+pub(crate) type BatchProgressCallback<'a> = dyn Fn(usize, usize, &str) + Send + Sync + 'a;
 
 /// Bounded-agentic capability replacing the legacy `memory/src/workflows/*` pipelines.
 pub struct MemoryCognitionCapability {
@@ -115,8 +139,14 @@ impl MemoryCognitionCapability {
         ctx: &CapabilityExecContext,
         input: MemoryCognitionInput,
     ) -> AppResult<MemoryCognitionOutput> {
+        let presync = if input.dry_run {
+            None
+        } else {
+            Some(presync::run_memory_presync(ctx, input.no_sync).await)
+        };
         let batches = prepare::plan_batches(ctx, &input).await?;
-        self.run_with_batches(ctx, input, batches).await
+        self.run_with_batches_and_progress(ctx, input, presync, batches, None)
+            .await
     }
 
     pub(crate) async fn plan_batches_for_pipeline(
@@ -127,60 +157,65 @@ impl MemoryCognitionCapability {
         prepare::plan_batches(ctx, input).await
     }
 
-    pub(crate) async fn run_with_batches(
+    pub(crate) async fn run_with_batches_and_progress(
         &self,
         ctx: &CapabilityExecContext,
         input: MemoryCognitionInput,
-        batches: Vec<prepare::PlannedBatch>,
+        presync: Option<MemoryPresyncOutcome>,
+        mut batches: Vec<prepare::PlannedBatch>,
+        on_progress: Option<&BatchProgressCallback<'_>>,
     ) -> AppResult<MemoryCognitionOutput> {
         let projects_scanned = batches
             .iter()
             .map(|b| b.project_slug.as_str())
-            .collect::<std::collections::HashSet<_>>()
+            .collect::<HashSet<_>>()
             .len();
         let sessions_discovered: usize = batches.iter().map(|b| b.sessions.len()).sum();
         let previews: Vec<MemoryCognitionBatchPreview> = batches
             .iter()
-            .map(|b| MemoryCognitionBatchPreview {
-                batch_key: b.batch_key.clone(),
-                project_slug: b.project_slug.clone(),
-                session_ids: b.sessions.iter().map(|s| s.session_id.clone()).collect(),
+            .map(|b| {
+                let single = (b.sessions.len() == 1).then(|| &b.sessions[0]);
+                MemoryCognitionBatchPreview {
+                    batch_key: b.batch_key.clone(),
+                    project_slug: b.project_slug.clone(),
+                    session_ids: b.sessions.iter().map(|s| s.session_id.clone()).collect(),
+                    window_start_turn: single.map(|s| s.window_start_turn),
+                    window_end_turn: single.map(|s| s.window_end_turn),
+                }
             })
             .collect();
 
-        if input.dry_run {
+        if input.dry_run || batches.is_empty() {
             return Ok(MemoryCognitionOutput {
                 run_id: None,
-                dry_run: true,
-                projects_scanned,
+                dry_run: input.dry_run,
+                projects_scanned: if batches.is_empty() {
+                    0
+                } else {
+                    projects_scanned
+                },
                 sessions_discovered,
                 batches_planned: batches.len(),
                 batches_succeeded: 0,
                 batches_failed: 0,
                 batches_cancelled: 0,
                 commits_applied: 0,
+                node_updates_applied: 0,
                 watermarks_advanced: 0,
+                presync,
                 previews,
             });
         }
 
-        if batches.is_empty() {
-            return Ok(MemoryCognitionOutput {
-                run_id: None,
-                dry_run: false,
-                projects_scanned: 0,
-                sessions_discovered: 0,
-                batches_planned: 0,
-                batches_succeeded: 0,
-                batches_failed: 0,
-                batches_cancelled: 0,
-                commits_applied: 0,
-                watermarks_advanced: 0,
-                previews: Vec::new(),
-            });
-        }
-
         let pool = ctx.kernel().pool();
+        let locale = ctx
+            .kernel()
+            .backend_settings()
+            .ok()
+            .and_then(|s| s.locale)
+            .unwrap_or(asset_core::runtime::app_settings::AppLocale::Zh);
+        let system_prompt = prompt_builder::build_system_prompt(locale);
+
         let run = create_run(
             pool,
             &NewRunInput {
@@ -193,6 +228,7 @@ impl MemoryCognitionCapability {
                     "projects": projects_scanned,
                     "sessions": sessions_discovered,
                     "batches": batches.len(),
+                    "presync": presync,
                 }),
             },
         )
@@ -201,6 +237,7 @@ impl MemoryCognitionCapability {
 
         let mut task_ids: BTreeMap<String, String> = BTreeMap::new();
         for batch in &batches {
+            let single = (batch.sessions.len() == 1).then(|| &batch.sessions[0]);
             let task = create_run_task(
                 pool,
                 &NewRunTaskInput {
@@ -212,6 +249,15 @@ impl MemoryCognitionCapability {
                     payload_json: serde_json::json!({
                         "projectSlug": batch.project_slug,
                         "sessionIds": batch.sessions.iter().map(|s| &s.session_id).collect::<Vec<_>>(),
+                        "windowStartTurn": single.map(|s| s.window_start_turn),
+                        "windowEndTurn": single.map(|s| s.window_end_turn),
+                        "sessions": batch.sessions.iter().map(|s| serde_json::json!({
+                            "sessionId": s.session_id,
+                            "shortId": s.short_id,
+                            "title": s.title,
+                            "turnCount": s.turn_count,
+                            "currentWatermark": s.current_watermark,
+                        })).collect::<Vec<_>>(),
                     }),
                 },
             )
@@ -219,7 +265,6 @@ impl MemoryCognitionCapability {
             task_ids.insert(batch.batch_key.clone(), task.id);
         }
 
-        // Validate binding upfront and persist failure onto ledger (never silently return Ok).
         let binding = match resolve_capability_binding(ctx.kernel(), &self.contract).await {
             Ok(binding) => binding,
             Err(err) => {
@@ -244,6 +289,7 @@ impl MemoryCognitionCapability {
                         "batchesPlanned": batches.len(),
                         "batchesFailed": batches.len(),
                         "errorCode": code,
+                        "presync": presync,
                     })),
                     Some(&code),
                     Some(&msg),
@@ -253,14 +299,20 @@ impl MemoryCognitionCapability {
             }
         };
 
+        let total_batches = batches.len();
         let mut batches_succeeded = 0usize;
         let mut batches_failed = 0usize;
         let mut batches_cancelled = 0usize;
         let mut commits_applied = 0usize;
+        let mut node_updates_applied = 0usize;
         let mut watermarks_advanced = 0usize;
+        let mut fallback_count = 0usize;
+        let mut channels_used = BTreeSet::new();
+        let mut all_sync_entries = Vec::new();
+        let mut processed_session_ids = HashSet::new();
         let mut last_error: Option<(String, String)> = None;
 
-        for batch in &batches {
+        for (idx, batch) in batches.iter_mut().enumerate() {
             let task_id = task_ids
                 .get(&batch.batch_key)
                 .expect("task created for batch");
@@ -278,33 +330,38 @@ impl MemoryCognitionCapability {
                 continue;
             }
 
+            if let Some(cb) = on_progress {
+                cb(idx, total_batches, &batch.project_slug);
+            }
             let _ =
                 transition_run_task(pool, task_id, RunTaskStatus::Running, None, None, None).await;
 
-            let prompt = prepare::build_batch_prompt(batch);
-            let spec = ExplorationSpec::new(
+            prepare::refresh_batch_project_state(ctx, batch).await;
+            let prompt = prompt_builder::build_batch_prompt(batch);
+            let mut spec = ExplorationSpec::new(
                 self.contract.id.clone(),
                 self.contract.default_slot,
-                Some(prepare::MEMORY_COGNITION_SYSTEM_PROMPT.to_string()),
+                Some(system_prompt.clone()),
                 prompt,
                 self.contract.tools.clone(),
                 DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES,
             );
-            let allowed_sessions = batch.session_id_set();
-            let batch_turn_counts = batch.session_turn_counts();
+            spec.max_steps = batch.recommended_max_steps;
+
+            let session_windows = batch.session_windows();
             let existing_node_ids = batch.existing_node_ids.clone();
             let exploration = execute_exploration(ctx, &self.contract, spec, |raw_text| {
-                verify::verify_batch_output(
-                    raw_text,
-                    &allowed_sessions,
-                    &batch_turn_counts,
-                    &existing_node_ids,
-                )
+                verify::verify_batch_output(raw_text, &session_windows, &existing_node_ids)
             })
             .await;
 
             match exploration {
                 Ok(res) => {
+                    let actual_channel = channel_str(res.channel);
+                    channels_used.insert(actual_channel.to_string());
+                    if res.channel_fallback_reason.is_some() {
+                        fallback_count += 1;
+                    }
                     let _ = record_run_attempt(
                         pool,
                         &NewRunAttemptInput {
@@ -334,17 +391,39 @@ impl MemoryCognitionCapability {
                     .await;
 
                     match commit::commit_verified_batch(ctx, batch, res.output).await {
-                        Ok(counts) => {
-                            commits_applied += counts.commits_applied;
-                            watermarks_advanced += counts.watermarks_advanced;
+                        Ok(summary) => {
+                            commits_applied += summary.commits_applied;
+                            node_updates_applied += summary.node_updates_applied;
+                            watermarks_advanced += summary.watermarks_advanced;
+                            all_sync_entries.extend(summary.sync_entries);
+                            for s in &batch.sessions {
+                                processed_session_ids.insert(s.session_id.clone());
+                            }
                             batches_succeeded += 1;
+                            let skipped_json: Vec<serde_json::Value> = summary
+                                .skipped_records
+                                .into_iter()
+                                .map(|rec| {
+                                    serde_json::json!({
+                                        "sessionId": rec.session_id,
+                                        "shortId": rec.short_id,
+                                        "title": rec.title,
+                                        "reason": rec.reason,
+                                    })
+                                })
+                                .collect();
                             let _ = transition_run_task(
                                 pool,
                                 task_id,
                                 RunTaskStatus::Succeeded,
                                 Some(&serde_json::json!({
-                                    "commitsApplied": counts.commits_applied,
-                                    "watermarksAdvanced": counts.watermarks_advanced,
+                                    "actualChannel": actual_channel,
+                                    "channelFallbackReason": res.channel_fallback_reason,
+                                    "stepsTaken": res.steps_taken,
+                                    "commitsApplied": summary.commits_applied,
+                                    "nodeUpdatesApplied": summary.node_updates_applied,
+                                    "watermarksAdvanced": summary.watermarks_advanced,
+                                    "skippedSessions": skipped_json,
                                 })),
                                 None,
                                 None,
@@ -360,7 +439,11 @@ impl MemoryCognitionCapability {
                                 pool,
                                 task_id,
                                 RunTaskStatus::Failed,
-                                None,
+                                Some(&serde_json::json!({
+                                    "actualChannel": actual_channel,
+                                    "channelFallbackReason": res.channel_fallback_reason,
+                                    "stepsTaken": res.steps_taken,
+                                })),
                                 Some(&code),
                                 Some(&msg),
                             )
@@ -389,7 +472,6 @@ impl MemoryCognitionCapability {
                         },
                     )
                     .await;
-                    // Failed batch invariant: NEVER commit partial nodes or advance watermarks.
                     batches_failed += 1;
                     last_error = Some((code.clone(), msg.clone()));
                     let _ = transition_run_task(
@@ -403,17 +485,39 @@ impl MemoryCognitionCapability {
                     .await;
                 }
             }
+
+            if let Some(cb) = on_progress {
+                cb(idx + 1, total_batches, &batch.project_slug);
+            }
+        }
+
+        if !all_sync_entries.is_empty() || !processed_session_ids.is_empty() {
+            let storage = ctx.memory().memory_storage();
+            let receipt = LastSyncReceipt::new(
+                chrono::Utc::now().to_rfc3339(),
+                processed_session_ids.len(),
+                commits_applied + node_updates_applied,
+                all_sync_entries,
+            );
+            let _ = ctx
+                .memory()
+                .record_memory_last_sync_in(&receipt, &storage)
+                .await;
         }
 
         let summary_json = serde_json::json!({
             "projects": projects_scanned,
             "sessions": sessions_discovered,
-            "batchesPlanned": batches.len(),
+            "batchesPlanned": total_batches,
             "batchesSucceeded": batches_succeeded,
             "batchesFailed": batches_failed,
             "batchesCancelled": batches_cancelled,
             "commitsApplied": commits_applied,
+            "nodeUpdatesApplied": node_updates_applied,
             "watermarksAdvanced": watermarks_advanced,
+            "channelsUsed": channels_used.into_iter().collect::<Vec<_>>(),
+            "fallbackCount": fallback_count,
+            "presync": presync,
         });
         let final_status =
             if ctx.cancellation().is_cancelled() || batches_cancelled > 0 && batches_failed == 0 {
@@ -442,12 +546,14 @@ impl MemoryCognitionCapability {
             dry_run: false,
             projects_scanned,
             sessions_discovered,
-            batches_planned: batches.len(),
+            batches_planned: total_batches,
             batches_succeeded,
             batches_failed,
             batches_cancelled,
             commits_applied,
+            node_updates_applied,
             watermarks_advanced,
+            presync,
             previews,
         })
     }
