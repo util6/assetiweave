@@ -1745,7 +1745,8 @@ describe("MarkdownContent", () => {
     expect(html).toContain('role="scrollbar"');
     expect(html).toContain("sticky bottom-0");
     expect(html).toContain("flex min-h-48 flex-col overflow-hidden");
-    expect(html).toContain("line-clamp-2 min-w-0 break-words");
+    expect(html).toContain("line-clamp-2");
+    expect(html).toContain("min-w-0 break-words");
     expect(html).toContain("#1");
     expect(html).toContain("#2");
   });

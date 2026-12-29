@@ -529,6 +529,18 @@ test("rust verification plan uses --profile local and domain-coupled nextest fil
   assert.equal(sharedTest.args[sharedTest.args.indexOf("-E") + 1], "not binary(providers_live_verify)");
 });
 
+test("resolveRelatedFrontendTests maps TruncatedText edits to ConversationsPage.test.tsx in the real repo", () => {
+  const related = resolveRelatedFrontendTests(
+    ["frontend/src/components/foundation/TruncatedText.tsx"],
+    { cwd: process.cwd() },
+  );
+  assert.equal(related.fallbackToFullSuite, false);
+  assert.ok(
+    related.tests.includes("frontend/src/pages/conversations/ConversationsPage.test.tsx"),
+    `expected ConversationsPage.test.tsx in related tests, got: ${related.tests.join(", ")}`,
+  );
+});
+
 test("rust:deny is planned for root and nested Cargo manifests as well as deny.toml", () => {
   for (const file of ["Cargo.toml", "Cargo.lock", "deny.toml", "backend/cli/Cargo.toml"]) {
     const plan = buildVerificationPlan(analyzeImpact([file]), { ci: false });
