@@ -315,8 +315,10 @@ const DOCS_ONLY_FILES = new Set([
 const DOCS_ONLY_PREFIXES = [
   "docs/",
   "agent-docs/adr/",
+  "agent-docs/audits/",
   "agent-docs/governance/",
   "agent-docs/feature-plans/",
+  "prototypes/",
   ".vscode/",
   ".idea/",
 ];

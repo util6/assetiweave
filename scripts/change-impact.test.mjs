@@ -45,6 +45,8 @@ test("pure docs changes route to docs-only with lightweight guards and zero comp
     "README.md",
     "docs/user-guides/getting-started.md",
     "agent-docs/adr/0027-single-machine-cockpit-de-tenantization.md",
+    "agent-docs/audits/2026-12-29-rust-logic-defect-audit.md",
+    "prototypes/task-center-rewrite/01-task-center-lanes.html",
     "AGENTS.md",
   ]);
 
