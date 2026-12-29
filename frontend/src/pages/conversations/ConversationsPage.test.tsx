@@ -355,11 +355,11 @@ describe("MarkdownContent", () => {
     const turnDetail = subagentPortalFixture();
     const { container } = render(
       <TurnPreview
-        activeSearchTarget={{
-          blockId: "part-anchor-node-1",
-          cardType: "answer",
-          turnId: turnDetail.turn.id,
+        activeHighlight={{
+          txId: 1,
           sessionId: sessionDetail.session.id,
+          turnId: turnDetail.turn.id,
+          blockId: "part-anchor-node-1",
         }}
         onExport={async () => undefined}
         onPickOutputRoot={async () => null}
@@ -1248,11 +1248,11 @@ describe("MarkdownContent", () => {
   it("renders stable card anchors for search-result navigation", () => {
     const html = renderToStaticMarkup(
       <TurnPreview
-        activeSearchTarget={{
-          blockId: "part-1-node-0",
-          cardType: "answer",
-          turnId: "turn-1",
+        activeHighlight={{
+          txId: 1,
           sessionId: "session-1",
+          turnId: "turn-1",
+          blockId: "part-1-node-0",
         }}
         onExport={async () => undefined}
         onPickOutputRoot={async () => null}
@@ -1313,11 +1313,11 @@ describe("MarkdownContent", () => {
     (_cardType, blockId) => {
       render(
         <TurnPreview
-          activeSearchTarget={{
-            blockId,
-            cardType: _cardType,
-            turnId: richQuestionDetail.turn.id,
+          activeHighlight={{
+            txId: 1,
             sessionId: sessionDetail.session.id,
+            turnId: richQuestionDetail.turn.id,
+            blockId,
           }}
           onExport={async () => undefined}
           onPickOutputRoot={async () => null}
@@ -1962,10 +1962,21 @@ describe("MarkdownContent", () => {
     rerender(
       <SessionTurnWorkspace
         {...baseProps}
-        activeSearchTarget={{
-          blockId: "turn-system-prompt",
-          sessionId: sessionDetail.session.id,
-          turnId: systemTurn.turn.id,
+        settledTx={{
+          txId: 1,
+          nonce: "tj-1",
+          request: {
+            recordKind: "session",
+            sessionId: sessionDetail.session.id,
+            turn: { kind: "turn-id", turnId: systemTurn.turn.id },
+            block: { kind: "prompt" },
+          },
+          status: "settled",
+          resolvedSessionId: sessionDetail.session.id,
+          resolvedTurnId: systemTurn.turn.id,
+          resolvedBlockId: "turn-system-prompt",
+          resolvedCardType: "prompt",
+          errorReason: null,
         }}
         selectedTurnDetail={systemTurn}
         selectedTurnId={systemTurn.turn.id}
@@ -2078,16 +2089,16 @@ describe("MarkdownContent", () => {
       },
     );
     const turnDetail = subagentPortalFixture();
-    const onTurnSelect = vi.fn();
-    const onFocusTurnConsumed = vi.fn();
+    const expandRailTurnRef = {
+      current: null as ((turnId: string) => void) | null,
+    };
     const { container } = render(
       <SessionTurnWorkspace
         contentCardColors={DEFAULT_CONVERSATION_CONTENT_CARD_COLORS}
-        focusTurn={{ sessionId: sessionDetail.session.id, turnIndex: 0 }}
+        onExpandRailTurnRef={expandRailTurnRef}
         onExport={vi.fn()}
-        onFocusTurnConsumed={onFocusTurnConsumed}
         onPickOutputRoot={async () => null}
-        onTurnSelect={onTurnSelect}
+        onTurnSelect={vi.fn()}
         onTurnSelectionChange={vi.fn()}
         outputRoot="/tmp/conversation-export"
         turns={[turnDetail]}
@@ -2107,8 +2118,7 @@ describe("MarkdownContent", () => {
       />,
     );
 
-    expect(onTurnSelect).toHaveBeenCalledWith(turnDetail.turn.id);
-    expect(onFocusTurnConsumed).toHaveBeenCalled();
+    expect(expandRailTurnRef.current).toBeTypeOf("function");
     const renderedTurnIds = [
       ...container.querySelectorAll("[data-conversation-turn-id]"),
     ].map((node) => node.getAttribute("data-conversation-turn-id"));

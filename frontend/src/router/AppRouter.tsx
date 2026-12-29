@@ -18,10 +18,11 @@ import type { HeaderTabItem, NavigationModel } from "./types";
 import type { SettingsPanelId } from "../store/settings/settingsSchema";
 import type { MemoryNavigationTarget } from "../types/memory";
 import {
-  conversationSubNavId,
-  createConversationNavigationTarget,
-  type ConversationNavigationTarget,
-} from "./navigationTargets";
+  fromMemoryNavigationTarget,
+  useTurnJumpStore,
+  type TurnJumpRequest,
+} from "../app/turnJump";
+import { conversationSubNavId } from "./navigationTargets";
 import { useAppUiStore } from "../store/ui/appUiStore";
 import {
   useConversationUiStore,
@@ -51,8 +52,6 @@ export function AppRouter() {
   );
   const [manualRouteKey, setManualRouteKey] = useState<string | null>(null);
   const manualReturnScrollYRef = useRef<number | null>(null);
-  const [conversationNavigationTarget, setConversationNavigationTarget] =
-    useState<ConversationNavigationTarget | null>(null);
   const logViewerOpen = useAppUiStore((state) => state.logViewerOpen);
   const setLogViewerOpen = useAppUiStore((state) => state.setLogViewerOpen);
   const setTaskCenterOpen = useAppUiStore((state) => state.setTaskCenterOpen);
@@ -131,10 +130,13 @@ export function AppRouter() {
     activeSubNavItem?.routeKey ??
     `${catalog.navigationModel.activeHeaderTabId}.${activeSubNavId}`;
 
-  function navigateToWorkspaceRoute(target: {
-    headerTabId: string;
-    subNavId?: string;
-  }) {
+  function navigateToWorkspaceRoute(
+    target: {
+      headerTabId: string;
+      subNavId?: string;
+    },
+    options?: { preserveTurnJump?: boolean },
+  ) {
     const nextSubNavId =
       target.subNavId ??
       catalog.navigationModel.subNavItems[target.headerTabId]?.find(
@@ -147,12 +149,34 @@ export function AppRouter() {
       activeSubNavId: nextSubNavId,
     };
     const targetPath = navigationPath(nextModel, nextSubNavId);
+    if (!options?.preserveTurnJump) {
+      const pendingTx = useTurnJumpStore.getState().activeTx;
+      const targetsSameConversationRoute =
+        pendingTx &&
+        (pendingTx.status === "pending" ||
+          pendingTx.status === "loading_session") &&
+        target.headerTabId === "conversations" &&
+        nextSubNavId === conversationSubNavId(pendingTx.request.recordKind);
+      if (!targetsSameConversationRoute) {
+        useTurnJumpStore.getState().cancelJump();
+      }
+    }
     void router.navigate({ to: targetPath });
     setActiveSubNavId(nextSubNavId);
     manualReturnScrollYRef.current = null;
     setManualRouteKey(null);
-    setConversationNavigationTarget(null);
     persistNavigationModel(nextModel);
+  }
+
+  function jumpToTurn(request: TurnJumpRequest) {
+    useTurnJumpStore.getState().requestJump(request);
+    navigateToWorkspaceRoute(
+      {
+        headerTabId: "conversations",
+        subNavId: conversationSubNavId(request.recordKind),
+      },
+      { preserveTurnJump: true },
+    );
   }
 
   function handleHeaderTabSelect(tab: HeaderTabItem) {
@@ -183,31 +207,7 @@ export function AppRouter() {
   function handleMemoryNavigation(memoryTarget: MemoryNavigationTarget) {
     const originSubNavId: MemoryOriginSubNavId =
       activeSubNavId === "recall" ? "recall" : "recent";
-    const target = createConversationNavigationTarget({
-      blockId:
-        memoryTarget.block_id ??
-        memoryTarget.turn_id ??
-        memoryTarget.session_id,
-      turnId: memoryTarget.turn_id ?? undefined,
-      recordKind: memoryTarget.record_kind,
-      sessionId: memoryTarget.session_id,
-      returnOrigin: { kind: "memory", subNavId: originSubNavId },
-    });
-    const nextSubNavId = conversationSubNavId(target.recordKind);
-    const targetPath =
-      target.recordKind === "web"
-        ? "/conversations/web-records"
-        : "/conversations/sessions";
-    void router.navigate({ to: targetPath });
-    setConversationNavigationTarget(target);
-    manualReturnScrollYRef.current = null;
-    setManualRouteKey(null);
-    setActiveSubNavId(nextSubNavId);
-    persistNavigationModel({
-      ...catalog.navigationModel,
-      activeHeaderTabId: "conversations",
-      activeSubNavId: nextSubNavId,
-    });
+    jumpToTurn(fromMemoryNavigationTarget(memoryTarget, originSubNavId));
   }
 
   function openCurrentManual() {
@@ -278,15 +278,14 @@ export function AppRouter() {
   const workspaceContextValue: WorkspaceContextValue = {
     activeSubNavId,
     catalog,
-    conversationNavigationTarget,
     focusSkillInCatalog,
+    jumpToTurn,
     openSkillInvocations,
     handleMemoryNavigation,
     navigateToWorkspaceRoute,
     onManualOpen: openCurrentManual,
     onOpenSettings: (panel?: SettingsPanelId) =>
       openSettings(panel ?? "general.appearance"),
-    setConversationNavigationTarget,
   };
 
   return (

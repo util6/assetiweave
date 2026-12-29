@@ -119,7 +119,7 @@ export function MemoryNodeCard({
     (showParentContext && Boolean(resolvedParentSummary));
 
   const jumpButtonLabel = t("memory.recent.jumpToTurn", {
-    turn: navTarget?.turn_id ?? "?",
+    turn: navTarget?.turn_index ?? navTarget?.turn_id ?? "?",
   });
   const jumpButtonTooltip = isUnavailable
     ? t("memory.recent.sessionUnavailableHint")

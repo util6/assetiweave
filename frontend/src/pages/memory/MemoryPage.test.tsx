@@ -245,8 +245,9 @@ describe("MemoryPage", () => {
       session_id:
         "conversation-session-578cd34e000011112222333344445555666677778888999900001111",
       part_id: null,
-      turn_id: "18",
-      block_id: "18",
+      turn_id: null,
+      turn_index: 18,
+      block_id: null,
     });
 
     fireEvent.click(

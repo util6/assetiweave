@@ -415,8 +415,9 @@ describe("MemoryRecentWorkspace", () => {
       source_id: null,
       session_id: "session-uuid-1234",
       part_id: null,
-      turn_id: "4",
-      block_id: "4",
+      turn_id: null,
+      turn_index: 4,
+      block_id: null,
     });
   });
 

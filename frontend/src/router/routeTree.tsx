@@ -40,7 +40,6 @@ import { useAppUiStore } from "../store/ui/appUiStore";
 import { useMemoryUiStore } from "../store/ui/memoryUiStore";
 import { useUsageUiStore } from "../store/ui/usageUiStore";
 import { useWorkspaceContext } from "./WorkspaceContext";
-import { createConversationNavigationTarget } from "./navigationTargets";
 
 /** 路由上下文：注入 QueryClient，供 hover 预加载预热目标页数据。 */
 export interface AppRouterContext {
@@ -195,27 +194,15 @@ function ConversationsSessionsView() {
   const {
     activeSubNavId,
     catalog,
-    conversationNavigationTarget,
     navigateToWorkspaceRoute,
     onManualOpen,
     onOpenSettings,
-    setConversationNavigationTarget,
   } = useWorkspaceContext();
   return (
     <ConversationsPage
       activeSubNavId={activeSubNavId}
       appShortcuts={catalog.appShortcuts}
       onManualOpen={onManualOpen}
-      navigationTarget={
-        conversationNavigationTarget?.recordKind === "session"
-          ? conversationNavigationTarget
-          : null
-      }
-      onNavigationTargetConsumed={(nonce) =>
-        setConversationNavigationTarget((current) =>
-          current?.nonce === nonce ? null : current,
-        )
-      }
       onOpenSettings={onOpenSettings}
       onOpenSkillInvocations={() =>
         navigateToWorkspaceRoute({
@@ -244,27 +231,15 @@ function ConversationsWebRecordsView() {
   const {
     activeSubNavId,
     catalog,
-    conversationNavigationTarget,
     navigateToWorkspaceRoute,
     onManualOpen,
     onOpenSettings,
-    setConversationNavigationTarget,
   } = useWorkspaceContext();
   return (
     <ConversationsPage
       activeSubNavId={activeSubNavId}
       appShortcuts={catalog.appShortcuts}
       onManualOpen={onManualOpen}
-      navigationTarget={
-        conversationNavigationTarget?.recordKind === "web"
-          ? conversationNavigationTarget
-          : null
-      }
-      onNavigationTargetConsumed={(nonce) =>
-        setConversationNavigationTarget((current) =>
-          current?.nonce === nonce ? null : current,
-        )
-      }
       onOpenSettings={onOpenSettings}
       onReturnToMemory={(subNavId) =>
         navigateToWorkspaceRoute({ headerTabId: "memory", subNavId })
@@ -290,31 +265,23 @@ function ConversationsUsageView() {
 }
 
 function ConversationsSkillInvocationsView() {
-  const {
-    catalog,
-    navigateToWorkspaceRoute,
-    onManualOpen,
-    setConversationNavigationTarget,
-  } = useWorkspaceContext();
+  const { catalog, jumpToTurn, onManualOpen } = useWorkspaceContext();
   return (
     <SkillInvocationsPage
       appShortcuts={catalog.appShortcuts}
       onJumpToTurn={({ origin, sessionId, turnId }) => {
-        setConversationNavigationTarget(() =>
-          createConversationNavigationTarget({
-            recordKind: "session",
-            returnOrigin: {
-              kind: "skill-invocations",
-              skillId: origin.skillId ?? null,
-              rawPathKey: origin.rawPathKey ?? null,
-            },
-            sessionId,
-            turnId,
-          }),
-        );
-        navigateToWorkspaceRoute({
-          headerTabId: "conversations",
-          subNavId: "sessions",
+        jumpToTurn({
+          recordKind: "session",
+          sessionId,
+          turn: { kind: "turn-id", turnId },
+          block: { kind: "prompt" },
+          returnOrigin: {
+            kind: "skill-invocations",
+            skillId: origin.skillId ?? null,
+            rawPathKey: origin.rawPathKey ?? null,
+          },
+          returnOriginMode: "replace",
+          source: "skill-invocations",
         });
       }}
       onManualOpen={onManualOpen}

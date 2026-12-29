@@ -1,3 +1,4 @@
+import { useTurnJumpStore } from "../../app/turnJump";
 import { useAgentChatUiStore } from "./agentChatUiStore";
 import { useAiProvidersUiStore } from "./aiProvidersUiStore";
 import { useAppUiStore } from "./appUiStore";
@@ -16,5 +17,6 @@ export function resetWorkspaceUiStores(): void {
   useMemoryUiStore.getState().reset();
   usePromptsUiStore.getState().reset();
   useSkillsUiStore.getState().reset();
+  useTurnJumpStore.getState().reset();
   useUsageUiStore.getState().reset();
 }

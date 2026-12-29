@@ -143,40 +143,44 @@ describe("ConversationMarkdown", () => {
     expect(emptyHtml).toBeDefined();
   });
 
-  it("renders invalid mermaid gracefully without polluting document.body", { timeout: 30_000 }, async () => {
-    const legacyDangling = document.createElement("div");
-    legacyDangling.id = "dconversation-mermaid-legacy-dirty";
-    legacyDangling.textContent = "Syntax error in text";
-    document.body.appendChild(legacyDangling);
+  it(
+    "renders invalid mermaid gracefully without polluting document.body",
+    { timeout: 30_000 },
+    async () => {
+      const legacyDangling = document.createElement("div");
+      legacyDangling.id = "dconversation-mermaid-legacy-dirty";
+      legacyDangling.textContent = "Syntax error in text";
+      document.body.appendChild(legacyDangling);
 
-    const { container } = render(
-      <MarkdownContent
-        value={[
-          "```mermaid",
-          "flowchart TD",
-          "  A --> |syntax error [broken",
-          "```",
-        ].join("\n")}
-      />,
-    );
-
-    await waitFor(() => {
-      const diagramEl = container.querySelector(
-        '[data-mermaid-diagram="true"]',
+      const { container } = render(
+        <MarkdownContent
+          value={[
+            "```mermaid",
+            "flowchart TD",
+            "  A --> |syntax error [broken",
+            "```",
+          ].join("\n")}
+        />,
       );
-      expect(diagramEl).not.toBeNull();
-      expect(diagramEl?.tagName.toLowerCase()).toBe("pre");
-      expect(diagramEl?.textContent).toContain("syntax error");
 
-      expect(document.body.textContent).not.toContain("Syntax error in text");
-      expect(
-        document.getElementById("dconversation-mermaid-legacy-dirty"),
-      ).toBeNull();
-      expect(
-        document.querySelectorAll('[id^="dconversation-mermaid-"]'),
-      ).toHaveLength(0);
-    });
-  });
+      await waitFor(() => {
+        const diagramEl = container.querySelector(
+          '[data-mermaid-diagram="true"]',
+        );
+        expect(diagramEl).not.toBeNull();
+        expect(diagramEl?.tagName.toLowerCase()).toBe("pre");
+        expect(diagramEl?.textContent).toContain("syntax error");
+
+        expect(document.body.textContent).not.toContain("Syntax error in text");
+        expect(
+          document.getElementById("dconversation-mermaid-legacy-dirty"),
+        ).toBeNull();
+        expect(
+          document.querySelectorAll('[id^="dconversation-mermaid-"]'),
+        ).toHaveLength(0);
+      });
+    },
+  );
 
   it("constrains markdown images and long unbreakable tokens to the content column", () => {
     const html = renderToStaticMarkup(
@@ -223,7 +227,8 @@ describe("ConversationMarkdown", () => {
       record_kind: "session",
       source_id: null,
       session_id: "38623279",
-      turn_id: "2",
+      turn_id: null,
+      turn_index: 2,
       part_id: null,
       block_id: null,
     });

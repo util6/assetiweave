@@ -15,7 +15,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Translator } from "../../i18n/I18nProvider";
 import type { TranslationKey } from "../../i18n/messages";
 import {
@@ -328,6 +328,11 @@ function CompactActionCard({
 }) {
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [batchExpanded, setBatchExpanded] = useState(Boolean(highlighted));
+  useEffect(() => {
+    if (highlighted) {
+      setBatchExpanded(true);
+    }
+  }, [highlighted]);
   const items = parseCompactActionItems(
     block.text || block.commandLabel || "",
     block,
@@ -346,7 +351,7 @@ function CompactActionCard({
 
   return (
     <div
-      className={`group relative flex scroll-mt-32 flex-col rounded-xl border border-theme-card-border/60 bg-theme-card/50 backdrop-blur-xs transition-all hover:border-theme-control-border hover:bg-theme-card/80 shadow-xs ${
+      className={`group relative flex scroll-mt-32 flex-col rounded-xl border border-theme-card-border/60 bg-theme-card/50 backdrop-blur-xs transition-[background-color,border-color,box-shadow] duration-500 hover:border-theme-control-border hover:bg-theme-card/80 shadow-xs ${
         highlighted
           ? "ring-2 ring-primary/70 shadow-[0_0_0_4px_rgb(var(--color-primary)/0.16)]"
           : ""
@@ -618,9 +623,42 @@ export function ConversationContentCards({
     });
   }
 
+  const [activeBlockGroupIndex, setActiveBlockGroupIndex] = useState(-1);
+  const effectiveActiveBlockGroupIndex = useMemo(() => {
+    if (!activeBlockId) return -1;
+    return allGroupedDisplayItems.findIndex((item) =>
+      item.type === "ambient_group"
+        ? item.nodes.some((node) =>
+            isDisplayNodeHighlighted(node, activeBlockId),
+          )
+        : isDisplayNodeHighlighted(item.node, activeBlockId),
+    );
+  }, [activeBlockId, allGroupedDisplayItems]);
+  const requiredRenderLimit =
+    effectiveActiveBlockGroupIndex >= 0
+      ? effectiveActiveBlockGroupIndex + 1
+      : activeBlockGroupIndex >= 0
+        ? activeBlockGroupIndex + 1
+        : 0;
   const [groupRenderLimit, setGroupRenderLimit] = useState(12);
+  const effectiveGroupRenderLimit = Math.max(
+    groupRenderLimit,
+    requiredRenderLimit,
+  );
+  useEffect(() => {
+    if (effectiveActiveBlockGroupIndex < 0) return;
+    setActiveBlockGroupIndex((current) =>
+      Math.max(current, effectiveActiveBlockGroupIndex),
+    );
+    setGroupRenderLimit((current) =>
+      Math.max(current, effectiveActiveBlockGroupIndex + 1),
+    );
+  }, [effectiveActiveBlockGroupIndex]);
   const nodeLoadMoreRef = useRef<HTMLDivElement>(null);
-  const groupedDisplayItems = allGroupedDisplayItems.slice(0, groupRenderLimit);
+  const groupedDisplayItems = allGroupedDisplayItems.slice(
+    0,
+    effectiveGroupRenderLimit,
+  );
   const hasMoreItems =
     groupedDisplayItems.length < allGroupedDisplayItems.length;
   const renderedNodes = groupedDisplayItems.flatMap((item) =>

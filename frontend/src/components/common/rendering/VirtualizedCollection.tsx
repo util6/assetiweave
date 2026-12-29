@@ -259,6 +259,7 @@ function VirtualizedCollectionInner<Item>(
         const index = keyToIndex.get(key);
         if (index == null) return false;
         if (shouldVirtualize) {
+          if (!boundScrollElement) return false;
           virtualizer.scrollToIndex(index, {
             align: options.align ?? "center",
             behavior: options.behavior ?? "auto",
@@ -284,7 +285,13 @@ function VirtualizedCollectionInner<Item>(
         return Boolean(element);
       },
     }),
-    [keyToIndex, scrollElementRef, shouldVirtualize, virtualizer],
+    [
+      boundScrollElement,
+      keyToIndex,
+      scrollElementRef,
+      shouldVirtualize,
+      virtualizer,
+    ],
   );
 
   const renderBoundary = useCallback(

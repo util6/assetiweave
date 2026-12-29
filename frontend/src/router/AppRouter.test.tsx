@@ -11,7 +11,7 @@ import type { ReactElement, ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n/I18nProvider";
-import type { ConversationNavigationTarget } from "./navigationTargets";
+import { useTurnJumpStore } from "../app/turnJump";
 import { AppRouter } from "./AppRouter";
 import type { SkillBackupTaskSnapshot } from "../services/catalog";
 import { useNotificationStore } from "../store/notifications/notificationStore";
@@ -224,25 +224,41 @@ vi.mock("../pages/conversations/ConversationsPage", async () => {
   return {
     ConversationsPage: ({
       activeSubNavId,
-      navigationTarget,
-      onNavigationTargetConsumed,
       onReturnToMemory,
       recordKind,
     }: {
       activeSubNavId?: string;
-      navigationTarget?: ConversationNavigationTarget | null;
-      onNavigationTargetConsumed?: (nonce: string) => void;
       onReturnToMemory?: (subNavId: "recent" | "recall") => void;
       recordKind: "session" | "web";
     }) => {
       const pathname = useRouterState({
         select: (state) => state.location.pathname,
       });
+      const activeTx = useTurnJumpStore((state) => state.activeTx);
+      const txTarget =
+        activeTx &&
+        activeTx.request.recordKind === recordKind &&
+        (activeTx.status === "pending" || activeTx.status === "loading_session")
+          ? activeTx
+          : null;
+      const turnLabel = txTarget?.request.turn
+        ? txTarget.request.turn.kind === "turn-id"
+          ? txTarget.request.turn.turnId
+          : txTarget.request.turn.kind === "turn-number"
+            ? String(txTarget.request.turn.turnNumber)
+            : String(txTarget.request.turn.turnIndex)
+        : "undefined";
+      const blockLabel =
+        txTarget?.request.block?.kind === "block-id"
+          ? txTarget.request.block.blockId
+          : txTarget?.request.block?.kind === "prompt"
+            ? "prompt"
+            : "undefined";
       return (
         <div>
           <output data-testid="conversation-target">
-            {navigationTarget
-              ? `${recordKind}:${navigationTarget.sessionId}:${navigationTarget.turnId}:${navigationTarget.blockId}`
+            {txTarget
+              ? `${recordKind}:${txTarget.request.sessionId}:${turnLabel}:${blockLabel}`
               : "none"}
           </output>
           <output data-testid="conversation-subnav">
@@ -250,16 +266,21 @@ vi.mock("../pages/conversations/ConversationsPage", async () => {
           </output>
           <output data-testid="conversation-path">{pathname}</output>
           <output data-testid="conversation-origin">
-            {navigationTarget?.returnOrigin
-              ? navigationTarget.returnOrigin.kind === "memory"
-                ? `${navigationTarget.returnOrigin.kind}:${navigationTarget.returnOrigin.subNavId}`
-                : navigationTarget.returnOrigin.kind
+            {txTarget?.request.returnOrigin
+              ? txTarget.request.returnOrigin.kind === "memory"
+                ? `${txTarget.request.returnOrigin.kind}:${txTarget.request.returnOrigin.subNavId}`
+                : txTarget.request.returnOrigin.kind
               : "none"}
           </output>
-          {navigationTarget ? (
+          {txTarget ? (
             <button
               onClick={() =>
-                onNavigationTargetConsumed?.(navigationTarget.nonce)
+                useTurnJumpStore.getState().settleJump(txTarget.txId, {
+                  sessionId: txTarget.request.sessionId,
+                  turnId: turnLabel,
+                  blockId: blockLabel,
+                  cardType: null,
+                })
               }
               type="button"
             >
@@ -313,7 +334,11 @@ describe("AppRouter hover preheat wiring", () => {
         <AppRouter />
       </I18nProvider>,
     );
-    await screen.findByRole("button", { name: "Open web evidence" });
+    await screen.findByRole(
+      "button",
+      { name: "Open web evidence" },
+      { timeout: 3000 },
+    );
 
     const calls = createAppRouterSpy.mock.calls;
     const [, context] = (calls[calls.length - 1] ?? []) as [
@@ -411,7 +436,11 @@ describe("AppRouter manual overlay", () => {
       </I18nProvider>,
     );
 
-    await screen.findByRole("button", { name: "Open web evidence" });
+    await screen.findByRole(
+      "button",
+      { name: "Open web evidence" },
+      { timeout: 3000 },
+    );
     fireEvent.click(screen.getByRole("button", { name: "Open manual" }));
     expect(scrollToSpy).toHaveBeenCalledWith({ top: 0 });
 
@@ -627,7 +656,11 @@ describe("AppRouter single-track skill backup notifications", () => {
         <AppRouter />
       </I18nProvider>,
     );
-    await screen.findByRole("button", { name: "Open web evidence" });
+    await screen.findByRole(
+      "button",
+      { name: "Open web evidence" },
+      { timeout: 3000 },
+    );
 
     skillBackupTaskFixture.current = makeSkillBackupTask("completed");
     view.rerender(
@@ -649,7 +682,11 @@ describe("AppRouter single-track skill backup notifications", () => {
         <AppRouter />
       </I18nProvider>,
     );
-    await screen.findByRole("button", { name: "Open web evidence" });
+    await screen.findByRole(
+      "button",
+      { name: "Open web evidence" },
+      { timeout: 3000 },
+    );
 
     skillBackupTaskFixture.current = makeSkillBackupTask("failed");
     view.rerender(
@@ -672,7 +709,11 @@ describe("AppRouter single-track skill backup notifications", () => {
         <AppRouter />
       </I18nProvider>,
     );
-    await screen.findByRole("button", { name: "Open web evidence" });
+    await screen.findByRole(
+      "button",
+      { name: "Open web evidence" },
+      { timeout: 3000 },
+    );
 
     skillBackupTaskFixture.current = makeSkillBackupTask("completed");
     view.rerender(

@@ -412,6 +412,11 @@ export const ConversationTurn = memo(function ConversationTurn({
   const isLongSystemPrompt = isSystemPrompt && isLongPrompt(promptSource);
   const promptHighlighted =
     activeBlockId != null && model?.promptBlockId === activeBlockId;
+  useEffect(() => {
+    if (promptHighlighted) {
+      setPromptExpanded(true);
+    }
+  }, [promptHighlighted]);
   const promptCollapsed =
     isLongSystemPrompt && !promptExpanded && !promptHighlighted;
   const promptPreview = useMemo(
@@ -467,7 +472,7 @@ export const ConversationTurn = memo(function ConversationTurn({
       data-conversation-turn-index={turnDetail.turn.turn_index}
     >
       <div
-        className={`conversation-prompt-block scroll-mt-32 rounded-xl border px-4 py-3 transition-shadow ${
+        className={`conversation-prompt-block scroll-mt-32 rounded-xl border px-4 py-3 transition-shadow duration-500 ${
           isSystemPrompt
             ? "border-theme-card-border/70 bg-theme-control/45"
             : "border-primary/30 bg-primary/[0.055]"

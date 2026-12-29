@@ -11,6 +11,7 @@ import {
   InlineCodeRenderer,
   rehypeLatexMathDataAttr,
 } from "./ConversationMarkdownRenderers";
+import { useOptionalWorkspaceContext } from "../../router/WorkspaceContext";
 import { PromptSkillPill } from "./PromptSkillPill";
 import { parseAiwcSkillMentionUri } from "./promptSkillMentions";
 
@@ -310,6 +311,8 @@ export function MarkdownContent({
   skillMentions?: readonly ResolvedSkillInvocation[];
   t?: Translator;
 }) {
+  const workspaceContext = useOptionalWorkspaceContext();
+  const jumpToTurn = workspaceContext?.jumpToTurn;
   const normalizedValue = useMemo(
     () => normalizeMarkdownSource(value),
     [value],
@@ -335,24 +338,45 @@ export function MarkdownContent({
           );
         }
         const aiwcMatch = href ? parseAiwcSessionUri(href) : null;
-        if (aiwcMatch && onNavigateSession) {
+        if (aiwcMatch && (onNavigateSession || jumpToTurn)) {
           return (
             <a
               className="cursor-pointer font-medium text-primary underline underline-offset-2 hover:text-primary-strong"
               href={href}
               onClick={(e) => {
                 e.preventDefault();
-                onNavigateSession({
-                  record_kind: "session",
-                  source_id: null,
-                  session_id: aiwcMatch.sessionId,
-                  turn_id:
-                    aiwcMatch.turnIndex !== undefined
-                      ? String(aiwcMatch.turnIndex)
-                      : null,
-                  part_id: null,
-                  block_id: null,
-                });
+                if (onNavigateSession) {
+                  onNavigateSession({
+                    record_kind: "session",
+                    source_id: null,
+                    session_id: aiwcMatch.sessionId,
+                    turn_id: null,
+                    turn_index:
+                      aiwcMatch.turnIndex !== undefined
+                        ? aiwcMatch.turnIndex
+                        : null,
+                    part_id: null,
+                    block_id: null,
+                  });
+                } else {
+                  jumpToTurn?.({
+                    recordKind: "session",
+                    sessionId: aiwcMatch.sessionId,
+                    turn:
+                      aiwcMatch.turnIndex !== undefined
+                        ? aiwcMatch.turnIndex === 0
+                          ? { kind: "turn-index", turnIndex: 0 }
+                          : {
+                              kind: "turn-number",
+                              turnNumber: aiwcMatch.turnIndex,
+                            }
+                        : null,
+                    block: { kind: "prompt" },
+                    returnOrigin: { kind: "browser" },
+                    returnOriginMode: "replace",
+                    source: "markdown-link",
+                  });
+                }
               }}
               {...props}
             >
@@ -373,7 +397,14 @@ export function MarkdownContent({
         );
       },
     };
-  }, [onNavigateSession, onOpenSkillDetail, onRequestRemap, skillMentions, t]);
+  }, [
+    jumpToTurn,
+    onNavigateSession,
+    onOpenSkillDetail,
+    onRequestRemap,
+    skillMentions,
+    t,
+  ]);
 
   if (!normalizedValue.trim()) {
     return (

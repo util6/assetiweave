@@ -223,20 +223,17 @@ export function buildNodeNavigationTarget(
   const sessionId = node.sourceSessionId?.trim() || parsed?.shortId;
   if (!sessionId) return null;
 
-  const turnStr =
-    node.turnIndex != null
-      ? String(node.turnIndex)
-      : parsed
-        ? String(parsed.turnNumber)
-        : null;
+  const turnIndex =
+    node.turnIndex != null ? node.turnIndex : parsed ? parsed.turnNumber : null;
 
   return {
     record_kind: "session",
     source_id: null,
     session_id: sessionId,
     part_id: null,
-    turn_id: turnStr,
-    block_id: turnStr,
+    turn_id: null,
+    turn_index: turnIndex,
+    block_id: null,
   };
 }
 
@@ -251,11 +248,11 @@ export function buildParentNavigationTarget(
     parentNode?.sourceSessionId?.trim() || parsed?.shortId || "";
   if (!sessionId) return null;
 
-  const turnStr =
+  const turnIndex =
     parentNode?.turnIndex != null
-      ? String(parentNode.turnIndex)
+      ? parentNode.turnIndex
       : parsed
-        ? String(parsed.turnNumber)
+        ? parsed.turnNumber
         : null;
 
   return {
@@ -263,8 +260,9 @@ export function buildParentNavigationTarget(
     source_id: null,
     session_id: sessionId,
     part_id: null,
-    turn_id: turnStr,
-    block_id: turnStr,
+    turn_id: null,
+    turn_index: turnIndex,
+    block_id: null,
   };
 }
 

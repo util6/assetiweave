@@ -199,7 +199,7 @@ export function SkillSessionHitCard({
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <Badge tone="neutral">
                   {t("conversation.skillInvocations.turnBadge", {
-                    index: turn.turn_index,
+                    index: turn.turn_index + 1,
                   })}
                 </Badge>
                 {turn.mention_count > 1 ? (

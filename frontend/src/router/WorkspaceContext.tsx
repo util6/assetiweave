@@ -1,25 +1,23 @@
 import { createContext, useContext } from "react";
+import type { TurnJumpRequest } from "../app/turnJump";
 import type { CatalogController } from "../hooks/catalog/useCatalogController";
-import type { ConversationNavigationTarget } from "./navigationTargets";
 import type { SettingsPanelId } from "../store/settings/settingsSchema";
 import type { MemoryNavigationTarget } from "../types/memory";
 
 export interface WorkspaceContextValue {
   catalog: CatalogController;
   activeSubNavId: string;
-  conversationNavigationTarget: ConversationNavigationTarget | null;
   onManualOpen: () => void;
   onOpenSettings: (panel?: SettingsPanelId) => void;
-  setConversationNavigationTarget: (
-    updater: (
-      current: ConversationNavigationTarget | null,
-    ) => ConversationNavigationTarget | null,
-  ) => void;
+  jumpToTurn: (request: TurnJumpRequest) => void;
   handleMemoryNavigation: (target: MemoryNavigationTarget) => void;
-  navigateToWorkspaceRoute: (target: {
-    headerTabId: string;
-    subNavId?: string;
-  }) => void;
+  navigateToWorkspaceRoute: (
+    target: {
+      headerTabId: string;
+      subNavId?: string;
+    },
+    options?: { preserveTurnJump?: boolean },
+  ) => void;
   focusSkillInCatalog?: (skillId: string) => void;
   openSkillInvocations?: (skillId: string) => void;
 }

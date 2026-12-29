@@ -23,7 +23,17 @@ import {
   VirtualizedCollection,
   VIRTUALIZATION_MIN_ITEMS,
   renderingFlags,
+  type VirtualizedCollectionHandle,
 } from "../../components/common/rendering";
+import {
+  parseTurnLocatorFromLegacy,
+  resolveTurnJumpTarget,
+  useTurnJumpExecutor,
+  useTurnJumpStore,
+  useTurnPreviewScrollConvergence,
+  type ActiveJumpHighlight,
+  type TurnJumpTransaction,
+} from "../../app/turnJump";
 import { notify } from "../../store/notifications/notificationStore";
 import {
   conversationCardDomId,
@@ -220,7 +230,6 @@ export function ConversationsPage({
     useConversationCardKindRegistry();
   const currentRecordKind: ConversationRecordKind = recordKind;
   const {
-    activeSearchTarget,
     appSettings,
     clearModelTagFilters,
     clearSkillFilters,
@@ -239,10 +248,9 @@ export function ConversationsPage({
     getBrowserScrollTop,
     exportVisibility,
     exporting,
-    focusSearchTarget,
     importDialogOpen,
-    openConversationTarget,
     openDetachedSession,
+    openJumpSession,
     openSession,
     outputRoot,
     popReturnOrigin,
@@ -291,6 +299,7 @@ export function ConversationsPage({
     setSessionSortDirection,
     showAllContentSearchCardTypes,
     showSessionBrowser,
+    syncResolvedSessionId,
     toggleContentSearchCardKind,
     toggleContentSearchSemanticRole,
     toggleModelTagFilter,
@@ -353,12 +362,6 @@ export function ConversationsPage({
   /** 从父轮次锚点下钻时保留的溯源上下文；搜索命中打开子会话时依赖会话元数据兜底。 */
   const [subagentNavigation, setSubagentNavigation] =
     useState<SubagentSessionTarget | null>(null);
-  /** 返回父会话后要定位的轮次；父会话详情到达后由工作区消费一次。 */
-  const [pendingParentFocus, setPendingParentFocus] = useState<{
-    sessionId: string;
-    turnId?: string | null;
-    turnIndex?: number | null;
-  } | null>(null);
   const [contentSearchDialogOpen, setContentSearchDialogOpen] = useState(false);
   /** 从搜索结果返回时，重新打开弹窗要恢复高亮的命中（一次性）。 */
   const [reopenSearchHitKey, setReopenSearchHitKey] = useState<string | null>(
@@ -429,6 +432,50 @@ export function ConversationsPage({
       reconcileSessionSelection(sessions.map((session) => session.id));
     }
   }, [reconcileSessionSelection, sessions, sessionsQuery.data]);
+  const importedSourceNamesRef = useRef<Map<string, string>>(new Map());
+  const clearSidebarFiltersForTurnRef = useRef<
+    ((turnDetail: ConversationTurnDetail) => void) | null
+  >(null);
+  const expandRailTurnRef = useRef<((turnId: string) => void) | null>(null);
+  const handleClearSidebarFiltersForTurn = useCallback(
+    (turnDetail: ConversationTurnDetail) => {
+      clearSidebarFiltersForTurnRef.current?.(turnDetail);
+    },
+    [],
+  );
+  const handleExpandRailTurn = useCallback((turnId: string) => {
+    expandRailTurnRef.current?.(turnId);
+  }, []);
+  const notifyJumpError = useCallback((message: string) => {
+    notify.error(message);
+  }, []);
+  const resolveJumpVisibilityKey = useCallback(
+    (cardType: string, semanticRole?: string | null) =>
+      conversationContentVisibilityKey(
+        cardType,
+        semanticRole ?? cardDefinitions.get(cardType)?.semantic_role ?? null,
+      ),
+    [cardDefinitions],
+  );
+  const { activeHighlight, hasInFlightTurnJump, settledTx } =
+    useTurnJumpExecutor({
+      currentRecordKind,
+      legacyNavigationTarget: navigationTarget,
+      notifyError: notifyJumpError,
+      onClearSidebarFiltersForTurn: handleClearSidebarFiltersForTurn,
+      onExpandRailTurn: handleExpandRailTurn,
+      onLegacyNavigationTargetConsumed: onNavigationTargetConsumed,
+      openJumpSession,
+      queryClient,
+      resolveVisibilityKey: resolveJumpVisibilityKey,
+      selectTurn,
+      selectedSessionId,
+      sessionDetail,
+      sessionDetailError: sessionDetailQuery.error,
+      syncResolvedSessionId,
+      t,
+      updateContentVisibility,
+    });
 
   useEffect(() => {
     const error = sessionDetailQuery.error;
@@ -436,14 +483,15 @@ export function ConversationsPage({
       notifiedDetailErrorRef.current = null;
       return;
     }
+    if (hasInFlightTurnJump) {
+      notifiedDetailErrorRef.current = error;
+      return;
+    }
     // 同一次失败只上报一次；重试或换会话后产生新的错误对象才会再次上报。
     if (notifiedDetailErrorRef.current === error) return;
     notifiedDetailErrorRef.current = error;
     notify.error(errorMessage(error));
-  }, [sessionDetailQuery.error]);
-  const importedSourceNamesRef = useRef<Map<string, string>>(new Map());
-  const startedNavigationNonceRef = useRef<string | null>(null);
-  const consumedNavigationNonceRef = useRef<string | null>(null);
+  }, [hasInFlightTurnJump, sessionDetailQuery.error]);
 
   const clearSessionDetail = useCallback(() => {
     clearConversationSelection();
@@ -767,178 +815,23 @@ export function ConversationsPage({
       clearConversationSelection();
       return;
     }
+    if (hasInFlightTurnJump) return;
+    const hasValidSelection =
+      selectedTurnId != null &&
+      sessionDetail.turns.some(
+        (turnDetail) => turnDetail.turn.id === selectedTurnId,
+      );
+    if (hasValidSelection) return;
     reconcileTurnSelection(
       sessionDetail.turns.map((turnDetail) => turnDetail.turn.id),
-      preferredConversationTurnId(sessionDetail.turns, selectedTurnId),
+      preferredConversationTurnId(sessionDetail.turns, null),
     );
   }, [
     clearConversationSelection,
+    hasInFlightTurnJump,
     reconcileTurnSelection,
     selectedTurnId,
     sessionDetail,
-  ]);
-
-  useEffect(() => {
-    if (
-      !activeSearchTarget ||
-      sessionDetail?.session.id !== activeSearchTarget.sessionId
-    ) {
-      return;
-    }
-    if (
-      sessionDetail.turns.some(
-        (turnDetail) => turnDetail.turn.id === activeSearchTarget.turnId,
-      )
-    ) {
-      selectTurn(activeSearchTarget.turnId);
-    }
-  }, [activeSearchTarget, selectTurn, sessionDetail]);
-
-  const consumeNavigationTarget = useCallback(
-    (nonce: string) => {
-      if (consumedNavigationNonceRef.current === nonce) return;
-      consumedNavigationNonceRef.current = nonce;
-      onNavigationTargetConsumed?.(nonce);
-    },
-    [onNavigationTargetConsumed],
-  );
-
-  useEffect(() => {
-    if (
-      !navigationTarget ||
-      navigationTarget.recordKind !== currentRecordKind ||
-      startedNavigationNonceRef.current === navigationTarget.nonce ||
-      consumedNavigationNonceRef.current === navigationTarget.nonce ||
-      !sessionCatalogReady
-    ) {
-      return;
-    }
-    const targetSession = sessions.find(
-      (session) =>
-        session.id === navigationTarget.sessionId ||
-        conversationIdFragment(session.id) === navigationTarget.sessionId ||
-        session.id.startsWith(navigationTarget.sessionId),
-    );
-    if (!targetSession) {
-      if (selectedModelTagIds.length > 0) {
-        clearModelTagFilters();
-        return;
-      }
-      if (selectedSkillIds.length > 0) {
-        clearSkillFilters();
-        return;
-      }
-      if (navigationTarget.returnOrigin?.kind === "skill-invocations") {
-        // Skill 调用视图可跳向首屏 100 条分页之外的历史会话，按 ID 独立打开并保留返回栈。
-        startedNavigationNonceRef.current = navigationTarget.nonce;
-        openDetachedSession(navigationTarget.sessionId, {
-          returnOrigin: navigationTarget.returnOrigin,
-        });
-        return;
-      }
-      notify.error(t("conversation.navigation.sessionMissing"));
-      consumeNavigationTarget(navigationTarget.nonce);
-      return;
-    }
-
-    startedNavigationNonceRef.current = navigationTarget.nonce;
-    openConversationTarget(
-      {
-        appId: targetSession.adapter_id,
-        projectKey:
-          currentRecordKind === "web"
-            ? null
-            : (normalizedProjectPath(targetSession) ?? NO_PROJECT_GROUP_KEY),
-        turnId: navigationTarget.turnId ?? null,
-        searchTarget:
-          navigationTarget.blockId && navigationTarget.turnId
-            ? {
-                blockId: navigationTarget.blockId,
-                turnId: navigationTarget.turnId,
-                sessionId: targetSession.id,
-              }
-            : null,
-        sessionId: targetSession.id,
-      },
-      // 跨页深链一次性替换返回栈：全新跳转绝不继承上一次的陈旧来源。
-      { returnOrigin: navigationTarget.returnOrigin ?? { kind: "browser" } },
-    );
-  }, [
-    clearModelTagFilters,
-    clearSkillFilters,
-    consumeNavigationTarget,
-    currentRecordKind,
-    navigationTarget,
-    openConversationTarget,
-    openDetachedSession,
-    selectedModelTagIds,
-    selectedSkillIds,
-    sessionCatalogReady,
-    sessions,
-    t,
-  ]);
-
-  useEffect(() => {
-    const matchesTargetSession = Boolean(
-      navigationTarget &&
-      sessionDetail &&
-      (sessionDetail.session.id === navigationTarget.sessionId ||
-        conversationIdFragment(sessionDetail.session.id) ===
-          navigationTarget.sessionId ||
-        sessionDetail.session.id.startsWith(navigationTarget.sessionId)),
-    );
-    if (
-      !navigationTarget ||
-      navigationTarget.recordKind !== currentRecordKind ||
-      consumedNavigationNonceRef.current === navigationTarget.nonce ||
-      startedNavigationNonceRef.current !== navigationTarget.nonce ||
-      !matchesTargetSession ||
-      !sessionDetail
-    ) {
-      return;
-    }
-    const resolved = resolveConversationNavigationTarget(
-      sessionDetail,
-      navigationTarget,
-    );
-    if (!resolved) {
-      notify.error(t("conversation.navigation.turnMissing"));
-      consumeNavigationTarget(navigationTarget.nonce);
-      return;
-    }
-
-    selectTurn(resolved.turnId);
-    if (navigationTarget.blockId) {
-      if (!resolved.blockFound) {
-        notify.error(t("conversation.navigation.blockMissing"));
-      } else {
-        const searchTarget = {
-          blockId: resolved.blockId ?? navigationTarget.blockId,
-          cardType: resolved.cardType ?? undefined,
-          turnId: resolved.turnId,
-          sessionId: sessionDetail.session.id,
-        };
-        focusSearchTarget(
-          searchTarget,
-          resolved.cardType && resolved.cardType !== "prompt"
-            ? conversationContentVisibilityKey(
-                resolved.cardType,
-                cardDefinitions.get(resolved.cardType)?.semantic_role ?? null,
-              )
-            : undefined,
-        );
-      }
-    }
-    consumeNavigationTarget(navigationTarget.nonce);
-  }, [
-    cardDefinitions,
-    consumeNavigationTarget,
-    currentRecordKind,
-    focusSearchTarget,
-    navigationTarget,
-    selectTurn,
-    sessionDetail,
-    t,
   ]);
 
   const refreshCatalog = useCallback(
@@ -1150,8 +1043,22 @@ export function ConversationsPage({
     }
   }
 
+  const handleCloseSession = useCallback(() => {
+    useTurnJumpStore.getState().clearHighlight();
+    closeSession();
+  }, [closeSession]);
+
+  const handleUserTurnSelect = useCallback(
+    (turnId: string) => {
+      useTurnJumpStore.getState().clearHighlight();
+      selectTurn(turnId);
+    },
+    [selectTurn],
+  );
+
   const handleOpenSession = useCallback(
     (sessionId: string) => {
+      useTurnJumpStore.getState().clearHighlight();
       setSubagentNavigation(null);
       openSession(sessionId);
       refetchOpenSessionDetail(sessionId);
@@ -1164,8 +1071,8 @@ export function ConversationsPage({
    */
   const handleOpenSubagentSession = useCallback(
     (target: SubagentSessionTarget) => {
+      useTurnJumpStore.getState().clearHighlight();
       setSubagentNavigation(target);
-      setPendingParentFocus(null);
       openDetachedSession(target.childSessionId, {
         returnOrigin: {
           kind: "parent-session",
@@ -1182,7 +1089,7 @@ export function ConversationsPage({
   );
 
   /**
-   * 子会话回跳父会话，并把父轮次作为一次性定位目标。
+   * 子会话回跳父会话，通过统一 turnJump 状态机定位到派发该子代理的父轮次。
    * `popOrigin` 默认 true（内容区面包屑自行出栈）；顶栏主返回按钮已先出栈，故传 false。
    */
   const handleReturnToParentSession = useCallback(
@@ -1195,45 +1102,22 @@ export function ConversationsPage({
         (options?.popOrigin ?? true) &&
         returnStack[returnStack.length - 1]?.kind === "parent-session";
       if (shouldPop) popReturnOrigin();
-      // 从检索命中的子代理会话返回时，当前 App/项目分组可能还停在别处：
-      // 父会话若在目录里，顺手把分组切回它自己的位置，否则会被目录对账立刻关闭。
-      const parentSession = sessions.find(
-        (session) => session.id === breadcrumb.parentSessionId,
-      );
-      if (parentSession) {
-        openConversationTarget({
-          appId: parentSession.adapter_id,
-          projectKey:
-            currentRecordKind === "web"
-              ? null
-              : (normalizedProjectPath(parentSession) ?? NO_PROJECT_GROUP_KEY),
-          turnId: null,
-          searchTarget: null,
-          sessionId: parentSession.id,
-        });
-      } else {
-        openSession(breadcrumb.parentSessionId, { preserveReturnStack: true });
-      }
-      setPendingParentFocus({
+      useTurnJumpStore.getState().requestJump({
+        recordKind: currentRecordKind,
         sessionId: breadcrumb.parentSessionId,
-        turnIndex: breadcrumb.parentTurnIndex ?? null,
+        turn:
+          breadcrumb.parentTurnIndex != null
+            ? { kind: "turn-index", turnIndex: breadcrumb.parentTurnIndex }
+            : null,
+        block: { kind: "prompt" },
+        source: "subagent-return",
       });
       refetchOpenSessionDetail(breadcrumb.parentSessionId);
     },
-    [
-      currentRecordKind,
-      openConversationTarget,
-      openSession,
-      popReturnOrigin,
-      refetchOpenSessionDetail,
-      returnStack,
-      sessions,
-    ],
+    [currentRecordKind, popReturnOrigin, refetchOpenSessionDetail, returnStack],
   );
 
-  const handleConsumeParentFocus = useCallback(() => {
-    setPendingParentFocus(null);
-  }, []);
+  const noopSetPendingParentFocus = useCallback(() => {}, []);
 
   const {
     backLabelKey,
@@ -1242,7 +1126,7 @@ export function ConversationsPage({
     handleReturnToBrowser,
     showBrowserShortcut,
   } = useConversationReturnNavigation({
-    closeSession,
+    closeSession: handleCloseSession,
     effectiveContentSearchDialogOpen,
     handleReturnToParentSession,
     onReturnToMemory,
@@ -1251,7 +1135,7 @@ export function ConversationsPage({
     returnStack,
     sessionView,
     setEffectiveContentSearchDialogOpen,
-    setPendingParentFocus,
+    setPendingParentFocus: noopSetPendingParentFocus,
     setReopenSearchHitKey,
     setReturnStack,
     setSubagentNavigation,
@@ -1271,42 +1155,30 @@ export function ConversationsPage({
     return parentSessionBreadcrumb(current);
   }, [sessionDetail?.session, subagentNavigation]);
 
-  const activeParentFocus =
-    pendingParentFocus?.sessionId === sessionDetail?.session.id
-      ? pendingParentFocus
-      : null;
-
   const handleOpenSearchHit = useCallback(
     (hit: ConversationSearchHit) => {
+      setSubagentNavigation(null);
       const returnOrigin: ConversationReturnOrigin = {
         kind: "search-dialog",
         recordKind: currentRecordKind,
         activeHitKey: getHitKey(hit),
       };
-      // 子代理会话默认 user_visible = 0，不在会话目录里，必须走游离会话通道。
-      if (hit.session.execution_origin === SUBAGENT_EXECUTION_ORIGIN) {
-        setSubagentNavigation(null);
-        openDetachedSession(hit.session.id, { returnOrigin });
-      } else {
-        openConversationTarget(
-          {
-            appId: hit.session.adapter_id,
-            projectKey:
-              currentRecordKind === "web"
-                ? null
-                : (normalizedProjectPath(hit.session) ?? NO_PROJECT_GROUP_KEY),
-            turnId: hit.turn_id,
-            searchTarget: {
+      // 主会话与子代理会话统一走 turnJump 状态机，子代理不再丢失 turn_id / block_id。
+      useTurnJumpStore.getState().requestJump({
+        recordKind: currentRecordKind,
+        sessionId: hit.session.id,
+        turn: { kind: "turn-id", turnId: hit.turn_id },
+        block: hit.block_id
+          ? {
+              kind: "block-id",
               blockId: hit.block_id,
               cardType: hit.card_type,
-              turnId: hit.turn_id,
-              sessionId: hit.session.id,
-            },
-            sessionId: hit.session.id,
-          },
-          { returnOrigin },
-        );
-      }
+            }
+          : { kind: "prompt" },
+        returnOrigin,
+        returnOriginMode: "replace",
+        source: "search-dialog",
+      });
       if (hit.card_type !== "prompt") {
         // 命中跳转必须让该命中所属的聚合项（或 Answer 骨架）可见：
         // 保存的是聚合键，因此此前在别的宿主里关掉同类卡片时也能恢复定位。
@@ -1323,8 +1195,6 @@ export function ConversationsPage({
     [
       cardDefinitions,
       currentRecordKind,
-      openConversationTarget,
-      openDetachedSession,
       refetchOpenSessionDetail,
       updateContentVisibility,
     ],
@@ -1625,6 +1495,7 @@ export function ConversationsPage({
           <div className="col-start-1 row-start-1 flex min-h-0 min-w-0 flex-col">
             <SessionTurnWorkspace
               active={sessionView === "detail"}
+              activeHighlight={activeHighlight}
               adapterVersion={
                 adapters.find(
                   (adapter) =>
@@ -1634,10 +1505,10 @@ export function ConversationsPage({
                     ),
                 )?.version ?? "unknown"
               }
-              activeSearchTarget={activeSearchTarget}
               contentCardColors={appSettings.conversations.contentCardColors}
-              focusTurn={activeParentFocus}
-              onFocusTurnConsumed={handleConsumeParentFocus}
+              hasInFlightTurnJump={hasInFlightTurnJump}
+              onClearSidebarFiltersForTurnRef={clearSidebarFiltersForTurnRef}
+              onExpandRailTurnRef={expandRailTurnRef}
               onExport={() => openExportDialog("session")}
               onCopyError={(message) => notify.error(message)}
               onOpenSubagentSession={handleOpenSubagentSession}
@@ -1645,7 +1516,7 @@ export function ConversationsPage({
                 selectTargetDirectory(t("conversation.export.pickOutputRoot"))
               }
               onReturnToParentSession={handleReturnToParentSession}
-              onTurnSelect={selectTurn}
+              onTurnSelect={handleUserTurnSelect}
               onTurnSelectionChange={handleTurnSelectionChange}
               parentBreadcrumb={activeParentBreadcrumb}
               columnMinWidth={appSettings.columnMinWidth}
@@ -1658,6 +1529,7 @@ export function ConversationsPage({
               selectedTurnIds={selectedTurnIds}
               session={sessionDetail}
               setOutputRoot={setOutputRoot}
+              settledTx={settledTx}
               t={t}
               recordKind={currentRecordKind}
               translationSettings={appSettings.conversationTranslation}
@@ -1671,26 +1543,6 @@ export function ConversationsPage({
   );
 }
 
-function normalizeLegacyTurnId(id: string) {
-  if (id.startsWith("conversation-question-")) {
-    return `conversation-turn-${id.slice("conversation-question-".length)}`;
-  }
-  if (id.startsWith("web-record-question-")) {
-    return `web-record-turn-${id.slice("web-record-question-".length)}`;
-  }
-  return id;
-}
-
-function normalizeLegacyBlockId(blockId: string) {
-  for (const suffix of ["-question", "-prompt"] as const) {
-    if (blockId.endsWith(suffix)) {
-      const prefix = blockId.slice(0, -suffix.length);
-      return `${normalizeLegacyTurnId(prefix)}${suffix}`;
-    }
-  }
-  return blockId;
-}
-
 export function resolveConversationNavigationTarget(
   session: ConversationSessionDetail,
   target: ConversationNavigationTarget,
@@ -1700,74 +1552,19 @@ export function resolveConversationNavigationTarget(
   cardType: ConversationSearchCardType | null;
   turnId: string;
 } | null {
-  const normalizedTurnId = target.turnId
-    ? normalizeLegacyTurnId(target.turnId)
-    : null;
-  const candidateTurns = normalizedTurnId
-    ? session.turns.filter(
-        (turnDetail) => turnDetail.turn.id === normalizedTurnId,
-      )
-    : session.turns;
-  if (candidateTurns.length === 0) return null;
-  if (!target.blockId) {
-    return {
-      blockFound: true,
-      blockId: null,
-      cardType: null,
-      turnId: candidateTurns[0]!.turn.id,
-    };
-  }
-
-  const normalizedBlockId = normalizeLegacyBlockId(target.blockId);
-  for (const turnDetail of candidateTurns) {
-    const turn = turnDetail.turn;
-    if (matchesTurnAnchor(turn, normalizedBlockId)) {
-      return {
-        blockFound: true,
-        blockId: `${turn.id}-prompt`,
-        cardType: "prompt",
-        turnId: turn.id,
-      };
-    }
-    const block = turnDetail.projected_content_nodes.find(
-      (candidate) =>
-        candidate.node_id === target.blockId ||
-        candidate.legacy_anchor_ids.includes(target.blockId ?? ""),
-    );
-    if (block) {
-      return {
-        blockFound: true,
-        blockId: block.node_id,
-        cardType: block.node_type,
-        turnId: turn.id,
-      };
-    }
-  }
-
+  const resolved = resolveTurnJumpTarget(session, {
+    turn: parseTurnLocatorFromLegacy(target.turnId, null),
+    block: target.blockId
+      ? { kind: "block-id", blockId: target.blockId }
+      : null,
+  });
+  if (!resolved) return null;
   return {
-    blockFound: false,
-    blockId: null,
-    cardType: null,
-    turnId: candidateTurns[0]!.turn.id,
+    blockFound: resolved.blockFound,
+    blockId: resolved.blockFound ? resolved.blockId : null,
+    cardType: resolved.blockFound ? resolved.cardType : null,
+    turnId: resolved.turnId,
   };
-}
-
-/** 轮次锚点：新 `-prompt`、历史 `-question`、裸 ID、序号与 `T{n}` 全部指向该轮起始输入。 */
-function matchesTurnAnchor(turn: ConversationTurnRecord, blockId: string) {
-  if (
-    `${turn.id}-prompt` === blockId ||
-    `${turn.id}-question` === blockId ||
-    turn.id === blockId
-  ) {
-    return true;
-  }
-  const numeric = Number(blockId);
-  if (!Number.isNaN(numeric) && turn.turn_index === numeric) return true;
-  if (blockId.startsWith("T")) {
-    const tNum = Number(blockId.slice(1));
-    if (!Number.isNaN(tNum) && turn.turn_index === tNum) return true;
-  }
-  return false;
 }
 
 export function ConversationShell({
@@ -2020,20 +1817,21 @@ function getTurnModelTags(
 }
 
 export function SessionTurnWorkspace({
-  activeSearchTarget,
+  activeHighlight,
   adapterVersion = "unknown",
   columnMinWidth = DEFAULT_COLUMN_MIN_WIDTH,
   contentCardColors,
-  onExport,
+  hasInFlightTurnJump = false,
+  onClearSidebarFiltersForTurnRef,
   onCopyError,
+  onExpandRailTurnRef,
+  onExport,
   onOpenSubagentSession,
   onPickOutputRoot,
   onReturnToParentSession,
   active = true,
   onTurnSelect,
   onTurnSelectionChange,
-  focusTurn,
-  onFocusTurnConsumed,
   outputRoot,
   parentBreadcrumb,
   recordKind = "session",
@@ -2043,24 +1841,24 @@ export function SessionTurnWorkspace({
   selectedTurnIds,
   session,
   setOutputRoot,
+  settledTx = null,
   t,
   translationSettings,
   turns,
   visibility,
 }: {
   active?: boolean;
-  activeSearchTarget?: ConversationSearchTarget | null;
+  activeHighlight?: ActiveJumpHighlight | null;
   adapterVersion?: string;
   columnMinWidth?: number;
   contentCardColors: ConversationContentCardColorSettings;
-  focusTurn?: {
-    sessionId: string;
-    turnId?: string | null;
-    turnIndex?: number | null;
-  } | null;
+  hasInFlightTurnJump?: boolean;
+  onClearSidebarFiltersForTurnRef?: {
+    current: ((turnDetail: ConversationTurnDetail) => void) | null;
+  };
+  onExpandRailTurnRef?: { current: ((turnId: string) => void) | null };
   onExport: () => void;
   onCopyError?: (message: string) => void;
-  onFocusTurnConsumed?: () => void;
   onOpenSubagentSession?: (target: SubagentSessionTarget) => void;
   onPickOutputRoot: () => Promise<string | null>;
   onReturnToParentSession?: (breadcrumb: ParentSessionBreadcrumb) => void;
@@ -2075,6 +1873,7 @@ export function SessionTurnWorkspace({
   selectedTurnIds: Set<string>;
   session: ConversationSessionDetail | null;
   setOutputRoot: (value: string) => void;
+  settledTx?: TurnJumpTransaction | null;
   t: Translator;
   translationSettings?: ResolvedConversationTranslationSettings;
   turns: ConversationTurnDetail[];
@@ -2092,6 +1891,7 @@ export function SessionTurnWorkspace({
   const hideSystemTurns =
     currentSessionId != null && hiddenSystemSessionId === currentSessionId;
   const turnListScrollRef = useRef<HTMLDivElement>(null);
+  const turnListVirtualRef = useRef<VirtualizedCollectionHandle | null>(null);
   const hasSystemTurns = useMemo(
     () => turns.some((item) => item.turn.prompt_kind === "system"),
     [turns],
@@ -2152,34 +1952,52 @@ export function SessionTurnWorkspace({
       tagFilterActive,
     ],
   );
-  const searchTargetKey = activeSearchTarget
-    ? `${activeSearchTarget.sessionId ?? ""}:${activeSearchTarget.turnId}:${activeSearchTarget.blockId ?? ""}`
-    : null;
-  const handledSearchTargetKeyRef = useRef<string | null>(searchTargetKey);
-  useEffect(() => {
-    if (searchTargetKey !== handledSearchTargetKeyRef.current) {
-      handledSearchTargetKeyRef.current = searchTargetKey;
-      const targetTurn = activeSearchTarget?.turnId
-        ? turns.find((item) => item.turn.id === activeSearchTarget.turnId)
-        : null;
-      if (targetTurn) {
-        // 搜索命中被系统筛选或标签筛选隐藏的轮次：同时穿透解除对应筛选，保证跳转落在目标轮次。
-        const hiddenBySystem =
-          systemFilterActive && targetTurn.turn.prompt_kind === "system";
+  const clearSidebarFiltersForTurn = useCallback(
+    (targetTurn: ConversationTurnDetail) => {
+      if (targetTurn.turn.prompt_kind === "system") {
+        setHiddenSystemSessionId(null);
+      }
+      if (selectedSidebarTagId !== "all") {
         const targetTags = getTurnModelTags(
           resolvedModelTags,
           targetTurn.turn.model,
         );
-        const hiddenByTag =
-          tagFilterActive &&
-          !targetTags.some((tag) => tag.id === selectedSidebarTagId);
-        if (hiddenBySystem || hiddenByTag) {
-          if (hiddenBySystem) setHiddenSystemSessionId(null);
-          if (hiddenByTag) setSidebarTagFilter(null);
-          return;
+        if (!targetTags.some((tag) => tag.id === selectedSidebarTagId)) {
+          setSidebarTagFilter(null);
         }
       }
+    },
+    [resolvedModelTags, selectedSidebarTagId],
+  );
+  useEffect(() => {
+    if (!onClearSidebarFiltersForTurnRef) return;
+    onClearSidebarFiltersForTurnRef.current = clearSidebarFiltersForTurn;
+    return () => {
+      if (
+        onClearSidebarFiltersForTurnRef.current === clearSidebarFiltersForTurn
+      ) {
+        onClearSidebarFiltersForTurnRef.current = null;
+      }
+    };
+  }, [clearSidebarFiltersForTurn, onClearSidebarFiltersForTurnRef]);
+  const lastHandledSettledTxIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      settledTx &&
+      settledTx.resolvedSessionId === currentSessionId &&
+      settledTx.resolvedTurnId &&
+      settledTx.txId !== lastHandledSettledTxIdRef.current
+    ) {
+      lastHandledSettledTxIdRef.current = settledTx.txId;
+      const targetTurn = turns.find(
+        (item) => item.turn.id === settledTx.resolvedTurnId,
+      );
+      if (targetTurn) {
+        clearSidebarFiltersForTurn(targetTurn);
+      }
+      return;
     }
+    if (hasInFlightTurnJump) return;
     if (
       (!systemFilterActive && !tagFilterActive) ||
       displayedTurns.length === 0
@@ -2192,13 +2010,13 @@ export function SessionTurnWorkspace({
       onTurnSelect(displayedTurns[0]!.turn.id);
     }
   }, [
-    activeSearchTarget?.turnId,
+    clearSidebarFiltersForTurn,
+    currentSessionId,
     displayedTurns,
+    hasInFlightTurnJump,
     onTurnSelect,
-    resolvedModelTags,
-    searchTargetKey,
-    selectedSidebarTagId,
     selectedTurnId,
+    settledTx,
     systemFilterActive,
     tagFilterActive,
     turns,
@@ -2210,6 +2028,105 @@ export function SessionTurnWorkspace({
     selectedTurnId && selectedTurnIndex >= 0
       ? `${selectedTurnId}:${selectedTurnIndex}`
       : null;
+  const scrolledTurnTxIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!settledTx || !selectedTurnListKey) return;
+    if (scrolledTurnTxIdRef.current === settledTx.txId) return;
+    if (settledTx.resolvedSessionId !== currentSessionId) return;
+    if (settledTx.resolvedTurnId !== selectedTurnId) return;
+
+    let cancelled = false;
+    let interrupted = false;
+    let attempts = 0;
+    let pendingFrame: number | null = null;
+    const MAX_ATTEMPTS = 4;
+    const scrollElement = turnListScrollRef.current;
+
+    const handleInterrupt = () => {
+      interrupted = true;
+      if (pendingFrame !== null) {
+        window.cancelAnimationFrame(pendingFrame);
+        pendingFrame = null;
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === "ArrowUp" ||
+        event.key === "ArrowDown" ||
+        event.key === "PageUp" ||
+        event.key === "PageDown" ||
+        event.key === "Home" ||
+        event.key === "End" ||
+        event.key === " " ||
+        event.key === "Spacebar"
+      ) {
+        handleInterrupt();
+      }
+    };
+
+    if (scrollElement) {
+      scrollElement.addEventListener("wheel", handleInterrupt, {
+        passive: true,
+      });
+      scrollElement.addEventListener("touchstart", handleInterrupt, {
+        passive: true,
+      });
+      scrollElement.addEventListener("pointerdown", handleInterrupt, {
+        passive: true,
+      });
+      scrollElement.addEventListener("keydown", handleKeyDown);
+    }
+
+    const scheduleRealign = () => {
+      if (cancelled || interrupted) return;
+      pendingFrame = window.requestAnimationFrame(() => {
+        pendingFrame = null;
+        if (cancelled || interrupted) return;
+        turnListVirtualRef.current?.scrollToKey(selectedTurnListKey, {
+          align: "center",
+          behavior: "auto",
+        });
+      });
+    };
+
+    const attemptScroll = () => {
+      if (cancelled || interrupted) return;
+      const didScroll = Boolean(
+        turnListVirtualRef.current?.scrollToKey(selectedTurnListKey, {
+          align: "center",
+          behavior: "auto",
+        }),
+      );
+      if (didScroll) {
+        scrolledTurnTxIdRef.current = settledTx.txId;
+        scheduleRealign();
+        return;
+      }
+      attempts += 1;
+      if (attempts >= MAX_ATTEMPTS) return;
+      pendingFrame = window.requestAnimationFrame(() => {
+        pendingFrame = null;
+        attemptScroll();
+      });
+    };
+
+    attemptScroll();
+
+    return () => {
+      cancelled = true;
+      if (pendingFrame !== null) {
+        window.cancelAnimationFrame(pendingFrame);
+        pendingFrame = null;
+      }
+      if (scrollElement) {
+        scrollElement.removeEventListener("wheel", handleInterrupt);
+        scrollElement.removeEventListener("touchstart", handleInterrupt);
+        scrollElement.removeEventListener("pointerdown", handleInterrupt);
+        scrollElement.removeEventListener("keydown", handleKeyDown);
+      }
+    };
+  }, [currentSessionId, selectedTurnId, selectedTurnListKey, settledTx]);
   const toggleTurnList = useCallback(() => {
     setTurnListCollapsed((current) => !current);
   }, []);
@@ -2237,23 +2154,15 @@ export function SessionTurnWorkspace({
   const [railExpandedTurnId, setRailExpandedTurnId] = useState<string | null>(
     null,
   );
-
-  // 从子会话返回父会话时，一次性定位到派发该子代理的父轮次。
   useEffect(() => {
-    if (!focusTurn) return;
-    const allTurns = session?.turns ?? turns;
-    const targetTurn = allTurns.find((item) =>
-      focusTurn.turnId
-        ? item.turn.id === focusTurn.turnId
-        : focusTurn.turnIndex != null &&
-          item.turn.turn_index === focusTurn.turnIndex,
-    );
-    if (targetTurn) {
-      onTurnSelect(targetTurn.turn.id);
-      setRailExpandedTurnId(targetTurn.turn.id);
-    }
-    onFocusTurnConsumed?.();
-  }, [focusTurn, onFocusTurnConsumed, onTurnSelect, session, turns]);
+    if (!onExpandRailTurnRef) return;
+    onExpandRailTurnRef.current = setRailExpandedTurnId;
+    return () => {
+      if (onExpandRailTurnRef.current === setRailExpandedTurnId) {
+        onExpandRailTurnRef.current = null;
+      }
+    };
+  }, [onExpandRailTurnRef]);
 
   const handleRailSubagentOpen = useCallback(
     (portal: SubagentDispatchPortalViewModel, turn: ConversationTurnRecord) => {
@@ -2276,7 +2185,7 @@ export function SessionTurnWorkspace({
         <TurnPreview
           key={`${session.session.id}:${selectedTurnDetail.turn.id}`}
           active={active}
-          activeSearchTarget={activeSearchTarget}
+          activeHighlight={activeHighlight}
           adapterVersion={adapterVersion}
           contentCardColors={contentCardColors}
           onExport={onExport}
@@ -2405,6 +2314,7 @@ export function SessionTurnWorkspace({
               pinnedKeys={
                 selectedTurnListKey ? new Set([selectedTurnListKey]) : undefined
               }
+              ref={turnListVirtualRef}
               renderItem={(item) => (
                 <TurnListItem
                   index={item.turn.turn_index + 1}
@@ -2647,7 +2557,7 @@ function TurnListItem({
 
 export function TurnPreview({
   active = true,
-  activeSearchTarget,
+  activeHighlight,
   adapterVersion = "unknown",
   contentCardColors,
   onExport,
@@ -2668,7 +2578,7 @@ export function TurnPreview({
   visibility = DEFAULT_CONVERSATION_CONTENT_VISIBILITY,
 }: {
   active?: boolean;
-  activeSearchTarget?: ConversationSearchTarget | null;
+  activeHighlight?: ActiveJumpHighlight | null;
   adapterVersion?: string;
   contentCardColors?: ConversationContentCardColorSettings;
   onExport?: () => void;
@@ -2712,10 +2622,13 @@ export function TurnPreview({
     [turnDetail.parts],
   );
   const activeBlockId =
-    activeSearchTarget?.turnId === turnDetail.turn.id
-      ? activeSearchTarget.blockId
+    activeHighlight &&
+    activeHighlight.sessionId === session.session.id &&
+    activeHighlight.turnId === turnDetail.turn.id
+      ? activeHighlight.blockId
       : null;
   const previewScrollRef = useRef<HTMLDivElement>(null);
+  const previewContentRef = useRef<HTMLDivElement>(null);
   const presentation = useMemo(
     () => buildConversationTurnPresentation(turnDetail, commandProjections),
     [commandProjections, turnDetail],
@@ -2775,25 +2688,18 @@ export function TurnPreview({
     ],
   );
 
-  // 搜索命中直达卡片：单轮正文不再套外层虚拟化，直接滚动并聚焦目标卡片。
-  const scrolledBlockIdRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!activeBlockId) {
-      scrolledBlockIdRef.current = null;
-      return;
-    }
-    if (scrolledBlockIdRef.current === activeBlockId) return;
-    if (!presentation) return;
-    scrolledBlockIdRef.current = activeBlockId;
-    const frame = window.requestAnimationFrame(() => {
-      const element = document.getElementById(
-        conversationCardDomId(activeBlockId),
-      );
-      element?.scrollIntoView?.({ behavior: "auto", block: "center" });
-      (element as HTMLElement | null)?.focus?.();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [activeBlockId, presentation]);
+  useTurnPreviewScrollConvergence({
+    active,
+    contentRef: previewContentRef,
+    scrollContainerRef: previewScrollRef,
+    targetDomId: activeBlockId ? conversationCardDomId(activeBlockId) : null,
+    txId:
+      activeHighlight &&
+      activeHighlight.sessionId === session.session.id &&
+      activeHighlight.turnId === turnDetail.turn.id
+        ? activeHighlight.txId
+        : null,
+  });
 
   return (
     <div className="conversation-readable flex h-full min-h-0 flex-col">
@@ -2874,7 +2780,10 @@ export function TurnPreview({
         tabIndex={0}
       >
         <RenderActivityProvider scrollElementRef={previewScrollRef}>
-          <div className="render-safe-scroll-content px-5 py-5">
+          <div
+            className="render-safe-scroll-content px-5 py-5"
+            ref={previewContentRef}
+          >
             {presentation ? (
               <ConversationTurn
                 key={turnDetail.turn.id}

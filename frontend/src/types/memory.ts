@@ -55,6 +55,7 @@ export interface MemoryNavigationTarget {
   source_id: string | null;
   session_id: string;
   turn_id: string | null;
+  turn_index?: number | null;
   part_id: string | null;
   block_id: string | null;
 }

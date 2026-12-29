@@ -269,6 +269,34 @@ export function useConversationsController({
     [patchSlice],
   );
 
+  const openJumpSession = useCallback(
+    (sessionId: string, options?: ConversationReturnOriginOptions) => {
+      setSelectedTurnIds(new Set());
+      setActiveSearchTarget(null);
+      patchSlice((current) => ({
+        ...current,
+        detachedSessionId: sessionId,
+        selectedSessionId: sessionId,
+        sessionView: "detail",
+      }));
+      applyReturnOrigin(options);
+    },
+    [applyReturnOrigin, patchSlice],
+  );
+
+  const syncResolvedSessionId = useCallback(
+    (canonicalSessionId: string) => {
+      patchSlice((current) => ({
+        ...current,
+        detachedSessionId: current.detachedSessionId
+          ? canonicalSessionId
+          : current.detachedSessionId,
+        selectedSessionId: canonicalSessionId,
+      }));
+    },
+    [patchSlice],
+  );
+
   const closeSession = useCallback(() => {
     clearSessionDetail();
     setActiveSearchTarget(null);
@@ -634,6 +662,7 @@ export function useConversationsController({
     focusSearchTarget,
     openConversationTarget,
     openDetachedSession,
+    openJumpSession,
     openSession,
     outputRoot,
     pruneModelTagFilters,
@@ -675,6 +704,7 @@ export function useConversationsController({
     setSessionSortDirection,
     showAllContentSearchCardTypes,
     showSessionBrowser,
+    syncResolvedSessionId,
     toggleContentSearchCardKind,
     toggleContentSearchSemanticRole,
     toggleModelTagFilter,

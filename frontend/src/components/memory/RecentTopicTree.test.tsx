@@ -271,8 +271,9 @@ describe("RecentTopicTree Unit & Stress Tests", () => {
         source_id: null,
         session_id: "continued-parent",
         part_id: null,
-        turn_id: "10",
-        block_id: "10",
+        turn_id: null,
+        turn_index: 10,
+        block_id: null,
       });
 
       const unexploredCheckbox = screen.getByRole("checkbox", {
@@ -305,8 +306,9 @@ describe("RecentTopicTree Unit & Stress Tests", () => {
         source_id: null,
         session_id: "session-full-098b0c4b",
         part_id: null,
-        turn_id: "13",
-        block_id: "13",
+        turn_id: null,
+        turn_index: 13,
+        block_id: null,
       });
 
       const unavailableJump = screen.getByRole("button", {

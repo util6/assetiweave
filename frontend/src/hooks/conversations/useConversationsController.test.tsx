@@ -113,6 +113,24 @@ function Fixture({ recordKind }: { recordKind: "session" | "web" }) {
       </button>
       <button
         onClick={() =>
+          controller.openJumpSession("short-id-1", {
+            returnOrigin: { kind: "memory", subNavId: "recent" },
+          })
+        }
+        type="button"
+      >
+        Open jump session
+      </button>
+      <button
+        onClick={() =>
+          controller.syncResolvedSessionId("canonical-session-id-1")
+        }
+        type="button"
+      >
+        Sync canonical id
+      </button>
+      <button
+        onClick={() =>
           controller.openConversationTarget({
             appId: "app-1",
             projectKey: "project-1",
@@ -396,5 +414,34 @@ describe("useConversationsController", () => {
     expect(screen.getByTestId("export-visibility").textContent).toBe(
       JSON.stringify({ answer: true, tool: false }),
     );
+  });
+
+  it("opens a detached jump session without clearing selectedTurnId and syncs the resolved canonical id", () => {
+    render(<Fixture recordKind="session" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open target" }));
+    expect(screen.getByTestId("selection").textContent).toBe(
+      "app-1/project-1/session-1/turn-1",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Open jump session" }));
+    expect(screen.getByTestId("view").textContent).toBe("detail");
+    expect(screen.getByTestId("selection").textContent).toBe(
+      "app-1/project-1/short-id-1/turn-1",
+    );
+    expect(
+      useConversationUiStore.getState().slices.session.detachedSessionId,
+    ).toBe("short-id-1");
+    expect(screen.getByTestId("return-stack").textContent).toBe(
+      JSON.stringify([{ kind: "memory", subNavId: "recent" }]),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Sync canonical id" }));
+    expect(screen.getByTestId("selection").textContent).toBe(
+      "app-1/project-1/canonical-session-id-1/turn-1",
+    );
+    expect(
+      useConversationUiStore.getState().slices.session.detachedSessionId,
+    ).toBe("canonical-session-id-1");
   });
 });

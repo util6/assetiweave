@@ -75,6 +75,68 @@ describe("frontend architecture boundaries", () => {
     expect(source).not.toContain("setActiveSearchTarget(");
   });
 
+  it("keeps turn jump decoupled from pages, components, and legacy routing state", () => {
+    const turnJumpDir = path.join(sourceRoot, "app/turnJump");
+    const turnJumpFiles = readdirSync(turnJumpDir).filter(
+      (name) => /\.(ts|tsx)$/.test(name) && !name.includes(".test."),
+    );
+    expect(turnJumpFiles.length).toBeGreaterThan(0);
+    for (const fileName of turnJumpFiles) {
+      const content = readFileSync(path.join(turnJumpDir, fileName), "utf8");
+      expect(content, fileName).not.toMatch(/from\s+["'][^"']*\/pages\//);
+      expect(content, fileName).not.toMatch(/from\s+["'][^"']*\/components\//);
+    }
+
+    const appRouter = readFileSync(
+      path.join(sourceRoot, "router/AppRouter.tsx"),
+      "utf8",
+    );
+    const routeTree = readFileSync(
+      path.join(sourceRoot, "router/routeTree.tsx"),
+      "utf8",
+    );
+    expect(appRouter).not.toContain("setConversationNavigationTarget");
+    expect(routeTree).not.toContain("setConversationNavigationTarget");
+
+    const conversationsPage = readFileSync(
+      path.join(sourceRoot, "pages/conversations/ConversationsPage.tsx"),
+      "utf8",
+    );
+    expect(conversationsPage).not.toContain("pendingParentFocus");
+    expect(conversationsPage).not.toContain("startedNavigationNonceRef");
+    expect(conversationsPage).not.toContain("consumedNavigationNonceRef");
+    expect(conversationsPage).not.toMatch(/\bfocusTurn\b/);
+
+    const allowedSelectedQuestionWriters = new Set([
+      "frontend/src/store/ui/conversationUiStore.ts",
+      "frontend/src/hooks/conversations/useConversationsController.ts",
+    ]);
+    const walk = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...walk(full));
+        else if (
+          /\.(ts|tsx)$/.test(entry.name) &&
+          !entry.name.includes(".test.")
+        )
+          out.push(full);
+      }
+      return out;
+    };
+    for (const file of walk(sourceRoot)) {
+      const rel = path.relative(repoRoot, file).replace(/\\/g, "/");
+      if (
+        allowedSelectedQuestionWriters.has(rel) ||
+        rel.startsWith("frontend/src/app/turnJump/")
+      ) {
+        continue;
+      }
+      const content = readFileSync(file, "utf8");
+      expect(content, rel).not.toMatch(/selectedQuestionId\s*:/);
+    }
+  });
+
   it(
     "blocks raw truncation classes in business code via ESLint while preserving whitelists and Tauri import guard",
     { timeout: 30_000 },
@@ -631,7 +693,8 @@ function checkPageReuseSnippet(code: string, relativePath: string): string[] {
     while ((match = columnPattern.exec(code)) !== null) {
       const closeTag = `</${match[1]}>`;
       const endIdx = code.indexOf(closeTag, match.index);
-      const block = endIdx >= 0 ? code.slice(match.index, endIdx) : code.slice(match.index);
+      const block =
+        endIdx >= 0 ? code.slice(match.index, endIdx) : code.slice(match.index);
       if (/<(?:DebouncedToolbarSearch|ToolbarSearch)\b/.test(block)) {
         hits.push(
           `${relativePath}: place search inputs in the top DataToolbar instead of embedding them inside ColumnPanel/section`,
@@ -658,9 +721,8 @@ function checkQuerySkeletonSnippet(
   const usesQuery =
     /\b(?:use(?:Infinite)?Query|useAiBusinessBindings)\s*\(/.test(code);
   if (!usesQuery) return [];
-  const hasSkeleton = /<(?:[A-Za-z0-9]*Skeleton|ConversationLoadingState)\b/.test(
-    code,
-  );
+  const hasSkeleton =
+    /<(?:[A-Za-z0-9]*Skeleton|ConversationLoadingState)\b/.test(code);
   if (!hasSkeleton) {
     return [
       `${relativePath}: query-backed page/view must render a *Skeleton / ConversationLoadingState placeholder while pending (ADR-0010)`,
@@ -691,7 +753,9 @@ function checkWorkspaceToolbarSlotSnippet(
   return hits;
 }
 
-function extractValidTailwindThemeColors(tailwindConfigSource: string): Set<string> {
+function extractValidTailwindThemeColors(
+  tailwindConfigSource: string,
+): Set<string> {
   const colors = new Set<string>();
   const pattern = /"(theme-[a-z-]+)"\s*:/g;
   let match: RegExpExecArray | null;
@@ -750,7 +814,8 @@ function findMatchingBrace(code: string, openBraceIndex: number): number {
     }
     if (ch === "/" && next === "*") {
       i += 2;
-      while (i < code.length && !(code[i] === "*" && code[i + 1] === "/")) i += 1;
+      while (i < code.length && !(code[i] === "*" && code[i + 1] === "/"))
+        i += 1;
       i += 2;
       continue;
     }
@@ -797,11 +862,17 @@ function checkSilentBackgroundSubmitSnippet(
     /\basync\s+function\s+\w*\s*\([^)]*\)\s*(?::[^{=]+)?\{|(?:=|:|\(|,|\{)\s*async\s*\([^)]*\)\s*(?::[^{=]+)?=>\s*\{|\basync\s+[A-Za-z_$]\w*\s*\([^)]*\)\s*(?::[^{]+)?\{/g;
   let match: RegExpExecArray | null;
   while ((match = asyncFnPattern.exec(code)) !== null) {
-    const braceIdx = code.indexOf("{", match.index + (match[0].startsWith("{") ? 1 : 0));
+    const braceIdx = code.indexOf(
+      "{",
+      match.index + (match[0].startsWith("{") ? 1 : 0),
+    );
     if (braceIdx < 0) continue;
     const endIdx = findMatchingBrace(code, braceIdx);
     const body = code.slice(braceIdx, endIdx + 1);
-    if (/\bawait\s+start[A-Z]\w*\s*\(/.test(body) && /\bnotify\.success\s*\(/.test(body)) {
+    if (
+      /\bawait\s+start[A-Z]\w*\s*\(/.test(body) &&
+      /\bnotify\.success\s*\(/.test(body)
+    ) {
       hits.push(
         `${relativePath}: async handler awaiting start* background task must not call notify.success()`,
       );
@@ -809,7 +880,9 @@ function checkSilentBackgroundSubmitSnippet(
       /\bawait\s+[A-Za-z0-9_.]*(?:Sync|sync|refresh|install|upgrade|uninstall|checkUpdates|mutateAsync)[A-Za-z0-9_]*\s*\(/.test(
         body,
       ) &&
-      /\bnotify\.success\s*\([^)]*(?:已提交|已开始|已在后台|后台启动)/.test(body)
+      /\bnotify\.success\s*\([^)]*(?:已提交|已开始|已在后台|后台启动)/.test(
+        body,
+      )
     ) {
       hits.push(
         `${relativePath}: async handler submitting background work must not show a "submitted/started in background" notify.success()`,
@@ -857,7 +930,9 @@ function checkConversationRouteLoaders(routeTreeSource: string): string[] {
 
 describe("#534 retro/correct 自动化门禁与真实错例反证", () => {
   const collectProdTsFiles = (dir: string): string[] =>
-    collectProductionSourceFiles(dir).filter((file) => /\.(ts|tsx)$/.test(file));
+    collectProductionSourceFiles(dir).filter((file) =>
+      /\.(ts|tsx)$/.test(file),
+    );
 
   it("enforces Icon Center AppBrandBadge instead of resolveAppIdentity + <Badge>", () => {
     const badSnippet = `
@@ -933,9 +1008,9 @@ describe("#534 retro/correct 自动化门禁与真实错例反证", () => {
       ).length,
     ).toBe(1);
 
-    const pageFiles = collectProdTsFiles(path.resolve(sourceRoot, "pages")).filter(
-      (file) => file.endsWith(".tsx"),
-    );
+    const pageFiles = collectProdTsFiles(
+      path.resolve(sourceRoot, "pages"),
+    ).filter((file) => file.endsWith(".tsx"));
     const violations = pageFiles.flatMap((file) =>
       checkPageReuseSnippet(
         readFileSync(file, "utf8"),
