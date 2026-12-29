@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{LastSyncReceipt, SourceAvailability};
+use super::{LastSyncReceipt, MemoryNodeKind, MemoryNodeTodo, SourceAvailability};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -110,6 +110,26 @@ pub struct RecentTreeNodeView {
         alias = "parent_summary"
     )]
     pub parent_summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<MemoryNodeKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "status_reason"
+    )]
+    pub status_reason: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "resolved_by_session_id"
+    )]
+    pub resolved_by_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub todo: Option<MemoryNodeTodo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -129,6 +149,8 @@ pub struct RecentTopicView {
     #[serde(alias = "topic_id")]
     pub topic_id: String,
     pub topic: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(default, alias = "updated_at")]
     pub updated_at: String,
     #[serde(default)]

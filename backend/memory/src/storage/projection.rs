@@ -21,6 +21,20 @@ fn format_turn_timestamp(raw: &str) -> String {
     trimmed.to_string()
 }
 
+fn push_non_empty_subline(out: &mut String, label: &str, value: Option<&str>) {
+    if let Some(text) = value.map(str::trim).filter(|s| !s.is_empty()) {
+        out.push_str(&format!("  - {label}：{text}\n"));
+    }
+}
+
+fn format_topic_header(topic_display: &str, description: Option<&str>) -> String {
+    let mut out = format!("\n### 🏷️ Topic: {}\n", topic_display);
+    if let Some(desc) = description.map(str::trim).filter(|s| !s.is_empty()) {
+        out.push_str(&format!("> {desc}\n"));
+    }
+    out
+}
+
 fn format_node_line(node: &MemoryTreeNode) -> String {
     let check = match node.status {
         NodeStatus::Completed => "- [x]",
@@ -30,20 +44,36 @@ fn format_node_line(node: &MemoryTreeNode) -> String {
         Some(raw) if !raw.trim().is_empty() => format!("[{}] ", format_turn_timestamp(raw)),
         _ => String::new(),
     };
+    let kind_prefix = match node.kind {
+        Some(kind) => format!("[{}] ", kind.label_zh()),
+        None => String::new(),
+    };
     let parent_suffix = match &node.parent_id {
         Some(pid) if !pid.trim().is_empty() => format!(" *(承接自 [{}])*", pid.trim()),
         _ => String::new(),
     };
-    format!(
-        "{} [{}](aiwc://session/{}/turn/{}): {}{}{}\n",
+    let mut out = format!(
+        "{} [{}](aiwc://session/{}/turn/{}): {}{}{}{}\n",
         check,
         node.id,
         node.short_id(),
         node.turn_index,
         ts_prefix,
+        kind_prefix,
         node.summary,
         parent_suffix
-    )
+    );
+    push_non_empty_subline(&mut out, "前因", node.context.as_deref());
+    if node.status == NodeStatus::Unexplored {
+        if let Some(todo) = &node.todo {
+            push_non_empty_subline(&mut out, "搁置", Some(todo.why_pending.as_str()));
+            push_non_empty_subline(&mut out, "下一步", Some(todo.next_step.as_str()));
+        }
+    } else {
+        push_non_empty_subline(&mut out, "依据", node.detail.as_deref());
+        push_non_empty_subline(&mut out, "结论", node.status_reason.as_deref());
+    }
+    out
 }
 
 /// Pure function that projects a `ProjectMemoryState` into markdown format.
@@ -71,7 +101,10 @@ pub fn project_state_to_markdown(state: &ProjectMemoryState) -> String {
                 } else {
                     &tree.topic_name
                 };
-                md.push_str(&format!("\n### 🏷️ Topic: {}\n", topic_display));
+                md.push_str(&format_topic_header(
+                    topic_display,
+                    tree.description.as_deref(),
+                ));
                 for node in unex_nodes {
                     md.push_str(&format_node_line(node));
                 }
@@ -95,7 +128,10 @@ pub fn project_state_to_markdown(state: &ProjectMemoryState) -> String {
                 } else {
                     &tree.topic_name
                 };
-                md.push_str(&format!("\n### 🏷️ Topic: {}\n", topic_display));
+                md.push_str(&format_topic_header(
+                    topic_display,
+                    tree.description.as_deref(),
+                ));
                 for node in comp_nodes {
                     md.push_str(&format_node_line(node));
                 }
@@ -141,7 +177,10 @@ pub fn recent_state_to_markdown(state: &RecentMemoryState) -> String {
                         } else {
                             &tree.topic_name
                         };
-                        md.push_str(&format!("\n### 🏷️ Topic: {}\n", topic_display));
+                        md.push_str(&format_topic_header(
+                            topic_display,
+                            tree.description.as_deref(),
+                        ));
                         for node in unex_nodes {
                             md.push_str(&format_node_line(node));
                         }
@@ -165,7 +204,10 @@ pub fn recent_state_to_markdown(state: &RecentMemoryState) -> String {
                         } else {
                             &tree.topic_name
                         };
-                        md.push_str(&format!("\n### 🏷️ Topic: {}\n", topic_display));
+                        md.push_str(&format_topic_header(
+                            topic_display,
+                            tree.description.as_deref(),
+                        ));
                         for node in comp_nodes {
                             md.push_str(&format_node_line(node));
                         }

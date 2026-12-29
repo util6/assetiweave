@@ -69,6 +69,51 @@ pub fn lookup_watermark_in_index(
     watermarks.get(&short_id).copied()
 }
 
+/// 从 `session_id -> value` 映射中精确移除目标会话的水位键。
+///
+/// - 优先移除完整 `session_id` 键；
+/// - 传入完整 `session_id` 时，仅当不存在其他共享同 8 位短前缀的剩余键时，才顺带清理历史短 ID 遗留键；
+/// - 传入 8 位短 ID 时，优先移除精确短键；若不存在短键，仅在唯一命中 1 条完整会话键时移除该条，绝不误删碰撞会话。
+pub fn remove_session_watermark_keys<V>(map: &mut HashMap<String, V>, session_id: &str) -> bool {
+    let trimmed = session_id.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let short_id = asset_core::contracts::id_fragment::conversation_id_fragment(trimmed);
+    let mut removed = map.remove(trimmed).is_some();
+
+    if short_id.is_empty() {
+        return removed;
+    }
+
+    if is_short_id_query(trimmed, &short_id) {
+        if !removed {
+            let matching_full_keys: Vec<String> = map
+                .keys()
+                .filter(|stored_id| {
+                    asset_core::contracts::id_fragment::conversation_id_fragment(stored_id)
+                        == short_id
+                })
+                .cloned()
+                .collect();
+            if matching_full_keys.len() == 1 {
+                removed = map.remove(&matching_full_keys[0]).is_some();
+            }
+        }
+    } else {
+        let other_shares_prefix = map.keys().any(|stored_id| {
+            stored_id != &short_id
+                && asset_core::contracts::id_fragment::conversation_id_fragment(stored_id)
+                    == short_id
+        });
+        if !other_shares_prefix {
+            removed |= map.remove(&short_id).is_some();
+        }
+    }
+
+    removed
+}
+
 impl Default for WatermarksLedger {
     fn default() -> Self {
         Self::new()
@@ -196,6 +241,15 @@ impl WatermarksLedger {
             });
 
         self.updated_at = now;
+    }
+
+    /// 重置单条会话的水位记录（兼容完整 `session_id` 与无歧义历史 8 位短 ID 键，不影响同前缀其他会话）。
+    pub fn reset_session(&mut self, session_id: &str) -> bool {
+        let removed = remove_session_watermark_keys(&mut self.sessions, session_id);
+        if removed {
+            self.updated_at = Utc::now().to_rfc3339();
+        }
+        removed
     }
 
     /// 重置指定项目的全部会话水位游标（不影响其他项目）。

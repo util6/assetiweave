@@ -50,6 +50,61 @@ impl std::str::FromStr for NodeStatus {
     }
 }
 
+/// Orthogonal semantic classification of a memory node.
+/// Deliberately excludes `Todo`: active Todo items are defined purely by `status == Unexplored`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryNodeKind {
+    Task,
+    Decision,
+    Pitfall,
+}
+
+impl MemoryNodeKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Task => "task",
+            Self::Decision => "decision",
+            Self::Pitfall => "pitfall",
+        }
+    }
+
+    pub fn label_zh(&self) -> &'static str {
+        match self {
+            Self::Task => "任务",
+            Self::Decision => "决策",
+            Self::Pitfall => "避坑",
+        }
+    }
+}
+
+/// Live-reality verification verdict reserved for M2 (`memory.todo_refresh`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TodoVerdict {
+    #[default]
+    Unverified,
+    Actionable,
+    AlreadyDone,
+    Obsolete,
+}
+
+/// Permanent optional action block attached to a node.
+/// M1 always writes `verdict = Unverified`; M2 populates live-code verdicts without auto-mutating `status`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MemoryNodeTodo {
+    pub why_pending: String,
+    pub next_step: String,
+    #[serde(default)]
+    pub verdict: TodoVerdict,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reality_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_git_head: Option<String>,
+}
+
 /// A single node in a technical topic tree, representing an explored or unexplored turn.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MemoryTreeNode {
@@ -64,6 +119,18 @@ pub struct MemoryTreeNode {
     pub turn_index: u32,
     #[serde(default)]
     pub turn_started_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<MemoryNodeKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_by_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub todo: Option<MemoryNodeTodo>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -108,6 +175,8 @@ impl MemoryTreeNode {
 pub struct TopicTree {
     pub topic_id: String,
     pub topic_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(default)]
     pub root_node_ids: Vec<String>,
     #[serde(default)]
@@ -119,6 +188,7 @@ impl TopicTree {
         Self {
             topic_id: topic_id.into(),
             topic_name: topic_name.into(),
+            description: None,
             root_node_ids: Vec::new(),
             nodes: HashMap::new(),
         }
@@ -236,11 +306,27 @@ impl ProjectMemoryState {
                 .or_insert_with(|| TopicTree {
                     topic_id: legacy_tree.topic_id.clone(),
                     topic_name: legacy_tree.topic_name.clone(),
+                    description: legacy_tree.description.clone(),
                     root_node_ids: Vec::new(),
                     nodes: HashMap::new(),
                 });
             if tree.topic_name.trim().is_empty() && !legacy_tree.topic_name.trim().is_empty() {
                 tree.topic_name = legacy_tree.topic_name.clone();
+            }
+            if tree
+                .description
+                .as_deref()
+                .map(|s| s.trim().is_empty())
+                .unwrap_or(true)
+            {
+                if let Some(desc) = legacy_tree
+                    .description
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    tree.description = Some(desc.to_string());
+                }
             }
             for root_id in legacy_tree.root_node_ids {
                 if !tree.root_node_ids.contains(&root_id) {
@@ -254,7 +340,10 @@ impl ProjectMemoryState {
                     }
                     std::collections::hash_map::Entry::Occupied(mut slot) => {
                         if is_newer_node(slot.get(), &legacy_node) {
-                            slot.insert(legacy_node);
+                            let previous = slot.insert(legacy_node);
+                            fill_missing_node_metadata(slot.get_mut(), &previous);
+                        } else {
+                            fill_missing_node_metadata(slot.get_mut(), &legacy_node);
                         }
                     }
                 }
@@ -306,6 +395,12 @@ impl ProjectMemoryState {
         if let Some(ref name) = payload.topic_name {
             if !name.is_empty() {
                 tree.topic_name = name.clone();
+            }
+        }
+        if let Some(ref desc) = payload.topic_description {
+            let trimmed = desc.trim();
+            if !trimmed.is_empty() {
+                tree.description = Some(trimmed.to_string());
             }
         }
 
@@ -382,6 +477,29 @@ fn is_newer_node(existing: &MemoryTreeNode, legacy: &MemoryTreeNode) -> bool {
     }
 }
 
+fn fill_missing_node_metadata(winner: &mut MemoryTreeNode, other: &MemoryTreeNode) {
+    if winner.kind.is_none() {
+        winner.kind = other.kind;
+    }
+    if winner.context.is_none() {
+        winner.context = other.context.clone();
+    }
+    if winner.detail.is_none() {
+        winner.detail = other.detail.clone();
+    }
+    if winner.status == other.status {
+        if winner.status_reason.is_none() {
+            winner.status_reason = other.status_reason.clone();
+        }
+        if winner.resolved_by_session_id.is_none() {
+            winner.resolved_by_session_id = other.resolved_by_session_id.clone();
+        }
+    }
+    if winner.status == NodeStatus::Unexplored && winner.todo.is_none() {
+        winner.todo = other.todo.clone();
+    }
+}
+
 /// The aggregated state of recent memory across active projects.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RecentMemoryState {
@@ -420,6 +538,8 @@ pub struct TopicEvolutionCommitPayload {
     pub topic_id: String,
     #[serde(default)]
     pub topic_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic_description: Option<String>,
     #[serde(default)]
     pub parent_node_id: Option<String>,
     #[serde(default)]

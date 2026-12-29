@@ -32,6 +32,12 @@ fn test_project_state_to_markdown_populated_and_deterministic() {
         source_session_id: "s1".to_string(),
         turn_index: 1,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T10:00:00Z".to_string(),
         updated_at: "2026-11-02T10:00:00Z".to_string(),
     };
@@ -44,6 +50,12 @@ fn test_project_state_to_markdown_populated_and_deterministic() {
         source_session_id: "s1".to_string(),
         turn_index: 1,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T10:00:00Z".to_string(),
         updated_at: "2026-11-02T10:00:00Z".to_string(),
     };
@@ -52,6 +64,7 @@ fn test_project_state_to_markdown_populated_and_deterministic() {
         project_slug: "assetiweave".to_string(),
         topic_id: "topic-a".to_string(),
         topic_name: Some("Topic A".to_string()),
+        topic_description: None,
         parent_node_id: None,
         parent_new_status: None,
         new_node: node1,
@@ -84,6 +97,12 @@ fn test_recent_state_to_markdown_and_one_way_sync() {
         source_session_id: "abc00000".to_string(),
         turn_index: 5,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T10:00:00Z".to_string(),
         updated_at: "2026-11-02T10:00:00Z".to_string(),
     };
@@ -91,6 +110,7 @@ fn test_recent_state_to_markdown_and_one_way_sync() {
         project_slug: "proj-x".to_string(),
         topic_id: "t1".to_string(),
         topic_name: None,
+        topic_description: None,
         parent_node_id: None,
         parent_new_status: None,
         new_node: node,
@@ -132,6 +152,12 @@ fn test_projection_with_timestamps_parent_and_dismissed_exclusion() {
         source_session_id: "sess1".to_string(),
         turn_index: 1,
         turn_started_at: Some("2026-11-04T08:30:00Z".to_string()),
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-04T08:30:00Z".to_string(),
         updated_at: "2026-11-04T08:30:00Z".to_string(),
     };
@@ -145,6 +171,12 @@ fn test_projection_with_timestamps_parent_and_dismissed_exclusion() {
         source_session_id: "sess1".to_string(),
         turn_index: 1,
         turn_started_at: Some("2026-11-04T08:30:00+08:00".to_string()),
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-04T08:30:00Z".to_string(),
         updated_at: "2026-11-04T08:30:00Z".to_string(),
     };
@@ -158,6 +190,12 @@ fn test_projection_with_timestamps_parent_and_dismissed_exclusion() {
         source_session_id: "sess1".to_string(),
         turn_index: 1,
         turn_started_at: Some("2026-11-04T08:30:00Z".to_string()),
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-04T08:30:00Z".to_string(),
         updated_at: "2026-11-04T08:30:00Z".to_string(),
     };
@@ -218,6 +256,12 @@ fn test_projection_tree_ablation_and_checkbox_format() {
         source_session_id: "p".to_string(),
         turn_index: 1,
         turn_started_at: Some("2026-11-24T12:00:00Z".to_string()),
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-24T12:00:00Z".to_string(),
         updated_at: "2026-11-24T12:00:00Z".to_string(),
     };
@@ -230,6 +274,12 @@ fn test_projection_tree_ablation_and_checkbox_format() {
         source_session_id: "c".to_string(),
         turn_index: 2,
         turn_started_at: Some("2026-11-24T13:00:00Z".to_string()),
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-24T13:00:00Z".to_string(),
         updated_at: "2026-11-24T13:00:00Z".to_string(),
     };
@@ -242,6 +292,12 @@ fn test_projection_tree_ablation_and_checkbox_format() {
         source_session_id: "d".to_string(),
         turn_index: 1,
         turn_started_at: Some("2026-11-24T11:00:00Z".to_string()),
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-24T11:00:00Z".to_string(),
         updated_at: "2026-11-24T11:00:00Z".to_string(),
     };
@@ -277,4 +333,84 @@ fn test_projection_tree_ablation_and_checkbox_format() {
     assert!(md_recovered
         .contains("- [ ] [p#T1](aiwc://session/p/turn/1): [2026-11-24 12:00] Parent design task"));
     assert!(!md_recovered.contains("c#T2"));
+}
+
+#[test]
+fn test_projection_t01_kind_description_and_todo_visibility() {
+    use crate::model::{MemoryNodeKind, MemoryNodeTodo, TodoVerdict};
+
+    let mut state = ProjectMemoryState::new("proj-t01");
+    let mut tree = crate::model::TopicTree::new("t1", "Memory Schema");
+    tree.description = Some("统一状态机与常驻 Todo 块".to_string());
+
+    tree.insert_node(
+        MemoryTreeNode {
+            id: "u1#T1".to_string(),
+            parent_id: None,
+            topic_id: "t1".to_string(),
+            summary: "接入批提交原语".to_string(),
+            status: NodeStatus::Unexplored,
+            source_session_id: "u1".to_string(),
+            turn_index: 1,
+            turn_started_at: Some("2026-12-28T09:00:00Z".to_string()),
+            kind: Some(MemoryNodeKind::Task),
+            context: Some("重构 memory.cognition".to_string()),
+            detail: Some("不应在未探索节点重复输出".to_string()),
+            status_reason: None,
+            resolved_by_session_id: None,
+            todo: Some(MemoryNodeTodo {
+                why_pending: "等待 T03 完成后联调".to_string(),
+                next_step: "在 commit.rs 切换批量原子提交".to_string(),
+                verdict: TodoVerdict::Unverified,
+                reality_note: None,
+                checked_at: None,
+                checked_git_head: None,
+            }),
+            created_at: "2026-12-28T09:00:00Z".to_string(),
+            updated_at: "2026-12-28T09:00:00Z".to_string(),
+        },
+        true,
+    );
+    tree.insert_node(
+        MemoryTreeNode {
+            id: "c1#T2".to_string(),
+            parent_id: None,
+            topic_id: "t1".to_string(),
+            summary: "禁止 MemoryNodeKind::Todo".to_string(),
+            status: NodeStatus::Completed,
+            source_session_id: "c1".to_string(),
+            turn_index: 2,
+            turn_started_at: Some("2026-12-28T10:00:00Z".to_string()),
+            kind: Some(MemoryNodeKind::Decision),
+            context: Some("避免双状态机".to_string()),
+            detail: Some("活跃 Todo 等价于 status == unexplored".to_string()),
+            status_reason: Some("方案已锁定".to_string()),
+            resolved_by_session_id: Some("c1".to_string()),
+            todo: Some(MemoryNodeTodo {
+                why_pending: "已完成不应渲染".to_string(),
+                next_step: "已完成不应渲染".to_string(),
+                verdict: TodoVerdict::Unverified,
+                reality_note: None,
+                checked_at: None,
+                checked_git_head: None,
+            }),
+            created_at: "2026-12-28T10:00:00Z".to_string(),
+            updated_at: "2026-12-28T10:00:00Z".to_string(),
+        },
+        true,
+    );
+    state.topic_trees.insert("t1".to_string(), tree);
+
+    let md = project_state_to_markdown(&state);
+    assert!(md.contains("> 统一状态机与常驻 Todo 块\n"));
+    assert!(md.contains(
+        "- [ ] [u1#T1](aiwc://session/u1/turn/1): [2026-12-28 09:00] [任务] 接入批提交原语\n"
+    ));
+    assert!(md.contains("  - 前因：重构 memory.cognition\n"));
+    assert!(md.contains("  - 搁置：等待 T03 完成后联调\n"));
+    assert!(md.contains("  - 下一步：在 commit.rs 切换批量原子提交\n"));
+    assert!(md.contains("- [x] [c1#T2](aiwc://session/c1/turn/2): [2026-12-28 10:00] [决策] 禁止 MemoryNodeKind::Todo\n"));
+    assert!(md.contains("  - 依据：活跃 Todo 等价于 status == unexplored\n"));
+    assert!(md.contains("  - 结论：方案已锁定\n"));
+    assert!(!md.contains("已完成不应渲染"));
 }

@@ -212,6 +212,12 @@ fn convert_project_state_to_topics(p_state: &ProjectMemoryState) -> Vec<RecentTo
                         source_agent: None,
                         session_available: None,
                         parent_summary: None,
+                        kind: node.kind,
+                        context: node.context.clone(),
+                        detail: node.detail.clone(),
+                        status_reason: node.status_reason.clone(),
+                        resolved_by_session_id: node.resolved_by_session_id.clone(),
+                        todo: node.todo.clone(),
                     })
                 })
                 .collect();
@@ -230,6 +236,7 @@ fn convert_project_state_to_topics(p_state: &ProjectMemoryState) -> Vec<RecentTo
                     } else {
                         tree.topic_name.clone()
                     },
+                    description: tree.description.clone(),
                     updated_at: p_state.updated_at.clone(),
                     nodes,
                 });

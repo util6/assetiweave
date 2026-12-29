@@ -28,7 +28,7 @@ fn find_and_update_node_in_project(
     None
 }
 
-fn collect_sync_entries_for_payload(
+pub(super) fn collect_sync_entries_for_payload(
     state: &ProjectMemoryState,
     payload: &TopicEvolutionCommitPayload,
 ) -> Vec<LastSyncNodeEntry> {
@@ -109,7 +109,11 @@ pub(crate) fn load_referenced_session_ids_in(
 
 impl MemoryService {
     /// Query SQLite for started_at of a turn, falling back to session started_at or now.
-    async fn resolve_turn_started_at(&self, session_id: &str, turn_index: u32) -> String {
+    pub(super) async fn resolve_turn_started_at(
+        &self,
+        session_id: &str,
+        turn_index: u32,
+    ) -> String {
         use conversations::parse_session_id_prefix;
         use conversations::query_sessions_by_binary_lookup;
         use conversations::ConversationRecordKind;
@@ -156,6 +160,42 @@ impl MemoryService {
         }
 
         chrono::Utc::now().to_rfc3339()
+    }
+
+    pub(super) async fn resolve_seal_turn(
+        &self,
+        source_session_id: &str,
+        turn_index: u32,
+        scanned_to_turn: Option<u32>,
+    ) -> u32 {
+        if let Some(st) = scanned_to_turn {
+            return st;
+        }
+        let resolved_id = conversations::resolve_conversation_session_id_prefix_sqlx(
+            self.kernel.pool(),
+            source_session_id,
+        )
+        .await
+        .unwrap_or_else(|_| source_session_id.to_string());
+
+        let db_turn_count: Option<i64> = if let Some((head, _)) =
+            conversations::parse_canonical_session_id_parts(&resolved_id)
+        {
+            sqlx::query_scalar("SELECT turn_count FROM conversation_sessions WHERE session_id = ?1")
+                .bind(head.as_slice())
+                .fetch_optional(self.kernel.read_pool())
+                .await
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+
+        let count = db_turn_count
+            .filter(|&c| c > 0)
+            .map(|c| c as u32)
+            .unwrap_or(turn_index);
+        count.max(turn_index)
     }
 
     /// Commit an evolution turn to a project's memory topic tree and atomically project to Markdown in specified storage.
@@ -229,37 +269,9 @@ impl MemoryService {
             .map_err(AppError::from)?;
 
         // 6. Atomically seal watermark in watermarks.json
-        let seal_turn = if let Some(st) = scanned_to_turn {
-            st
-        } else {
-            let resolved_id = conversations::resolve_conversation_session_id_prefix_sqlx(
-                self.kernel.pool(),
-                &source_session_id,
-            )
-            .await
-            .unwrap_or_else(|_| source_session_id.clone());
-
-            let db_turn_count: Option<i64> = if let Some((head, _)) =
-                conversations::parse_canonical_session_id_parts(&resolved_id)
-            {
-                sqlx::query_scalar(
-                    "SELECT turn_count FROM conversation_sessions WHERE session_id = ?1",
-                )
-                .bind(head.as_slice())
-                .fetch_optional(self.kernel.read_pool())
-                .await
-                .ok()
-                .flatten()
-            } else {
-                None
-            };
-
-            let count = db_turn_count
-                .filter(|&c| c > 0)
-                .map(|c| c as u32)
-                .unwrap_or(turn_index);
-            count.max(turn_index)
-        };
+        let seal_turn = self
+            .resolve_seal_turn(&source_session_id, turn_index, scanned_to_turn)
+            .await;
 
         let mut ledger = storage
             .load_or_migrate_watermarks()

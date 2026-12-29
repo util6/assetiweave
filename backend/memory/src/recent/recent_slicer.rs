@@ -326,6 +326,12 @@ pub(crate) fn slice_projects_to_view_and_state(
                     source_agent: None,
                     session_available: None,
                     parent_summary,
+                    kind: node.kind,
+                    context: node.context.clone(),
+                    detail: node.detail.clone(),
+                    status_reason: node.status_reason.clone(),
+                    resolved_by_session_id: node.resolved_by_session_id.clone(),
+                    todo: node.todo.clone(),
                 });
             }
 
@@ -342,6 +348,7 @@ pub(crate) fn slice_projects_to_view_and_state(
                 } else {
                     tree.topic_name.clone()
                 },
+                description: tree.description.clone(),
                 updated_at: proj.updated_at.clone(),
                 nodes: node_views,
             });
@@ -351,6 +358,7 @@ pub(crate) fn slice_projects_to_view_and_state(
                 TopicTree {
                     topic_id: tree.topic_id.clone(),
                     topic_name: tree.topic_name.clone(),
+                    description: tree.description.clone(),
                     root_node_ids: tree.root_node_ids.clone(),
                     nodes: state_nodes,
                 },

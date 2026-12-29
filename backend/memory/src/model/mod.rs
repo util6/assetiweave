@@ -2,6 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+pub mod batch;
 pub mod coverage;
 pub mod evidence;
 pub mod generation;
@@ -17,6 +18,7 @@ pub mod tree;
 pub mod watermarks;
 pub mod work_order;
 
+pub use batch::*;
 pub use coverage::*;
 pub use evidence::*;
 pub use generation::*;

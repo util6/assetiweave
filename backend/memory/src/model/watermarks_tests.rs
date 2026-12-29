@@ -182,3 +182,44 @@ fn test_watermarks_ledger_legacy_short_key_compat_and_upgrade() {
     assert!(ledger.sessions.contains_key("deadbeef"));
     assert_eq!(ledger.get_watermark(&sess_other_proj), Some(2));
 }
+
+#[test]
+fn test_watermarks_ledger_reset_session_preserves_colliding_sessions() {
+    let mut ledger = WatermarksLedger::new();
+    let sess_a = format!("conversation-session-aaaa1111{}", "a".repeat(56));
+    let sess_b = format!("conversation-session-aaaa1111{}", "b".repeat(56));
+    let sess_unique = format!("conversation-session-bbbb2222{}", "c".repeat(56));
+
+    ledger.set_watermark(&sess_a, 3, Some("proj-a".to_string()), true);
+    ledger.set_watermark(&sess_b, 5, Some("proj-a".to_string()), true);
+    ledger.set_watermark(&sess_unique, 4, Some("proj-a".to_string()), true);
+
+    // Ambiguous 8-char short ID must NOT delete colliding full sessions
+    assert!(!ledger.reset_session("aaaa1111"));
+    assert_eq!(ledger.get_watermark(&sess_a), Some(3));
+    assert_eq!(ledger.get_watermark(&sess_b), Some(5));
+
+    // Exact full ID deletes only sess_a
+    assert!(ledger.reset_session(&sess_a));
+    assert_eq!(ledger.get_watermark(&sess_a), None);
+    assert_eq!(ledger.get_watermark(&sess_b), Some(5));
+
+    // Unambiguous 8-char short ID removes unique full session
+    assert!(ledger.reset_session("bbbb2222"));
+    assert_eq!(ledger.get_watermark(&sess_unique), None);
+
+    // Legacy short key is removed when its lone matching full key is reset
+    ledger.sessions.insert(
+        "cccc3333".to_string(),
+        SessionWatermarkRecord {
+            turn: 2,
+            project_slug: Some("proj-a".to_string()),
+            has_signal: true,
+            updated_at: "2026-11-01T00:00:00Z".to_string(),
+        },
+    );
+    let sess_legacy = format!("conversation-session-cccc3333{}", "d".repeat(56));
+    assert!(ledger.reset_session(&sess_legacy));
+    assert!(!ledger.sessions.contains_key("cccc3333"));
+    assert!(!ledger.reset_session("nonexistent"));
+}

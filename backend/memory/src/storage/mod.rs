@@ -1,3 +1,4 @@
+pub mod batch_commit;
 pub mod legacy_archive;
 pub mod memory_markdown_views;
 pub mod memory_usage_repo;

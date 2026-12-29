@@ -70,6 +70,12 @@ fn test_json_serde_roundtrip() {
         source_session_id: "session-uuid-12345678".to_string(),
         turn_index: 1,
         turn_started_at: Some("2026-11-02T09:59:00Z".to_string()),
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T10:00:00Z".to_string(),
         updated_at: "2026-11-02T10:00:00Z".to_string(),
     };
@@ -135,6 +141,12 @@ fn test_project_memory_state_apply_evolution_root_and_child() {
         source_session_id: "session-001".to_string(),
         turn_index: 1,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T10:00:00Z".to_string(),
         updated_at: "2026-11-02T10:00:00Z".to_string(),
     };
@@ -148,6 +160,12 @@ fn test_project_memory_state_apply_evolution_root_and_child() {
         source_session_id: "session-001".to_string(),
         turn_index: 1,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T10:00:00Z".to_string(),
         updated_at: "2026-11-02T10:00:00Z".to_string(),
     };
@@ -156,6 +174,7 @@ fn test_project_memory_state_apply_evolution_root_and_child() {
         project_slug: "assetiweave".to_string(),
         topic_id: "auth-rewrite".to_string(),
         topic_name: Some("Authentication System Rewrite".to_string()),
+        topic_description: None,
         parent_node_id: None,
         parent_new_status: None,
         new_node: root_node,
@@ -190,6 +209,12 @@ fn test_project_memory_state_apply_evolution_root_and_child() {
         source_session_id: "session-002".to_string(),
         turn_index: 2,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T11:00:00Z".to_string(),
         updated_at: "2026-11-02T11:00:00Z".to_string(),
     };
@@ -198,6 +223,7 @@ fn test_project_memory_state_apply_evolution_root_and_child() {
         project_slug: "assetiweave".to_string(),
         topic_id: "auth-rewrite".to_string(),
         topic_name: None,
+        topic_description: None,
         parent_node_id: Some("s1#T1.1".to_string()),
         parent_new_status: None,
         new_node: child_node,
@@ -255,6 +281,12 @@ fn test_short_id_utf8_multibyte_safety() {
         source_session_id: "会话测试-12345".to_string(),
         turn_index: 1,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T10:00:00Z".to_string(),
         updated_at: "2026-11-02T10:00:00Z".to_string(),
     };
@@ -327,6 +359,12 @@ fn test_validate_parent_node_must_exist() {
         source_session_id: "sess-1".to_string(),
         turn_index: 1,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T10:00:00Z".to_string(),
         updated_at: "2026-11-02T10:00:00Z".to_string(),
     };
@@ -334,6 +372,7 @@ fn test_validate_parent_node_must_exist() {
         project_slug: "proj-orphan".to_string(),
         topic_id: "topic-1".to_string(),
         topic_name: None,
+        topic_description: None,
         parent_node_id: Some("nonexistent_parent".to_string()),
         parent_new_status: None,
         new_node: node,
@@ -355,6 +394,12 @@ fn test_protect_progressed_sibling_nodes() {
         source_session_id: "s1".to_string(),
         turn_index: 1,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T10:00:00Z".to_string(),
         updated_at: "2026-11-02T10:00:00Z".to_string(),
     };
@@ -367,6 +412,12 @@ fn test_protect_progressed_sibling_nodes() {
         source_session_id: "s1".to_string(),
         turn_index: 1,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T10:00:00Z".to_string(),
         updated_at: "2026-11-02T10:00:00Z".to_string(),
     };
@@ -374,6 +425,7 @@ fn test_protect_progressed_sibling_nodes() {
         project_slug: "proj-sibling".to_string(),
         topic_id: "topic-s".to_string(),
         topic_name: None,
+        topic_description: None,
         parent_node_id: None,
         parent_new_status: None,
         new_node: root.clone(),
@@ -391,6 +443,12 @@ fn test_protect_progressed_sibling_nodes() {
         source_session_id: "s2".to_string(),
         turn_index: 2,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T11:00:00Z".to_string(),
         updated_at: "2026-11-02T11:00:00Z".to_string(),
     };
@@ -398,6 +456,7 @@ fn test_protect_progressed_sibling_nodes() {
         project_slug: "proj-sibling".to_string(),
         topic_id: "topic-s".to_string(),
         topic_name: None,
+        topic_description: None,
         parent_node_id: Some("r1#T1.1".to_string()),
         parent_new_status: Some(NodeStatus::Completed),
         new_node: child,
@@ -433,6 +492,12 @@ fn test_protect_dismissed_nodes_from_resurrection() {
         source_session_id: "s1".to_string(),
         turn_index: 1,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T10:00:00Z".to_string(),
         updated_at: "2026-11-02T10:00:00Z".to_string(),
     };
@@ -445,6 +510,12 @@ fn test_protect_dismissed_nodes_from_resurrection() {
         source_session_id: "s1".to_string(),
         turn_index: 1,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-02T10:00:00Z".to_string(),
         updated_at: "2026-11-02T10:00:00Z".to_string(),
     };
@@ -452,6 +523,7 @@ fn test_protect_dismissed_nodes_from_resurrection() {
         project_slug: "proj-dismissed".to_string(),
         topic_id: "topic-d".to_string(),
         topic_name: None,
+        topic_description: None,
         parent_node_id: None,
         parent_new_status: None,
         new_node: root.clone(),
@@ -489,6 +561,12 @@ fn test_tree_ablation_pure_function() {
         source_session_id: "p".to_string(),
         turn_index: 1,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-24T10:00:00Z".to_string(),
         updated_at: "2026-11-24T10:00:00Z".to_string(),
     };
@@ -507,6 +585,12 @@ fn test_tree_ablation_pure_function() {
         source_session_id: "c".to_string(),
         turn_index: 2,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-24T10:00:00Z".to_string(),
         updated_at: "2026-11-24T10:00:00Z".to_string(),
     };
@@ -533,6 +617,12 @@ fn test_tree_ablation_unexplored_parent_child_and_dismissed_recovery() {
         source_session_id: "a".to_string(),
         turn_index: 1,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-24T10:00:00Z".to_string(),
         updated_at: "2026-11-24T10:00:00Z".to_string(),
     };
@@ -545,6 +635,12 @@ fn test_tree_ablation_unexplored_parent_child_and_dismissed_recovery() {
         source_session_id: "b".to_string(),
         turn_index: 2,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-24T10:00:00Z".to_string(),
         updated_at: "2026-11-24T10:00:00Z".to_string(),
     };
@@ -577,6 +673,12 @@ fn test_completed_parent_with_new_demand_child_both_preserved() {
         source_session_id: "a".to_string(),
         turn_index: 1,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-24T10:00:00Z".to_string(),
         updated_at: "2026-11-24T10:00:00Z".to_string(),
     };
@@ -589,6 +691,12 @@ fn test_completed_parent_with_new_demand_child_both_preserved() {
         source_session_id: "b".to_string(),
         turn_index: 2,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-24T10:00:00Z".to_string(),
         updated_at: "2026-11-24T10:00:00Z".to_string(),
     };
@@ -619,6 +727,12 @@ fn test_multibranch_sibling_leaves_independence() {
             source_session_id: "sess".to_string(),
             turn_index: 1,
             turn_started_at: None,
+            kind: None,
+            context: None,
+            detail: None,
+            status_reason: None,
+            resolved_by_session_id: None,
+            todo: None,
             created_at: "2026-11-24T10:00:00Z".to_string(),
             updated_at: "2026-11-24T10:00:00Z".to_string(),
         };
@@ -636,6 +750,12 @@ fn test_multibranch_sibling_leaves_independence() {
         source_session_id: "sess2".to_string(),
         turn_index: 2,
         turn_started_at: None,
+        kind: None,
+        context: None,
+        detail: None,
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: None,
         created_at: "2026-11-24T11:00:00Z".to_string(),
         updated_at: "2026-11-24T11:00:00Z".to_string(),
     };
@@ -672,4 +792,129 @@ fn test_historical_continued_nodes_deserialization_and_exclusion() {
     // Continued node is neither active unexplored nor completed
     assert!(tree.active_unexplored_nodes().is_empty());
     assert!(tree.completed_nodes().is_empty());
+}
+
+#[test]
+fn test_t01_schema_compat_kind_todo_and_merge_legacy() {
+    // 1. Legacy node JSON without any T01 optional fields deserializes cleanly.
+    let legacy_json = r#"{
+        "id": "old#T2",
+        "parent_id": null,
+        "topic_id": "legacy",
+        "summary": "Legacy without new fields",
+        "status": "unexplored",
+        "source_session_id": "legacy-session",
+        "turn_index": 2,
+        "created_at": "2026-10-01T10:00:00Z",
+        "updated_at": "2026-10-01T10:00:00Z"
+    }"#;
+    let legacy_node: MemoryTreeNode =
+        serde_json::from_str(legacy_json).expect("deserialize legacy node");
+    assert_eq!(legacy_node.kind, None);
+    assert_eq!(legacy_node.context, None);
+    assert_eq!(legacy_node.detail, None);
+    assert_eq!(legacy_node.status_reason, None);
+    assert_eq!(legacy_node.resolved_by_session_id, None);
+    assert_eq!(legacy_node.todo, None);
+
+    // 2. MemoryNodeKind rejects `todo` (active todo is strictly status == unexplored).
+    assert!(serde_json::from_str::<MemoryNodeKind>("\"todo\"").is_err());
+    assert_eq!(
+        serde_json::from_str::<MemoryNodeKind>("\"pitfall\"").unwrap(),
+        MemoryNodeKind::Pitfall
+    );
+    assert_eq!(TodoVerdict::default(), TodoVerdict::Unverified);
+
+    // 3. Round-trip with topic_description and full MemoryNodeTodo.
+    let mut state = ProjectMemoryState::new("proj-a");
+    let rich_node = MemoryTreeNode {
+        id: "aaaa#T1".to_string(),
+        parent_id: None,
+        topic_id: "t1".to_string(),
+        summary: "补齐批提交回滚".to_string(),
+        status: NodeStatus::Unexplored,
+        source_session_id: "sess-a".to_string(),
+        turn_index: 1,
+        turn_started_at: Some("2026-12-28T10:00:00Z".to_string()),
+        kind: Some(MemoryNodeKind::Pitfall),
+        context: Some("避免半成品写入磁盘".to_string()),
+        detail: Some("先全内存校验".to_string()),
+        status_reason: None,
+        resolved_by_session_id: None,
+        todo: Some(MemoryNodeTodo {
+            why_pending: "等待调用方迁移".to_string(),
+            next_step: "接入 memory.cognition".to_string(),
+            verdict: TodoVerdict::Unverified,
+            reality_note: Some("尚未检查仓库".to_string()),
+            checked_at: None,
+            checked_git_head: None,
+        }),
+        created_at: "2026-12-28T10:00:00Z".to_string(),
+        updated_at: "2026-12-28T10:00:00Z".to_string(),
+    };
+    state
+        .apply_evolution(TopicEvolutionCommitPayload {
+            project_slug: "proj-a".to_string(),
+            topic_id: "t1".to_string(),
+            topic_name: Some("批提交".to_string()),
+            topic_description: Some("确保状态与水位原子提交".to_string()),
+            parent_node_id: None,
+            parent_new_status: None,
+            new_node: rich_node,
+            unexplored_siblings: vec![],
+        })
+        .unwrap();
+
+    let json = serde_json::to_string(&state).unwrap();
+    let decoded: ProjectMemoryState = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        decoded.topic_trees["t1"].description.as_deref(),
+        Some("确保状态与水位原子提交")
+    );
+    assert_eq!(
+        decoded.topic_trees["t1"].nodes["aaaa#T1"]
+            .todo
+            .as_ref()
+            .unwrap()
+            .verdict,
+        TodoVerdict::Unverified
+    );
+
+    // 4. merge_legacy preserves non-empty description and fills missing node metadata
+    //    without copying stale todo onto a completed winner.
+    let mut target = ProjectMemoryState::new("proj-a");
+    let mut empty_tree = TopicTree::new("t1", "批提交");
+    empty_tree.insert_node(
+        MemoryTreeNode {
+            id: "aaaa#T1".to_string(),
+            parent_id: None,
+            topic_id: "t1".to_string(),
+            summary: "补齐批提交回滚".to_string(),
+            status: NodeStatus::Completed,
+            source_session_id: "sess-a".to_string(),
+            turn_index: 1,
+            turn_started_at: Some("2026-12-28T10:00:00Z".to_string()),
+            kind: None,
+            context: None,
+            detail: None,
+            status_reason: Some("已完成".to_string()),
+            resolved_by_session_id: None,
+            todo: None,
+            created_at: "2026-12-28T10:00:00Z".to_string(),
+            updated_at: "2026-12-28T12:00:00Z".to_string(),
+        },
+        true,
+    );
+    target.topic_trees.insert("t1".to_string(), empty_tree);
+    target.merge_legacy(decoded);
+    let merged_tree = &target.topic_trees["t1"];
+    assert_eq!(
+        merged_tree.description.as_deref(),
+        Some("确保状态与水位原子提交")
+    );
+    let merged_node = &merged_tree.nodes["aaaa#T1"];
+    assert_eq!(merged_node.status, NodeStatus::Completed);
+    assert_eq!(merged_node.kind, Some(MemoryNodeKind::Pitfall));
+    assert_eq!(merged_node.context.as_deref(), Some("避免半成品写入磁盘"));
+    assert_eq!(merged_node.todo, None);
 }
