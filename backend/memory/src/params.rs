@@ -109,10 +109,28 @@ pub struct MemoryScopeRebuildParams {
     pub target: Option<MemoryRebuildTarget>,
     #[serde(default, alias = "projectPath")]
     pub project_path: Option<String>,
+    #[serde(default, alias = "projectSlug")]
+    pub project_slug: Option<String>,
     #[serde(default)]
     pub reason: Option<MemoryRebuildReason>,
     #[serde(default, alias = "forceRebuild")]
     pub force: bool,
+    #[serde(default, alias = "noSync")]
+    pub no_sync: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct MemoryBacklogParams {
+    #[serde(default, alias = "projectSlug")]
+    pub project_slug: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct MemorySessionRetryParams {
+    #[serde(alias = "sessionId")]
+    pub session_id: String,
+    #[serde(default, alias = "noSync")]
+    pub no_sync: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]

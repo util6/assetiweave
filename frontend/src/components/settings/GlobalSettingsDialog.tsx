@@ -17,7 +17,6 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
 import {
-  Activity,
   Bell,
   Bot,
   Code2,
@@ -146,7 +145,7 @@ import {
 import { useAppSettings } from "../../store/settings/useAppSettings";
 import type { AiBusinessSlotId } from "../../store/settings/aiBindings";
 
-import type { AppShortcut, Asset, SkillBackupSettings } from "../../types";
+import type { AppShortcut, SkillBackupSettings } from "../../types";
 import { abbreviateHomePath } from "../../utils/path";
 import { useConversationSync } from "../../app/backgroundTasks/ConversationSyncProvider";
 import {
@@ -154,11 +153,7 @@ import {
   readConversationSyncDiagnostics,
 } from "../../app/backgroundTasks/conversationSyncDiagnostics";
 import { useMemoryTasks } from "../../app/backgroundTasks/MemoryTaskProvider";
-import {
-  duplicateMemoryGenerationSkill,
-  rebuildMemoryScope,
-  resetMemoryGenerationSkillToDefault,
-} from "../../services/memory";
+import { rebuildMemoryScope } from "../../services/memory";
 import { getModelPricingCatalog } from "../../services/usage";
 import { notify } from "../../store/notifications/notificationStore";
 
@@ -370,7 +365,6 @@ export function GlobalSettingsDialog({
   const [fullSyncConfirmOpen, setFullSyncConfirmOpen] = useState(false);
   const [fullSyncStarting, setFullSyncStarting] = useState(false);
   const [unmatchedModelCount, setUnmatchedModelCount] = useState(0);
-  const [memorySkills, setMemorySkills] = useState<Asset[]>([]);
   const [memoryMaintenanceRunning, setMemoryMaintenanceRunning] =
     useState(false);
 
@@ -463,20 +457,6 @@ export function GlobalSettingsDialog({
           setUnmatchedModelCount(0);
         }
       });
-    import("../../services/catalog")
-      .then(({ listAssets: loadAssets }) =>
-        typeof loadAssets === "function" ? loadAssets("skill") : [],
-      )
-      .then((assets) => {
-        if (!cancelled) {
-          setMemorySkills(assets);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setMemorySkills([]);
-        }
-      });
 
     return () => {
       cancelled = true;
@@ -495,11 +475,6 @@ export function GlobalSettingsDialog({
     settingGroups.find((group) =>
       group.panels.some((panel) => panel.id === activePanel),
     )?.scope ?? t("settings.scope.general");
-  const selectedMemorySkill = settings.memory.generationSkillAssetId
-    ? memorySkills.find(
-        (asset) => asset.id === settings.memory.generationSkillAssetId,
-      )
-    : null;
   const configurableRailItems = navigationModel.railItems.filter(
     isConfigurableRailItem,
   );
@@ -540,54 +515,11 @@ export function GlobalSettingsDialog({
     handleDialogClose();
   }
 
-  async function duplicateMemorySkill() {
-    try {
-      const asset = await duplicateMemoryGenerationSkill();
-      updateSetting("memory", {
-        ...settings.memory,
-        generationSkillAssetId: asset.id,
-      });
-      setMemorySkills((current) => [
-        ...current.filter((item) => item.id !== asset.id),
-        asset,
-      ]);
-      notify.success({
-        messageKey: "settings.memory.skillDuplicated",
-        dedupeKey: "settings-memory-maintenance",
-      });
-    } catch (error) {
-      notify.error(errorMessage(error), {
-        dedupeKey: "settings-memory-error",
-      });
-    }
-  }
-
-  async function resetMemorySkill() {
-    try {
-      await resetMemoryGenerationSkillToDefault();
-      updateSetting("memory", {
-        ...settings.memory,
-        generationSkillAssetId: null,
-      });
-      notify.success({
-        messageKey: "settings.memory.skillReset",
-        dedupeKey: "settings-memory-maintenance",
-      });
-    } catch (error) {
-      notify.error(errorMessage(error), {
-        dedupeKey: "settings-memory-error",
-      });
-    }
-  }
-
-  async function rebuildMemory(
-    target: "recent" | "all",
-    reason?: "projection_repair",
-  ) {
+  async function rebuildMemory(reason?: "projection_repair") {
     setMemoryMaintenanceRunning(true);
     try {
       await rebuildMemoryScope(undefined, {
-        target,
+        target: "recent",
         reason,
       });
       await refreshMemoryTasks();
@@ -1160,11 +1092,6 @@ export function GlobalSettingsDialog({
                   label={t("settings.memory.generation")}
                 >
                   <AiBindingSummaryCard
-                    externalNotice={
-                      settings.memory.generationEnabled
-                        ? null
-                        : t("settings.memory.generationDisabledNotice")
-                    }
                     onOpenBindings={openAiBusinessBindings}
                     slotId="memory.cognition"
                   />
@@ -1176,21 +1103,6 @@ export function GlobalSettingsDialog({
                   <AiBindingSummaryCard
                     onOpenBindings={openAiBusinessBindings}
                     slotId="memory.recall"
-                  />
-                </SettingRow>
-                <SettingRow
-                  icon={<Cpu size={18} />}
-                  label={t("settings.memory.generationEnabled")}
-                >
-                  <SwitchControl
-                    checked={settings.memory.generationEnabled}
-                    label={t("settings.memory.generationEnabled")}
-                    onChange={(checked) =>
-                      updateSetting("memory", {
-                        ...settings.memory,
-                        generationEnabled: checked,
-                      })
-                    }
                   />
                 </SettingRow>
                 <SettingRow
@@ -1212,80 +1124,6 @@ export function GlobalSettingsDialog({
                     }))}
                     value={String(settings.memory.recentWindowHours)}
                   />
-                </SettingRow>
-                <SettingRow
-                  icon={<Activity size={18} />}
-                  label={t("settings.memory.watermarkTime1")}
-                >
-                  <Input
-                    aria-label={t("settings.memory.watermarkTime1")}
-                    className="h-9 w-36"
-                    onChange={(event) =>
-                      updateSetting("memory", {
-                        ...settings.memory,
-                        watermarkTime1: event.target.value,
-                      })
-                    }
-                    type="time"
-                    value={settings.memory.watermarkTime1}
-                  />
-                </SettingRow>
-                <SettingRow
-                  icon={<Activity size={18} />}
-                  label={t("settings.memory.watermarkTime2")}
-                >
-                  <Input
-                    aria-label={t("settings.memory.watermarkTime2")}
-                    className="h-9 w-36"
-                    onChange={(event) =>
-                      updateSetting("memory", {
-                        ...settings.memory,
-                        watermarkTime2: event.target.value,
-                      })
-                    }
-                    type="time"
-                    value={settings.memory.watermarkTime2}
-                  />
-                </SettingRow>
-                <SettingRow
-                  icon={<Sparkles size={18} />}
-                  label={t("settings.memory.generationSkill")}
-                >
-                  <div className="flex w-[min(38rem,52vw)] min-w-0 items-center gap-2">
-                    <TruncatedText className="min-w-0 flex-1 rounded-xl border border-theme-control-border bg-theme-control px-3 py-2 text-body-sm text-on-surface-variant">
-                      {selectedMemorySkill?.name ??
-                        t("settings.memory.builtinGenerationSkill")}
-                    </TruncatedText>
-                    <Button
-                      onClick={duplicateMemorySkill}
-                      type="button"
-                      variant="outline"
-                    >
-                      {t("settings.memory.duplicateSkill")}
-                    </Button>
-                    {settings.memory.generationSkillAssetId ? (
-                      <Button
-                        onClick={() => {
-                          if (selectedMemorySkill) {
-                            void revealPath(selectedMemorySkill.stored_path);
-                          }
-                        }}
-                        type="button"
-                        variant="ghost"
-                      >
-                        <FolderOpen size={15} />
-                      </Button>
-                    ) : null}
-                    {settings.memory.generationSkillAssetId ? (
-                      <Button
-                        onClick={resetMemorySkill}
-                        type="button"
-                        variant="ghost"
-                      >
-                        <RotateCcw size={15} />
-                      </Button>
-                    ) : null}
-                  </div>
                 </SettingRow>
                 <SettingRow
                   icon={<Gauge size={18} />}
@@ -1324,7 +1162,7 @@ export function GlobalSettingsDialog({
                             : undefined
                         }
                         disabled={isMemoryGenerating}
-                        onClick={() => void rebuildMemory("recent")}
+                        onClick={() => void rebuildMemory()}
                         type="button"
                         variant="outline"
                       >
@@ -1350,17 +1188,7 @@ export function GlobalSettingsDialog({
                   <div className="flex flex-wrap justify-end gap-2">
                     <Button
                       disabled={isMemoryGenerating}
-                      onClick={() => void rebuildMemory("all")}
-                      type="button"
-                      variant="outline"
-                    >
-                      {t("settings.memory.rebuildAll")}
-                    </Button>
-                    <Button
-                      disabled={isMemoryGenerating}
-                      onClick={() =>
-                        void rebuildMemory("recent", "projection_repair")
-                      }
+                      onClick={() => void rebuildMemory("projection_repair")}
                       type="button"
                       variant="ghost"
                     >

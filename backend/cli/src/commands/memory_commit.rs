@@ -4,10 +4,81 @@ use crate::render;
 use crate::service::CliService;
 use anyhow::Result;
 use asset_service::memory::{
-    LastSyncNodeAction, LastSyncNodeEntry, LastSyncReceipt, MemoryCommitResult, MemoryTreeNode,
-    NodeStatus, TopicEvolutionCommitPayload,
+    BatchMemoryCommitItem, BatchMemoryCommitPlan, LastSyncReceipt, MemoryCommitResult,
+    MemoryNodeKind, MemoryNodeStatusPatch, MemoryNodeTodo, MemoryTreeNode, NodeStatus,
+    SkippedSessionWatermark, TopicEvolutionCommitPayload,
 };
 use std::collections::HashSet;
+
+fn parse_optional_trimmed(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Option<String> {
+    obj.get(key)
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn parse_optional_kind(
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> Result<Option<MemoryNodeKind>> {
+    let Some(val) = obj.get("kind") else {
+        return Ok(None);
+    };
+    if val.is_null() {
+        return Ok(None);
+    }
+    let kind: MemoryNodeKind = serde_json::from_value(val.clone()).map_err(|e| {
+        anyhow::anyhow!("invalid node 'kind' (expected task|decision|pitfall): {e}")
+    })?;
+    Ok(Some(kind))
+}
+
+fn parse_optional_todo(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    status: NodeStatus,
+) -> Result<Option<MemoryNodeTodo>> {
+    if status != NodeStatus::Unexplored {
+        return Ok(None);
+    }
+    let Some(val) = obj.get("todo") else {
+        return Ok(None);
+    };
+    if val.is_null() {
+        return Ok(None);
+    }
+    let todo: MemoryNodeTodo = serde_json::from_value(val.clone())
+        .map_err(|e| anyhow::anyhow!("invalid node 'todo': {e}"))?;
+    Ok(Some(todo))
+}
+
+fn normalize_project_slug_arg(raw: &str) -> String {
+    if raw.contains('/') || raw.contains('\\') {
+        asset_service::memory::project_path_to_slug(raw)
+    } else {
+        raw.to_string()
+    }
+}
+
+fn commit_result_from_payload(
+    payload: &TopicEvolutionCommitPayload,
+    updated_at: &str,
+) -> MemoryCommitResult {
+    MemoryCommitResult {
+        project_slug: payload.project_slug.clone(),
+        topic_id: payload.topic_id.clone(),
+        committed_node_id: payload.new_node.id.clone(),
+        parent_node_id: payload.parent_node_id.clone(),
+        unexplored_node_ids: payload
+            .unexplored_siblings
+            .iter()
+            .map(|n| n.id.clone())
+            .collect(),
+        updated_at: updated_at.to_string(),
+    }
+}
 
 pub async fn handle_commit(
     c: MemoryCommitArgs,
@@ -35,7 +106,11 @@ pub async fn handle_commit(
         let is_batch = val.is_array()
             || val
                 .as_object()
-                .map(|obj| obj.contains_key("commits"))
+                .map(|obj| {
+                    obj.contains_key("commits")
+                        || obj.contains_key("node_updates")
+                        || obj.contains_key("advance_watermarks")
+                })
                 .unwrap_or(false);
 
         if is_batch {
@@ -49,9 +124,10 @@ pub async fn handle_commit(
                     .unwrap_or_default()
             };
 
+            let mut plan = BatchMemoryCommitPlan::default();
             let mut commit_results = Vec::new();
-            let mut sync_entries = Vec::new();
             let mut scanned_sessions = HashSet::new();
+            let batch_now = chrono::Utc::now().to_rfc3339();
 
             for item in commits_array {
                 let scanned_to_turn = item
@@ -61,37 +137,61 @@ pub async fn handle_commit(
                     .or(c.scanned_to_turn);
                 let payload = value_to_commit_payload(item, service, c.project.as_deref()).await?;
                 scanned_sessions.insert(payload.new_node.source_session_id.clone());
-                let has_parent_status_update =
-                    payload.parent_node_id.is_some() && payload.parent_new_status.is_some();
-                let res = service
-                    .memory()
-                    .commit_evolution(payload, scanned_to_turn)
-                    .await?;
-                if has_parent_status_update {
-                    if let Some(ref pid) = res.parent_node_id {
-                        sync_entries.push(LastSyncNodeEntry {
-                            project_slug: res.project_slug.clone(),
-                            topic_id: res.topic_id.clone(),
-                            node_id: pid.clone(),
-                            action: LastSyncNodeAction::Updated,
-                        });
-                    }
-                }
-                sync_entries.push(LastSyncNodeEntry {
-                    project_slug: res.project_slug.clone(),
-                    topic_id: res.topic_id.clone(),
-                    node_id: res.committed_node_id.clone(),
-                    action: LastSyncNodeAction::Created,
+                commit_results.push(commit_result_from_payload(&payload, &batch_now));
+                plan.commits.push(BatchMemoryCommitItem {
+                    payload,
+                    scanned_to_turn,
                 });
-                for unex_id in &res.unexplored_node_ids {
-                    sync_entries.push(LastSyncNodeEntry {
-                        project_slug: res.project_slug.clone(),
-                        topic_id: res.topic_id.clone(),
-                        node_id: unex_id.clone(),
-                        action: LastSyncNodeAction::Created,
+            }
+
+            if let Some(updates_arr) = val.get("node_updates").and_then(|v| v.as_array()) {
+                for upd in updates_arr {
+                    let obj = upd.as_object().ok_or_else(|| {
+                        anyhow::anyhow!("each node_updates entry must be a JSON object")
+                    })?;
+                    let raw_proj = obj
+                        .get("project_slug")
+                        .or_else(|| obj.get("project"))
+                        .and_then(|v| v.as_str())
+                        .or(c.project.as_deref())
+                        .ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "node_updates entry requires 'project_slug' or 'project'"
+                            )
+                        })?;
+                    let node_id = obj
+                        .get("node_id")
+                        .or_else(|| obj.get("id"))
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or_else(|| anyhow::anyhow!("node_updates entry requires 'node_id'"))?
+                        .to_string();
+                    let status_raw = obj
+                        .get("new_status")
+                        .or_else(|| obj.get("status"))
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("node_updates entry requires 'new_status' or 'status'")
+                        })?;
+                    let new_status: NodeStatus =
+                        status_raw.parse().map_err(|e| anyhow::anyhow!("{e}"))?;
+                    if !new_status.is_assignable() {
+                        anyhow::bail!("node status 'continued' is deprecated and cannot be set; only unexplored, completed, and dismissed are allowed");
+                    }
+                    let resolved_by = match parse_optional_trimmed(obj, "resolved_by_session_id") {
+                        Some(raw_sess) => {
+                            Some(service.memory().resolve_session_id(&raw_sess).await)
+                        }
+                        None => None,
+                    };
+                    plan.node_updates.push(MemoryNodeStatusPatch {
+                        project_slug: normalize_project_slug_arg(raw_proj),
+                        node_id,
+                        new_status,
+                        status_reason: parse_optional_trimmed(obj, "status_reason"),
+                        resolved_by_session_id: resolved_by,
                     });
                 }
-                commit_results.push(res);
             }
 
             let mut watermark_results = Vec::new();
@@ -104,11 +204,7 @@ pub async fn handle_commit(
                             .and_then(|v| v.as_str())
                             .or(c.project.as_deref())
                             .unwrap_or("");
-                        let proj = if raw_proj.contains('/') || raw_proj.contains('\\') {
-                            asset_service::memory::project_path_to_slug(raw_proj)
-                        } else {
-                            raw_proj.to_string()
-                        };
+                        let proj = normalize_project_slug_arg(raw_proj);
                         let raw_sess = obj
                             .get("session_id")
                             .or_else(|| obj.get("short_id"))
@@ -125,20 +221,32 @@ pub async fn handle_commit(
                             .and_then(|v| v.as_u64())
                             .map(|u| u as u32)
                             .unwrap_or(0);
-                        let wm_res = service
-                            .memory()
-                            .advance_watermark(&proj, &resolved_sess, turn)
-                            .await?;
-                        watermark_results.push(wm_res);
+                        plan.skipped_watermarks.push(SkippedSessionWatermark {
+                            project_slug: proj.clone(),
+                            session_id: resolved_sess.clone(),
+                            turn,
+                        });
+                        watermark_results.push(serde_json::json!({
+                            "project_slug": proj,
+                            "session_id": resolved_sess,
+                            "advanced_to_turn": turn,
+                            "success": true,
+                        }));
                     }
                 }
             }
 
+            let outcome = service
+                .app_service()
+                .memory()
+                .commit_memory_batch_atomic(plan)
+                .await?;
+
             let receipt = LastSyncReceipt::new(
                 chrono::Utc::now().to_rfc3339(),
                 scanned_sessions.len(),
-                commit_results.len(),
-                sync_entries,
+                outcome.commits_applied,
+                outcome.sync_entries,
             );
             service.memory().record_last_sync(&receipt).await?;
 
@@ -146,6 +254,7 @@ pub async fn handle_commit(
                 OutputFormat::Json => {
                     render::render_json_value(&serde_json::json!({
                         "commits": commit_results,
+                        "node_updates_applied": outcome.node_updates_applied,
                         "advanced_watermarks": watermark_results,
                     }));
                 }
@@ -403,6 +512,7 @@ async fn value_to_commit_payload(
         .get("topic_name")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
+    let topic_description = parse_optional_trimmed(obj, "topic_description");
 
     let parent_node_id = obj
         .get("parent_node_id")
@@ -428,6 +538,9 @@ async fn value_to_commit_payload(
     let new_node = if let Some(node_val) = obj.get("new_node") {
         let mut node: MemoryTreeNode = serde_json::from_value(node_val.clone())
             .map_err(|e| anyhow::anyhow!("invalid new_node in commit payload: {e}"))?;
+        if node.status != NodeStatus::Unexplored {
+            node.todo = None;
+        }
         node.source_session_id = service
             .memory()
             .resolve_session_id(&node.source_session_id)
@@ -482,6 +595,16 @@ async fn value_to_commit_payload(
             .map(|s| s.to_string())
             .unwrap_or_else(|| now.clone());
 
+        let kind = parse_optional_kind(obj)?;
+        let context = parse_optional_trimmed(obj, "context");
+        let detail = parse_optional_trimmed(obj, "detail");
+        let status_reason = parse_optional_trimmed(obj, "status_reason");
+        let resolved_by_session_id = match parse_optional_trimmed(obj, "resolved_by_session_id") {
+            Some(raw_sess) => Some(service.memory().resolve_session_id(&raw_sess).await),
+            None => None,
+        };
+        let todo = parse_optional_todo(obj, status)?;
+
         MemoryTreeNode {
             id: node_id,
             parent_id: parent_node_id.clone(),
@@ -491,12 +614,12 @@ async fn value_to_commit_payload(
             source_session_id: full_session_id.clone(),
             turn_index: turn,
             turn_started_at,
-            kind: None,
-            context: None,
-            detail: None,
-            status_reason: None,
-            resolved_by_session_id: None,
-            todo: None,
+            kind,
+            context,
+            detail,
+            status_reason,
+            resolved_by_session_id,
+            todo,
             created_at,
             updated_at,
         }
@@ -559,6 +682,18 @@ async fn value_to_commit_payload(
                     .get("turn_started_at")
                     .and_then(|v| v.as_str())
                     .map(|s| s.to_string());
+                let sib_kind = parse_optional_kind(item_obj)?;
+                let sib_context = parse_optional_trimmed(item_obj, "context");
+                let sib_detail = parse_optional_trimmed(item_obj, "detail");
+                let sib_status_reason = parse_optional_trimmed(item_obj, "status_reason");
+                let sib_resolved_by =
+                    match parse_optional_trimmed(item_obj, "resolved_by_session_id") {
+                        Some(raw_sess) => {
+                            Some(service.memory().resolve_session_id(&raw_sess).await)
+                        }
+                        None => None,
+                    };
+                let sib_todo = parse_optional_todo(item_obj, NodeStatus::Unexplored)?;
                 unexplored_siblings.push(MemoryTreeNode {
                     id: sib_id,
                     parent_id: parent_node_id.clone(),
@@ -568,12 +703,12 @@ async fn value_to_commit_payload(
                     source_session_id: full_session_id.clone(),
                     turn_index: sib_turn,
                     turn_started_at: sib_started_at,
-                    kind: None,
-                    context: None,
-                    detail: None,
-                    status_reason: None,
-                    resolved_by_session_id: None,
-                    todo: None,
+                    kind: sib_kind,
+                    context: sib_context,
+                    detail: sib_detail,
+                    status_reason: sib_status_reason,
+                    resolved_by_session_id: sib_resolved_by,
+                    todo: sib_todo,
                     created_at: now.clone(),
                     updated_at: now.clone(),
                 });
@@ -585,7 +720,7 @@ async fn value_to_commit_payload(
         project_slug,
         topic_id,
         topic_name,
-        topic_description: None,
+        topic_description,
         parent_node_id,
         parent_new_status,
         new_node,

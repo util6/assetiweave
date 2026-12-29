@@ -174,4 +174,20 @@ impl<'a> MemoryOperations<'a> {
             "success": true,
         }))
     }
+
+    pub async fn reset_session_watermark(&self, session_id: &str) -> Result<Value> {
+        let resolved = self.resolve_session_id(session_id).await;
+        let removed = self
+            .app_service
+            .memory()
+            .reset_memory_session_watermark(&resolved)
+            .await
+            .context("failed to reset memory session watermark")?;
+        Ok(serde_json::json!({
+            "session_id": resolved,
+            "removed": removed,
+            "reset": true,
+            "success": true,
+        }))
+    }
 }

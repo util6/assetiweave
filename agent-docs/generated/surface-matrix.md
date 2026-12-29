@@ -95,6 +95,9 @@
 | `logs_get_snapshot` | `logs_get_snapshot` | — | `logs_get_snapshot` | `read` | `false` |
 | `logs_open_log_directory` | `logs_open_log_directory` | — | `logs_open_log_directory` | `read` | `false` |
 | `logs_write_operation` | `logs_write_operation` | — | `logs_write_operation` | `write` | `false` |
+| `memory.backlog.get` | `get_memory_cognition_backlog`<br>`memory.backlog.get` | `aiwc memory generate --dry-run` | `get_memory_cognition_backlog` | `read` | `false` |
+| `memory.cognition.retry_run` | `memory.cognition.retry_run`<br>`retry_failed_memory_cognition_run` | — | `retry_failed_memory_cognition_run` | `write` | `false` |
+| `memory.cognition.retry_session` | `memory.cognition.retry_session`<br>`retry_memory_cognition_session` | `aiwc memory generate --session <session-id>` | `retry_memory_cognition_session` | `write` | `false` |
 | `memory.context.resolve` | `memory.context.resolve`<br>`resolve_memory_context` | `aiwc memory context resolve` | `resolve_memory_context` | `read` | `false` |
 | `memory.node.status.update` | `update_memory_node_status` | — | `update_memory_node_status` | `write` | `false` |
 | `memory.project.get` | `get_memory_project`<br>`memory.project.get` | `aiwc memory project get <project-path>` | `get_memory_project` | `read` | `false` |

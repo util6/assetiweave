@@ -505,7 +505,7 @@ describe("AiBusinessBindingsView", () => {
     expect(onFocusSlotConsumed).toHaveBeenCalledTimes(1);
   });
 
-  it("surfaces external switch notices on affected slots", async () => {
+  it("ignores retired legacy generationEnabled flag on memory.cognition slot", async () => {
     settingsState.current = {
       ...defaultSettings,
       memory: {
@@ -515,8 +515,9 @@ describe("AiBusinessBindingsView", () => {
     };
     renderView();
 
+    expect(await screen.findByText("对话卡片翻译")).toBeTruthy();
     expect(
-      await screen.findByText(/记忆生成当前已关闭：即使绑定就绪也不会发起提炼/),
-    ).toBeTruthy();
+      screen.queryByText(/记忆生成当前已关闭：即使绑定就绪也不会发起提炼/),
+    ).toBeNull();
   });
 });

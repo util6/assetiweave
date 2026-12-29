@@ -11,7 +11,6 @@ use std::sync::Arc;
 use agent_contracts::AgentExecutionPort;
 use asset_core::contracts::agents::{noop_memory_agent_session_port, MemoryAgentSessionPort};
 use asset_core::contracts::execution::unconfigured_execution_port;
-use asset_core::contracts::generation_skill::GenerationSkillLibraryPort;
 use asset_core::contracts::ports::SourceRootLookupPort;
 use asset_core::contracts::AppErrorView;
 use asset_core::contracts::{AppError, AppResult};
@@ -47,27 +46,6 @@ impl SourceRootLookupPort for TestSourceRootLookupPort {
         .await
         .map_err(|error| AppError::from(asset_core::db::StoreError::external(error)).view())?;
         Ok(roots.into_iter().flatten().collect())
-    }
-}
-
-struct TestGenerationSkillLibraryPort;
-
-#[async_trait::async_trait]
-impl GenerationSkillLibraryPort for TestGenerationSkillLibraryPort {
-    fn generation_system_skill_root(&self) -> AppResult<PathBuf> {
-        Ok(std::env::temp_dir())
-    }
-
-    async fn generation_skill_backup_root(&self) -> AppResult<PathBuf> {
-        Ok(std::env::temp_dir())
-    }
-
-    async fn refresh_generation_skill_sources(&self) -> AppResult<()> {
-        Ok(())
-    }
-
-    async fn validate_generation_skill_asset_id(&self, _asset_id: &str) -> AppResult<()> {
-        Ok(())
     }
 }
 
@@ -174,8 +152,6 @@ impl AppService {
         let source_roots: Arc<dyn SourceRootLookupPort> = Arc::new(TestSourceRootLookupPort {
             kernel: Arc::clone(&kernel),
         });
-        let generation_skills: Arc<dyn GenerationSkillLibraryPort> =
-            Arc::new(TestGenerationSkillLibraryPort);
         let memory_references = Arc::new(MemoryReferenceStore::new(Arc::clone(&kernel)));
         let conversations = ConversationsService::new(
             Arc::clone(&kernel),
@@ -190,7 +166,6 @@ impl AppService {
             Arc::clone(runtime.memory()),
             Arc::clone(runtime.agent_sessions()),
             source_roots,
-            generation_skills,
             Arc::new(conversations),
         );
         Self {

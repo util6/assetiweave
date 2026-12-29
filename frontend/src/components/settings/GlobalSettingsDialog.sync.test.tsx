@@ -1109,14 +1109,6 @@ describe("GlobalSettingsDialog", () => {
 
   it("broadcasts memory maintenance success and error states without inline alerts or text-status-add", async () => {
     const memoryService = await import("../../services/memory");
-    const dupSpy = vi
-      .spyOn(memoryService, "duplicateMemoryGenerationSkill")
-      .mockResolvedValueOnce({
-        id: "skill-dup-1",
-        name: "Custom Memory Skill",
-        stored_path: "/tmp/memory-skill",
-      } as never)
-      .mockRejectedValueOnce(new Error("duplicate memory skill failed"));
     const rebuildSpy = vi
       .spyOn(memoryService, "rebuildMemoryScope")
       .mockResolvedValueOnce({
@@ -1125,7 +1117,13 @@ describe("GlobalSettingsDialog", () => {
         targetWatermark: null,
         reused: false,
       })
-      .mockRejectedValueOnce(new Error("rebuild memory failed"));
+      .mockRejectedValueOnce(new Error("rebuild memory failed"))
+      .mockResolvedValueOnce({
+        accepted: true,
+        scheduledTaskIds: [],
+        targetWatermark: null,
+        reused: false,
+      });
 
     renderSettingsWithBanner({
       appShortcuts: [],
@@ -1139,33 +1137,16 @@ describe("GlobalSettingsDialog", () => {
 
     const dialog = screen.getByRole("dialog");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "settings.memory.duplicateSkill" }),
-    );
-    await waitFor(() => expect(dupSpy).toHaveBeenCalledTimes(1));
-    const region = await screen.findByRole("region", {
-      name: "notification.aria",
-      hidden: true,
-    });
-    expect(region.textContent).toContain("settings.memory.skillDuplicated");
-    expect(dialog.querySelector(".text-status-add")).toBeNull();
-
-    useNotificationStore.getState().clear();
-    fireEvent.click(
-      screen.getByRole("button", { name: "settings.memory.duplicateSkill" }),
-    );
-    await waitFor(() =>
-      expect(
-        useNotificationStore
-          .getState()
-          .notifications.some(
-            (n) =>
-              n.tone === "error" &&
-              n.message?.includes("duplicate memory skill failed"),
-          ),
-      ).toBe(true),
-    );
-    expect(within(dialog).queryByRole("alert")).toBeNull();
+    // Removed legacy pseudo-controls must not render
+    expect(screen.queryByText("settings.memory.generationEnabled")).toBeNull();
+    expect(screen.queryByText("settings.memory.watermarkTime1")).toBeNull();
+    expect(screen.queryByText("settings.memory.watermarkTime2")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "settings.memory.duplicateSkill" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "settings.memory.rebuildAll" }),
+    ).toBeNull();
 
     useNotificationStore.getState().clear();
     fireEvent.click(
@@ -1197,6 +1178,15 @@ describe("GlobalSettingsDialog", () => {
       ).toBe(true),
     );
     expect(within(dialog).queryByRole("alert")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "settings.memory.repairProjection" }),
+    );
+    await waitFor(() => expect(rebuildSpy).toHaveBeenCalledTimes(3));
+    expect(rebuildSpy).toHaveBeenLastCalledWith(undefined, {
+      target: "recent",
+      reason: "projection_repair",
+    });
   });
 
   it("broadcasts Skill backup settings load and save errors to NotificationBanner without inline error boxes", async () => {

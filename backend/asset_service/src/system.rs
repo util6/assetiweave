@@ -55,9 +55,6 @@ impl AppService {
         );
         let source_roots: Arc<dyn asset_core::contracts::ports::SourceRootLookupPort> =
             Arc::new(crate::skills::SkillsSourceRootLookup::new(skills.clone()));
-        let generation_skills: Arc<
-            dyn asset_core::contracts::generation_skill::GenerationSkillLibraryPort,
-        > = Arc::new(crate::skills::SkillsGenerationLibrary::new(skills.clone()));
         let tracked_skills: Arc<dyn asset_core::contracts::TrackedSkillCatalogPort> =
             Arc::new(crate::skills::SkillsTrackedCatalog::new(skills.clone()));
         let conversation_search =
@@ -83,7 +80,6 @@ impl AppService {
                 )),
             ),
             source_roots,
-            generation_skills,
             Arc::new(conversations.clone()),
         );
         #[cfg(feature = "desktop-slices")]

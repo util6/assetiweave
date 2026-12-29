@@ -62,6 +62,12 @@
     "refresh_memory_recent_state",
     "update_memory_node_status",
     "get_memory_project_state",
+    "memory.backlog.get",
+    "get_memory_cognition_backlog",
+    "memory.cognition.retry_session",
+    "retry_memory_cognition_session",
+    "memory.cognition.retry_run",
+    "retry_failed_memory_cognition_run",
     "profile.list",
     "list_target_profile_descriptors",
     "refresh_target_profile_descriptors",
@@ -1464,6 +1470,17 @@
               "projectPath"
             ]
           },
+          "project_slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional folded canonical project slug",
+            "aliases": [
+              "projectSlug"
+            ]
+          },
           "reason": {
             "type": [
               "string",
@@ -1480,6 +1497,17 @@
             "type": "boolean",
             "default": false,
             "description": "force"
+          },
+          "no_sync": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "description": "Skip pre-run conversation sync",
+            "aliases": [
+              "noSync"
+            ]
           }
         },
         "type": "object",
@@ -2068,6 +2096,17 @@
               "projectPath"
             ]
           },
+          "project_slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional folded canonical project slug",
+            "aliases": [
+              "projectSlug"
+            ]
+          },
           "reason": {
             "type": [
               "string",
@@ -2084,6 +2123,17 @@
             "type": "boolean",
             "default": false,
             "description": "force"
+          },
+          "no_sync": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "description": "Skip pre-run conversation sync",
+            "aliases": [
+              "noSync"
+            ]
           }
         },
         "type": "object",
@@ -2607,6 +2657,206 @@
       },
       "cli": null,
       "since": "0.6.1",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "memory.backlog.get",
+      "canonical_method": "memory.backlog.get",
+      "description": "Get a zero-AI preview of unprocessed conversations grouped by folded project slug",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "friendly",
+      "supports_dry_run": false,
+      "params_schema": {
+        "properties": {
+          "project_slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional folded project slug",
+            "aliases": [
+              "projectSlug"
+            ]
+          }
+        },
+        "type": "object",
+        "additionalProperties": false,
+        "required": []
+      },
+      "cli": "aiwc memory generate --dry-run",
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "get_memory_cognition_backlog",
+      "canonical_method": "memory.backlog.get",
+      "description": "Get a zero-AI preview of unprocessed conversations grouped by folded project slug",
+      "risk": "read",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "properties": {
+          "project_slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "description": "Optional folded project slug",
+            "aliases": [
+              "projectSlug"
+            ]
+          }
+        },
+        "type": "object",
+        "additionalProperties": false,
+        "required": []
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "memory.cognition.retry_session",
+      "canonical_method": "memory.cognition.retry_session",
+      "description": "Reset one session watermark and queue a targeted memory.cognition task",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "friendly",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "session_id"
+        ],
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "description": "Target conversation session ID",
+            "aliases": [
+              "sessionId"
+            ]
+          },
+          "no_sync": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "description": "Skip pre-run conversation sync",
+            "aliases": [
+              "noSync"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": "aiwc memory generate --session <session-id>",
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "retry_memory_cognition_session",
+      "canonical_method": "memory.cognition.retry_session",
+      "description": "Reset one session watermark and queue a targeted memory.cognition task",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "session_id"
+        ],
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "description": "Target conversation session ID",
+            "aliases": [
+              "sessionId"
+            ]
+          },
+          "no_sync": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "description": "Skip pre-run conversation sync",
+            "aliases": [
+              "noSync"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "memory.cognition.retry_run",
+      "canonical_method": "memory.cognition.retry_run",
+      "description": "Queue a retry task for failed batches of a prior memory.cognition run",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "friendly",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "runId"
+        ],
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "Prior memory.cognition orchestration run ID",
+            "aliases": [
+              "run_id"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.7.0",
+      "deprecated": false
+    },
+    {
+      "contract_version": 3,
+      "method": "retry_failed_memory_cognition_run",
+      "canonical_method": "memory.cognition.retry_run",
+      "description": "Queue a retry task for failed batches of a prior memory.cognition run",
+      "risk": "write",
+      "confirmation_required": false,
+      "exposure": "app",
+      "supports_dry_run": false,
+      "params_schema": {
+        "required": [
+          "runId"
+        ],
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "Prior memory.cognition orchestration run ID",
+            "aliases": [
+              "run_id"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "cli": null,
+      "since": "0.7.0",
       "deprecated": false
     },
     {

@@ -17,8 +17,8 @@ pub(crate) use recall::{
     search_memory_recall, send_memory_recall_turn,
 };
 pub(crate) use recent::{
-    duplicate_memory_generation_skill, get_memory_project_state, get_memory_recent_snapshot,
-    refresh_memory_recent_state, reset_memory_generation_skill_to_default,
+    get_memory_cognition_backlog, get_memory_project_state, get_memory_recent_snapshot,
+    refresh_memory_recent_state, retry_failed_memory_cognition_run, retry_memory_cognition_session,
     update_memory_node_status,
 };
 pub(crate) use tasks::{

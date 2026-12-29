@@ -568,8 +568,10 @@ async fn adversarial_memory_cognition_manual_rebuild_ignores_disabled_generation
             },
             target: None,
             project_path: None,
+            project_slug: None,
             reason: None,
             force: false,
+            no_sync: None,
         })
         .await
         .expect("manual rebuild accepted");

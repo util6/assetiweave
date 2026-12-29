@@ -6,8 +6,9 @@ fn test_memory_module_exports_expected_commands() {
     let _ = refresh_memory_recent_state;
     let _ = update_memory_node_status;
     let _ = get_memory_project_state;
-    let _ = duplicate_memory_generation_skill;
-    let _ = reset_memory_generation_skill_to_default;
+    let _ = get_memory_cognition_backlog;
+    let _ = retry_memory_cognition_session;
+    let _ = retry_failed_memory_cognition_run;
     let _ = search_memory_recall;
     let _ = resolve_memory_context;
     let _ = get_memory_project;

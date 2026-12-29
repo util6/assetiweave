@@ -466,6 +466,21 @@ pub(crate) static SURFACE_MAPPINGS: &[SurfaceMapping] = &[
         note: None,
     },
     SurfaceMapping {
+        canonical_method: "memory.backlog.get",
+        tauri_command: Some("get_memory_cognition_backlog"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "memory.cognition.retry_run",
+        tauri_command: Some("retry_failed_memory_cognition_run"),
+        note: None,
+    },
+    SurfaceMapping {
+        canonical_method: "memory.cognition.retry_session",
+        tauri_command: Some("retry_memory_cognition_session"),
+        note: None,
+    },
+    SurfaceMapping {
         canonical_method: "memory.context.resolve",
         tauri_command: Some("resolve_memory_context"),
         note: None,

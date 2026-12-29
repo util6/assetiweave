@@ -69,11 +69,20 @@ pub async fn handle_memory(
             }
         },
         MemoryCommand::Generate(g) => {
+            let mut resolved_sessions = Vec::with_capacity(g.sessions.len());
+            for raw in &g.sessions {
+                let resolved = service.memory().resolve_session_id(raw).await;
+                if !resolved.trim().is_empty() {
+                    resolved_sessions.push(resolved);
+                }
+            }
             let output = service
                 .app_service()
                 .ai_orchestration()
                 .run_memory_cognition(asset_service::ai_orchestration::MemoryCognitionInput {
                     project_slug: g.project,
+                    session_ids: (!resolved_sessions.is_empty()).then_some(resolved_sessions),
+                    no_sync: g.no_sync,
                     max_sessions_per_batch: None,
                     dry_run: g.dry_run,
                     trigger_kind: Some(asset_service::ai_orchestration::RunTriggerKind::Cli),
@@ -132,10 +141,14 @@ pub async fn handle_memory(
                 render::render_json_value(&res);
             }
             MemoryWatermarkCommand::Reset(rst) => {
-                let res = service
-                    .memory()
-                    .reset_watermarks(rst.project.as_deref())
-                    .await?;
+                let res = if let Some(session_id) = rst.session.as_deref() {
+                    service.memory().reset_session_watermark(session_id).await?
+                } else {
+                    service
+                        .memory()
+                        .reset_watermarks(rst.project.as_deref())
+                        .await?
+                };
                 render::render_json_value(&res);
             }
         },

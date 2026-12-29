@@ -20,7 +20,7 @@ use asset_core::tasks::TaskRuntime;
 use async_trait::async_trait;
 use conversations::{ConversationsRuntime, ConversationsService};
 use memory::{MemoryReferenceStore, MemoryRuntime, MemoryService};
-use skills::{SkillsGenerationLibrary, SkillsRuntime, SkillsService, SkillsSourceRootLookup};
+use skills::{SkillsRuntime, SkillsService, SkillsSourceRootLookup};
 
 use crate::cli_policy::CliPolicyRegistry;
 use crate::engine::CapabilityExecContext;
@@ -145,7 +145,6 @@ pub(crate) async fn test_ctx(
         Arc::new(NoopSkillInvocationStatsPort),
     );
     let source_roots = Arc::new(SkillsSourceRootLookup::new(skills.clone()));
-    let generation_skills = Arc::new(SkillsGenerationLibrary::new(skills.clone()));
     let conversations = ConversationsService::new(
         Arc::clone(&kernel),
         ConversationsRuntime::new(Vec::new()),
@@ -159,7 +158,6 @@ pub(crate) async fn test_ctx(
         MemoryRuntime::new(),
         Arc::new(NoopMemoryAgentSessionPort),
         source_roots,
-        generation_skills,
         Arc::new(conversations.clone()),
     );
     let ctx = CapabilityExecContext::new(

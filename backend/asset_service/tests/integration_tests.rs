@@ -73,9 +73,6 @@ mod skill_local_path_remapping;
 #[path = "integration_tests/conversation_skill_backfill_and_merge.rs"]
 mod conversation_skill_backfill_and_merge;
 
-#[path = "integration_tests/generation_skill_lifecycle.rs"]
-mod generation_skill_lifecycle;
-
 #[path = "integration_tests/adversarial_memory_m1.rs"]
 mod adversarial_memory_m1;
 

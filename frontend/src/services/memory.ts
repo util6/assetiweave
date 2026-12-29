@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "./runtime";
 import { listen } from "@tauri-apps/api/event";
 import type {
+  MemoryCognitionBacklogView,
   MemoryContextResult,
   MemoryNodeStatus,
   MemoryProjectStateView,
@@ -17,7 +18,6 @@ import type {
   MemoryTreeNode,
   RecentMemoryStateView,
 } from "../types/memory";
-import type { Asset } from "../types";
 
 const DESKTOP_REQUIRED =
   "Memory writes are available only in the AssetIWeave desktop application.";
@@ -130,7 +130,9 @@ export async function rebuildMemoryScope(
   options: {
     target?: MemoryRebuildTarget;
     projectPath?: string | null;
+    projectSlug?: string | null;
     reason?: MemoryRebuildReason;
+    noSync?: boolean;
   } = {},
 ): Promise<MemoryRebuildResult> {
   requireDesktop();
@@ -139,19 +141,54 @@ export async function rebuildMemoryScope(
       scope,
       target: options.target,
       project_path: options.projectPath ?? null,
+      project_slug: options.projectSlug ?? null,
       reason: options.reason,
+      no_sync: options.noSync ?? null,
     },
   });
 }
 
-export async function duplicateMemoryGenerationSkill(): Promise<Asset> {
-  requireDesktop();
-  return await invoke<Asset>("duplicate_memory_generation_skill");
+export async function getMemoryCognitionBacklog(
+  projectSlug?: string | null,
+): Promise<MemoryCognitionBacklogView> {
+  if (!isTauriRuntime()) {
+    return {
+      totalPendingSessions: 0,
+      totalPendingProjects: 0,
+      projects: [],
+    };
+  }
+  return await invoke<MemoryCognitionBacklogView>(
+    "get_memory_cognition_backlog",
+    projectSlug ? { params: { project_slug: projectSlug } } : {},
+  );
 }
 
-export async function resetMemoryGenerationSkillToDefault(): Promise<void> {
+export async function retryMemoryCognitionSession(
+  sessionId: string,
+  options: { noSync?: boolean } = {},
+): Promise<MemoryRebuildResult> {
   requireDesktop();
-  await invoke<void>("reset_memory_generation_skill_to_default");
+  return await invoke<MemoryRebuildResult>("retry_memory_cognition_session", {
+    params: {
+      session_id: sessionId,
+      no_sync: options.noSync ?? null,
+    },
+  });
+}
+
+export async function retryFailedMemoryCognitionRun(
+  runId: string,
+): Promise<MemoryRebuildResult> {
+  requireDesktop();
+  return await invoke<MemoryRebuildResult>(
+    "retry_failed_memory_cognition_run",
+    {
+      params: {
+        run_id: runId,
+      },
+    },
+  );
 }
 
 export async function listMemoryPublicTasks(

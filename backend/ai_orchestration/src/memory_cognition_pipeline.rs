@@ -140,11 +140,71 @@ impl AiOrchestrationService {
         }
 
         let project_slug = params
-            .project_path
+            .project_slug
+            .or(params.project_path)
             .or(params.scope.project_path)
-            .map(|p| memory::project_path_to_slug(&p));
+            .map(|p| {
+                if p.contains('/') || p.contains('\\') {
+                    memory::project_path_to_slug(&p)
+                } else {
+                    p
+                }
+            });
         let task = self.start_memory_cognition_task(MemoryCognitionInput {
             project_slug,
+            no_sync: params.no_sync.unwrap_or(false),
+            trigger_kind: Some(RunTriggerKind::Manual),
+            ..Default::default()
+        })?;
+        Ok(memory::MemoryRebuildResult {
+            accepted: true,
+            scheduled_task_ids: vec![task.id],
+            target_watermark: None,
+            reused: false,
+        })
+    }
+
+    /// Resets a single session's watermark and queues a targeted `memory.cognition` run for it.
+    pub async fn retry_memory_cognition_session(
+        &self,
+        params: memory::MemorySessionRetryParams,
+    ) -> AppResult<memory::MemoryRebuildResult> {
+        let session_id = params.session_id.trim().to_string();
+        if session_id.is_empty() {
+            return Err(AppError::Validation(
+                "session_id is required to retry memory cognition".to_string(),
+            ));
+        }
+        self.memory
+            .reset_memory_session_watermark(&session_id)
+            .await?;
+        let task = self.start_memory_cognition_task(MemoryCognitionInput {
+            session_ids: Some(vec![session_id]),
+            no_sync: params.no_sync.unwrap_or(false),
+            trigger_kind: Some(RunTriggerKind::Manual),
+            ..Default::default()
+        })?;
+        Ok(memory::MemoryRebuildResult {
+            accepted: true,
+            scheduled_task_ids: vec![task.id],
+            target_watermark: None,
+            reused: false,
+        })
+    }
+
+    /// Queues a targeted retry for failed batches of a prior `memory.cognition` run.
+    pub async fn retry_failed_memory_cognition_run(
+        &self,
+        params: crate::runs::RunIdParams,
+    ) -> AppResult<memory::MemoryRebuildResult> {
+        let run_id = params.run_id.trim().to_string();
+        if run_id.is_empty() {
+            return Err(AppError::Validation(
+                "run_id is required to retry failed memory cognition batches".to_string(),
+            ));
+        }
+        let task = self.start_memory_cognition_task(MemoryCognitionInput {
+            retry_run_id: Some(run_id),
             trigger_kind: Some(RunTriggerKind::Manual),
             ..Default::default()
         })?;

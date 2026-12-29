@@ -3,7 +3,6 @@ use crate::runtime::MemoryRuntime;
 use crate::storage::storage::MemoryStorage;
 use agent_contracts::{AgentExecutionPort, AiBusinessSlot};
 use asset_core::contracts::agents::{resolve_binding, MemoryAgentSessionPort, ResolvedAiBinding};
-use asset_core::contracts::generation_skill::GenerationSkillLibraryPort;
 use asset_core::contracts::ports::{MemoryReferencePort, SourceRootLookupPort};
 use asset_core::contracts::AppErrorView;
 use asset_core::contracts::{AppError, AppResult};
@@ -94,7 +93,6 @@ pub struct MemoryService {
     #[allow(dead_code)]
     pub(crate) agent_sessions: Arc<dyn MemoryAgentSessionPort>,
     pub(crate) source_roots: Arc<dyn SourceRootLookupPort>,
-    pub(crate) generation_skills: Arc<dyn GenerationSkillLibraryPort>,
     pub(crate) conversations: Arc<dyn MemoryConversationQueryPort>,
 }
 
@@ -104,7 +102,6 @@ impl MemoryService {
         memory: Arc<MemoryRuntime>,
         agent_sessions: Arc<dyn MemoryAgentSessionPort>,
         source_roots: Arc<dyn SourceRootLookupPort>,
-        generation_skills: Arc<dyn GenerationSkillLibraryPort>,
         conversations: Arc<dyn MemoryConversationQueryPort>,
     ) -> Self {
         Self {
@@ -112,7 +109,6 @@ impl MemoryService {
             memory,
             agent_sessions,
             source_roots,
-            generation_skills,
             conversations,
         }
     }
@@ -147,7 +143,7 @@ impl MemoryService {
         resolve_binding(&settings, slot, &candidates)
     }
 
-    /// 验证 Memory 设置完整性，包括 schedule 与 generation skill (M35-SKILL-06, M35-UI-07)
+    /// 验证 Memory 设置完整性：仅校验仍生效的 `recentWindowHours`，对历史定时/Skill 副本字段静默兼容。
     pub async fn validate_memory_settings(
         &self,
         settings_val: &serde_json::Value,
@@ -160,18 +156,14 @@ impl MemoryService {
             asset_core::runtime::app_settings::MemorySettings,
         >(memory_val.clone())
         {
-            memory_settings.validate_schedule()?;
-
-            if let Some(ref asset_id) = memory_settings.generation_skill_asset_id {
-                let trimmed = asset_id.trim();
-                if !trimmed.is_empty()
-                    && trimmed
-                        != asset_core::contracts::generation_skill::MEMORY_GENERATION_SKILL_ID
-                {
-                    self.generation_skills
-                        .validate_generation_skill_asset_id(trimmed)
-                        .await?;
-                }
+            if memory_settings.recent_window_hours != 24
+                && memory_settings.recent_window_hours != 48
+                && memory_settings.recent_window_hours != 72
+            {
+                return Err(AppError::Validation(format!(
+                    "MEMORY_SCHEDULE_INVALID: invalid window hours {}, allowed: 24, 48, 72",
+                    memory_settings.recent_window_hours
+                )));
             }
         }
         Ok(())

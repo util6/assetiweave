@@ -51,7 +51,6 @@ pub use catalog::{
     SYSTEM_SKILL_SOURCE_ID,
 };
 pub use defaults::defaults::{seed_skill_defaults_sqlx, seed_skill_defaults_with_catalog};
-pub use defaults::generation_skill::{MAX_SKILL_FILE_SIZE_BYTES, MEMORY_GENERATION_SKILL_ID};
 pub use mounting::mounts::{
     BatchMountItemError, BatchMountWorkflowInput, BatchMountWorkflowOutput,
     BatchMountWorkflowResult,
@@ -86,7 +85,7 @@ pub use mounting::{
     SkillMountOperationError, TargetPathRule, TargetProfile, TargetProfileDescriptor,
     TargetReconcileResult, TargetScope,
 };
-pub use ports::{SkillsGenerationLibrary, SkillsSourceRootLookup, SkillsTrackedCatalog};
+pub use ports::{SkillsSourceRootLookup, SkillsTrackedCatalog};
 pub use query_helpers::{
     count_rows as count_rows_sqlx, latest_scan_status as latest_scan_status_sqlx,
 };

@@ -88,6 +88,19 @@ pub struct MemoryGenerateArgs {
     #[arg(
         long,
         default_value_t = false,
+        help = "skip pre-run conversation sync before scanning unprocessed sessions"
+    )]
+    pub no_sync: bool,
+
+    #[arg(
+        long = "session",
+        help = "limit extraction to one or more specific session IDs (repeatable)"
+    )]
+    pub sessions: Vec<String>,
+
+    #[arg(
+        long,
+        default_value_t = false,
         help = "preview planned batches without invoking the model or advancing watermarks"
     )]
     pub dry_run: bool,
@@ -216,9 +229,17 @@ pub enum MemoryWatermarkCommand {
 pub struct MemoryWatermarkResetArgs {
     #[arg(
         long,
+        conflicts_with = "session",
         help = "optional project slug to reset (if omitted, resets all projects)"
     )]
     pub project: Option<String>,
+
+    #[arg(
+        long,
+        conflicts_with = "project",
+        help = "reset only a single session's watermark"
+    )]
+    pub session: Option<String>,
 }
 
 #[derive(Args, Debug)]

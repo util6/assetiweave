@@ -357,3 +357,28 @@ export interface RecentMemoryStateView {
   latestAttemptError: RecentMemoryErrorView | null;
   lastSync?: LastSyncReceipt | null;
 }
+
+export interface MemoryBacklogSessionPreview {
+  sessionId: string;
+  shortId: string;
+  title: string;
+  adapterId: string;
+  turnCount: number;
+  currentWatermark: number;
+  updatedAt?: string | null;
+}
+
+export interface MemoryBacklogProjectSummary {
+  projectSlug: string;
+  projectTitle: string;
+  projectPath?: string | null;
+  pendingSessionCount: number;
+  pendingTurnCount: number;
+  sessions: MemoryBacklogSessionPreview[];
+}
+
+export interface MemoryCognitionBacklogView {
+  totalPendingSessions: number;
+  totalPendingProjects: number;
+  projects: MemoryBacklogProjectSummary[];
+}

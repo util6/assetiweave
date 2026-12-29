@@ -1121,6 +1121,291 @@ fn test_memory_cli_rejects_continued_status_and_commit() {
 }
 
 #[test]
+fn test_memory_cli_t05_flags_session_reset_and_atomic_batch_fields() {
+    let tmp = tempfile::tempdir().unwrap();
+    let memory_root = tmp.path().join("memories");
+    std::fs::create_dir_all(&memory_root).unwrap();
+
+    // 1. --no-sync and --session flags accepted by `memory generate --dry-run`
+    let gen_out = aiwc_command()
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "generate",
+            "--dry-run",
+            "--no-sync",
+            "--session",
+            "sess-alpha",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let gen_json: Value =
+        serde_json::from_str(&String::from_utf8(gen_out.get_output().stdout.clone()).unwrap())
+            .unwrap();
+    assert_eq!(gen_json["dryRun"], true);
+
+    // 2. Advance two session watermarks, then reset only one via --session
+    for (sid, turn) in [("sess-alpha", "3"), ("sess-beta", "5")] {
+        aiwc_command()
+            .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+            .args([
+                "memory",
+                "watermark",
+                "advance",
+                "--project",
+                "t05-proj",
+                "--session-id",
+                sid,
+                "--turn",
+                turn,
+                "--format",
+                "json",
+            ])
+            .assert()
+            .success();
+    }
+
+    // --project and --session are mutually exclusive
+    aiwc_command()
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "watermark",
+            "reset",
+            "--project",
+            "t05-proj",
+            "--session",
+            "sess-alpha",
+        ])
+        .assert()
+        .failure();
+
+    let reset_out = aiwc_command()
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "watermark",
+            "reset",
+            "--session",
+            "sess-alpha",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let reset_json: Value =
+        serde_json::from_str(&String::from_utf8(reset_out.get_output().stdout.clone()).unwrap())
+            .unwrap();
+    assert_eq!(reset_json["data"]["removed"], true);
+
+    let chk_alpha: Value = serde_json::from_str(
+        &String::from_utf8(
+            aiwc_command()
+                .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+                .args([
+                    "memory",
+                    "watermark",
+                    "check",
+                    "--project",
+                    "t05-proj",
+                    "--session-id",
+                    "sess-alpha",
+                    "--format",
+                    "json",
+                ])
+                .assert()
+                .success()
+                .get_output()
+                .stdout
+                .clone(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let chk_beta: Value = serde_json::from_str(
+        &String::from_utf8(
+            aiwc_command()
+                .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+                .args([
+                    "memory",
+                    "watermark",
+                    "check",
+                    "--project",
+                    "t05-proj",
+                    "--session-id",
+                    "sess-beta",
+                    "--format",
+                    "json",
+                ])
+                .assert()
+                .success()
+                .get_output()
+                .stdout
+                .clone(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(chk_alpha["data"]["has_watermark"], false);
+    assert_eq!(chk_beta["data"]["watermark"], 5);
+
+    // 3. Batch commit persists topic_description, kind, context, todo + node_updates atomically
+    let seed_batch = tmp.path().join("seed_batch.json");
+    std::fs::write(
+        &seed_batch,
+        serde_json::json!({
+            "commits": [
+                {
+                    "project": "t05-proj",
+                    "topic_id": "topic-a",
+                    "topic_name": "CLI Batch Enhancements",
+                    "topic_description": "让 aiwc memory commit 支持新字段和原子更新",
+                    "session_id": "sess-alpha",
+                    "short_id": "salpha",
+                    "turn": 1,
+                    "summary": "补齐 CLI 批处理新字段",
+                    "status": "unexplored",
+                    "kind": "task",
+                    "context": "之前 CLI 只认老字段。",
+                    "todo": {
+                        "why_pending": "还要验证原子回滚。",
+                        "next_step": "跑缺失节点回滚测试。"
+                    }
+                }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let commit_out = aiwc_command()
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--file",
+            seed_batch.to_str().unwrap(),
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let commit_json: Value =
+        serde_json::from_str(&String::from_utf8(commit_out.get_output().stdout.clone()).unwrap())
+            .unwrap();
+    assert_eq!(commit_json["ok"], true);
+    assert_eq!(
+        commit_json["data"]["commits"][0]["committed_node_id"],
+        "salpha#T1"
+    );
+
+    // 4. A failing node_updates entry rolls back the entire batch (no new node written)
+    let bad_batch = tmp.path().join("bad_batch.json");
+    std::fs::write(
+        &bad_batch,
+        serde_json::json!({
+            "commits": [
+                {
+                    "project": "t05-proj",
+                    "topic_id": "topic-a",
+                    "session_id": "sess-alpha",
+                    "short_id": "salpha",
+                    "turn": 2,
+                    "summary": "SHOULD_ROLL_BACK",
+                    "status": "completed"
+                }
+            ],
+            "node_updates": [
+                {
+                    "project_slug": "t05-proj",
+                    "node_id": "missing#T99",
+                    "new_status": "completed",
+                    "status_reason": "not found"
+                }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    aiwc_command()
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--file",
+            bad_batch.to_str().unwrap(),
+            "--format",
+            "json",
+        ])
+        .assert()
+        .failure();
+
+    // 5. Valid node_updates transitions salpha#T1 to completed and clears nothing else
+    let patch_batch = tmp.path().join("patch_batch.json");
+    std::fs::write(
+        &patch_batch,
+        serde_json::json!({
+            "node_updates": [
+                {
+                    "project_slug": "t05-proj",
+                    "node_id": "salpha#T1",
+                    "new_status": "completed",
+                    "status_reason": "CLI 测试已通过",
+                    "resolved_by_session_id": "sess-beta"
+                }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let patch_out = aiwc_command()
+        .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+        .args([
+            "memory",
+            "commit",
+            "--file",
+            patch_batch.to_str().unwrap(),
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    let patch_json: Value =
+        serde_json::from_str(&String::from_utf8(patch_out.get_output().stdout.clone()).unwrap())
+            .unwrap();
+    assert_eq!(patch_json["data"]["node_updates_applied"], 1);
+
+    let state_json: Value = serde_json::from_str(
+        &String::from_utf8(
+            aiwc_command()
+                .env("ASSETIWEAVE_MEMORY_ROOT", &memory_root)
+                .args(["memory", "state", "get", "--project", "t05-proj", "--raw"])
+                .assert()
+                .success()
+                .get_output()
+                .stdout
+                .clone(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let topic = &state_json["topic_trees"]["topic-a"];
+    assert_eq!(
+        topic["description"],
+        "让 aiwc memory commit 支持新字段和原子更新"
+    );
+    assert!(topic["nodes"].get("salpha#T2").is_none());
+    let node = &topic["nodes"]["salpha#T1"];
+    assert_eq!(node["kind"], "task");
+    assert_eq!(node["context"], "之前 CLI 只认老字段。");
+    assert_eq!(node["status"], "completed");
+    assert_eq!(node["status_reason"], "CLI 测试已通过");
+    assert_eq!(node["resolved_by_session_id"], "sess-beta");
+}
+
+#[test]
 fn test_completion() {
     let mut cmd = aiwc_command();
     let assert = cmd.args(["completion", "bash"]).assert().success();

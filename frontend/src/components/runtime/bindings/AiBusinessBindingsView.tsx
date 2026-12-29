@@ -44,12 +44,9 @@ export interface AiBusinessBindingsViewProps {
 const GROUPS = ["stateless", "stateful"] as const;
 
 function externalNoticeForSlot(
-  slotId: AiBusinessSlotId,
-  settings: ReturnType<typeof useAppSettings>["settings"],
+  _slotId: AiBusinessSlotId,
+  _settings: ReturnType<typeof useAppSettings>["settings"],
 ): string | null {
-  if (slotId === "memory.cognition" && !settings.memory.generationEnabled) {
-    return "记忆生成当前已关闭：即使绑定就绪也不会发起提炼。";
-  }
   return null;
 }
 

@@ -64,8 +64,6 @@ upsert_model_tag
 delete_model_tag
 reorder_model_tags
 set_model_tags
-duplicate_memory_generation_skill
-reset_memory_generation_skill_to_default
 # Provider control-plane commands (#378 / #379): read/write the independent
 # `control_plane.sqlite` directly via `AppState.provider_service` and are
 # permanently Tauri-only (Engine `command!` closures only receive `AppService`,

@@ -60,21 +60,35 @@ pub(crate) async fn get_memory_project_state(
 }
 
 #[tauri::command]
-pub(crate) async fn duplicate_memory_generation_skill(
+pub(crate) async fn get_memory_cognition_backlog(
     state: State<'_, AppState>,
-) -> RuntimeAppResult<asset_service::skills::CatalogAsset> {
+    params: Option<MemoryBacklogParams>,
+) -> RuntimeAppResult<asset_service::memory::MemoryCognitionBacklogView> {
+    let project_slug = params.and_then(|p| p.project_slug);
     AppService::from_runtime(&state.runtime)
-        .skills()
-        .duplicate_generation_skill_to_library()
+        .memory()
+        .get_memory_cognition_backlog(project_slug.as_deref())
         .await
 }
 
 #[tauri::command]
-pub(crate) async fn reset_memory_generation_skill_to_default(
+pub(crate) async fn retry_memory_cognition_session(
     state: State<'_, AppState>,
-) -> RuntimeAppResult<()> {
+    params: MemorySessionRetryParams,
+) -> RuntimeAppResult<asset_service::memory::MemoryRebuildResult> {
     AppService::from_runtime(&state.runtime)
-        .skills()
-        .reset_generation_skill_to_default()
+        .ai_orchestration()
+        .retry_memory_cognition_session(params)
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn retry_failed_memory_cognition_run(
+    state: State<'_, AppState>,
+    params: asset_service::ai_orchestration::RunIdParams,
+) -> RuntimeAppResult<asset_service::memory::MemoryRebuildResult> {
+    AppService::from_runtime(&state.runtime)
+        .ai_orchestration()
+        .retry_failed_memory_cognition_run(params)
         .await
 }

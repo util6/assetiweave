@@ -71,12 +71,13 @@ pub use storage::{
 
 pub use event_handlers::SessionMemoryConsumer;
 pub use params::{
-    MemoryContextResolveParams, MemoryNodeStatusUpdateParams, MemoryPipelineParams,
-    MemoryProjectGetParams, MemoryProjectStateGetParams, MemoryRebuildReason, MemoryRebuildTarget,
-    MemoryRecallSearchParams, MemoryRecallSessionCreateParams, MemoryRecallSessionGetParams,
-    MemoryRecallTurnCancelParams, MemoryRecallTurnSendParams, MemoryRecentQueryParams,
-    MemoryRecentRefreshParams, MemoryReferenceRepairParams, MemoryScopeRebuildParams,
-    MemoryTaskGetParams, MemoryTaskListParams, MemoryTaskRetryParams,
+    MemoryBacklogParams, MemoryContextResolveParams, MemoryNodeStatusUpdateParams,
+    MemoryPipelineParams, MemoryProjectGetParams, MemoryProjectStateGetParams, MemoryRebuildReason,
+    MemoryRebuildTarget, MemoryRecallSearchParams, MemoryRecallSessionCreateParams,
+    MemoryRecallSessionGetParams, MemoryRecallTurnCancelParams, MemoryRecallTurnSendParams,
+    MemoryRecentQueryParams, MemoryRecentRefreshParams, MemoryReferenceRepairParams,
+    MemoryScopeRebuildParams, MemorySessionRetryParams, MemoryTaskGetParams, MemoryTaskListParams,
+    MemoryTaskRetryParams,
 };
 pub use recall::memory_recall_prompt::build_recall_prompt;
 pub use recall::memory_recall_query_repo::{

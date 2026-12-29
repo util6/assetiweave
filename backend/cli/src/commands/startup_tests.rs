@@ -676,6 +676,14 @@ fn every_clap_leaf_command_has_explicit_routing_assertion() {
             StartupIntent::WRITABLE,
         ),
         (&["memory", "watermark", "reset"], StartupIntent::WRITABLE),
+        (
+            &["memory", "watermark", "reset", "--session", "sess-1"],
+            StartupIntent::WRITABLE,
+        ),
+        (
+            &["memory", "generate", "--no-sync", "--session", "sess-1"],
+            StartupIntent::WRITABLE_WITH_CONTROL_PLANE,
+        ),
         // account
         (&["account", "list"], StartupIntent::READ_ONLY),
         (
