@@ -1,4 +1,3 @@
-import type { HTMLAttributes, ReactNode } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -13,130 +12,182 @@ import {
   RefreshCw,
   Sparkles,
 } from "lucide-react";
-import clsx from "clsx";
-import type { TaskState } from "../../types/taskCenter";
+import { Badge } from "../foundation/Badge";
+import { useI18n } from "../../i18n/I18nProvider";
+import type { TranslationKey } from "../../i18n/types";
+import type { StageStatus, TaskState } from "../../types/taskCenter";
 
 function normalizeTaskKindKey(kind?: string): string {
   return (kind ?? "").toLowerCase().replace(/[_-]/g, "");
 }
 
-const TASK_KIND_LABELS: Record<string, string> = {
-  conversationsync: "全量会话同步",
-  conversationcontentsearch: "搜索对话内容",
-  conversationdatamaintenance: "会话数据维护",
-  searchindexrebuild: "搜索索引重建",
-  scriptinstall: "脚本安装",
-  extensionlifecycle: "扩展生命周期",
-  aiexecution: "AI 执行",
-  agentmarketrefresh: "市场刷新",
-  memory: "记忆生成",
-  remoteskillacquire: "远程技能获取",
-  scan: "数据源扫描",
-  backup: "备份维护",
-  batchmount: "批量挂载",
-  gitsourcepull: "Git 技能源更新",
-  modelpricingsync: "模型价格同步与重算",
-  other: "后台任务",
+/** 分类友好名 i18n 键映射（历史实现为硬编码中文，现收敛到 i18n）。 */
+const TASK_CATEGORY_LABEL_KEYS: Record<string, TranslationKey> = {
+  "conversation/session_sync": "tasks.category.sessionSync",
+  "conversation/web_sync": "tasks.category.webSync",
+  "conversation/sync": "tasks.category.fullSync",
+  "conversation/search": "tasks.category.contentSearch",
+  "conversation/pricing_sync": "tasks.category.pricingSync",
+  "conversation/skill_backfill": "tasks.category.skillBackfill",
 };
 
+const TASK_KIND_LABEL_KEYS: Record<string, TranslationKey> = {
+  conversationsync: "tasks.kind.conversationSync",
+  conversationcontentsearch: "tasks.kind.contentSearch",
+  conversationdatamaintenance: "tasks.kind.dataMaintenance",
+  searchindexrebuild: "tasks.kind.indexRebuild",
+  scriptinstall: "tasks.kind.scriptInstall",
+  extensionlifecycle: "tasks.kind.extensionLifecycle",
+  aiexecution: "tasks.kind.aiExecution",
+  agentmarketrefresh: "tasks.kind.marketRefresh",
+  memory: "tasks.kind.memory",
+  remoteskillacquire: "tasks.kind.remoteSkillAcquire",
+  scan: "tasks.kind.scan",
+  backup: "tasks.kind.backup",
+  batchmount: "tasks.kind.batchMount",
+  gitsourcepull: "tasks.kind.gitSourcePull",
+  modelpricingsync: "tasks.kind.modelPricingSync",
+  other: "tasks.kind.other",
+};
+
+const RESOURCE_POOL_LABEL_KEYS: Record<string, TranslationKey> = {
+  sqlite_write: "tasks.pool.sqliteWrite",
+  disk_io: "tasks.pool.diskIo",
+  network: "tasks.pool.network",
+  agent_llm: "tasks.pool.agentLlm",
+};
+
+export type TaskLabelTranslator = (key: TranslationKey) => string;
+
+/**
+ * 分类友好名。`translate` 缺省时只返回原始值（供无 i18n 上下文使用）。
+ */
 export function formatTaskCategoryLabel(
   category?: string | null,
   kind?: string,
+  translate?: TaskLabelTranslator,
 ): string {
   if (!category && !kind) return "";
   const cat = (category ?? "").toLowerCase();
-  if (cat === "conversation/session_sync") return "会话同步";
-  if (cat === "conversation/web_sync") return "网页记录同步";
-  if (cat === "conversation/sync") return "全量会话同步";
-  if (cat === "conversation/search") return "搜索对话内容";
-  if (cat === "conversation/pricing_sync") return "模型价格同步与重算";
-  if (cat === "conversation/skill_backfill") return "回扫历史 Skill 调用";
+  const categoryKey = TASK_CATEGORY_LABEL_KEYS[cat];
+  if (categoryKey && translate) return translate(categoryKey);
   if (category) return category;
   const normalizedKind = normalizeTaskKindKey(kind);
-  if (normalizedKind && TASK_KIND_LABELS[normalizedKind]) {
-    return TASK_KIND_LABELS[normalizedKind];
-  }
+  const kindKey = TASK_KIND_LABEL_KEYS[normalizedKind];
+  if (kindKey && translate) return translate(kindKey);
   return kind || "";
 }
 
+/** 资源域展示名；`unbounded` 与空值返回 null（不展示）。 */
+export function formatResourcePoolLabel(
+  pool?: string | null,
+  translate?: TaskLabelTranslator,
+): string | null {
+  if (!pool) return null;
+  const normalized = pool.toLowerCase();
+  if (normalized === "unbounded") return null;
+  const key = RESOURCE_POOL_LABEL_KEYS[normalized];
+  if (key && translate) return translate(key);
+  return pool;
+}
+
 export function TaskStateBadge({
-  className,
   outcome,
   state,
-  ...rest
 }: {
   state: TaskState;
   outcome?: string | null;
-} & HTMLAttributes<HTMLSpanElement>) {
-  let toneClasses: string;
-  let content: ReactNode;
+}) {
+  const { t } = useI18n();
 
   if (state === "pending") {
-    toneClasses =
-      "border-theme-control-border bg-theme-control/40 font-medium text-on-surface-variant";
-    content = (
-      <>
-        <Clock className="size-3" />
-        排队中
-      </>
-    );
-  } else if (state === "running" || state === "cancelling") {
-    toneClasses = "border-primary/30 bg-primary/10 font-medium text-primary";
-    content = (
-      <>
-        <Loader2 className="size-3 animate-spin" />
-        {state === "cancelling" ? "取消中" : "运行中"}
-      </>
-    );
-  } else if (outcome === "partial_success") {
-    toneClasses =
-      "border-status-conflict/30 bg-status-conflict/10 font-medium text-status-conflict";
-    content = (
-      <>
-        <AlertTriangle className="size-3" />
-        部分成功
-      </>
-    );
-  } else if (state === "succeeded" || outcome === "success") {
-    toneClasses =
-      "border-status-create/30 bg-status-create/10 font-medium text-status-create";
-    content = (
-      <>
-        <Check className="size-3" />
-        成功
-      </>
-    );
-  } else if (state === "canceled" || outcome === "canceled") {
-    toneClasses =
-      "border-theme-control-border bg-theme-control/40 text-on-surface-variant";
-    content = (
-      <>
-        <Ban className="size-3" />
-        已取消
-      </>
-    );
-  } else {
-    toneClasses =
-      "border-status-remove/30 bg-status-remove/10 font-medium text-status-remove";
-    content = (
-      <>
-        <AlertCircle className="size-3" />
-        失败
-      </>
+    return (
+      <Badge tone="neutral">
+        <Clock className="mr-1 size-3" />
+        {t("tasks.badge.pending")}
+      </Badge>
     );
   }
-
+  if (state === "running" || state === "cancelling") {
+    return (
+      <Badge tone="primary">
+        <Loader2 className="mr-1 size-3 animate-spin" />
+        {state === "cancelling"
+          ? t("tasks.badge.cancelling")
+          : t("tasks.badge.running")}
+      </Badge>
+    );
+  }
+  if (outcome === "partial_success") {
+    return (
+      <Badge tone="conflict">
+        <AlertTriangle className="mr-1 size-3" />
+        {t("tasks.badge.partialSuccess")}
+      </Badge>
+    );
+  }
+  if (state === "succeeded" || outcome === "success") {
+    return (
+      <Badge tone="create">
+        <Check className="mr-1 size-3" />
+        {t("tasks.badge.succeeded")}
+      </Badge>
+    );
+  }
+  if (state === "canceled" || outcome === "canceled") {
+    return (
+      <Badge tone="neutral">
+        <Ban className="mr-1 size-3" />
+        {t("tasks.badge.canceled")}
+      </Badge>
+    );
+  }
   return (
-    <span
-      className={clsx(
-        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-caption",
-        toneClasses,
-        className,
-      )}
-      {...rest}
-    >
-      {content}
-    </span>
+    <Badge tone="remove">
+      <AlertCircle className="mr-1 size-3" />
+      {t("tasks.badge.failed")}
+    </Badge>
+  );
+}
+
+/** 阶段 / 泳道状态徽章：完整映射全部 7 种 StageStatus，供泳道卡与检查器共用。 */
+export function StageStatusBadge({ status }: { status: StageStatus }) {
+  const { t } = useI18n();
+
+  switch (status) {
+    case "running":
+      return <Badge tone="primary">{t("tasks.badge.running")}</Badge>;
+    case "succeeded":
+      return <Badge tone="create">{t("tasks.badge.stageSucceeded")}</Badge>;
+    case "failed":
+      return <Badge tone="remove">{t("tasks.badge.failed")}</Badge>;
+    case "partial_success":
+      return <Badge tone="conflict">{t("tasks.badge.partialSuccess")}</Badge>;
+    case "canceled":
+      return <Badge tone="neutral">{t("tasks.badge.canceled")}</Badge>;
+    case "skipped":
+      return <Badge tone="neutral">{t("tasks.badge.skipped")}</Badge>;
+    case "pending":
+    default:
+      return <Badge tone="neutral">{t("tasks.badge.stageWaiting")}</Badge>;
+  }
+}
+
+/** 进度条填充：null 为不确定态动画，数值夹紧到 [0, 100]。 */
+export function ProgressFill({ percent }: { percent: number | null }) {
+  if (percent === null) {
+    return (
+      <div
+        className="ui-indeterminate-bar h-full w-2/5 rounded-full bg-primary/80"
+        data-indeterminate="true"
+      />
+    );
+  }
+  return (
+    <div
+      className="h-full rounded-full bg-primary transition-all duration-300"
+      style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
+    />
   );
 }
 
@@ -183,4 +234,37 @@ export function formatTimeShort(dateStr?: string | null): string {
   } catch {
     return dateStr;
   }
+}
+
+/** 进度百分比：total 未知返回 null（不确定态），total ≤ 0 返回 0。 */
+export function calculateProgressPercent(
+  progress?: {
+    current?: number | null;
+    total?: number | null;
+  } | null,
+): number | null {
+  const total = progress?.total;
+  if (total == null) return null;
+  if (total <= 0) return 0;
+  const current = progress?.current ?? 0;
+  return Math.round((current / total) * 100);
+}
+
+/** 起止时间区间总耗时；任一缺失或非法返回 null。 */
+export function formatTimeRangeDuration(
+  startedAt?: string | null,
+  finishedAt?: string | null,
+): string | null {
+  if (!startedAt || !finishedAt) return null;
+  const startMs = new Date(startedAt).getTime();
+  const endMs = new Date(finishedAt).getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
+    return null;
+  }
+  return formatDuration(endMs - startMs);
+}
+
+export function formatShortTaskId(id: string): string {
+  const trimmed = id.trim();
+  return trimmed.length <= 12 ? trimmed : trimmed.slice(0, 8);
 }

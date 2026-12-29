@@ -14,6 +14,7 @@ export interface PillTabItem<T extends string = string> {
   count?: number;
   icon?: ReactNode;
   disabled?: boolean;
+  testId?: string;
 }
 
 export interface PillTabsProps<T extends string = string> {
@@ -139,6 +140,7 @@ export function PillTabs<T extends string = string>({
                   ? "ui-pill-tab-active border-theme-nav-active-border/35 text-theme-nav-active-fg shadow-[inset_0_-2px_0_rgb(var(--theme-nav-indicator)/0.52)] font-semibold"
                   : "text-on-surface-variant hover:bg-theme-nav-hover/70 hover:text-on-surface",
               )}
+              data-testid={item.testId}
               disabled={item.disabled}
               key={item.id}
               onClick={() => onSelect(item.id, item)}

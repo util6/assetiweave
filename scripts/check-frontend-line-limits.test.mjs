@@ -181,7 +181,6 @@ try {
   const LOW_WATER_SNAPSHOT = {
     "frontend/src/components/conversations/ConversationContentCards.tsx": 2043,
     "frontend/src/components/settings/GlobalSettingsDialog.tsx": 3783,
-    "frontend/src/components/tasks/TaskCenterModal.tsx": 1867,
     "frontend/src/pages/conversations/ConversationsPage.tsx": 3028,
     "frontend/src/pages/groups/SkillGroupsPage.tsx": 1650,
     "frontend/src/pages/mounts/SkillMountsPage.tsx": 2063,
