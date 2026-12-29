@@ -125,7 +125,15 @@ impl OutputRenderer {
     /// 发射到真实 stdout。
     pub fn emit(&self, out: CommandOutput) -> io::Result<()> {
         let mut stdout = io::stdout().lock();
-        self.emit_to(out, &mut stdout)?;
+        if let Some(max_bytes) = crate::policy_gate::active_policy_max_output_bytes() {
+            let mut buf = Vec::new();
+            self.emit_to(out, &mut buf)?;
+            let text = String::from_utf8_lossy(&buf).into_owned();
+            let limited = crate::policy_gate::apply_policy_output_limit(text, max_bytes);
+            stdout.write_all(limited.as_bytes())?;
+        } else {
+            self.emit_to(out, &mut stdout)?;
+        }
         stdout.flush()
     }
 

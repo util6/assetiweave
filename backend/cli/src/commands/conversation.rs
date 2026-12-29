@@ -164,10 +164,11 @@ pub async fn handle_conversation(
                     }
                 };
                 if g.raw {
-                    if card.content.ends_with('\n') {
-                        print!("{}", card.content);
+                    let limited = crate::policy_gate::limit_policy_output(card.content);
+                    if limited.ends_with('\n') {
+                        print!("{limited}");
                     } else {
-                        println!("{}", card.content);
+                        println!("{limited}");
                     }
                 } else {
                     render::render_ok_json(&card);

@@ -9,32 +9,42 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
 use agent_contracts::{
     AgentExecutionApprovalHook, AgentExecutionLimits, AgentExecutionMode, AgentExecutionRequest,
-    AgentExecutionResponse, AgentExecutionTarget, AiBusinessSlot, ApprovalDecision, InferenceInput,
-    InferenceMessage, ProviderCapabilities, ProviderEvent, RuntimeRequestKind,
-    ScopedEphemeralGuard,
+    AgentExecutionResponse, AgentExecutionTarget, AiBusinessSlot, ApprovalDecision,
+    ApprovalHookAction, InferenceInput, InferenceMessage, ProviderCapabilities, ProviderEvent,
+    RuntimeRequestKind, ScopedEphemeralGuard,
 };
 use asset_core::contracts::{
-    build_path_with_binary_dir, parse_and_validate_aiwc_shell_command_with_bin, AppError,
-    AppResult, CliCommandRule, CliPolicyScope, AIWC_BIN_ENV, AIWC_POLICY_TOKEN_ENV,
+    build_path_with_binary_dir, is_command_allowed_at, normalize_cli_argv_for_policy,
+    parse_and_validate_aiwc_shell_command_with_bin, AppError, AppResult, CliCommandRule,
+    CliPolicyScope, AIWC_BIN_ENV, AIWC_POLICY_TOKEN_ENV,
 };
 use asset_core::host::load_or_create_cli_policy_key;
 use async_trait::async_trait;
 
-use crate::cli_policy::{execute_in_process_cli, CliPolicyRegistry};
+use crate::cli_policy::{
+    execute_in_process_cli, CliPolicyRegistry, IN_PROCESS_DEFAULT_MAX_OUTPUT_BYTES,
+};
 use crate::engine::capability::{CapabilityExecContext, VerificationOutcome};
 use crate::engine::contract::CapabilityContract;
 use crate::engine::executor::{is_repair_forbidden_response, resolve_capability_binding};
+use crate::engine::exploration_bin::{
+    resolve_compatible_aiwc_bin, AiwcBinaryProbe, AiwcBinaryResolution, HostAiwcBinaryProbe,
+};
 use crate::engine::json_extract::parse_json_payload;
 use crate::engine::permission::{DefaultFollowAccountPolicy, PermissionPolicy, PermissionVerdict};
 use crate::types::{CapabilityId, OrchestrationExecutionMeta};
 
-const DEFAULT_MAX_STEPS: usize = 8;
+const DEFAULT_MAX_STEPS: usize = 12;
 const DEFAULT_TOKEN_TTL_SECS: i64 = 600;
+const DEFAULT_MAX_SOFT_DENIALS: usize = 3;
+const MAX_BATCH_CLI_COMMANDS: usize = 6;
+const SOFT_DECLINE_FEEDBACK: &str = "仅允许执行受控只读 aiwc 命令（conversation list/outline/card/search、memory state/recent/project），请改用 $AIWC_BIN ... --format json 继续。";
 
 /// Selected execution channel for a bounded exploratory capability run.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -73,6 +83,7 @@ pub struct ExplorationSpec {
     pub max_repair_attempts: u8,
     pub token_ttl_secs: i64,
     pub aiwc_bin_override: Option<PathBuf>,
+    pub binary_probe_override: Option<Arc<dyn AiwcBinaryProbe>>,
 }
 
 impl ExplorationSpec {
@@ -95,6 +106,7 @@ impl ExplorationSpec {
             max_repair_attempts: 1,
             token_ttl_secs: DEFAULT_TOKEN_TTL_SECS,
             aiwc_bin_override: None,
+            binary_probe_override: None,
         }
     }
 }
@@ -104,6 +116,7 @@ impl ExplorationSpec {
 pub struct ExplorationResult<T> {
     pub output: T,
     pub channel: ExplorationChannel,
+    pub channel_fallback_reason: Option<String>,
     pub meta: OrchestrationExecutionMeta,
     pub steps_taken: usize,
 }
@@ -115,6 +128,8 @@ pub struct PolicyCliApprovalHook {
     aiwc_bin: Option<PathBuf>,
     registry: Arc<CliPolicyRegistry>,
     permission_policy: Arc<dyn PermissionPolicy>,
+    denial_count: AtomicUsize,
+    max_soft_denials: usize,
 }
 
 impl PolicyCliApprovalHook {
@@ -130,11 +145,18 @@ impl PolicyCliApprovalHook {
             aiwc_bin: None,
             registry,
             permission_policy,
+            denial_count: AtomicUsize::new(0),
+            max_soft_denials: DEFAULT_MAX_SOFT_DENIALS,
         }
     }
 
     pub fn with_aiwc_bin(mut self, aiwc_bin: PathBuf) -> Self {
         self.aiwc_bin = Some(aiwc_bin);
+        self
+    }
+
+    pub fn with_max_soft_denials(mut self, max_soft_denials: usize) -> Self {
+        self.max_soft_denials = max_soft_denials;
         self
     }
 }
@@ -192,27 +214,30 @@ impl AgentExecutionApprovalHook for PolicyCliApprovalHook {
             }
         }
     }
-}
 
-fn resolve_default_aiwc_bin() -> Option<PathBuf> {
-    if let Ok(exe) = std::env::current_exe() {
-        if exe
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| s.eq_ignore_ascii_case("aiwc"))
-        {
-            return Some(exe);
-        }
-        if let Some(dir) = exe.parent() {
-            for candidate in ["aiwc", "aiwc.exe"] {
-                let path = dir.join(candidate);
-                if path.is_file() {
-                    return Some(path);
+    async fn handle_approval(&self, event: &ProviderEvent) -> Option<ApprovalHookAction> {
+        let decision = self.decide_approval(event).await?;
+        match decision {
+            accepted @ (ApprovalDecision::Accept
+            | ApprovalDecision::AcceptForSession
+            | ApprovalDecision::AcceptAlways) => Some(ApprovalHookAction::Accept(accepted)),
+            ApprovalDecision::Decline | ApprovalDecision::Cancel => {
+                let count = self.denial_count.fetch_add(1, Ordering::AcqRel) + 1;
+                if count <= self.max_soft_denials {
+                    Some(ApprovalHookAction::SoftDecline {
+                        feedback: SOFT_DECLINE_FEEDBACK.to_string(),
+                    })
+                } else {
+                    Some(ApprovalHookAction::Abort {
+                        reason: format!(
+                            "exceeded unauthorized command denial limit ({})",
+                            self.max_soft_denials
+                        ),
+                    })
                 }
             }
         }
     }
-    None
 }
 
 // Explicit host env boundary: augments child PATH and pins `ASSETIWEAVE_HOME` so the child `aiwc`
@@ -242,31 +267,69 @@ fn build_channel_a_env(token: &str, aiwc_bin: &Path, home_dir: &Path) -> BTreeMa
 
 enum ProxyTurnDirective {
     CallCli { argv: Vec<String> },
+    CallCliBatch { commands: Vec<Vec<String>> },
+    InvalidBatch { message: String },
     Final { text: String },
+}
+
+fn parse_argv_array(value: &serde_json::Value) -> Option<Vec<String>> {
+    let items = value.as_array()?;
+    let argv: Vec<String> = items
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .map(ToString::to_string)
+        .collect();
+    (!argv.is_empty() && argv.len() == items.len()).then_some(argv)
 }
 
 fn parse_proxy_turn_directive(raw_text: &str) -> ProxyTurnDirective {
     if let Ok(val) = parse_json_payload::<serde_json::Value>(raw_text) {
-        if val.get("action").and_then(serde_json::Value::as_str) == Some("call_cli") {
-            if let Some(items) = val.get("argv").and_then(serde_json::Value::as_array) {
-                let argv: Vec<String> = items
-                    .iter()
-                    .filter_map(serde_json::Value::as_str)
-                    .map(ToString::to_string)
-                    .collect();
-                if !argv.is_empty() && argv.len() == items.len() {
+        match val.get("action").and_then(serde_json::Value::as_str) {
+            Some("call_cli") => {
+                if let Some(argv) = val.get("argv").and_then(parse_argv_array) {
                     return ProxyTurnDirective::CallCli { argv };
                 }
             }
-        }
-        if val.get("action").and_then(serde_json::Value::as_str) == Some("final") {
-            if let Some(payload) = val.get("payload") {
-                let text = match payload {
-                    serde_json::Value::String(s) => s.clone(),
-                    other => other.to_string(),
+            Some("call_cli_batch") => {
+                let Some(items) = val.get("commands").and_then(serde_json::Value::as_array) else {
+                    return ProxyTurnDirective::InvalidBatch {
+                        message: "call_cli_batch requires a non-empty 'commands' array".to_string(),
+                    };
                 };
-                return ProxyTurnDirective::Final { text };
+                if items.is_empty() {
+                    return ProxyTurnDirective::InvalidBatch {
+                        message: "call_cli_batch requires at least 1 command".to_string(),
+                    };
+                }
+                if items.len() > MAX_BATCH_CLI_COMMANDS {
+                    return ProxyTurnDirective::InvalidBatch {
+                        message: format!(
+                            "call_cli_batch allows at most {MAX_BATCH_CLI_COMMANDS} commands per step (got {}); split into smaller batches",
+                            items.len()
+                        ),
+                    };
+                }
+                let mut commands = Vec::with_capacity(items.len());
+                for item in items {
+                    let Some(argv) = parse_argv_array(item) else {
+                        return ProxyTurnDirective::InvalidBatch {
+                            message: "each entry in call_cli_batch.commands must be a non-empty array of strings".to_string(),
+                        };
+                    };
+                    commands.push(argv);
+                }
+                return ProxyTurnDirective::CallCliBatch { commands };
             }
+            Some("final") => {
+                if let Some(payload) = val.get("payload") {
+                    let text = match payload {
+                        serde_json::Value::String(s) => s.clone(),
+                        other => other.to_string(),
+                    };
+                    return ProxyTurnDirective::Final { text };
+                }
+            }
+            _ => {}
         }
     }
     ProxyTurnDirective::Final {
@@ -334,10 +397,21 @@ where
         .map(|c| c.capabilities.clone())
         .unwrap_or_default();
 
-    let aiwc_bin = spec
-        .aiwc_bin_override
-        .clone()
-        .or_else(resolve_default_aiwc_bin);
+    let host_probe = HostAiwcBinaryProbe;
+    let probe: &dyn AiwcBinaryProbe = spec.binary_probe_override.as_deref().unwrap_or(&host_probe);
+    let (aiwc_bin, channel_fallback_reason) =
+        if capabilities.supports_ephemeral_session && capabilities.supports_tool_approval {
+            match resolve_compatible_aiwc_bin(
+                spec.aiwc_bin_override.as_deref(),
+                &ctx.kernel().config().home_dir,
+                probe,
+            ) {
+                AiwcBinaryResolution::Compatible(bin) => (Some(bin), None),
+                AiwcBinaryResolution::Fallback { reason } => (None, Some(reason)),
+            }
+        } else {
+            (None, None)
+        };
     let channel = select_exploration_channel(&capabilities, aiwc_bin.as_deref());
 
     let scope = CliPolicyScope {
@@ -381,6 +455,7 @@ where
                 &binding,
                 &spec,
                 scope,
+                channel_fallback_reason,
                 scope_guard.as_ref(),
                 started,
                 &mut verify,
@@ -474,6 +549,7 @@ where
                 break Ok(ExplorationResult {
                     output,
                     channel: ExplorationChannel::ControlledAcpSandbox,
+                    channel_fallback_reason: None,
                     meta: build_meta(binding, response, repair_attempts, started),
                     steps_taken,
                 });
@@ -506,6 +582,7 @@ async fn run_channel_b<T, V, Fut>(
     binding: &asset_core::contracts::agents::ResolvedAiBinding,
     spec: &ExplorationSpec,
     scope: CliPolicyScope,
+    channel_fallback_reason: Option<String>,
     scope_guard: Option<&ScopedEphemeralGuard>,
     started: Instant,
     verify: &mut V,
@@ -516,9 +593,10 @@ where
 {
     let port = ctx.kernel().agent_execution_port();
     let protocol_hint = format!(
-        "{}\n\nRespond with JSON ONLY using one of two envelopes:\n\
+        "{}\n\nRespond with JSON ONLY using one of three envelopes:\n\
          1. {{\"action\":\"call_cli\",\"argv\":[\"conversation\",\"outline\",\"<id>\"]}}\n\
-         2. {{\"action\":\"final\",\"payload\":{{...}}}}",
+         2. {{\"action\":\"call_cli_batch\",\"commands\":[[\"conversation\",\"outline\",\"<id>\"],[\"conversation\",\"card\",\"get\",\"<card_id>\"]]}} (max {MAX_BATCH_CLI_COMMANDS} commands per step)\n\
+         3. {{\"action\":\"final\",\"payload\":{{...}}}}",
         spec.system_instruction.as_deref().unwrap_or("")
     );
     let mut messages = vec![InferenceMessage::user_text(&spec.initial_prompt)];
@@ -595,11 +673,87 @@ where
                 messages.push(InferenceMessage::user_text(&next_prompt));
                 current_prompt = next_prompt;
             }
+            ProxyTurnDirective::CallCliBatch { commands } => {
+                messages.push(InferenceMessage::assistant_text(&response.text));
+                let mut remaining = scope
+                    .max_output_bytes
+                    .min(IN_PROCESS_DEFAULT_MAX_OUTPUT_BYTES);
+                let mut results = Vec::with_capacity(commands.len());
+                for argv in commands {
+                    let allowed = normalize_cli_argv_for_policy(&argv)
+                        .ok()
+                        .is_some_and(|norm| {
+                            is_command_allowed_at(&scope, &norm, chrono::Utc::now().timestamp())
+                        });
+                    if !allowed {
+                        results.push(serde_json::json!({
+                            "ok": false,
+                            "argv": argv,
+                            "errorCode": "POLICY_DENIED",
+                            "errorMessage": format!(
+                                "command '{}' is not allowed by capability '{}' policy scope",
+                                argv.join(" "),
+                                scope.capability_id
+                            ),
+                        }));
+                        continue;
+                    }
+                    if remaining == 0 {
+                        results.push(serde_json::json!({
+                            "ok": false,
+                            "argv": argv,
+                            "errorCode": "OUTPUT_BUDGET_EXHAUSTED",
+                            "errorMessage": "shared batch output budget exhausted",
+                        }));
+                        continue;
+                    }
+                    let mut item_scope = scope.clone();
+                    item_scope.max_output_bytes = remaining;
+                    match execute_in_process_cli(ctx, &item_scope, &argv).await {
+                        Ok(res) => {
+                            remaining = remaining.saturating_sub(res.output.len());
+                            results.push(serde_json::json!({
+                                "ok": true,
+                                "argv": argv,
+                                "truncated": res.truncated,
+                                "totalBytes": res.total_bytes,
+                                "output": res.output,
+                            }));
+                        }
+                        Err(err) => {
+                            results.push(serde_json::json!({
+                                "ok": false,
+                                "argv": argv,
+                                "errorCode": err.code(),
+                                "errorMessage": err.to_string(),
+                            }));
+                        }
+                    }
+                }
+                let next_prompt =
+                    format!("CLI_BATCH_RESULT:\n{}", serde_json::Value::Array(results));
+                messages.push(InferenceMessage::user_text(&next_prompt));
+                current_prompt = next_prompt;
+            }
+            ProxyTurnDirective::InvalidBatch { message } => {
+                messages.push(InferenceMessage::assistant_text(&response.text));
+                let next_prompt = format!(
+                    "CLI_BATCH_ERROR:\n{}",
+                    serde_json::json!({
+                        "ok": false,
+                        "errorCode": "INVALID_BATCH",
+                        "errorMessage": message,
+                    })
+                );
+                messages.push(InferenceMessage::user_text(&next_prompt));
+                current_prompt = next_prompt;
+            }
             ProxyTurnDirective::Final { text } => match verify(&text).await {
                 VerificationOutcome::Valid(output) => {
                     return Ok(ExplorationResult {
                         output,
                         channel: ExplorationChannel::InProcessProxyFallback,
+                        channel_fallback_reason: channel_fallback_reason.clone(),
                         meta: build_meta(binding, response, repair_attempts, started),
                         steps_taken,
                     });

@@ -76,14 +76,20 @@ async fn run_async_main() {
                 std::process::exit(1);
             }
         };
-        if let Err(cli_err) = policy_gate::enforce_policy_token(
+        match policy_gate::enforce_policy_token(
             Some(token_str.as_ref()),
             &raw_args,
             &home_dir,
             chrono::Utc::now().timestamp(),
         ) {
-            let _ = renderer.emit_error(&cli_err);
-            std::process::exit(1);
+            Ok(Some(scope)) => {
+                policy_gate::set_active_policy_max_output_bytes(Some(scope.max_output_bytes));
+            }
+            Ok(None) => {}
+            Err(cli_err) => {
+                let _ = renderer.emit_error(&cli_err);
+                std::process::exit(1);
+            }
         }
     }
     if let Err(err) = commands::dispatch(cli, &renderer).await {

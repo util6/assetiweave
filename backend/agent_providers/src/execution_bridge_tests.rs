@@ -1181,3 +1181,109 @@ async fn scoped_ephemeral_without_approval_hook_keeps_no_tool_lock() {
     assert_eq!(err.code(), "tool_call_denied");
     assert_eq!(adapter.closed_sessions(), 1);
 }
+
+struct ScriptedApprovalHook {
+    action: agent_contracts::ApprovalHookAction,
+}
+
+#[async_trait::async_trait]
+impl agent_contracts::AgentExecutionApprovalHook for ScriptedApprovalHook {
+    async fn decide_approval(&self, _event: &ProviderEvent) -> Option<ApprovalDecision> {
+        Some(ApprovalDecision::Decline)
+    }
+
+    async fn handle_approval(
+        &self,
+        _event: &ProviderEvent,
+    ) -> Option<agent_contracts::ApprovalHookAction> {
+        Some(self.action.clone())
+    }
+}
+
+#[tokio::test]
+async fn approval_hook_soft_decline_guides_agent_and_completes_turn() {
+    let (_dir, service, adapter, id) = service_with_instance().await;
+    let thread = ThreadId::parse("thread-soft-decline").expect("thread id");
+    adapter.set_response_text("recovered after soft decline");
+    adapter.set_injected_events(vec![ProviderEvent::ApprovalRequested {
+        thread_id: thread,
+        turn_id: None,
+        request_id: RuntimeRequestId::parse("req-soft").expect("request id"),
+        kind: RuntimeRequestKind::Command,
+        prompt: "ls".to_string(),
+        reason: None,
+        tool_name: Some("command_execution".to_string()),
+        command: Some("ls".to_string()),
+        raw_input: Some(serde_json::json!({ "command": "ls" })),
+        options: Vec::new(),
+    }]);
+    let bridge = service.execution_bridge();
+    let mut request = execution_request(AgentExecutionTarget::for_instance(id), "explore");
+    request.mode = AgentExecutionMode::ScopedEphemeral {
+        scope_key: "scope-soft-decline".to_string(),
+    };
+    request.approval_hook = Some(Arc::new(ScriptedApprovalHook {
+        action: agent_contracts::ApprovalHookAction::SoftDecline {
+            feedback: "use aiwc only".to_string(),
+        },
+    }));
+
+    let resp = bridge
+        .execute(request)
+        .await
+        .expect("soft decline must keep turn alive");
+    assert_eq!(resp.text, "recovered after soft decline");
+
+    let responses = adapter.runtime_request_responses();
+    assert_eq!(responses.len(), 1);
+    assert_eq!(responses[0].decision, Some(ApprovalDecision::Decline));
+    assert_eq!(responses[0].feedback.as_deref(), Some("use aiwc only"));
+}
+
+#[tokio::test]
+async fn approval_hook_abort_terminates_turn_with_reason() {
+    let (_dir, service, adapter, id) = service_with_instance().await;
+    let thread = ThreadId::parse("thread-abort").expect("thread id");
+    adapter.set_injected_events(vec![ProviderEvent::ApprovalRequested {
+        thread_id: thread,
+        turn_id: None,
+        request_id: RuntimeRequestId::parse("req-abort").expect("request id"),
+        kind: RuntimeRequestKind::Command,
+        prompt: "cat /etc/passwd".to_string(),
+        reason: None,
+        tool_name: Some("command_execution".to_string()),
+        command: Some("cat /etc/passwd".to_string()),
+        raw_input: Some(serde_json::json!({ "command": "cat /etc/passwd" })),
+        options: Vec::new(),
+    }]);
+    let bridge = service.execution_bridge();
+    let mut request = execution_request(AgentExecutionTarget::for_instance(id), "explore");
+    request.mode = AgentExecutionMode::ScopedEphemeral {
+        scope_key: "scope-abort".to_string(),
+    };
+    request.approval_hook = Some(Arc::new(ScriptedApprovalHook {
+        action: agent_contracts::ApprovalHookAction::Abort {
+            reason: "exceeded unauthorized command denial limit (3)".to_string(),
+        },
+    }));
+
+    let err = bridge
+        .execute(request)
+        .await
+        .expect_err("abort must terminate turn");
+    match err {
+        AgentExecutionPortError::ExecutionFailed { code, message, .. } => {
+            assert_eq!(code, "interactive_request_unsupported");
+            assert!(message.contains("exceeded unauthorized command denial limit (3)"));
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+
+    let responses = adapter.runtime_request_responses();
+    assert_eq!(responses.len(), 1);
+    assert_eq!(responses[0].decision, Some(ApprovalDecision::Decline));
+    assert_eq!(
+        responses[0].feedback.as_deref(),
+        Some("exceeded unauthorized command denial limit (3)")
+    );
+}

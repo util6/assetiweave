@@ -10,10 +10,10 @@ use std::{sync::atomic::Ordering, time::Duration};
 
 use agent_contracts::{
     provider::InteractionMode, AgentExecutionObserver, AgentExecutionPhase,
-    AgentExecutionPortError, AgentExecutionRequest, ApprovalDecision, MessageId, ModelSelection,
-    PromptPackInput, PromptPacker, ProviderEvent, ProviderSession, ProviderThreadBinding,
-    ProviderTurnId, RuntimeRequestResponse, StandardPromptPacker, StartTurnRequest, ThreadId,
-    TurnId, TurnMessageInput, TurnTerminalStatus, TurnUsage,
+    AgentExecutionPortError, AgentExecutionRequest, ApprovalDecision, ApprovalHookAction,
+    MessageId, ModelSelection, PromptPackInput, PromptPacker, ProviderEvent, ProviderSession,
+    ProviderThreadBinding, ProviderTurnId, RuntimeRequestResponse, StandardPromptPacker,
+    StartTurnRequest, ThreadId, TurnId, TurnMessageInput, TurnTerminalStatus, TurnUsage,
 };
 use futures_util::StreamExt;
 
@@ -164,51 +164,71 @@ impl AssetCoreExecutionBridge {
                                     ref options,
                                     ..
                                 } => {
+                                    let mut failure_message = format!(
+                                        "provider requested interactive approval: {kind:?}"
+                                    );
                                     if let Some(hook) = request.approval_hook.as_ref().filter(|_| !no_tool_lock) {
-                                        let decision = hook.decide_approval(approval_event).await;
-                                        if let Some(accepted @ (
-                                            ApprovalDecision::Accept
-                                            | ApprovalDecision::AcceptForSession
-                                            | ApprovalDecision::AcceptAlways
-                                        )) = decision
-                                        {
-                                            let matched_option = if options.is_empty() {
-                                                Some(None)
-                                            } else {
-                                                options
-                                                    .iter()
-                                                    .find(|opt| opt.decision == accepted)
-                                                    .map(|opt| Some(opt.option_id.clone()))
-                                            };
-                                            if let Some(option_id) = matched_option {
+                                        match hook.handle_approval(approval_event).await {
+                                            Some(ApprovalHookAction::Accept(
+                                                accepted @ (ApprovalDecision::Accept
+                                                | ApprovalDecision::AcceptForSession
+                                                | ApprovalDecision::AcceptAlways),
+                                            )) => {
+                                                let matched_option = if options.is_empty() {
+                                                    Some(None)
+                                                } else {
+                                                    options
+                                                        .iter()
+                                                        .find(|opt| opt.decision == accepted)
+                                                        .map(|opt| Some(opt.option_id.clone()))
+                                                };
+                                                if let Some(option_id) = matched_option {
+                                                    let _ = session
+                                                        .respond_runtime_request(
+                                                            RuntimeRequestResponse {
+                                                                request_id: request_id.clone(),
+                                                                decision: Some(accepted),
+                                                                option_id,
+                                                                feedback: None,
+                                                                answers: None,
+                                                            },
+                                                        )
+                                                        .await;
+                                                    continue;
+                                                }
+                                            }
+                                            Some(ApprovalHookAction::SoftDecline { feedback }) => {
                                                 let _ = session
                                                     .respond_runtime_request(
                                                         RuntimeRequestResponse {
                                                             request_id: request_id.clone(),
-                                                            decision: Some(accepted),
-                                                            option_id,
-                                                            feedback: None,
+                                                            decision: Some(
+                                                                ApprovalDecision::Decline,
+                                                            ),
+                                                            option_id: None,
+                                                            feedback: Some(feedback),
                                                             answers: None,
                                                         },
                                                     )
                                                     .await;
                                                 continue;
                                             }
+                                            Some(ApprovalHookAction::Abort { reason }) => {
+                                                failure_message = reason;
+                                            }
+                                            Some(ApprovalHookAction::Accept(_)) | None => {}
                                         }
                                     }
-                                    let message = format!(
-                                        "provider requested interactive approval: {kind:?}"
-                                    );
                                     let _ = session
                                         .respond_runtime_request(RuntimeRequestResponse {
                                             request_id: request_id.clone(),
                                             decision: Some(ApprovalDecision::Decline),
                                             option_id: None,
-                                            feedback: Some(message.clone()),
+                                            feedback: Some(failure_message.clone()),
                                             answers: None,
                                         })
                                         .await;
-                                    interactive_failure = Some(message);
+                                    interactive_failure = Some(failure_message);
                                 }
                                 ProviderEvent::UserInputRequested { request_id, .. } => {
                                     let message =

@@ -24,7 +24,11 @@ fn scope(expires_at: Option<i64>) -> CliPolicyScope {
 #[test]
 fn unset_token_allows_normal_cli_invocation_without_touching_key_file() {
     let dir = tempfile::tempdir().expect("tempdir");
-    assert!(enforce_policy_token(None, &args(&["memory", "commit"]), dir.path(), 100).is_ok());
+    assert!(
+        enforce_policy_token(None, &args(&["memory", "commit"]), dir.path(), 100)
+            .expect("unset allowed")
+            .is_none()
+    );
     assert!(!cli_policy_key_path(dir.path()).exists());
 }
 
@@ -34,13 +38,19 @@ fn valid_sealed_token_allows_normalized_allowlisted_commands_only() {
     let key = load_or_create_cli_policy_key(dir.path()).expect("key");
     let token = seal_policy_token(&scope(Some(1_000)), &key).expect("seal");
 
-    assert!(enforce_policy_token(
+    let verified = enforce_policy_token(
         Some(&token),
         &args(&["conversation", "outline", "--session", "s1"]),
         dir.path(),
-        900
+        900,
     )
-    .is_ok());
+    .expect("outline allowed")
+    .expect("scope returned");
+    assert_eq!(verified.capability_id, "memory.cognition");
+    assert_eq!(
+        verified.max_output_bytes,
+        DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES
+    );
     assert!(enforce_policy_token(
         Some(&token),
         &args(&["--format", "json", "conversation", "outline", "s1"]),
@@ -126,4 +136,23 @@ fn missing_key_empty_and_tampered_tokens_fail_closed_without_creating_key() {
         .code,
         "POLICY_DENIED"
     );
+}
+
+#[test]
+fn policy_output_limit_truncates_on_utf8_boundary_within_budget() {
+    let input = "你好世界-AssetIWeave-".repeat(12);
+    let capped = apply_policy_output_limit(input.clone(), 80);
+    assert!(capped.len() <= 80, "len={} > 80", capped.len());
+    assert!(capped.contains("[truncated to 80 bytes"));
+
+    // Tiny budget smaller than notice still respects max_bytes and UTF-8 boundaries.
+    let tiny = apply_policy_output_limit("你好世界".to_string(), 5);
+    assert!(tiny.len() <= 5);
+    assert_eq!(tiny, "你");
+
+    // Non-overflowing string passes through unchanged.
+    assert_eq!(apply_policy_output_limit("short".to_string(), 64), "short");
+
+    // Zero budget yields empty string.
+    assert_eq!(apply_policy_output_limit("abc".to_string(), 0), "");
 }

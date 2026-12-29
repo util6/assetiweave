@@ -45,7 +45,7 @@ pub fn render_compact_ok_json<T: Serialize + ?Sized>(val: &T) {
         "data": val,
     });
     match serde_json::to_string(&envelope) {
-        Ok(line) => println!("{line}"),
+        Ok(line) => println!("{}", crate::policy_gate::limit_policy_output(line)),
         Err(err) => {
             eprintln!("Error: failed to serialize compact JSON: {err}");
         }

@@ -180,6 +180,14 @@ pub enum AgentExecutionMode {
     },
 }
 
+/// Structured action returned by [`AgentExecutionApprovalHook::handle_approval`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ApprovalHookAction {
+    Accept(ApprovalDecision),
+    SoftDecline { feedback: String },
+    Abort { reason: String },
+}
+
 /// Optional runtime hook allowing controlled exploratory tasks to decide approvals.
 ///
 /// When absent on ephemeral executions (`OneShot` / `ScopedEphemeral`), the bridge keeps
@@ -187,6 +195,21 @@ pub enum AgentExecutionMode {
 #[async_trait]
 pub trait AgentExecutionApprovalHook: Send + Sync {
     async fn decide_approval(&self, event: &ProviderEvent) -> Option<ApprovalDecision>;
+
+    /// Structured approval handler allowing recoverable soft-decline feedback without
+    /// aborting the active turn. Defaults to delegating to [`Self::decide_approval`].
+    async fn handle_approval(&self, event: &ProviderEvent) -> Option<ApprovalHookAction> {
+        self.decide_approval(event)
+            .await
+            .map(|decision| match decision {
+                ApprovalDecision::Accept
+                | ApprovalDecision::AcceptForSession
+                | ApprovalDecision::AcceptAlways => ApprovalHookAction::Accept(decision),
+                ApprovalDecision::Decline | ApprovalDecision::Cancel => ApprovalHookAction::Abort {
+                    reason: "approval hook declined runtime request".to_string(),
+                },
+            })
+    }
 }
 
 /// Execution timeout and output byte limits.

@@ -12,7 +12,10 @@ pub fn render_memory_markdown_view(val: &serde_json::Value, format: OutputFormat
             if !exists || content.trim().is_empty() {
                 println!("暂无记录");
             } else {
-                println!("{}", content.trim_end());
+                println!(
+                    "{}",
+                    crate::policy_gate::limit_policy_output(content.trim_end().to_string())
+                );
             }
         }
     }

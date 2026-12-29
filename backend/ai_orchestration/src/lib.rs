@@ -36,9 +36,10 @@ pub use cli_policy::{
 pub use engine::{
     execute_exploration, execute_single_shot, is_repair_forbidden_error,
     is_repair_forbidden_response, parse_json_payload, protect_markdown, resolve_capability_binding,
-    resolve_slot_binding, select_exploration_channel, verify_and_restore, ApprovalHandler,
-    CapabilityContract, CapabilityExecContext, CapabilityRegistry, DefaultFollowAccountPolicy,
-    DenyAllApprovalHandler, ExplorationChannel, ExplorationResult, ExplorationSpec, MarkdownChunk,
+    resolve_compatible_aiwc_bin, resolve_slot_binding, select_exploration_channel,
+    verify_and_restore, AiwcBinaryProbe, AiwcBinaryResolution, ApprovalHandler, CapabilityContract,
+    CapabilityExecContext, CapabilityRegistry, DefaultFollowAccountPolicy, DenyAllApprovalHandler,
+    ExplorationChannel, ExplorationResult, ExplorationSpec, HostAiwcBinaryProbe, MarkdownChunk,
     OutputContract, PermissionPolicy, PermissionVerdict, PolicyCliApprovalHook, PreparedDispatch,
     ProtectedMarkdown, RegisteredCapability, ReturnedSegment, SingleShotCapability,
     TranslatableSegment, VerificationOutcome,

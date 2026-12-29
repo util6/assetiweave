@@ -58,8 +58,8 @@ pub use execution_port::{
     AgentExecutionApprovalHook, AgentExecutionCleanup, AgentExecutionErrorView,
     AgentExecutionLimits, AgentExecutionMode, AgentExecutionObserver, AgentExecutionPhase,
     AgentExecutionPort, AgentExecutionPortError, AgentExecutionPurpose, AgentExecutionRequest,
-    AgentExecutionResponse, AgentExecutionTarget, AgentTargetSummary, ExecutionCancellation,
-    ExecutionRouteTarget, ScopedEphemeralGuard, MAX_EXECUTION_PROMPT_BYTES,
+    AgentExecutionResponse, AgentExecutionTarget, AgentTargetSummary, ApprovalHookAction,
+    ExecutionCancellation, ExecutionRouteTarget, ScopedEphemeralGuard, MAX_EXECUTION_PROMPT_BYTES,
 };
 pub use extensions::{
     EventProjector, PackedPrompt, ProjectionContext, ProjectionError, PromptContextNote,

@@ -209,6 +209,17 @@ async fn channel_a_injects_sealed_env_and_revokes_token_after_run() {
         DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES,
     );
     spec.aiwc_bin_override = Some(PathBuf::from("/opt/assetiweave/aiwc"));
+    #[derive(Debug)]
+    struct MatchingProbe;
+    impl AiwcBinaryProbe for MatchingProbe {
+        fn is_executable(&self, path: &Path) -> bool {
+            path == Path::new("/opt/assetiweave/aiwc")
+        }
+        fn probe_version(&self, _path: &Path) -> Result<String, String> {
+            Ok(env!("CARGO_PKG_VERSION").to_string())
+        }
+    }
+    spec.binary_probe_override = Some(Arc::new(MatchingProbe));
 
     let result = execute_exploration(
         &ctx,
@@ -317,4 +328,191 @@ async fn channel_b_routes_call_cli_feeds_policy_denied_and_repairs_once() {
     assert!(captured[1].prompt.contains("\"ok\":true"));
     assert!(captured[2].prompt.contains("POLICY_DENIED"));
     assert!(captured[3].prompt.contains("summary must be non-empty"));
+}
+
+#[tokio::test]
+async fn channel_a_hook_soft_declines_three_times_then_aborts() {
+    let registry = Arc::new(CliPolicyRegistry::new());
+    let token = registry.issue(CliPolicyScope {
+        capability_id: "memory.cognition".to_string(),
+        allowed_commands: vec![CliCommandRule::read(&["conversation", "outline"])],
+        max_output_bytes: DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES,
+        expires_at_unix_secs: Some(chrono::Utc::now().timestamp() + 60),
+    });
+    let hook = PolicyCliApprovalHook::new(
+        CapabilityId::parse("memory.cognition").expect("id"),
+        token,
+        registry,
+        Arc::new(DefaultFollowAccountPolicy),
+    )
+    .with_aiwc_bin(PathBuf::from("/opt/assetiweave/aiwc"));
+
+    assert_eq!(
+        hook.handle_approval(&approval_event(
+            RuntimeRequestKind::Command,
+            Some("aiwc conversation outline s1")
+        ))
+        .await,
+        Some(ApprovalHookAction::Accept(ApprovalDecision::Accept))
+    );
+
+    for attempt in 1..=3 {
+        match hook
+            .handle_approval(&approval_event(RuntimeRequestKind::Command, Some("pwd")))
+            .await
+        {
+            Some(ApprovalHookAction::SoftDecline { feedback }) => {
+                assert!(feedback.contains("aiwc"), "attempt {attempt}: {feedback}");
+            }
+            other => panic!("attempt {attempt} expected SoftDecline, got {other:?}"),
+        }
+    }
+
+    match hook
+        .handle_approval(&approval_event(RuntimeRequestKind::Command, Some("ls")))
+        .await
+    {
+        Some(ApprovalHookAction::Abort { reason }) => {
+            assert!(reason.contains("exceeded unauthorized command denial limit (3)"));
+        }
+        other => panic!("4th denial expected Abort, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn incompatible_aiwc_falls_back_to_channel_b_with_reason() {
+    #[derive(Debug)]
+    struct StaleProbe;
+    impl AiwcBinaryProbe for StaleProbe {
+        fn is_executable(&self, _path: &Path) -> bool {
+            true
+        }
+        fn probe_version(&self, _path: &Path) -> Result<String, String> {
+            Ok("0.1.0".to_string())
+        }
+    }
+
+    let caps = ProviderCapabilities {
+        supports_text_generation: true,
+        supports_ephemeral_session: true,
+        supports_tool_approval: true,
+        supports_native_resume: true,
+        probe_state: CapabilityProbeState::Confirmed,
+        ..ProviderCapabilities::default()
+    };
+    let port = FakePort::new(
+        vec![candidate_with_caps("inst-a", DriverKind::GenericAcp, caps)],
+        vec![Ok(ok_resp(r#"{"action":"final","payload":{"ok":true}}"#))],
+    );
+    let (_dir, ctx) = test_ctx(
+        port,
+        serde_json::json!({
+            "aiBusinessBindings": {
+                "memory.cognition": { "providerInstanceId": "inst-a", "modelId": "m1" }
+            }
+        }),
+    )
+    .await;
+
+    let mut spec = ExplorationSpec::new(
+        CapabilityId::parse("memory.cognition").expect("id"),
+        AiBusinessSlot::MemoryCognition,
+        Some("Explore".to_string()),
+        "start",
+        vec![CliCommandRule::read(&["conversation", "list"])],
+        DEFAULT_CLI_POLICY_MAX_OUTPUT_BYTES,
+    );
+    spec.aiwc_bin_override = Some(PathBuf::from("/opt/stale/aiwc"));
+    spec.binary_probe_override = Some(Arc::new(StaleProbe));
+
+    let res = execute_exploration(
+        &ctx,
+        &sample_contract(),
+        spec,
+        |raw| match parse_json_payload::<serde_json::Value>(raw) {
+            Ok(v) if v.get("ok").and_then(|b| b.as_bool()) == Some(true) => {
+                VerificationOutcome::Valid(true)
+            }
+            _ => VerificationOutcome::NeedsRepair {
+                diagnostics: vec!["expected ok=true".to_string()],
+            },
+        },
+    )
+    .await
+    .expect("fallback succeeds");
+
+    assert_eq!(res.channel, ExplorationChannel::InProcessProxyFallback);
+    let reason = res
+        .channel_fallback_reason
+        .expect("fallback reason must be populated");
+    assert!(reason.contains("aiwc_version_mismatch"), "reason: {reason}");
+    assert!(reason.contains("0.1.0"), "reason: {reason}");
+}
+
+#[tokio::test]
+async fn channel_b_supports_call_cli_batch_validation_and_shared_budget() {
+    let caps = ProviderCapabilities {
+        supports_text_generation: true,
+        supports_ephemeral_session: true,
+        supports_tool_approval: false,
+        supports_native_resume: true,
+        probe_state: CapabilityProbeState::Confirmed,
+        ..ProviderCapabilities::default()
+    };
+    let port = FakePort::new(
+        vec![candidate_with_caps("inst-a", DriverKind::DirectHttp, caps)],
+        vec![
+            Ok(ok_resp(
+                r#"{"action":"call_cli_batch","commands":[["conversation","list","--no-sync"],["memory","commit"],["conversation","list","--no-sync"]]}"#,
+            )),
+            Ok(ok_resp(
+                r#"{"action":"call_cli_batch","commands":[["conversation","list","--no-sync"],["conversation","list","--no-sync"],["conversation","list","--no-sync"],["conversation","list","--no-sync"],["conversation","list","--no-sync"],["conversation","list","--no-sync"],["conversation","list","--no-sync"]]}"#,
+            )),
+            Ok(ok_resp(r#"{"action":"final","payload":{"done":true}}"#)),
+        ],
+    );
+    let (_dir, ctx) = test_ctx(
+        port.clone(),
+        serde_json::json!({
+            "aiBusinessBindings": {
+                "memory.cognition": { "providerInstanceId": "inst-a", "modelId": "m1" }
+            }
+        }),
+    )
+    .await;
+
+    // Small shared budget (12 bytes) ensures 3rd allowed command hits OUTPUT_BUDGET_EXHAUSTED
+    // after 1st command consumes the budget.
+    let spec = ExplorationSpec::new(
+        CapabilityId::parse("memory.cognition").expect("id"),
+        AiBusinessSlot::MemoryCognition,
+        Some("Explore via proxy".to_string()),
+        "start",
+        vec![CliCommandRule::read(&["conversation", "list"])],
+        12,
+    );
+    let res = execute_exploration(
+        &ctx,
+        &sample_contract(),
+        spec,
+        |raw| match parse_json_payload::<serde_json::Value>(raw) {
+            Ok(v) if v.get("done").and_then(|b| b.as_bool()) == Some(true) => {
+                VerificationOutcome::Valid(true)
+            }
+            _ => VerificationOutcome::NeedsRepair {
+                diagnostics: vec!["expected done=true".to_string()],
+            },
+        },
+    )
+    .await
+    .expect("batch exploration succeeds");
+
+    assert_eq!(res.steps_taken, 3);
+    let captured = port.requests.lock().expect("lock");
+    assert!(captured[1].prompt.contains("CLI_BATCH_RESULT:"));
+    assert!(captured[1].prompt.contains("\"ok\":true"));
+    assert!(captured[1].prompt.contains("POLICY_DENIED"));
+    assert!(captured[1].prompt.contains("OUTPUT_BUDGET_EXHAUSTED"));
+    assert!(captured[2].prompt.contains("CLI_BATCH_ERROR:"));
+    assert!(captured[2].prompt.contains("INVALID_BATCH"));
 }

@@ -4,6 +4,7 @@ mod capability;
 mod contract;
 mod executor;
 mod exploration;
+mod exploration_bin;
 mod json_extract;
 mod markdown_protect;
 mod permission;
@@ -21,6 +22,9 @@ pub use executor::{
 pub use exploration::{
     execute_exploration, execute_exploration_async, select_exploration_channel, ExplorationChannel,
     ExplorationResult, ExplorationSpec, PolicyCliApprovalHook,
+};
+pub use exploration_bin::{
+    resolve_compatible_aiwc_bin, AiwcBinaryProbe, AiwcBinaryResolution, HostAiwcBinaryProbe,
 };
 pub use json_extract::parse_json_payload;
 pub use markdown_protect::{
