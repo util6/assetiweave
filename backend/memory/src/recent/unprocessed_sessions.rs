@@ -7,7 +7,7 @@ use asset_core::runtime::app_settings::BackendSettings;
 use chrono::{DateTime, Utc};
 use conversations::{ConversationSessionListItem, ConversationSessionListParams};
 
-use crate::model::{is_worktree_like_path, project_path_to_slug, resolve_canonical_project_path};
+use crate::model::{is_worktree_like_path, project_path_to_slug, WorktreeFolder};
 use crate::service::MemoryService;
 
 /// 单页拉取条数：未处理过滤必须在分页之前完成，因此内部按页扫描。
@@ -154,6 +154,7 @@ impl MemoryService {
             .take(params.limit)
             .collect();
         let known_paths = self.collect_known_project_paths(&sliced).await;
+        let mut folder = WorktreeFolder::new(&known_paths);
 
         Ok(sliced
             .into_iter()
@@ -165,7 +166,7 @@ impl MemoryService {
                     .map(str::trim)
                     .filter(|s| !s.is_empty());
                 let canonical_project_path = raw_path
-                    .map(|p| resolve_canonical_project_path(p, &known_paths))
+                    .map(|p| folder.resolve(p))
                     .filter(|p| !p.trim().is_empty());
                 let canonical_project_slug = canonical_project_path
                     .as_deref()

@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { memoryZh } from "../../../i18n/resources/zh/memory";
 import { useNotificationStore } from "../../../store/notifications/notificationStore";
+import { useMemoryUiStore } from "../../../store/ui/memoryUiStore";
 import { TooltipProvider } from "../../ui/tooltip";
 import type { Translator } from "../../../i18n/I18nProvider";
 import { builtinBrandIconSeed } from "../../../store/brandIcons/brandIconSeed";
@@ -24,6 +25,7 @@ import { MemoryNodeCard } from "./MemoryNodeCard";
 afterEach(() => {
   cleanup();
   useNotificationStore.getState().clear();
+  useMemoryUiStore.getState().reset();
   resetBrandIconRegistryForTests();
   vi.unstubAllGlobals();
 });
@@ -244,6 +246,7 @@ describe("MemoryNodeCard resume context & kind badge", () => {
     const longDetail = "这是一段很长的背景记录。".repeat(25);
     for (const status of ["completed", "dismissed"] as const) {
       cleanup();
+      useMemoryUiStore.getState().reset();
       const node: RecentTreeNodeView = {
         ...makeNode("claude"),
         status,
@@ -289,5 +292,48 @@ describe("MemoryNodeCard resume context & kind badge", () => {
     expect(screen.queryByTestId("node-kind-badge")).toBeNull();
     expect(screen.queryByTestId("node-resume-block")).toBeNull();
     expect(screen.queryByTestId("node-resolved-meta")).toBeNull();
+  });
+
+  it("persists expanded detail state across unmount/remount via memoryUiStore and resets cleanly", () => {
+    const longDetail = "持久化展开详情验证内容。".repeat(25);
+    const node: RecentTreeNodeView = {
+      ...makeNode("claude"),
+      id: "persist#T9",
+      status: "completed",
+      detail: longDetail,
+    };
+
+    const { unmount } = render(
+      <TooltipProvider delayDuration={0}>
+        <MemoryNodeCard node={node} t={zhT} />
+      </TooltipProvider>,
+    );
+
+    const toggle = screen.getByRole("button", { name: "详情" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    unmount();
+
+    // Remounting simulates virtualized row re-entry.
+    render(
+      <TooltipProvider delayDuration={0}>
+        <MemoryNodeCard node={node} t={zhT} />
+      </TooltipProvider>,
+    );
+    expect(
+      screen.getByRole("button", { name: "详情" }).getAttribute("aria-expanded"),
+    ).toBe("true");
+
+    cleanup();
+    useMemoryUiStore.getState().reset();
+    render(
+      <TooltipProvider delayDuration={0}>
+        <MemoryNodeCard node={node} t={zhT} />
+      </TooltipProvider>,
+    );
+    expect(
+      screen.getByRole("button", { name: "详情" }).getAttribute("aria-expanded"),
+    ).toBe("false");
   });
 });

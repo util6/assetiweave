@@ -97,3 +97,24 @@ fn folds_deleted_worktree_patterns_only_when_unambiguous() {
     assert!(is_worktree_like_path("~/code-space/foo-worktrees/bar"));
     assert!(!is_worktree_like_path("~/code-space/assetiweave"));
 }
+
+#[test]
+fn strips_windows_verbatim_prefixes_and_memoizes_batch_folding() {
+    assert_eq!(
+        extract_main_repo_from_gitdir(Path::new(r"\\?\C:\repo\.git\worktrees\wt-1")),
+        Some(PathBuf::from("C:/repo"))
+    );
+    assert_eq!(
+        extract_main_repo_from_gitdir(Path::new(r"\\?\UNC\srv\share\repo\.git\worktrees\wt-1")),
+        Some(PathBuf::from("//srv/share/repo"))
+    );
+
+    let known = vec!["~/code-space/assetiweave".to_string()];
+    let mut folder = WorktreeFolder::new(&known);
+    let first = folder.resolve("~/.t3/worktrees/assetiweave/t3-cache-1");
+    let second = folder.resolve("~/.t3/worktrees/assetiweave/t3-cache-1");
+    let uncached = resolve_canonical_project_path("~/.t3/worktrees/assetiweave/t3-cache-1", &known);
+    assert_eq!(first, "~/code-space/assetiweave");
+    assert_eq!(second, first);
+    assert_eq!(first, uncached);
+}

@@ -50,6 +50,8 @@ export interface UseMemoryRecentControllerParams {
   t: Translator;
 }
 
+const notifiedPresyncRunIds = new Set<string>();
+
 export function useMemoryRecentController({
   controlledStatusFilter,
   onMetricsChange,
@@ -148,7 +150,7 @@ export function useMemoryRecentController({
 
   const lastActiveTaskRef = useRef<string | null>(null);
   const lastProgressCurrentRef = useRef<number | null>(null);
-  const warnedRunIdRef = useRef<string | null>(null);
+  const initializedPresyncBaselineRef = useRef(false);
 
   useEffect(() => {
     const activeId = activeMemoryTask?.id ?? null;
@@ -179,7 +181,14 @@ export function useMemoryRecentController({
   }, [activeMemoryTask, queryClient]);
 
   useEffect(() => {
-    if (!latestRun || warnedRunIdRef.current === latestRun.id) return;
+    if (!latestRun) return;
+    if (!initializedPresyncBaselineRef.current) {
+      initializedPresyncBaselineRef.current = true;
+      // Record historical run present on mount without emitting a repeat toast.
+      notifiedPresyncRunIds.add(latestRun.id);
+      return;
+    }
+    if (notifiedPresyncRunIds.has(latestRun.id)) return;
     const presync = latestRun.summaryJson?.presync as
       | Record<string, unknown>
       | undefined;
@@ -188,7 +197,7 @@ export function useMemoryRecentController({
         ? presync.warning.trim()
         : null;
     if (warning) {
-      warnedRunIdRef.current = latestRun.id;
+      notifiedPresyncRunIds.add(latestRun.id);
       notify.info({
         messageKey: "memory.recent.presyncWarningNotice",
         messageParams: { message: warning },

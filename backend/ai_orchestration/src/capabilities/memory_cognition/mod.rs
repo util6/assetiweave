@@ -310,6 +310,7 @@ impl MemoryCognitionCapability {
         let mut channels_used = BTreeSet::new();
         let mut all_sync_entries = Vec::new();
         let mut processed_session_ids = HashSet::new();
+        let mut blocked_session_ids = HashSet::new();
         let mut last_error: Option<(String, String)> = None;
 
         for (idx, batch) in batches.iter_mut().enumerate() {
@@ -327,6 +328,32 @@ impl MemoryCognitionCapability {
                 )
                 .await;
                 batches_cancelled += 1;
+                continue;
+            }
+            if batch
+                .sessions
+                .iter()
+                .any(|s| blocked_session_ids.contains(&s.session_id))
+            {
+                let code = "prior_window_failed".to_string();
+                let msg =
+                    "skipped because an earlier turn window for this session failed".to_string();
+                batches_failed += 1;
+                if last_error.is_none() {
+                    last_error = Some((code.clone(), msg.clone()));
+                }
+                let _ = transition_run_task(
+                    pool,
+                    task_id,
+                    RunTaskStatus::Failed,
+                    None,
+                    Some(&code),
+                    Some(&msg),
+                )
+                .await;
+                if let Some(cb) = on_progress {
+                    cb(idx + 1, total_batches, &batch.project_slug);
+                }
                 continue;
             }
 
@@ -349,9 +376,9 @@ impl MemoryCognitionCapability {
             spec.max_steps = batch.recommended_max_steps;
 
             let session_windows = batch.session_windows();
-            let existing_node_ids = batch.existing_node_ids.clone();
+            let existing_node_topics = batch.existing_node_topics.clone();
             let exploration = execute_exploration(ctx, &self.contract, spec, |raw_text| {
-                verify::verify_batch_output(raw_text, &session_windows, &existing_node_ids)
+                verify::verify_batch_output(raw_text, &session_windows, &existing_node_topics)
             })
             .await;
 
@@ -433,6 +460,9 @@ impl MemoryCognitionCapability {
                         Err(err) => {
                             let code = err.code().to_string();
                             let msg = err.to_string();
+                            for s in &batch.sessions {
+                                blocked_session_ids.insert(s.session_id.clone());
+                            }
                             batches_failed += 1;
                             last_error = Some((code.clone(), msg.clone()));
                             let _ = transition_run_task(
@@ -472,6 +502,9 @@ impl MemoryCognitionCapability {
                         },
                     )
                     .await;
+                    for s in &batch.sessions {
+                        blocked_session_ids.insert(s.session_id.clone());
+                    }
                     batches_failed += 1;
                     last_error = Some((code.clone(), msg.clone()));
                     let _ = transition_run_task(

@@ -258,6 +258,19 @@ export interface MemoryTreeNode {
   source_session_id: string;
   turn_index: number;
   turn_started_at: string | null;
+  kind?: MemoryNodeKind | null;
+  context?: string | null;
+  detail?: string | null;
+  status_reason?: string | null;
+  resolved_by_session_id?: string | null;
+  todo?: {
+    why_pending: string;
+    next_step: string;
+    verdict?: TodoVerdict;
+    reality_note?: string | null;
+    checked_at?: string | null;
+    checked_git_head?: string | null;
+  } | null;
   created_at: string;
   updated_at: string;
 }

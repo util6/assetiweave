@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use asset_core::contracts::AppResult;
 use conversations::{
@@ -143,12 +143,15 @@ fn verifier_enforces_hygiene_kind_todo_fields_and_intra_batch_chaining() {
             },
         ),
     ]);
-    let existing_nodes = HashSet::from(["old00001#T1".to_string()]);
+    let existing_node_topics = HashMap::from([
+        ("old00001#T1".to_string(), "sqlite-wal".to_string()),
+        ("other001#T1".to_string(), "other-topic".to_string()),
+    ]);
 
     let bad = r#"{
         "commits": [
             { "session_id": "s1", "topic_id": "misc", "kind": "todo", "status": "unexplored", "turn_index": 1, "parent_node_id": "ghost-node", "summary": "[aaaa1111#T1] bad" },
-            { "session_id": "foreign-id", "topic_id": "sqlite-wal", "kind": "task", "status": "completed", "turn_index": 1, "summary": "短" }
+            { "session_id": "foreign-id", "topic_id": "sqlite-wal", "parent_node_id": "other001#T1", "kind": "task", "status": "completed", "turn_index": 1, "summary": "短" }
         ],
         "node_updates": [
             { "node_id": "missing#T9", "new_status": "unexplored", "status_reason": "" }
@@ -157,7 +160,7 @@ fn verifier_enforces_hygiene_kind_todo_fields_and_intra_batch_chaining() {
             { "session_id": "s1", "reason": "overlap" }
         ]
     }"#;
-    match verify_batch_output(bad, &windows, &existing_nodes) {
+    match verify_batch_output(bad, &windows, &existing_node_topics) {
         VerificationOutcome::NeedsRepair { diagnostics } => {
             assert!(diagnostics.iter().any(|d| d.contains("misc")));
             assert!(diagnostics.iter().any(|d| d.contains("kind")));
@@ -173,6 +176,9 @@ fn verifier_enforces_hygiene_kind_todo_fields_and_intra_batch_chaining() {
                 .iter()
                 .any(|d| d.contains("next_step is required")));
             assert!(diagnostics.iter().any(|d| d.contains("foreign-id")));
+            assert!(diagnostics
+                .iter()
+                .any(|d| d.contains("belongs to topic 'other-topic', not 'sqlite-wal'")));
             assert!(diagnostics.iter().any(|d| d.contains("length")));
             assert!(diagnostics.iter().any(|d| d.contains("missing#T9")));
             assert!(diagnostics.iter().any(|d| d.contains("status_reason")));
@@ -212,7 +218,7 @@ fn verifier_enforces_hygiene_kind_todo_fields_and_intra_batch_chaining() {
             { "node_id": "old00001#T1", "new_status": "dismissed", "status_reason": "旧锁方案已弃用" }
         ]
     }"#;
-    match verify_batch_output(good, &windows, &existing_nodes) {
+    match verify_batch_output(good, &windows, &existing_node_topics) {
         VerificationOutcome::Valid(draft) => {
             assert_eq!(draft.commits.len(), 2);
             assert_eq!(draft.node_updates.len(), 2);

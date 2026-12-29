@@ -11,6 +11,28 @@ use asset_core::contracts::AIWC_BIN_ENV;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const PROBE_POLL_INTERVAL: Duration = Duration::from_millis(20);
+const MAX_PROBE_STREAM_BYTES: usize = 64 * 1024;
+
+fn drain_pipe_bounded<R: Read + Send + 'static>(mut stream: R) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    let remaining = MAX_PROBE_STREAM_BYTES.saturating_sub(buf.len());
+                    if remaining > 0 {
+                        buf.extend_from_slice(&chunk[..n.min(remaining)]);
+                    }
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+        }
+        buf
+    })
+}
 
 /// Thin seam encapsulating executability and `<bin> version --format json` checks.
 pub trait AiwcBinaryProbe: Send + Sync + std::fmt::Debug {
@@ -58,6 +80,8 @@ impl AiwcBinaryProbe for HostAiwcBinaryProbe {
         asset_core::host::path_utils::configure_background_process(&mut cmd);
 
         let mut child = cmd.spawn().map_err(|err| format!("spawn failed: {err}"))?;
+        let stdout_handle = child.stdout.take().map(drain_pipe_bounded);
+        let stderr_handle = child.stderr.take().map(drain_pipe_bounded);
         let deadline = Instant::now() + PROBE_TIMEOUT;
 
         let status = loop {
@@ -79,14 +103,14 @@ impl AiwcBinaryProbe for HostAiwcBinaryProbe {
             }
         };
 
-        let mut stdout = String::new();
-        if let Some(mut out) = child.stdout.take() {
-            let _ = out.read_to_string(&mut stdout);
-        }
-        let mut stderr = String::new();
-        if let Some(mut err_stream) = child.stderr.take() {
-            let _ = err_stream.read_to_string(&mut stderr);
-        }
+        let stdout_bytes = stdout_handle
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default();
+        let stderr_bytes = stderr_handle
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default();
+        let stdout = String::from_utf8_lossy(&stdout_bytes);
+        let stderr = String::from_utf8_lossy(&stderr_bytes);
 
         if !status.success() {
             let detail = stderr.trim();

@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import type { MemoryCognitionBacklogView } from "../../../types/memory";
 import { abbreviateHomePath } from "../../../utils/path";
+import { PillTabs, type PillTabItem } from "../../common/PillTabs";
 import { SessionShortIdChip } from "../../conversations/SessionShortIdChip";
 import { Badge } from "../../foundation/Badge";
 import { DialogFrame } from "../../foundation/DialogFrame";
@@ -58,6 +59,22 @@ export function MemoryGeneratePreviewDialog({
     return allProjects;
   }, [activeProjectKey, backlog?.projects, hasActiveProject, scope]);
 
+  const scopeItems = useMemo<PillTabItem<"current" | "all">[]>(
+    () => [
+      {
+        id: "current",
+        label: t("memory.recent.preview.scopeCurrent", {
+          project: activeProjectTitle || activeProjectKey,
+        }),
+      },
+      {
+        id: "all",
+        label: t("memory.recent.preview.scopeAll"),
+      },
+    ],
+    [activeProjectKey, activeProjectTitle, t],
+  );
+
   const effectiveProjectSlug =
     scope === "current" && hasActiveProject ? activeProjectKey : null;
   const confirmDisabled = isRunning || Boolean(bindingIssueMessage);
@@ -73,7 +90,7 @@ export function MemoryGeneratePreviewDialog({
             disabled={isRunning}
             onClick={onClose}
             type="button"
-            variant="ghost"
+            variant="outline"
           >
             {t("memory.recent.preview.cancel")}
           </Button>
@@ -89,7 +106,7 @@ export function MemoryGeneratePreviewDialog({
             type="button"
             variant="default"
           >
-            <Sparkles size={14} />
+            <Sparkles size={16} />
             <span>
               {isRunning
                 ? t("memory.recent.preview.confirmRunning")
@@ -138,33 +155,14 @@ export function MemoryGeneratePreviewDialog({
         )}
 
         {hasActiveProject && (
-          <div
-            className="flex flex-wrap items-center gap-2"
-            data-testid="preview-scope-toggle"
-            role="group"
-          >
-            <Button
-              aria-pressed={scope === "current"}
-              className="rounded-full"
-              onClick={() => setScope("current")}
+          <div data-testid="preview-scope-toggle">
+            <PillTabs
+              activeId={scope}
+              ariaLabel={t("memory.recent.preview.title")}
+              items={scopeItems}
+              onSelect={setScope}
               size="sm"
-              type="button"
-              variant={scope === "current" ? "secondary" : "outline"}
-            >
-              {t("memory.recent.preview.scopeCurrent", {
-                project: activeProjectTitle || activeProjectKey,
-              })}
-            </Button>
-            <Button
-              aria-pressed={scope === "all"}
-              className="rounded-full"
-              onClick={() => setScope("all")}
-              size="sm"
-              type="button"
-              variant={scope === "all" ? "secondary" : "outline"}
-            >
-              {t("memory.recent.preview.scopeAll")}
-            </Button>
+            />
           </div>
         )}
 

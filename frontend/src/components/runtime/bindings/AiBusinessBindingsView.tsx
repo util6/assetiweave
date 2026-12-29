@@ -43,13 +43,6 @@ export interface AiBusinessBindingsViewProps {
 
 const GROUPS = ["stateless", "stateful"] as const;
 
-function externalNoticeForSlot(
-  _slotId: AiBusinessSlotId,
-  _settings: ReturnType<typeof useAppSettings>["settings"],
-): string | null {
-  return null;
-}
-
 export function AiBusinessBindingsView({
   focusSlot = null,
   onFocusSlotConsumed,
@@ -165,7 +158,6 @@ export function AiBusinessBindingsView({
               </header>
               {slots.map((slot) => (
                 <AiBindingSlotCard
-                  externalNotice={externalNoticeForSlot(slot.slot, settings)}
                   highlighted={focusSlot === slot.slot}
                   key={slot.slot}
                   onOpenAccount={onOpenAccount}

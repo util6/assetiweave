@@ -58,7 +58,7 @@ const failedRun: CapabilityRunRecord = {
     batchesSucceeded: 1,
     batchesFailed: 1,
     commitsApplied: 3,
-    channelsUsed: ["acp_cli"],
+    channelsUsed: ["controlled_acp_sandbox"],
     presync: {
       status: "partial",
       warning: "codex adapter timed out",
@@ -90,7 +90,7 @@ const failedRunDetail: CapabilityRunDetail = {
       status: "succeeded",
       payloadJson: { projectSlug: "assetiweave" },
       cursorJson: {
-        actualChannel: "in_process",
+        actualChannel: "in_process_proxy_fallback",
         channelFallbackReason: "acp binary missing",
         stepsTaken: 4,
         commitsApplied: 3,
@@ -149,7 +149,13 @@ const failedRunDetail: CapabilityRunDetail = {
   gates: [],
 };
 
-function renderDrawer(onRetryStarted = vi.fn()) {
+function renderDrawer(
+  onRetryStarted = vi.fn(),
+  extraProps?: {
+    activeMemoryTask?: import("../../../types/memory").MemoryTaskView | null;
+    onCancelActiveTask?: () => Promise<void> | void;
+  },
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -157,6 +163,8 @@ function renderDrawer(onRetryStarted = vi.fn()) {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider delayDuration={0}>
         <MemoryRunsDrawer
+          activeMemoryTask={extraProps?.activeMemoryTask}
+          onCancelActiveTask={extraProps?.onCancelActiveTask}
           onClose={vi.fn()}
           onRetryStarted={onRetryStarted}
           t={t}
@@ -221,10 +229,30 @@ describe("MemoryRunsDrawer", () => {
     });
 
     expect(onRetryStarted).toHaveBeenCalledTimes(2);
+    // Silent background submission: no success toast banners on retry/rescue.
+    expect(
+      useNotificationStore
+        .getState()
+        .notifications.filter((n) => n.tone === "success"),
+    ).toHaveLength(0);
   });
 
-  it("allows cancelling an active run when selected", async () => {
-    renderDrawer();
+  it("allows cancelling an active run and invokes active task cancellation when present", async () => {
+    const onCancelActiveTask = vi.fn().mockResolvedValue(undefined);
+    renderDrawer(vi.fn(), {
+      activeMemoryTask: {
+        id: "task-live-1",
+        status: "running",
+        kind: "memory",
+        progress: null,
+        started_at: "2026-12-29T10:00:00Z",
+        finished_at: null,
+        result: null,
+        error: null,
+        detail: {},
+      },
+      onCancelActiveTask,
+    });
     await screen.findByText("gpt-5-codex");
 
     fireEvent.click(screen.getByRole("button", { name: /运行中/ }));
@@ -234,7 +262,26 @@ describe("MemoryRunsDrawer", () => {
     fireEvent.click(cancelBtn);
 
     await waitFor(() => {
+      expect(onCancelActiveTask).toHaveBeenCalledTimes(1);
       expect(mockCancelRun).toHaveBeenCalledWith("run-active-2");
     });
+  });
+
+  it("renders error state when loading runs or run detail fails", async () => {
+    mockListRuns.mockRejectedValueOnce({
+      code: "INTERNAL",
+      message: "runs query exploded",
+    });
+    renderDrawer();
+    expect(await screen.findByText(/runs query exploded/)).toBeTruthy();
+
+    cleanup();
+    mockListRuns.mockResolvedValueOnce([failedRun]);
+    mockGetRun.mockRejectedValueOnce({
+      code: "INTERNAL",
+      message: "detail query exploded",
+    });
+    renderDrawer();
+    expect(await screen.findByText(/detail query exploded/)).toBeTruthy();
   });
 });

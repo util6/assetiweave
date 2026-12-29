@@ -119,7 +119,7 @@ pub(crate) fn classify_presync_result(value: &Value, budget_ms: u64) -> MemoryPr
             ))),
         };
     }
-    if !results.is_empty() && (!errors.is_empty() || !unavailable_plugins.is_empty()) {
+    if !errors.is_empty() || !unavailable_plugins.is_empty() {
         return MemoryPresyncOutcome {
             status: "partial".to_string(),
             warning: Some(single_line_warning(&format!(

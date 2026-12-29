@@ -57,9 +57,10 @@ pub use model::{
     SessionCoverageProjection, SessionCoverageState, SessionJobEvaluationContext, SessionMemory,
     SessionMemoryJob, SessionMemoryJobStatus, SessionMemorySourceReference, SessionMemoryStatus,
     SessionWatermarkRecord, SkippedSessionWatermark, SourceAvailability, TodoVerdict,
-    TopicEvolutionCommitPayload, TopicTree, WatermarksLedger, ALLOWED_MEMORY_GENERATION_TOOLS,
-    DEFAULT_BUDGET_POLICY_V1, DEFAULT_BUDGET_POLICY_VERSION, DEFAULT_MEMORY_CONTRACT_VERSION,
-    DEFAULT_PROJECTION_POLICY, DEFAULT_PROJECTION_POLICY_VERSION, DEFAULT_SNAPSHOT_MEMORY_CONTRACT,
+    TopicEvolutionCommitPayload, TopicTree, WatermarksLedger, WorktreeFolder,
+    ALLOWED_MEMORY_GENERATION_TOOLS, DEFAULT_BUDGET_POLICY_V1, DEFAULT_BUDGET_POLICY_VERSION,
+    DEFAULT_MEMORY_CONTRACT_VERSION, DEFAULT_PROJECTION_POLICY, DEFAULT_PROJECTION_POLICY_VERSION,
+    DEFAULT_SNAPSHOT_MEMORY_CONTRACT,
 };
 
 pub use asset_core::contracts::MemorySkillBinding;

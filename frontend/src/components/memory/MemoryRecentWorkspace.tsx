@@ -20,7 +20,9 @@ import {
 import { WorkspaceContext } from "../../router/WorkspaceContext";
 import { useRafScrollReporter } from "../../hooks/useRafScrollReporter";
 import type { Translator } from "../../i18n/I18nProvider";
+import { repairMessage } from "../../store/settings/aiBindings";
 import { useAppUiStore } from "../../store/ui/appUiStore";
+import { formatErrorMessage } from "../../utils/error";
 import type {
   MemoryNavigationTarget,
   MemoryNodeStatus,
@@ -64,6 +66,20 @@ import {
 import { useMemoryRecentController } from "./recent/useMemoryRecentController";
 
 export { parseNodeAnchor };
+
+function extractProjectKeyFromTopicKey(topicKey: string): string | null {
+  if (!topicKey || topicKey === "all") return null;
+  if (topicKey.startsWith("project:")) {
+    const slug = topicKey.slice("project:".length).trim();
+    return slug || null;
+  }
+  const sep = topicKey.indexOf("::");
+  if (sep > 0) {
+    const slug = topicKey.slice(0, sep).trim();
+    return slug || null;
+  }
+  return null;
+}
 
 export interface MemoryRecentWorkspaceProps {
   onEventOpen?: (event: RecentMemoryEvent) => void;
@@ -155,21 +171,23 @@ export function MemoryRecentWorkspace({
     );
     if (!slot) return null;
     if (slot.repairReason != null || !slot.providerInstanceId) {
-      return (
-        slot.message ||
-        t("memory.recent.preview.bindingIssueTitle")
-      );
+      return repairMessage(slot) || t("memory.recent.preview.bindingIssueTitle");
     }
     return null;
   }, [bindingsQuery.data?.slots, t]);
 
+  const effectiveActiveProjectKey = useMemo(() => {
+    if (selectedProjectKey !== "all") return selectedProjectKey;
+    return extractProjectKeyFromTopicKey(selectedTopicKey) ?? "all";
+  }, [selectedProjectKey, selectedTopicKey]);
+
   const activeProjectTitle = useMemo(() => {
-    if (selectedProjectKey === "all") return null;
+    if (effectiveActiveProjectKey === "all") return null;
     return (
-      rawProjects.find((item) => item.projectKey === selectedProjectKey)
-        ?.projectTitle ?? selectedProjectKey
+      rawProjects.find((item) => item.projectKey === effectiveActiveProjectKey)
+        ?.projectTitle ?? effectiveActiveProjectKey
     );
-  }, [rawProjects, selectedProjectKey]);
+  }, [effectiveActiveProjectKey, rawProjects]);
 
   const handleOpenPreview = useCallback(() => {
     setPreviewDialogOpen(true);
@@ -283,6 +301,37 @@ export function MemoryRecentWorkspace({
     resetPrimaryScrollToTop();
   }
 
+  const activeProgressStrip = activeMemoryTask ? (
+    <div
+      className="flex min-w-0 max-w-full items-center gap-2 rounded-full border border-theme-nav-active-border/45 bg-theme-control/60 py-1 pl-2.5 pr-1.5"
+      data-testid="memory-cognition-progress-bar"
+      role="status"
+    >
+      <Loader2 className="shrink-0 animate-spin text-primary" size={13} />
+      <TruncatedText className="max-w-[16rem] text-caption font-medium text-on-surface">
+        {activeMemoryTask.progress?.note || t("memory.recent.generating")}
+      </TruncatedText>
+      {activeProgressPercent !== null && (
+        <div className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-theme-control-border/50">
+          <div
+            className="h-full rounded-full bg-primary transition-[width] duration-200"
+            style={{ width: `${activeProgressPercent}%` }}
+          />
+        </div>
+      )}
+      <Button
+        className="h-6 rounded-full px-2 text-caption"
+        onClick={() => void handleCancelMemoryTask()}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        <Square size={10} />
+        <span>{t("memory.recent.progressCancel")}</span>
+      </Button>
+    </div>
+  ) : null;
+
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-3"
@@ -342,42 +391,6 @@ export function MemoryRecentWorkspace({
         />
       </WorkspaceToolbarSlot>
 
-      {activeMemoryTask && (
-        <div
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-theme-nav-active-border/50 bg-theme-card-header/70 px-4 py-2.5"
-          data-testid="memory-cognition-progress-bar"
-          role="status"
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <Loader2 className="shrink-0 animate-spin text-primary" size={15} />
-            <div className="min-w-0 flex-1 space-y-1">
-              <TruncatedText className="text-body-sm font-medium text-on-surface">
-                {activeMemoryTask.progress?.note ||
-                  t("memory.recent.generating")}
-              </TruncatedText>
-              {activeProgressPercent !== null && (
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-theme-control">
-                  <div
-                    className="h-full rounded-full bg-primary transition-[width] duration-200"
-                    style={{ width: `${activeProgressPercent}%` }}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-          <Button
-            className="h-7 rounded-full px-3 text-caption"
-            onClick={() => void handleCancelMemoryTask()}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            <Square size={11} />
-            <span>{t("memory.recent.progressCancel")}</span>
-          </Button>
-        </div>
-      )}
-
       <div className="min-h-0 flex-1 overflow-hidden">
         {loading ? (
           <AppSkeleton label={t("memory.recent.generating")} layout="list" />
@@ -401,31 +414,34 @@ export function MemoryRecentWorkspace({
         ) : rawProjects.length === 0 ? (
           <EmptyState
             actions={
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
-                <Button
-                  disabled={isMemoryTaskRunning}
-                  onClick={handleOpenPreview}
-                  size="default"
-                  type="button"
-                  variant="default"
-                >
-                  <Sparkles size={15} />
-                  <span>
-                    {isMemoryTaskRunning
-                      ? t("memory.recent.generating")
-                      : t("memory.recent.generateNow")}
-                  </span>
-                </Button>
-                <Button
-                  disabled={reslicing}
-                  onClick={() => void handleReslice()}
-                  size="default"
-                  type="button"
-                  variant="outline"
-                >
-                  <RefreshCw size={15} />
-                  <span>{t("memory.recent.reslice")}</span>
-                </Button>
+              <div className="flex flex-col items-center gap-3">
+                {activeProgressStrip}
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <Button
+                    disabled={isMemoryTaskRunning}
+                    onClick={handleOpenPreview}
+                    size="default"
+                    type="button"
+                    variant="default"
+                  >
+                    <Sparkles size={15} />
+                    <span>
+                      {isMemoryTaskRunning
+                        ? t("memory.recent.generating")
+                        : t("memory.recent.generateNow")}
+                    </span>
+                  </Button>
+                  <Button
+                    disabled={reslicing}
+                    onClick={() => void handleReslice()}
+                    size="default"
+                    type="button"
+                    variant="outline"
+                  >
+                    <RefreshCw size={15} />
+                    <span>{t("memory.recent.reslice")}</span>
+                  </Button>
+                </div>
               </div>
             }
             description={t("memory.recent.emptyDescription")}
@@ -506,21 +522,24 @@ export function MemoryRecentWorkspace({
                   </Badge>
                 </div>
 
-                {rightHeaderMeta.hasSelection && (
-                  <Button
-                    className="h-7 rounded-full px-3 text-caption"
-                    onClick={() => {
-                      setSelectedTopicKey("all");
-                      setSelectedDateKey("all");
-                      resetPrimaryScrollToTop();
-                    }}
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                  >
-                    <span>{t("memory.recent.showAllSelection")}</span>
-                  </Button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeProgressStrip}
+                  {rightHeaderMeta.hasSelection && (
+                    <Button
+                      className="h-7 rounded-full px-3 text-caption"
+                      onClick={() => {
+                        setSelectedTopicKey("all");
+                        setSelectedDateKey("all");
+                        resetPrimaryScrollToTop();
+                      }}
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                    >
+                      <span>{t("memory.recent.showAllSelection")}</span>
+                    </Button>
+                  )}
+                </div>
               </header>
 
               <RenderSafeScrollSurface
@@ -580,13 +599,11 @@ export function MemoryRecentWorkspace({
 
       {previewDialogOpen && (
         <MemoryGeneratePreviewDialog
-          activeProjectKey={selectedProjectKey}
+          activeProjectKey={effectiveActiveProjectKey}
           activeProjectTitle={activeProjectTitle}
           backlog={backlogQuery.data ?? null}
           backlogError={
-            backlogQuery.error instanceof Error
-              ? backlogQuery.error.message
-              : null
+            backlogQuery.error ? formatErrorMessage(backlogQuery.error) : null
           }
           backlogLoading={backlogQuery.isLoading}
           bindingIssueMessage={cognitionBindingIssue}
@@ -603,6 +620,8 @@ export function MemoryRecentWorkspace({
 
       {runsDrawerOpen && (
         <MemoryRunsDrawer
+          activeMemoryTask={activeMemoryTask}
+          onCancelActiveTask={handleCancelMemoryTask}
           onClose={() => setRunsDrawerOpen(false)}
           onRetryStarted={() => void refreshMemoryTasks()}
           t={t}

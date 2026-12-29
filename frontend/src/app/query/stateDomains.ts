@@ -162,8 +162,8 @@ export async function invalidateStateDomain(
 }
 
 /**
- * 反向映射：QueryKey 归属于哪个存储域。`memory` / `tasks` 等非存储域
- * 键一律返回 null，让调用方自行决定是否处理。
+ * 反向映射：QueryKey 归属于哪个存储域。`memory` / `tasks` 等非该映射
+ * 涵盖的键一律返回 null（`orchestration` 已纳入存储域映射）。
  */
 export function stateDomainOfQueryKey(key: unknown): StateDomain | null {
   if (!Array.isArray(key) || key.length === 0) return null;

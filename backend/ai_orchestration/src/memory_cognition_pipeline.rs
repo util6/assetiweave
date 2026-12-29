@@ -47,7 +47,7 @@ impl AiOrchestrationService {
                     let (presync, batches) = {
                         let _stage = cx.enter_stage(stages::MEMORY_COGNITION_PREPARE);
                         if cx.is_cancelled() {
-                            return Err(InfraError::external("cancelled".to_string()));
+                            return Err(InfraError::Cancelled("后台任务已取消".to_string()));
                         }
                         let presync = if input.dry_run {
                             None
@@ -63,7 +63,7 @@ impl AiOrchestrationService {
                     let result = {
                         let stage = cx.enter_stage(stages::MEMORY_COGNITION_EXPLORE);
                         if cx.is_cancelled() {
-                            return Err(InfraError::external("cancelled".to_string()));
+                            return Err(InfraError::Cancelled("后台任务已取消".to_string()));
                         }
                         let on_progress = |done: usize, total: usize, project_slug: &str| {
                             let current = done.saturating_add(1).min(total.max(1));
@@ -86,6 +86,11 @@ impl AiOrchestrationService {
                     };
                     {
                         let _stage = cx.enter_stage(stages::MEMORY_COGNITION_COMMIT);
+                        if cx.is_cancelled()
+                            || (result.batches_cancelled > 0 && result.batches_failed == 0)
+                        {
+                            return Err(InfraError::Cancelled("后台任务已取消".to_string()));
+                        }
                         if result.batches_failed > 0 {
                             return Err(InfraError::external(format!(
                                 "memory.cognition failed for {} of {} batch(es)",
@@ -139,6 +144,12 @@ impl AiOrchestrationService {
             });
         }
 
+        crate::engine::resolve_capability_binding(
+            &self.kernel,
+            MemoryCognitionCapability::new().contract(),
+        )
+        .await?;
+
         let project_slug = params
             .project_slug
             .or(params.project_path)
@@ -175,6 +186,11 @@ impl AiOrchestrationService {
                 "session_id is required to retry memory cognition".to_string(),
             ));
         }
+        crate::engine::resolve_capability_binding(
+            &self.kernel,
+            MemoryCognitionCapability::new().contract(),
+        )
+        .await?;
         self.memory
             .reset_memory_session_watermark(&session_id)
             .await?;
@@ -203,6 +219,11 @@ impl AiOrchestrationService {
                 "run_id is required to retry failed memory cognition batches".to_string(),
             ));
         }
+        crate::engine::resolve_capability_binding(
+            &self.kernel,
+            MemoryCognitionCapability::new().contract(),
+        )
+        .await?;
         let task = self.start_memory_cognition_task(MemoryCognitionInput {
             retry_run_id: Some(run_id),
             trigger_kind: Some(RunTriggerKind::Manual),

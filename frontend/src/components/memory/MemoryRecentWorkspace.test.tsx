@@ -1074,8 +1074,12 @@ describe("MemoryRecentWorkspace", () => {
     render(<MemoryRecentWorkspace t={t} />);
     await screen.findByTestId("recent-topic-tree");
 
+    const workspaceEl = screen.getByTestId("memory-recent-workspace");
     const strip = screen.getByTestId("memory-cognition-progress-bar");
     expect(strip.textContent).toContain("第 2/5 批 · assetiweave");
+    // No intermediate banner between toolbar slot and main content container.
+    expect(strip.parentElement).not.toBe(workspaceEl);
+    expect(strip.closest("header")).toBeTruthy();
 
     fireEvent.click(within(strip).getByRole("button", { name: "取消" }));
     await waitFor(() => {
@@ -1097,5 +1101,26 @@ describe("MemoryRecentWorkspace", () => {
       }),
     );
     expect(await screen.findByTestId("memory-runs-drawer-body")).toBeTruthy();
+  });
+
+  it("derives preview dialog scope from left-sidebar project selection and formats structured backlog errors", async () => {
+    const { useMemoryUiStore } = await import("../../store/ui/memoryUiStore");
+    useMemoryUiStore.getState().setSelectedProjectKey("all");
+    useMemoryUiStore.getState().setSelectedTopicKey("project:assetiweave");
+    mockGetMemoryCognitionBacklog.mockRejectedValue({
+      code: "INTERNAL",
+      message: "backlog boom",
+    });
+
+    render(<MemoryRecentWorkspace t={t} />);
+    await screen.findByTestId("recent-topic-tree");
+
+    fireEvent.click(await screen.findByRole("button", { name: "AI 提炼" }));
+    expect(
+      await screen.findByRole("button", {
+        name: "仅更新当前项目（AssetIWeave）",
+      }),
+    ).toBeTruthy();
+    expect(await screen.findByText(/backlog boom/)).toBeTruthy();
   });
 });

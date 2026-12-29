@@ -2,14 +2,26 @@
 //!
 //! Never guesses across ambiguous repositories and never mutates legacy `.state/projects/*.json`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::slug::project_path_to_slug;
 
+fn strip_windows_verbatim_prefix(raw: &str) -> String {
+    let lower = raw.to_ascii_lowercase();
+    if lower.starts_with("//?/unc/") {
+        format!("//{}", &raw[8..])
+    } else if lower.starts_with("//?/") {
+        raw[4..].to_string()
+    } else {
+        raw.to_string()
+    }
+}
+
 fn normalize_slashes_trimmed(path: &str) -> String {
-    let normalized = path.trim().replace('\\', "/");
+    let replaced = path.trim().replace('\\', "/");
+    let normalized = strip_windows_verbatim_prefix(&replaced);
     let trimmed = normalized.trim_end_matches('/');
     if trimmed.is_empty() && !normalized.is_empty() {
         "/".to_string()
@@ -52,6 +64,57 @@ pub fn is_worktree_like_path(raw_path: &str) -> bool {
         .any(|segment| segment.len() > "-worktrees".len() && segment.ends_with("-worktrees"))
 }
 
+/// Pre-deduped, memoized worktree path folder for batch session scans.
+#[derive(Debug, Default)]
+pub struct WorktreeFolder {
+    known_non_worktree: Vec<String>,
+    cache: HashMap<String, String>,
+}
+
+impl WorktreeFolder {
+    pub fn new(known_project_paths: &[String]) -> Self {
+        Self {
+            known_non_worktree: dedupe_known_non_worktree_paths(known_project_paths),
+            cache: HashMap::new(),
+        }
+    }
+
+    pub fn resolve(&mut self, raw_path: &str) -> String {
+        let original = normalize_for_storage_lossy(raw_path);
+        if original.is_empty() {
+            return String::new();
+        }
+        if let Some(cached) = self.cache.get(&original) {
+            return cached.clone();
+        }
+        let resolved =
+            resolve_canonical_project_path_with_deduped(&original, &self.known_non_worktree);
+        self.cache.insert(original, resolved.clone());
+        resolved
+    }
+}
+
+fn resolve_canonical_project_path_with_deduped(
+    original: &str,
+    known_non_worktree: &[String],
+) -> String {
+    let expanded = expand_path_lossy(original);
+    if let Some(main_repo) = resolve_live_git_worktree_root(&expanded) {
+        return normalize_for_storage_lossy(&main_repo.to_string_lossy());
+    }
+
+    // Only apply deleted-worktree heuristic patterns when the path does not exist on disk.
+    if expanded.exists() {
+        return original.to_string();
+    }
+
+    if let Some(folded) = resolve_deleted_worktree_pattern(original, known_non_worktree) {
+        return normalize_for_storage_lossy(&folded);
+    }
+
+    original.to_string()
+}
+
 /// Fold a live or deleted worktree path back to its owning main repository path when unambiguous.
 ///
 /// Order of resolution:
@@ -67,22 +130,8 @@ pub fn resolve_canonical_project_path(raw_path: &str, known_project_paths: &[Str
     if original.is_empty() {
         return String::new();
     }
-
-    let expanded = expand_path_lossy(&original);
-    if let Some(main_repo) = resolve_live_git_worktree_root(&expanded) {
-        return normalize_for_storage_lossy(&main_repo.to_string_lossy());
-    }
-
-    // Only apply deleted-worktree heuristic patterns when the path does not exist on disk.
-    if expanded.exists() {
-        return original;
-    }
-
-    if let Some(folded) = resolve_deleted_worktree_pattern(&original, known_project_paths) {
-        return normalize_for_storage_lossy(&folded);
-    }
-
-    original
+    let known = dedupe_known_non_worktree_paths(known_project_paths);
+    resolve_canonical_project_path_with_deduped(&original, &known)
 }
 
 /// Fold a worktree path to its canonical project slug.
@@ -169,7 +218,7 @@ fn dedupe_known_non_worktree_paths(known_project_paths: &[String]) -> Vec<String
 
 fn resolve_deleted_worktree_pattern(
     normalized_path: &str,
-    known_project_paths: &[String],
+    known_non_worktree: &[String],
 ) -> Option<String> {
     let lower = normalized_path.to_ascii_lowercase();
 
@@ -197,9 +246,10 @@ fn resolve_deleted_worktree_pattern(
                 continue;
             }
             let candidate_lower = candidate.to_ascii_lowercase();
-            let known_match = dedupe_known_non_worktree_paths(known_project_paths)
-                .into_iter()
-                .find(|known| known.to_ascii_lowercase() == candidate_lower);
+            let known_match = known_non_worktree
+                .iter()
+                .find(|known| known.to_ascii_lowercase() == candidate_lower)
+                .cloned();
             if let Some(matched) = known_match {
                 return Some(matched);
             }
@@ -216,9 +266,8 @@ fn resolve_deleted_worktree_pattern(
         let mut parts = rest.split('/').filter(|s| !s.is_empty());
         let repo_name = parts.next()?.to_ascii_lowercase();
         let _wt_name = parts.next()?;
-        let known = dedupe_known_non_worktree_paths(known_project_paths);
-        let matches: Vec<String> = known
-            .into_iter()
+        let matches: Vec<&String> = known_non_worktree
+            .iter()
             .filter(|candidate| path_basename_lower(candidate).as_deref() == Some(&repo_name))
             .collect();
         if matches.len() == 1 {

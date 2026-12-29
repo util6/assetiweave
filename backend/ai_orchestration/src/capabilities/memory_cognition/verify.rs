@@ -205,7 +205,7 @@ fn validate_summary(field_name: &str, raw: &str, diagnostics: &mut Vec<String>) 
 pub(super) fn verify_batch_output(
     raw_text: &str,
     session_windows: &HashMap<String, SessionWindowSpec>,
-    existing_node_ids: &HashSet<String>,
+    existing_node_topics: &HashMap<String, String>,
 ) -> VerificationOutcome<BatchOutputDraft> {
     let draft = match parse_json_payload::<BatchOutputDraft>(raw_text) {
         Ok(parsed) => parsed,
@@ -217,7 +217,7 @@ pub(super) fn verify_batch_output(
     };
 
     let mut diagnostics = Vec::new();
-    let mut known_node_ids = existing_node_ids.clone();
+    let mut known_node_topics = existing_node_topics.clone();
     let mut batch_used_ids = HashSet::new();
     let mut committed_sessions = HashSet::new();
     let mut skipped_sessions = HashSet::new();
@@ -245,20 +245,26 @@ pub(super) fn verify_batch_output(
             ));
         }
 
+        let topic = commit.topic_id.trim();
         if let Some(parent_id) = commit
             .parent_node_id
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            if !known_node_ids.contains(parent_id) {
-                diagnostics.push(format!(
+            match known_node_topics.get(parent_id) {
+                None => diagnostics.push(format!(
                     "commits[{idx}].parent_node_id '{parent_id}' does not exist in project memory state or earlier batch commits"
-                ));
+                )),
+                Some(owner_topic) if !topic.is_empty() && owner_topic != topic => {
+                    diagnostics.push(format!(
+                        "commits[{idx}].parent_node_id '{parent_id}' belongs to topic '{owner_topic}', not '{topic}'"
+                    ));
+                }
+                Some(_) => {}
             }
         }
 
-        let topic = commit.topic_id.trim();
         if topic.is_empty() {
             diagnostics.push(format!("commits[{idx}].topic_id must not be empty"));
         } else if FORBIDDEN_TOPICS
@@ -331,7 +337,7 @@ pub(super) fn verify_batch_output(
             .max(1);
         if let Some(win) = window {
             let main_id = allocate_node_id(&win.short_id, main_turn, None, &mut batch_used_ids);
-            known_node_ids.insert(main_id);
+            known_node_topics.insert(main_id, topic.to_string());
         }
 
         for (b_idx, branch) in commit.unexplored_branches.iter().enumerate() {
@@ -361,7 +367,7 @@ pub(super) fn verify_batch_output(
                     Some((b_idx + 1) as u32),
                     &mut batch_used_ids,
                 );
-                known_node_ids.insert(branch_id);
+                known_node_topics.insert(branch_id, topic.to_string());
             }
             if branch.resolved_why_pending().is_none() {
                 diagnostics.push(format!(
@@ -378,7 +384,7 @@ pub(super) fn verify_batch_output(
 
     for (idx, upd) in draft.node_updates.iter().enumerate() {
         let target_id = upd.node_id.trim();
-        if target_id.is_empty() || !known_node_ids.contains(target_id) {
+        if target_id.is_empty() || !known_node_topics.contains_key(target_id) {
             diagnostics.push(format!(
                 "node_updates[{idx}].node_id '{target_id}' does not exist in project memory state or earlier batch commits"
             ));

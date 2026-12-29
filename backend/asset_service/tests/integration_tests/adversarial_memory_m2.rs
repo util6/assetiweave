@@ -608,3 +608,96 @@ async fn adversarial_memory_cognition_manual_rebuild_ignores_disabled_generation
         Some(1)
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn adversarial_memory_cognition_first_window_failure_blocks_later_window_watermark() {
+    let harness = Harness::new("win1-fail");
+    let service = harness.open(true).await;
+    let sid = seed_session_with_turns(&service, "adv-win1-fail", "/code/adv-win1-fail", 35).await;
+    let slug = project_path_to_slug("/code/adv-win1-fail");
+
+    let port = ScriptedPort::new(vec![
+        // Window 1 [1..=20] fails twice; Window 2 must NOT be executed.
+        r#"{"action":"final","payload":{"commits":[{"session_id":"bad","topic_id":"general","status":"completed","summary":"bad"}]}}"#.to_string(),
+        r#"{"action":"final","payload":{"commits":[{"session_id":"bad","topic_id":"general","status":"completed","summary":"still bad"}]}}"#.to_string(),
+    ]);
+    let svc = service.with_execution_port(port.clone());
+    let out = svc
+        .ai_orchestration()
+        .run_memory_cognition(MemoryCognitionInput {
+            project_slug: Some(slug.clone()),
+            no_sync: true,
+            ..Default::default()
+        })
+        .await
+        .expect("returns summary");
+    assert_eq!(out.batches_succeeded, 0);
+    assert_eq!(out.batches_failed, 2);
+    assert_eq!(
+        port.prompts.lock().expect("lock").len(),
+        2,
+        "window 2 must never be sent to the model when window 1 failed"
+    );
+    assert_eq!(
+        svc.memory()
+            .check_memory_session_watermark(&slug, &sid)
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn adversarial_memory_cognition_unbound_fails_upfront_without_clearing_watermark() {
+    let harness = Harness::new("unbound-preflight");
+    let service = harness.open(false).await;
+    let sid = seed_session(&service, "adv-unbound-1", "/code/adv-unbound").await;
+    let slug = project_path_to_slug("/code/adv-unbound");
+
+    let storage = service.memory().memory_storage();
+    let mut ledger = storage.load_or_migrate_watermarks().unwrap();
+    ledger.set_watermark(&sid, 1, Some(slug.clone()), true);
+    storage.write_watermarks_atomic(&ledger).unwrap();
+
+    let rebuild_err = service
+        .ai_orchestration()
+        .rebuild_memory_scope(MemoryScopeRebuildParams {
+            scope: MemoryScope {
+                project_path: Some("/code/adv-unbound".to_string()),
+                ..Default::default()
+            },
+            target: None,
+            project_path: None,
+            project_slug: None,
+            reason: None,
+            force: false,
+            no_sync: Some(true),
+        })
+        .await
+        .expect_err("unbound rebuild must fail synchronously");
+    assert!(
+        rebuild_err.code().contains("ai_binding") || rebuild_err.to_string().contains("ai_binding")
+    );
+
+    let retry_err = service
+        .ai_orchestration()
+        .retry_memory_cognition_session(asset_service::memory::MemorySessionRetryParams {
+            session_id: sid.clone(),
+            no_sync: Some(true),
+        })
+        .await
+        .expect_err("unbound session retry must fail synchronously");
+    assert!(
+        retry_err.code().contains("ai_binding") || retry_err.to_string().contains("ai_binding")
+    );
+
+    // Critical invariant: failed binding pre-flight check MUST NOT wipe existing watermark.
+    assert_eq!(
+        service
+            .memory()
+            .check_memory_session_watermark(&slug, &sid)
+            .await
+            .unwrap(),
+        Some(1)
+    );
+}

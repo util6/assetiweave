@@ -23,6 +23,7 @@ export interface MemoryUiState {
   onlyLastSync: boolean;
   expandedHistorySlugs: string[];
   collapsedTopicKeys: string[];
+  expandedDetailNodeIds: string[];
   recentScrollTop: number;
   // Recall
   recallSessionId: string | null;
@@ -42,6 +43,7 @@ export interface MemoryUiState {
   toggleExpandedHistory(projectSlug: string): void;
   clearExpandedHistory(): void;
   toggleCollapsedTopicKey(topicKey: string): void;
+  toggleExpandedDetailNodeId(nodeId: string): void;
   setRecentScrollTop(top: number): void;
   setRecallSessionId(sessionId: string | null): void;
   setRecallProjectPath(projectPath: string): void;
@@ -53,6 +55,7 @@ export interface MemoryUiState {
 function createInitialMemoryUiState() {
   return {
     collapsedTopicKeys: [] as string[],
+    expandedDetailNodeIds: [] as string[],
     expandedHistorySlugs: [] as string[],
     onlyLastSync: false,
     recallDraft: "",
@@ -99,6 +102,12 @@ export const useMemoryUiStore: UseBoundStore<StoreApi<MemoryUiState>> =
         collapsedTopicKeys: state.collapsedTopicKeys.includes(topicKey)
           ? state.collapsedTopicKeys.filter((key) => key !== topicKey)
           : [...state.collapsedTopicKeys, topicKey],
+      })),
+    toggleExpandedDetailNodeId: (nodeId) =>
+      set((state) => ({
+        expandedDetailNodeIds: state.expandedDetailNodeIds.includes(nodeId)
+          ? state.expandedDetailNodeIds.filter((id) => id !== nodeId)
+          : [...state.expandedDetailNodeIds, nodeId],
       })),
     setRecentScrollTop: (recentScrollTop) => set({ recentScrollTop }),
     setRecallSessionId: (recallSessionId) => set({ recallSessionId }),

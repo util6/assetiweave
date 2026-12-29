@@ -12,9 +12,9 @@ import {
   RotateCcw,
   Sparkles,
 } from "lucide-react";
-import { useState } from "react";
 import type { Translator } from "../../../i18n/I18nProvider";
 import { notify } from "../../../store/notifications/notificationStore";
+import { useMemoryUiStore } from "../../../store/ui/memoryUiStore";
 import type {
   LastSyncNodeAction,
   MemoryNavigationTarget,
@@ -91,7 +91,12 @@ export function MemoryNodeCard({
   topicName = null,
   updating = false,
 }: MemoryNodeCardProps) {
-  const [detailExpanded, setDetailExpanded] = useState(false);
+  const detailExpanded = useMemoryUiStore((state) =>
+    state.expandedDetailNodeIds.includes(node.id),
+  );
+  const toggleExpandedDetailNodeId = useMemoryUiStore(
+    (state) => state.toggleExpandedDetailNodeId,
+  );
   const parsedAnchor = parseNodeAnchor(node.id);
   const parsedParentAnchor = node.parentId
     ? parseNodeAnchor(node.parentId)
@@ -515,7 +520,7 @@ export function MemoryNodeCard({
                     <Button
                       aria-expanded={detailExpanded}
                       className="h-6 rounded-full px-2 text-caption text-on-surface-muted"
-                      onClick={() => setDetailExpanded((prev) => !prev)}
+                      onClick={() => toggleExpandedDetailNodeId(node.id)}
                       size="sm"
                       type="button"
                       variant="ghost"

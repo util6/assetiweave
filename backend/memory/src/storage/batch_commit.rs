@@ -217,6 +217,16 @@ impl MemoryService {
                 .write_project_state_atomic(slug, state)
                 .map_err(AppError::from)?;
             sync_project_markdown(storage, state).map_err(AppError::from)?;
+        }
+
+        if watermarks_advanced > 0 {
+            storage
+                .write_watermarks_atomic(&ledger)
+                .map_err(AppError::from)?;
+        }
+
+        // Only remove absorbed legacy files after project states, Markdown, and watermarks are durable.
+        for slug in &touched_projects {
             if let Some(legacy_slugs) = absorbed_legacy.get(slug) {
                 for legacy_slug in legacy_slugs {
                     std::fs::remove_file(storage.state_project_file(legacy_slug)).ok();
@@ -224,12 +234,6 @@ impl MemoryService {
                         .ok();
                 }
             }
-        }
-
-        if watermarks_advanced > 0 {
-            storage
-                .write_watermarks_atomic(&ledger)
-                .map_err(AppError::from)?;
         }
 
         Ok(BatchMemoryCommitOutcome {

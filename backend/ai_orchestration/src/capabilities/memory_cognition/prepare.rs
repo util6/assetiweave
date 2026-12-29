@@ -1,6 +1,6 @@
 //! Hybrid push-pull L1 preloader and budget-based dynamic batching for `memory.cognition`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use asset_core::contracts::AppResult;
 use conversations::{
@@ -13,6 +13,7 @@ use crate::engine::CapabilityExecContext;
 use crate::runs::{get_run_detail, RunTaskStatus};
 
 const MAX_SCAN_SESSIONS: usize = 500;
+const FILTERED_SCAN_LIMIT: usize = 20_000;
 const DEFAULT_MAX_SESSIONS_PER_BATCH: usize = 8;
 const DEFAULT_BATCH_CHAR_BUDGET: usize = 24_000;
 const LONG_SESSION_NEW_TURN_THRESHOLD: u32 = 25;
@@ -62,7 +63,7 @@ pub(crate) struct PlannedBatch {
     pub(super) project_slug: String,
     pub(super) project_path: Option<String>,
     pub(super) existing_tree_prompt: String,
-    pub(super) existing_node_ids: HashSet<String>,
+    pub(super) existing_node_topics: HashMap<String, String>,
     pub(super) sessions: Vec<PlannedSession>,
     pub(super) recommended_max_steps: usize,
 }
@@ -260,10 +261,15 @@ pub(super) async fn plan_batches(
         .unwrap_or(DEFAULT_MAX_SESSIONS_PER_BATCH)
         .clamp(1, 20);
 
+    let scan_limit = if filter_slug.is_some() || session_filter.is_some() {
+        FILTERED_SCAN_LIMIT
+    } else {
+        MAX_SCAN_SESSIONS
+    };
     let candidates = ctx
         .memory()
         .list_unprocessed_memory_candidates(UnprocessedSessionScanParams {
-            limit: MAX_SCAN_SESSIONS,
+            limit: scan_limit,
             offset: 0,
             ..Default::default()
         })
@@ -275,8 +281,12 @@ pub(super) async fn plan_batches(
         sessions: Vec<(PlannedSession, bool)>,
     }
     let mut grouped: BTreeMap<String, ProjectGroup> = BTreeMap::new();
+    let mut matched_sessions = 0usize;
 
     for candidate in candidates {
+        if matched_sessions >= MAX_SCAN_SESSIONS {
+            break;
+        }
         let slug = candidate.canonical_project_slug;
         if let Some(ref target) = filter_slug {
             if &slug != target {
@@ -290,6 +300,7 @@ pub(super) async fn plan_batches(
                 continue;
             }
         }
+        matched_sessions += 1;
 
         let turn_count = (candidate.item.turn_count as u32).max(1);
         let current_watermark = candidate
@@ -303,18 +314,15 @@ pub(super) async fn plan_batches(
             candidate.item.session.title
         };
 
-        let all_turns = match ctx
+        let outline = ctx
             .conversations()
             .get_conversation_outline(ConversationOutlineParams {
                 id: session_id.clone(),
                 detail_level: ConversationOutlineDetailLevel::Default,
                 layer: Some("outline".to_string()),
             })
-            .await
-        {
-            Ok(outline) => extract_turn_digests(&outline),
-            Err(_) => Vec::new(),
-        };
+            .await?;
+        let all_turns = extract_turn_digests(&outline);
 
         let mut skill_invocations: Vec<String> = ctx
             .conversations()
@@ -439,7 +447,7 @@ pub(super) async fn plan_batches(
         },
     ) in grouped
     {
-        let (existing_tree_prompt, existing_node_ids) =
+        let (existing_tree_prompt, existing_node_topics) =
             load_existing_tree_context(ctx, &project_slug).await;
         let mut current: Vec<PlannedSession> = Vec::new();
         let mut current_chars = 0usize;
@@ -461,7 +469,7 @@ pub(super) async fn plan_batches(
                 project_slug: project_slug.clone(),
                 project_path: project_path.clone(),
                 existing_tree_prompt: existing_tree_prompt.clone(),
-                existing_node_ids: existing_node_ids.clone(),
+                existing_node_topics: existing_node_topics.clone(),
                 sessions,
                 recommended_max_steps,
             });
@@ -497,25 +505,25 @@ pub(super) async fn refresh_batch_project_state(
     ctx: &CapabilityExecContext,
     batch: &mut PlannedBatch,
 ) {
-    let (tree_prompt, node_ids) = load_existing_tree_context(ctx, &batch.project_slug).await;
+    let (tree_prompt, node_topics) = load_existing_tree_context(ctx, &batch.project_slug).await;
     batch.existing_tree_prompt = tree_prompt;
-    batch.existing_node_ids = node_ids;
+    batch.existing_node_topics = node_topics;
 }
 
 pub(super) async fn load_existing_tree_context(
     ctx: &CapabilityExecContext,
     project_slug: &str,
-) -> (String, HashSet<String>) {
+) -> (String, HashMap<String, String>) {
     let Ok(Some(state)) = ctx.memory().get_project_memory_state(project_slug).await else {
-        return ("None yet.".to_string(), HashSet::new());
+        return ("None yet.".to_string(), HashMap::new());
     };
     if state.topic_trees.is_empty() {
-        return ("None yet.".to_string(), HashSet::new());
+        return ("None yet.".to_string(), HashMap::new());
     }
 
     let mut topic_ids: Vec<&String> = state.topic_trees.keys().collect();
     topic_ids.sort();
-    let mut node_ids = HashSet::new();
+    let mut node_topics = HashMap::new();
     let mut lines = Vec::new();
     lines.push("Topics:".to_string());
     for tid in &topic_ids {
@@ -532,7 +540,7 @@ pub(super) async fn load_existing_tree_context(
             tree.topic_id, tree.topic_name, desc
         ));
         for nid in tree.nodes.keys() {
-            node_ids.insert(nid.clone());
+            node_topics.insert(nid.clone(), tree.topic_id.clone());
         }
     }
 
@@ -581,5 +589,5 @@ pub(super) async fn load_existing_tree_context(
         lines.extend(completed_anchors);
     }
 
-    (lines.join("\n"), node_ids)
+    (lines.join("\n"), node_topics)
 }

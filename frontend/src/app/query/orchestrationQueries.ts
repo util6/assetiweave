@@ -20,18 +20,22 @@ import {
 export const orchestrationKeys = {
   root: () => ["orchestration"] as const,
   runs: () => ["orchestration", "runs"] as const,
-  runsList: (capabilityId?: string | null, limit?: number | null) =>
-    ["orchestration", "runs", capabilityId ?? null, limit ?? null] as const,
+  runsList: (params: RunListParams = {}) =>
+    [
+      "orchestration",
+      "runs",
+      params.capabilityId ?? null,
+      params.status ?? null,
+      params.limit ?? null,
+      params.offset ?? null,
+    ] as const,
   runDetail: (id: string) => ["orchestration", "runs", id] as const,
   gates: () => ["orchestration", "gates"] as const,
 };
 
 export function orchestrationRunsQueryOptions(params: RunListParams = {}) {
   return queryOptions({
-    queryKey: orchestrationKeys.runsList(
-      params.capabilityId ?? null,
-      params.limit ?? null,
-    ),
+    queryKey: orchestrationKeys.runsList(params),
     queryFn: (): Promise<CapabilityRunRecord[]> =>
       listOrchestrationRuns(params),
     networkMode: "always",

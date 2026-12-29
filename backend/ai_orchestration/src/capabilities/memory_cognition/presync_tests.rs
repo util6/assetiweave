@@ -77,6 +77,21 @@ fn classify_presync_folds_all_five_states_without_panicking() {
         .unwrap()
         .contains("timed out after 10000ms"));
 
+    let unavailable_only = classify_presync_result(
+        &json!({
+            "outcome": "ran",
+            "results": [],
+            "errors": [],
+            "skippedPlugins": [{ "pluginId": "p2", "reason": "binary_missing" }]
+        }),
+        10_000,
+    );
+    assert_eq!(unavailable_only.status, "partial");
+    assert!(unavailable_only
+        .warning
+        .unwrap()
+        .contains("p2 (binary_missing)"));
+
     let err = classify_presync_error(&AppError::Timeout("deadline".to_string()), 5_000);
     assert_eq!(err.status, "failed");
     assert!(err.warning.unwrap().contains("5000ms"));

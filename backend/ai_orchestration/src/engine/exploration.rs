@@ -397,15 +397,22 @@ where
         .map(|c| c.capabilities.clone())
         .unwrap_or_default();
 
-    let host_probe = HostAiwcBinaryProbe;
-    let probe: &dyn AiwcBinaryProbe = spec.binary_probe_override.as_deref().unwrap_or(&host_probe);
     let (aiwc_bin, channel_fallback_reason) =
         if capabilities.supports_ephemeral_session && capabilities.supports_tool_approval {
-            match resolve_compatible_aiwc_bin(
-                spec.aiwc_bin_override.as_deref(),
-                &ctx.kernel().config().home_dir,
-                probe,
-            ) {
+            let probe: Arc<dyn AiwcBinaryProbe> = spec
+                .binary_probe_override
+                .clone()
+                .unwrap_or_else(|| Arc::new(HostAiwcBinaryProbe));
+            let override_bin = spec.aiwc_bin_override.clone();
+            let home_dir = ctx.kernel().config().home_dir.clone();
+            let resolution = tokio::task::spawn_blocking(move || {
+                resolve_compatible_aiwc_bin(override_bin.as_deref(), &home_dir, probe.as_ref())
+            })
+            .await
+            .unwrap_or_else(|err| AiwcBinaryResolution::Fallback {
+                reason: format!("aiwc_probe_join_error: {err}"),
+            });
+            match resolution {
                 AiwcBinaryResolution::Compatible(bin) => (Some(bin), None),
                 AiwcBinaryResolution::Fallback { reason } => (None, Some(reason)),
             }
