@@ -1,0 +1,32 @@
+#!/bin/sh
+# Optional staged Rust formatting pre-commit hook.
+# Install with: pnpm hooks:install
+
+set -eu
+
+if ! command -v rustfmt >/dev/null 2>&1; then
+  exit 0
+fi
+
+staged_rs="$(git diff --cached --name-only --diff-filter=ACM -- '*.rs')"
+if [ -z "$staged_rs" ]; then
+  exit 0
+fi
+
+failed=0
+old_ifs="$IFS"
+IFS='
+'
+for file in $staged_rs; do
+  if [ -f "$file" ]; then
+    if ! rustfmt --edition 2021 --check "$file"; then
+      failed=1
+    fi
+  fi
+done
+IFS="$old_ifs"
+
+if [ "$failed" -ne 0 ]; then
+  printf 'pre-commit: rustfmt check failed on staged Rust file(s). Run `cargo fmt --all` and re-stage your Rust files.\n' >&2
+  exit 1
+fi

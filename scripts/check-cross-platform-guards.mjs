@@ -598,19 +598,40 @@ const BASH4_ONLY_PATTERNS = [
 export function scanShellScriptPortability(root = REPO_ROOT) {
   const rootDir = path.resolve(root);
   const scriptsDir = path.join(rootDir, "scripts");
+  const hooksDir = path.join(scriptsDir, "git-hooks");
   const violations = [];
-  if (!fs.existsSync(scriptsDir)) {
-    return { scannedFiles: 0, violations };
+  const files = [];
+  if (fs.existsSync(scriptsDir)) {
+    for (const entry of fs.readdirSync(scriptsDir, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.endsWith(".sh")) {
+        files.push(path.join(scriptsDir, entry.name));
+      }
+    }
   }
-  const files = fs
-    .readdirSync(scriptsDir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".sh"))
-    .map((entry) => path.join(scriptsDir, entry.name))
-    .sort();
+  if (fs.existsSync(hooksDir)) {
+    for (const entry of fs.readdirSync(hooksDir, { withFileTypes: true })) {
+      if (entry.isFile() && !entry.name.startsWith(".")) {
+        files.push(path.join(hooksDir, entry.name));
+      }
+    }
+  }
+  files.sort();
 
   for (const file of files) {
     const relativePath = toPosix(path.relative(rootDir, file));
-    const source = fs.readFileSync(file, "utf8");
+    const buffer = fs.readFileSync(file);
+    const crIndex = buffer.indexOf(0x0d);
+    if (crIndex !== -1 && path.extname(file) === "") {
+      const isCrlf = buffer[crIndex + 1] === 0x0a;
+      const line = buffer.toString("utf8", 0, crIndex).split("\n").length;
+      violations.push({
+        rule: "line-endings",
+        file: relativePath,
+        line,
+        message: `${relativePath}:${line}: ${isCrlf ? "CRLF" : "lone CR"} line ending found in shell hook; expected LF`,
+      });
+    }
+    const source = buffer.toString("utf8");
     const lines = source.split(/\r?\n/);
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i];

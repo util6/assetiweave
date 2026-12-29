@@ -454,10 +454,25 @@ test("failure proof: rejects CRLF in .ps1 and bash 4+ / syntax errors in scripts
       "scripts/bad-syntax.sh",
       "#!/bin/sh\nif [ 1 -eq 1 ]; then echo oops\n",
     );
+    writeFixtureFile(
+      root,
+      "scripts/git-hooks/pre-commit",
+      "#!/bin/sh\r\ndeclare -A hook_map\r\n",
+    );
 
     const result = scanCrossPlatformGuards(root);
     assert.ok(
       result.violations.some((v) => v.rule === "line-endings" && v.file === "scripts/bad-installer.ps1"),
+      formatViolations(result),
+    );
+    assert.ok(
+      result.violations.some((v) => v.rule === "line-endings" && v.file === "scripts/git-hooks/pre-commit"),
+      formatViolations(result),
+    );
+    assert.ok(
+      result.violations.some(
+        (v) => v.rule === "shell-script-portability" && v.file === "scripts/git-hooks/pre-commit",
+      ),
       formatViolations(result),
     );
     const bash4Hits = result.violations.filter(
