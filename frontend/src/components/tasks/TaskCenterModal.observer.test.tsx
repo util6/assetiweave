@@ -144,7 +144,10 @@ describe("TaskCenterModal - Agent Session Observer (T09)", () => {
       getItem: () => "zh",
       setItem: vi.fn(),
     });
-    vi.stubGlobal("navigator", { language: "zh-CN" });
+    vi.stubGlobal("navigator", {
+      language: "zh-CN",
+      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+    });
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -199,6 +202,8 @@ describe("TaskCenterModal - Agent Session Observer (T09)", () => {
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it("renders '查看执行现场' button on stages having agentSessionRef", () => {
@@ -207,6 +212,9 @@ describe("TaskCenterModal - Agent Session Observer (T09)", () => {
         <TaskCenterModal onClose={vi.fn()} open={true} />
       </I18nProvider>,
     );
+
+    // 单分支任务退化为紧凑行；打开检查器后按阶段渲染「查看执行现场」
+    fireEvent.click(screen.getByTestId("task-lane-compact"));
 
     // Stage 1 has no agentSessionRef
     expect(
@@ -228,6 +236,7 @@ describe("TaskCenterModal - Agent Session Observer (T09)", () => {
       </I18nProvider>,
     );
 
+    fireEvent.click(screen.getByTestId("task-lane-compact"));
     const btn = screen.getByTestId("task-stage-view-session-stage-agent");
     fireEvent.click(btn);
 
@@ -251,11 +260,14 @@ describe("TaskCenterModal - Agent Session Observer (T09)", () => {
       ).toBeTruthy();
     });
 
-    // Back button returns to task detail
-    const backBtn = screen.getByTestId("task-observer-back-btn");
-    fireEvent.click(backBtn);
+    // 无「返回任务」按钮；由详情区「拓扑 | 现场」视图切换切回
+    expect(screen.queryByTestId("task-observer-back-btn")).toBeNull();
+    fireEvent.click(screen.getByTestId("task-view-topology"));
 
-    expect(screen.queryByTestId("task-agent-session-observer")).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByTestId("task-agent-session-observer")).toBeNull();
+    });
+    // 切回拓扑后检查器仍保持打开（视图切换不复位检查器状态）
     expect(
       screen.getByTestId("task-stage-view-session-stage-agent"),
     ).toBeTruthy();
@@ -276,6 +288,7 @@ describe("TaskCenterModal - Agent Session Observer (T09)", () => {
       </I18nProvider>,
     );
 
+    fireEvent.click(screen.getByTestId("task-lane-compact"));
     const btn = screen.getByTestId("task-stage-view-session-stage-agent");
     fireEvent.click(btn);
 
@@ -364,6 +377,7 @@ describe("TaskCenterModal - Agent Session Observer (T09)", () => {
       </I18nProvider>,
     );
 
+    fireEvent.click(screen.getByTestId("task-lane-compact"));
     const btn = screen.getByTestId("task-stage-view-session-agent_execution");
     fireEvent.click(btn);
 
@@ -390,6 +404,7 @@ describe("TaskCenterModal - Agent Session Observer (T09)", () => {
       </I18nProvider>,
     );
 
+    fireEvent.click(screen.getByTestId("task-lane-compact"));
     const btn = screen.getByTestId("task-stage-view-session-stage-agent");
     fireEvent.click(btn);
 
@@ -400,6 +415,98 @@ describe("TaskCenterModal - Agent Session Observer (T09)", () => {
       expect(
         screen.getByText("租户隔离校验失败：无权查看其他租户执行现场"),
       ).toBeTruthy();
+    });
+  });
+
+  it("stops polling after session reaches terminal state", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const terminalView: AgentSessionView = {
+      ...sampleSessionView,
+      state: "terminal",
+    };
+    mockGetAgentSession.mockResolvedValue(terminalView);
+
+    render(
+      <I18nProvider>
+        <TaskCenterModal onClose={vi.fn()} open={true} />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("task-lane-compact"));
+    fireEvent.click(screen.getByTestId("task-stage-view-session-stage-agent"));
+
+    await waitFor(() => {
+      expect(mockGetAgentSession).toHaveBeenCalledTimes(1);
+    });
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(mockGetAgentSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports switching between multiple sessions via picker chips", async () => {
+    const secondRef: AgentSessionRef = {
+      schemaVersion: 1,
+      value: "agent-session://session-2/memory-job-2/turn-1",
+    };
+    const secondView: AgentSessionView = {
+      ...sampleSessionView,
+      sessionRef: secondRef,
+      agent: {
+        ...sampleSessionView.agent,
+        displayName: "Second Session Agent",
+      },
+      items: [],
+    };
+    mockTasks = [
+      {
+        ...mockTasks[0],
+        stages: [
+          {
+            id: "stage-1",
+            name: "阶段 1",
+            status: "running",
+            metrics: [],
+            failures: [],
+            agentSessionRef: sampleSessionRef,
+          },
+          {
+            id: "stage-2",
+            name: "阶段 2",
+            status: "running",
+            metrics: [],
+            failures: [],
+            agentSessionRef: secondRef,
+          },
+        ],
+      },
+    ];
+    mockGetAgentSession.mockImplementation(
+      ({ sessionRef }: { sessionRef: AgentSessionRef }) =>
+        Promise.resolve(
+          sessionRef.value === secondRef.value ? secondView : sampleSessionView,
+        ),
+    );
+
+    render(
+      <I18nProvider>
+        <TaskCenterModal onClose={vi.fn()} open={true} />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("task-view-scene"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("task-scene-session-picker")).toBeTruthy();
+      expect(screen.getByText("Memory Extraction Agent")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByTestId("task-scene-session-1"));
+
+    await waitFor(() => {
+      expect(mockGetAgentSession).toHaveBeenCalledWith({
+        sessionRef: secondRef,
+      });
+      expect(screen.getByText("Second Session Agent")).toBeTruthy();
     });
   });
 });
