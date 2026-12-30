@@ -11,6 +11,7 @@ use crate::engine::{
 };
 use crate::runs::{record_run_attempt, transition_run_task, NewRunAttemptInput, RunTaskStatus};
 
+#[derive(Default)]
 pub(super) struct BatchLoopState {
     pub(super) batches_succeeded: usize,
     pub(super) batches_failed: usize,
@@ -26,35 +27,25 @@ pub(super) struct BatchLoopState {
     pub(super) last_error: Option<(String, String)>,
 }
 
-impl Default for BatchLoopState {
-    fn default() -> Self {
-        Self {
-            batches_succeeded: 0,
-            batches_failed: 0,
-            batches_cancelled: 0,
-            commits_applied: 0,
-            node_updates_applied: 0,
-            watermarks_advanced: 0,
-            fallback_count: 0,
-            channels_used: BTreeSet::new(),
-            all_sync_entries: Vec::new(),
-            processed_session_ids: HashSet::new(),
-            blocked_session_ids: HashSet::new(),
-            last_error: None,
-        }
-    }
+pub(super) struct BatchExecParams<'a> {
+    pub(super) run_id: &'a str,
+    pub(super) task_id: &'a str,
+    pub(super) system_prompt: &'a str,
 }
 
 pub(super) async fn execute_single_batch(
     ctx: &CapabilityExecContext,
     contract: &CapabilityContract,
     binding: &ResolvedAiBinding,
-    run_id: &str,
-    task_id: &str,
-    system_prompt: &str,
+    params: BatchExecParams<'_>,
     batch: &mut prepare::PlannedBatch,
     state: &mut BatchLoopState,
 ) {
+    let BatchExecParams {
+        run_id,
+        task_id,
+        system_prompt,
+    } = params;
     let pool = ctx.kernel().pool();
     let _ = transition_run_task(pool, task_id, RunTaskStatus::Running, None, None, None).await;
 

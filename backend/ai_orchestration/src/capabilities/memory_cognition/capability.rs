@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashSet};
 use asset_core::contracts::{AppError, AppResult};
 use async_trait::async_trait;
 
-use super::batch_exec::{execute_single_batch, BatchLoopState};
+use super::batch_exec::{execute_single_batch, BatchExecParams, BatchLoopState};
 use super::presync::{self, MemoryPresyncOutcome};
 use super::types::{
     memory_cognition_contract, persist_last_sync_receipt, BatchProgressCallback,
@@ -260,9 +260,11 @@ impl MemoryCognitionCapability {
                 ctx,
                 &self.contract,
                 &binding,
-                &run.id,
-                task_id,
-                &system_prompt,
+                BatchExecParams {
+                    run_id: &run.id,
+                    task_id,
+                    system_prompt: &system_prompt,
+                },
                 batch,
                 &mut state,
             )
