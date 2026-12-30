@@ -7,9 +7,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use rules::{
-    backend_root_layout, check_backend_root_layout, check_crate_export_policy,
-    check_integration_entries, check_pure_mod_rs, check_rust_test_org, crate_export_policy,
-    integration_entries, pure_mod_rs, rust_test_org,
+    asset_service_delegates, backend_root_layout, check_asset_service_delegates,
+    check_backend_root_layout, check_crate_export_policy, check_host_fs_guard,
+    check_integration_entries, check_no_async_blocking_fs, check_pure_mod_rs, check_rust_test_org,
+    check_tx_contract, crate_export_policy, host_fs_guard, integration_entries,
+    no_async_blocking_fs, pure_mod_rs, rust_test_org, tx_contract,
 };
 use violation::RuleReport;
 use workspace::WorkspaceSnapshot;
@@ -57,6 +59,26 @@ const ALL_RULES: &[RuleSpec] = &[
         name: integration_entries::RULE_NAME,
         description: "Enforce allowlisted Rust integration test binary entries",
         run: check_integration_entries,
+    },
+    RuleSpec {
+        name: tx_contract::RULE_NAME,
+        description: "Enforce bare *_tx helpers take SqliteConnection and never bump state revision",
+        run: check_tx_contract,
+    },
+    RuleSpec {
+        name: no_async_blocking_fs::RULE_NAME,
+        description: "Forbid inline blocking canonicalize/resolve calls inside async contexts outside spawn_blocking",
+        run: check_no_async_blocking_fs,
+    },
+    RuleSpec {
+        name: host_fs_guard::RULE_NAME,
+        description: "Require ensure_test_filesystem_mutation_isolated in host/mounting files that mutate the filesystem",
+        run: check_host_fs_guard,
+    },
+    RuleSpec {
+        name: asset_service_delegates::RULE_NAME,
+        description: "Enforce delegates/ production line budget (<=400) and forbid single-expression AppService pass-throughs",
+        run: check_asset_service_delegates,
     },
 ];
 

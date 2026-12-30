@@ -595,7 +595,7 @@ test("Rust domain classification, coupling expansion, and nextest filter buildin
   assert.deepEqual(aiOrchImpact.rust_coupled_domains, ["memory", "agents"]);
   assert.match(aiOrchImpact.rust_nextest_filter ?? "", /ai\|policy_gate\|startup/);
 
-  const existingCheckGuard = analyzeImpact(["scripts/check-no-async-blocking-fs.mjs"]);
+  const existingCheckGuard = analyzeImpact(["scripts/check-no-tenants.mjs"]);
   assert.equal(existingCheckGuard.is_full, false);
   assert.equal(existingCheckGuard.run_guards, true);
   assert.equal(existingCheckGuard.run_rust, false);
