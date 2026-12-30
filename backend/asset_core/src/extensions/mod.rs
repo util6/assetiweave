@@ -10,6 +10,7 @@ mod error;
 mod identity;
 mod launcher;
 mod lifecycle;
+mod package_system;
 mod registry;
 mod trust;
 
@@ -28,17 +29,11 @@ pub use lifecycle::{
     ResourceKey,
 };
 #[allow(unused_imports)]
+pub use package_system::DomainPackageSystem;
+#[allow(unused_imports)]
 pub use registry::{InspectedPackage, RegistrySnapshot};
 #[allow(unused_imports)]
 pub use trust::TrustGate;
-
-use std::path::Path;
-
-/// Domain-specific package interpretation stays outside the kernel.
-pub trait DomainPackageSystem: Send + Sync {
-    fn kind(&self) -> PackageKind;
-    fn inspect(&self, dir: &Path) -> Result<InspectedPackage, ExtensionError>;
-}
 
 #[cfg(test)]
 #[path = "extensions_tests.rs"]
