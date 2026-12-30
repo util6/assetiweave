@@ -2,9 +2,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::serde_utils::deserialize_optional_metadata_json;
-use super::{
-    ConversationContentCardDescriptor, ConversationPartKind, ConversationPartRole, TurnUsage,
-};
+use super::{ConversationContentCardDescriptor, ConversationPartKind, ConversationPartRole};
+use crate::pricing::usage::TurnUsage;
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct NormalizedConversationSession {
