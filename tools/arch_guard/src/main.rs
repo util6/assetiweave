@@ -8,10 +8,11 @@ use std::process::ExitCode;
 
 use rules::{
     asset_service_delegates, backend_root_layout, check_asset_service_delegates,
-    check_backend_root_layout, check_crate_export_policy, check_host_fs_guard,
-    check_integration_entries, check_no_async_blocking_fs, check_pure_mod_rs, check_rust_test_org,
-    check_tx_contract, crate_export_policy, host_fs_guard, integration_entries,
-    no_async_blocking_fs, pure_mod_rs, rust_test_org, tx_contract,
+    check_backend_root_layout, check_crate_export_policy, check_dead_code_allow_ratchet,
+    check_host_fs_guard, check_integration_entries, check_no_async_blocking_fs, check_pure_mod_rs,
+    check_rust_test_org, check_tx_contract, crate_export_policy, dead_code_allow_ratchet,
+    host_fs_guard, integration_entries, no_async_blocking_fs, pure_mod_rs, rust_test_org,
+    tx_contract,
 };
 use violation::RuleReport;
 use workspace::WorkspaceSnapshot;
@@ -80,11 +81,17 @@ const ALL_RULES: &[RuleSpec] = &[
         description: "Enforce delegates/ production line budget (<=400) and forbid single-expression AppService pass-throughs",
         run: check_asset_service_delegates,
     },
+    RuleSpec {
+        name: dead_code_allow_ratchet::RULE_NAME,
+        description: "Ratchet per-file #[allow(dead_code)] counts in production Rust files",
+        run: check_dead_code_allow_ratchet,
+    },
 ];
 
 struct CliConfig {
     root: PathBuf,
     only: Option<BTreeSet<String>>,
+    update_dead_code_baseline: bool,
     list: bool,
     help: bool,
 }
@@ -121,6 +128,7 @@ fn parse_only_list(raw: &str) -> Result<BTreeSet<String>, String> {
 fn parse_args() -> Result<CliConfig, String> {
     let mut root = PathBuf::from(".");
     let mut only: Option<BTreeSet<String>> = None;
+    let mut update_dead_code_baseline = false;
     let mut list = false;
     let mut help = false;
 
@@ -140,6 +148,7 @@ fn parse_args() -> Result<CliConfig, String> {
                 let parsed = parse_only_list(&value)?;
                 only.get_or_insert_with(BTreeSet::new).extend(parsed);
             }
+            "--update-dead-code-baseline" => update_dead_code_baseline = true,
             "--list" => list = true,
             "-h" | "--help" => help = true,
             other => return Err(format!("unknown argument `{other}`")),
@@ -149,13 +158,14 @@ fn parse_args() -> Result<CliConfig, String> {
     Ok(CliConfig {
         root,
         only,
+        update_dead_code_baseline,
         list,
         help,
     })
 }
 
 fn print_usage() {
-    println!("Usage: arch_guard [--root <dir>] [--only <rule1,rule2>] [--list]\n\nRules:");
+    println!("Usage: arch_guard [--root <dir>] [--only <rule1,rule2>] [--update-dead-code-baseline] [--list]\n\nRules:");
     for spec in ALL_RULES {
         println!("  - {:<22} {}", spec.name, spec.description);
     }
@@ -183,6 +193,23 @@ fn main() -> ExitCode {
     }
 
     let snapshot = WorkspaceSnapshot::load(&config.root);
+
+    if config.update_dead_code_baseline {
+        return match dead_code_allow_ratchet::update_dead_code_baseline(&snapshot) {
+            Ok((old_total, new_total)) => {
+                println!(
+                    "arch_guard updated {}: {old_total} -> {new_total}",
+                    dead_code_allow_ratchet::BASELINE_REL_PATH
+                );
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("arch_guard: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     let mut total_violations = 0usize;
 
     for spec in ALL_RULES {

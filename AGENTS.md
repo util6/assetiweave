@@ -6,7 +6,7 @@
 - **业务唯一收口**：`backend/asset_service` 的 `AppService` 是 Tauri 与 Engine 唯一的业务编排边界。前端禁止绕过 `frontend/src/services/` 直调 `invoke(...)`；CLI 禁止绕过 `AppService` 直接读写 SQLite 或操作挂载（见 ADR-0029）。
 - **持久化真相源**：SQLite 是应用状态、配置、业务记录与挂载意图（`asset_mounts`）的唯一真相源；数据库变更必须通过 `backend/asset_core/migrations/`。源资产目录默认只读。
 - **用户级插件启用唯一声明源（ADR-0025）**：插件启停以 SQLite 独立表 `plugin_enablements` 为唯一声明式真相源（写声明须在同一事务内 `bump_state_revision_sqlx` 推进 `adapters` 域）；严禁写回 `conversation_adapters.enabled`、内存缓存启用集合，或让启动对账反向改写声明。网页账号启停由 `accounts.status` 管理。
-- **单机本地 Cockpit 零租户（ADR-0027）**：严禁引入 `tenant_id` / `tenantId` 或任何租户切换状态；须通过 `pnpm guards:test`（含 `scripts/check-no-tenants.mjs`）。
+- **单机本地 Cockpit 零租户（ADR-0027）**：严禁引入 `tenant_id` / `tenantId` 或任何租户切换状态；须通过 `pnpm guards:test`（含 `scripts/check-domain-invariants.mjs`）。
 - **单层直接软链接**：默认从目标 App 目录直连真实源资产，禁止引入中间软链接池。
 - **长任务与并发安全**：I/O 密集操作必须后台化，禁止持全局锁阻塞 UI 或核心读写。
 - **前端视觉与壳层红线（ADR-0009）**：遵循 `agent-docs/governance/frontend-design-system.md`。严禁在控件上使用 `rounded-sm`/`rounded-md`、硬编码色值/Tailwind 调色盘、Ad-hoc 按钮输入框。工作台页面统一 `WorkspacePageShell` + `RenderSafeScrollSurface(scrollRole="primary" | "local")`，禁止直接引入 `CollapsibleHeader` 或手写 `onScrollCapture` / `data-collapsible-scroll`。
@@ -60,9 +60,10 @@
 | SQLite 写事务强制 `BEGIN IMMEDIATE`（禁裸 `.begin()`） | `clippy.toml` (`disallowed-methods`: `sqlx::{Pool,Connection,Acquire,Transaction}::begin*`) (`rust:clippy`) | Lint/CI |
 | ADR-0025 / ADR-0029 §4：`bump_state_revision_sqlx` 仅接收 `&mut sqlx::Transaction<'_, sqlx::Sqlite>`；裸 `*_tx` 统一 `&mut sqlx::SqliteConnection` 且禁内置 bump | **Rust 类型系统** + `tools/arch_guard` (`tx_contract`, `cargo check` / `pnpm rust:arch-guard` / CI) | Type + Lint |
 | SQL 跨切片写隔离与废弃只读表禁写 | `scripts/check-sql-table-ownership.mjs` + `scripts/table-ownership.json` (`guards:test`) | Lint/CI |
-| 零多租户残留（ADR-0027，含 `backend` 切片零 `*_for_tenant`/`with_tenant_id`） | `scripts/check-no-tenants.mjs` (`guards:test`) | Lint/CI |
-| 零 `conversation_sources` 残留（#351）与便携 `stream_id`（#492） | `scripts/check-no-conversation-sources.mjs` + `scripts/check-portable-stream-ids.mjs` (`guards:test`) | Lint/CI |
-| ADR-0017 禁生产 `TaskContext::untracked()` 与私有 `*-task-updated` 通道棘轮 | `#[cfg(test)]` 编译期隐藏 + `scripts/check-private-task-events.mjs` (`check:boundaries`) | Type/Compile + Lint |
+| 零多租户残留（ADR-0027，含 `backend` 切片零 `*_for_tenant`/`with_tenant_id`） | `scripts/check-domain-invariants.mjs` (`no-tenants`, `guards:test`) | Lint/CI |
+| 零 `conversation_sources` 残留（#351）与便携 `stream_id`（#492） | `scripts/check-domain-invariants.mjs` (`no-conversation-sources` / `portable-stream-ids`, `guards:test`) | Lint/CI |
+| ADR-0017 禁生产 `TaskContext::untracked()` 与私有 `*-task-updated` 通道棘轮 | `#[cfg(test)]` 编译期隐藏 + `scripts/check-domain-invariants.mjs` (`private-task-events`, `check:boundaries`) | Type/Compile + Lint |
+| 防重构旧逻辑残留（`#[allow(dead_code)]` 逐文件单向棘轮 + 生产目标死代码审计） | `tools/arch_guard` (`dead_code_allow_ratchet`, `pnpm rust:arch-guard` / CI) + `pnpm rust:dead-code:audit` | Lint/CI |
 | 禁后端同步运行时桥（`block_on`/`run_sync`/`Runtime`）与 Tauri 绕过 `AppService` | `clippy.toml` + `scripts/check-module-boundaries.sh`（动态发现全 `backend/*/src`） | Lint/CI |
 | 插件禁阻塞 HTTP、禁编译期嵌入插件资产（`cleaning/` 兜底除外）、四层单向依赖与零 `node:*`/`child_process`/`sqlite3`/`createRequire`/`process.env`、唯一真相源（零 `generatedCopies`/重复大文件）、1000 行硬上限与禁纯透传薄壳、跨驱动重复顶层 helper 只减不增棘轮、驱动禁横切分层目录、`cleaning/passes/` 禁数字前缀与互导、禁无界缓冲、ADE 归属与受控渲染器红线、禁旧 CDP 抓取、守卫 scope 防死路径 | `scripts/check-plugin-architecture-guards.mjs` + `scripts/conversation-adapter-packages.mjs` (`guards:test` / `conversation-adapters:check` / CI) | Architecture + Lint/CI |
 | 适配器 `.mjs` 全量 V8 ESM 语法、相对导入文件存在性与 `cleaning/pipeline.mjs` `validatePipelineOrder` 校验 | `scripts/conversation-adapter-packages.mjs` (`conversation-adapters:check` / CI) | Lint/CI |
