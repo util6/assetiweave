@@ -21,8 +21,6 @@ pub const LEGACY_ITEM_MOD_RS_ALLOWLIST: &[&str] = &[
     "backend/conversations/src/adapters/runner/embedded_js/mod.rs",
     "backend/conversations/src/model/mod.rs",
     "backend/memory/src/model/mod.rs",
-    "desktop/src/adapters/cli_tools/mod.rs",
-    "desktop/src/adapters/tauri/background_tasks/mod.rs",
 ];
 
 /// Legacy `mod.rs` files that have no item definitions yet still hold private
