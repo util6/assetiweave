@@ -3,7 +3,9 @@
 //! 该层只做「字节不变的搬运」：JSON 信封与人类可见文本都与迁移前完全一致，
 //! 以便后续 ticket 分批把存量命令改造成原生 `Renderable`。
 
-use super::core::{OutputContext, Renderable};
+use super::core::{CommandOutput, OutputContext, OutputRenderer, Renderable};
+use crate::args::OutputFormat;
+use serde::Serialize;
 use serde_json::Value;
 use std::io::{self, Write};
 
@@ -60,6 +62,50 @@ impl Renderable for LegacyJsonOutput {
     fn to_json_data(&self) -> Value {
         self.value.clone()
     }
+}
+
+/// 把任意可序列化载荷经 [`LegacyJsonOutput`] 过渡层发射到真实 stdout。
+///
+/// 序列化失败时以 `null` 作为载荷（与成功路径字节一致；仅在理论失败时兜底）。
+fn emit_legacy<T: Serialize + ?Sized>(val: &T, format: OutputFormat, mode: LegacyMode) {
+    let value = serde_json::to_value(val).unwrap_or(Value::Null);
+    let renderer = OutputRenderer::from_env(format);
+    let _ = renderer.emit(CommandOutput::structured(LegacyJsonOutput::with_mode(
+        value, mode,
+    )));
+}
+
+pub fn render_ok_json<T: Serialize + ?Sized>(val: &T) {
+    // 旧 `render_ok_json`：任何格式都打印带信封的 pretty JSON。
+    emit_legacy(val, OutputFormat::Table, LegacyMode::AlwaysEnveloped);
+}
+
+pub fn render_json_value(val: &serde_json::Value) {
+    render_ok_json(val);
+}
+
+/// Emits a single-line compact `{"ok":true,"data":...}` JSON envelope (used by
+/// token-sensitive commands such as `aiwc conversation outline`, #491).
+pub fn render_compact_ok_json<T: Serialize + ?Sized>(val: &T) {
+    let envelope = serde_json::json!({
+        "ok": true,
+        "data": val,
+    });
+    match serde_json::to_string(&envelope) {
+        Ok(line) => println!("{}", crate::policy_gate::limit_policy_output(line)),
+        Err(err) => {
+            eprintln!("Error: failed to serialize compact JSON: {err}");
+        }
+    }
+}
+
+pub fn render_compact_json_value(val: &serde_json::Value) {
+    render_compact_ok_json(val);
+}
+
+pub fn render_generic<T: Serialize + ?Sized>(val: &T, format: OutputFormat) {
+    // 旧 `render_generic`：json 打信封、table 打不带信封的 pretty JSON。
+    emit_legacy(val, format, LegacyMode::FormatAware);
 }
 
 #[cfg(test)]
