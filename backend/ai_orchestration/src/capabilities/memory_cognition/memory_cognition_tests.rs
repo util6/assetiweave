@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use asset_core::contracts::AppResult;
+use asset_core::contracts::{AppError, AppResult};
 use conversations::{
     upsert_conversation_adapter_sqlx, upsert_conversation_stream_sqlx, ConversationAdapter,
     ConversationAdapterKind, ConversationAdapterTrustState, ConversationPartKind,
@@ -12,8 +12,8 @@ use memory::NodeStatus;
 use super::prepare::SessionWindowSpec;
 use super::verify::verify_batch_output;
 use super::*;
-use crate::engine::VerificationOutcome;
-use crate::runs::{get_run_detail, list_runs, RunListParams};
+use crate::engine::{CapabilityExecContext, VerificationOutcome};
+use crate::runs::{get_run_detail, list_runs, RunListParams, RunStatus, RunTriggerKind};
 use crate::test_support::{ok_resp, ready_candidate, test_ctx, FakePort};
 
 async fn seed_unprocessed_session(

@@ -1,3 +1,4 @@
+use super::super::retention::DEFAULT_MAX_MANAGED_FILES;
 use super::*;
 use crate::maintenance::sqlite_space::read_database_space_health;
 use rusqlite::Connection;

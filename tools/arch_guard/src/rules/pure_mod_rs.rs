@@ -16,9 +16,6 @@ pub const RULE_NAME: &str = "pure_mod_rs";
 pub const LEGACY_ITEM_MOD_RS_ALLOWLIST: &[&str] = &[
     "backend/agent_providers/src/account_import/adapters/cockpit_tools/mod.rs",
     "backend/agent_providers/src/account_import/mod.rs",
-    "backend/ai_orchestration/src/capabilities/memory_cognition/mod.rs",
-    "backend/asset_core/src/maintenance/backup/mod.rs",
-    "backend/conversations/src/adapters/runner/embedded_js/mod.rs",
     "backend/conversations/src/model/mod.rs",
     "backend/memory/src/model/mod.rs",
     "desktop/src/adapters/cli_tools/mod.rs",
