@@ -188,7 +188,10 @@ impl BackgroundTaskRegistry {
             })
     }
 
-    pub(in crate::adapters::tauri::background_tasks) fn decode<T: DeserializeOwned>(&self, runtime: &TaskSnapshot) -> AppResult<T> {
+    pub(in crate::adapters::tauri::background_tasks) fn decode<T: DeserializeOwned>(
+        &self,
+        runtime: &TaskSnapshot,
+    ) -> AppResult<T> {
         serde_json::from_value(runtime.detail.clone()).map_err(|error| {
             asset_core::contracts::AppError::External(format!(
                 "task projection {} could not be decoded: {error}",
@@ -216,7 +219,9 @@ impl BackgroundTaskRegistry {
         Ok(self.decode::<T>(&runtime)?.project_with_runtime(&runtime))
     }
 
-    pub(in crate::adapters::tauri::background_tasks) fn projection_from_runtime<T: BackgroundTaskProjection>(
+    pub(in crate::adapters::tauri::background_tasks) fn projection_from_runtime<
+        T: BackgroundTaskProjection,
+    >(
         &self,
         runtime: &TaskSnapshot,
     ) -> AppResult<T> {
