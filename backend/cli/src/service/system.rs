@@ -1,10 +1,14 @@
 use anyhow::{bail, Context, Result};
+use asset_service::skills::TargetProfile;
 use asset_service::AppService;
 use clap::CommandFactory;
 use clap_complete::{generate, Shell};
 use serde_json::{json, Value};
 use std::fs;
 use std::io;
+
+use super::CliService;
+use crate::view_models::OverviewViewModel;
 
 const CONTRACT_JSON: &str = include_str!("../../schema/contract.json");
 
@@ -143,5 +147,30 @@ impl<'a> SystemOperations<'a> {
                 );
             }
         }
+    }
+}
+
+impl CliService {
+    pub async fn get_overview(&self) -> Result<OverviewViewModel> {
+        let overview = self
+            .app_service
+            .overview()
+            .await
+            .context("failed to load catalog overview from AppService")?;
+
+        Ok(OverviewViewModel {
+            source_count: overview.source_count,
+            asset_count: overview.asset_count,
+            profile_count: overview.profile_count,
+            last_scan_status: overview.last_scan_status,
+        })
+    }
+
+    pub async fn list_profiles(&self) -> Result<Vec<TargetProfile>> {
+        self.app_service
+            .skills()
+            .list_profiles()
+            .await
+            .context("failed to list target profiles")
     }
 }

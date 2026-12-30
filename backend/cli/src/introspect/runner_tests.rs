@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use clap::{Command, CommandFactory};
 use serde_json::Value;
 
-use super::spec::collect;
+use super::super::spec::collect;
 use super::{build_report, extract_format, head_args, path_tokens, resolve, HelpAllReport};
 use crate::affordance;
 use crate::args::{CliArgs, OutputFormat};
