@@ -343,16 +343,14 @@ const FRONTEND_CONFIG_FILES = new Set([
 ]);
 
 const GUARD_ONLY_FILES = new Set([
-  "scripts/check-no-tenants.mjs",
-  "scripts/check-no-tenants.test.mjs",
+  "scripts/check-domain-invariants.mjs",
+  "scripts/check-domain-invariants.test.mjs",
   "scripts/check-sql-table-ownership.mjs",
   "scripts/check-sql-table-ownership.test.mjs",
   "scripts/table-ownership.json",
   "scripts/check-workspace-dep-policy.mjs",
   "scripts/check-workspace-dep-policy.test.mjs",
   "scripts/workspace-dep-policy.json",
-  "scripts/check-no-conversation-sources.mjs",
-  "scripts/check-no-conversation-sources.test.mjs",
   "scripts/check-plugin-architecture-guards.mjs",
   "scripts/check-plugin-architecture-guards.test.mjs",
   "scripts/check-cross-platform-guards.mjs",
@@ -378,8 +376,6 @@ const GUARD_ONLY_FILES = new Set([
 const RUST_GUARD_FILES = new Set([
   "scripts/check-backend-line-limits.mjs",
   "scripts/check-backend-line-limits.test.mjs",
-  "scripts/check-private-task-events.mjs",
-  "scripts/check-private-task-events.test.mjs",
   "scripts/private-task-events-baseline.json",
 ]);
 

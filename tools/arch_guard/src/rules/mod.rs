@@ -1,6 +1,7 @@
 pub mod asset_service_delegates;
 pub mod backend_root_layout;
 pub mod crate_export_policy;
+pub mod dead_code_allow_ratchet;
 pub mod host_fs_guard;
 pub mod integration_entries;
 pub mod no_async_blocking_fs;
@@ -11,6 +12,7 @@ pub mod tx_contract;
 pub use asset_service_delegates::check_asset_service_delegates;
 pub use backend_root_layout::check_backend_root_layout;
 pub use crate_export_policy::check_crate_export_policy;
+pub use dead_code_allow_ratchet::check_dead_code_allow_ratchet;
 pub use host_fs_guard::check_host_fs_guard;
 pub use integration_entries::check_integration_entries;
 pub use no_async_blocking_fs::check_no_async_blocking_fs;

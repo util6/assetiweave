@@ -236,7 +236,7 @@ fi
 
 # ADR-0017 私有任务事件棘轮：桌面宿主里的私有 *-task-updated 通道只准收缩。
 if [ -d "$DESKTOP_ROOT" ]; then
-  if ! node "$SCRIPT_DIR/check-private-task-events.mjs" "$ROOT"; then
+  if ! node "$SCRIPT_DIR/check-domain-invariants.mjs" --only private-task-events "$ROOT"; then
     fail=1
   fi
 fi
