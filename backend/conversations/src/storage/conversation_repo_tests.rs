@@ -2,6 +2,15 @@ use super::import_prune::mark_missing_conversation_sessions_sqlx_tx;
 use super::*;
 use crate::adapters::adapters::*;
 use crate::adapters::packages::*;
+use crate::model::ConversationAdapter;
+use crate::model::ConversationAdapterPackage;
+use crate::model::ConversationRecordKind;
+use crate::model::ConversationSessionDetail;
+use crate::model::ConversationSessionListItem;
+use crate::model::ConversationSourceKind;
+use crate::model::ConversationStream;
+use crate::model::ConversationSyncStatus;
+use crate::model::NormalizedConversationSession;
 use crate::model::{
     ConversationAdapterKind, ConversationAdapterPackageOrigin,
     ConversationAdapterPackageRecordKind, ConversationAdapterPackageVersion,
@@ -13,6 +22,12 @@ use crate::model::{
 use crate::search::search_cards::search_conversation_cards_sqlx;
 use crate::search::search_records::load_search_session_ids_by_id_fragment_sqlx;
 use asset_core::db::Database;
+use asset_core::db::StoreError;
+use asset_core::db::StoreResult;
+use sqlx::AssertSqlSafe;
+use sqlx::FromRow;
+use sqlx::SqlitePool;
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 const TEST_TENANT_ID: &str = "default";

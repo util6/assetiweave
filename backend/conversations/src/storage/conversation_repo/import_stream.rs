@@ -5,6 +5,17 @@
 //! Missing-session reconciliation and cursor completion ONLY execute in `finalize()`
 //! when the full run completes without cancellation.
 
+use crate::model::ConversationRecordKind;
+use crate::model::ConversationStream;
+use crate::model::ConversationSyncStatus;
+use crate::model::NormalizedConversationSession;
+use asset_core::db::StoreError;
+use asset_core::db::StoreResult;
+use asset_core::events::DomainEvent;
+use chrono::Utc;
+use sqlx::SqlitePool;
+use std::collections::BTreeSet;
+
 use super::import_advanced::{
     current_session_state_signature_tx, load_existing_session_meta_batch_conn,
     load_sessions_with_usage_batch_conn, sanitize_store_sync_error_message, ExistingSessionMeta,

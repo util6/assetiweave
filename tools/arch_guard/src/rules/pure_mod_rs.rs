@@ -22,10 +22,7 @@ pub const LEGACY_ITEM_MOD_RS_ALLOWLIST: &[&str] = &[
 /// Legacy `mod.rs` files that have no item definitions yet still hold private
 /// `use` imports forwarded to submodules via `use super::*;`. Ratchet: only
 /// shrink this list, never add entries.
-pub const LEGACY_PRIVATE_USE_MOD_RS_ALLOWLIST: &[&str] = &[
-    "backend/conversations/src/storage/conversation_repo/mod.rs",
-    "backend/conversations/src/storage/web_record_repo/mod.rs",
-];
+pub const LEGACY_PRIVATE_USE_MOD_RS_ALLOWLIST: &[&str] = &[];
 
 #[derive(Debug, Default)]
 pub struct PureModRsReport {

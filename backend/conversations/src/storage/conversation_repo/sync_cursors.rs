@@ -12,7 +12,12 @@
 //! #347 是 expand 半步：游标表成为同步读路径的唯一真相源，同时**镜像回写**旧表列，
 //! 让旧表在下个工单被 DROP 之前仍然对外表现一致（UI / CLI / legacy 迁移路径不变）。
 
-use super::*;
+use asset_core::db::StoreError;
+use asset_core::db::StoreResult;
+use chrono::Utc;
+use sqlx::Sqlite;
+use sqlx::SqlitePool;
+
 use sqlx::QueryBuilder;
 
 /// 一个同步流（= 一个数据源）的游标。

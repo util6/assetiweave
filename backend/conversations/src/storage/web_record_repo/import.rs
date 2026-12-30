@@ -1,4 +1,16 @@
+use super::super::conversation_repo::ConversationImportResult;
+use super::super::conversation_repo::CONVERSATION_IMPORT_BATCH_SIZE;
+use super::super::snapshot::prepare_session_snapshot;
+use super::super::snapshot::replace_session_snapshot_sqlx_tx;
 use super::*;
+use crate::model::ConversationRecordKind;
+use crate::model::ConversationSession;
+use crate::model::ConversationStream;
+use crate::model::NormalizedConversationSession;
+use asset_core::db::StoreError;
+use asset_core::db::StoreResult;
+use chrono::Utc;
+use sqlx::SqlitePool;
 
 pub async fn import_web_record_sessions_sqlx(
     pool: &SqlitePool,

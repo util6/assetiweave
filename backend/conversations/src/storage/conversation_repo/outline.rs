@@ -4,12 +4,15 @@ use super::prefixes::{
 use super::short_id::{
     build_ambiguous_id_error_sqlx, validate_min_hex_prefix_len, RawAmbiguousCandidate,
 };
-use super::*;
 use crate::model::id::{derive_part_id, parse_canonical_session_id_parts, parse_session_id_prefix};
+use crate::model::ConversationRecordKind;
 use crate::model::IdPrefixEntityKind;
 use crate::storage::three_tier::{
     resolve_session_row_by_canonical_id, resolve_turn_id_by_key_sqlx,
 };
+use asset_core::db::StoreError;
+use asset_core::db::StoreResult;
+use sqlx::SqlitePool;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResolvedOutlineTarget {

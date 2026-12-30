@@ -4,6 +4,10 @@
 //! 该表已在 #182 下线。现在“水位”只剩两段——一个源一行的同步契约，
 //! 以及会话记录自身的 `source_fingerprint`；本模块不再产生任何删除写入。
 
+use crate::model::ConversationRecordKind;
+use asset_core::db::StoreError;
+use asset_core::db::StoreResult;
+
 use super::*;
 
 /// 装载某数据源已完成同步的会话版本指纹，供增量差集剔除未变更会话。
