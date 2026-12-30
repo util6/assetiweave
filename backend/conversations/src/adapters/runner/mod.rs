@@ -1,18 +1,3 @@
-/// 会话载荷解析策略版本。
-///
-/// **仅用于宿主侧结构变更**（Rust 侧解析 / 落库结构演进）；脚本内容的周转由
-/// `conversation_sync_cursors.synced_adapter_hash` 承载的「综合内容 Hash」驱动
-/// （#204：清单 + 主脚本 + 生效的公共策略脚本），改 JS 不再需要改这里。
-///
-/// 该值参与增量同步的水位身份判定：`conversation_streams` 上记录的
-/// `synced_payload_policy_version` 与它不一致时，该数据源的全部会话水位会被清空，
-/// 下一轮同步重新读取并解析存量会话；同时 `conversation_payload_policy_state`
-/// 里记录的已应用版本落后时，启动阶段会主动请求一次全量重解析。
-///
-/// - v10：子代理 Turn 建模（Issue #148）之前的载荷策略。
-/// - v11：新增子代理 Turn 树、真实角色与派发提示词，存量会话必须重解析补齐结构。
-/// - v16：Prompt Skill 调用联系表（#534/#535/#536）与旧 Codex `codex.skill` 卡片清理/抢救，对齐 JS `PAYLOAD_POLICY_VERSION = 16`。
-pub const CONVERSATION_PAYLOAD_POLICY_VERSION: u32 = 16;
 pub mod content_digest;
 pub mod embedded_js;
 pub mod external;
@@ -98,4 +83,5 @@ pub use types::{
     ConversationSessionDescriptor, ExternalAdapterProgress, ExternalAdapterRegisterParams,
     ExternalAdapterRunResult, ExternalAdapterScaffoldParams, ExternalAdapterScaffoldResult,
     ExternalAdapterTryRunParams, ExternalAdapterValidateParams, ExternalAdapterValidationResult,
+    CONVERSATION_PAYLOAD_POLICY_VERSION,
 };

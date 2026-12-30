@@ -289,6 +289,10 @@ jobs:
         if: needs.changes.outputs.run_rust == 'true'
         run: cargo clippy ${{ steps.scope.outputs.flags }} --all-targets -- -D warnings
 
+      - name: Check Rust architecture AST guards
+        if: needs.changes.outputs.run_rust == 'true'
+        run: pnpm rust:arch-guard
+
       - name: Test Rust crates
         if: needs.changes.outputs.run_rust == 'true'
         run: cargo nextest run --profile ci ${{ steps.scope.outputs.flags }}

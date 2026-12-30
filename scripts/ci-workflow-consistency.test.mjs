@@ -184,6 +184,7 @@ test("ci.yml avoids duplicate desktop system dependency installs and separate cl
   assert.match(yaml, /pnpm cli:install/);
   assert.match(yaml, /pnpm cli:install:test/);
   assert.match(yaml, /pnpm rust:guards:test/);
+  assert.match(yaml, /pnpm rust:arch-guard/);
 
   const guardsBlock = extractJobBlock(yaml, "guards");
   assert.match(
@@ -735,19 +736,6 @@ test("static guard allowlists contain no dead repository paths", async () => {
   );
   for (const relPath of ALLOWED_INTEGRATION_TEST_ENTRIES) {
     checkExists("check-rust-integration-entries.mjs#ALLOWED_INTEGRATION_TEST_ENTRIES", relPath);
-  }
-
-  // 3. scripts/check-no-raw-pool-begin.mjs
-  const rawBeginSource = fs.readFileSync(
-    path.join(REPO_ROOT, "scripts/check-no-raw-pool-begin.mjs"),
-    "utf8",
-  );
-  const allowlistMatch = rawBeginSource.match(
-    /const SQLITE_TRANSACTION_BEGIN_ALLOWLIST = new Set\(\[([\s\S]*?)\]\);/,
-  );
-  assert.ok(allowlistMatch, "expected SQLITE_TRANSACTION_BEGIN_ALLOWLIST in check-no-raw-pool-begin.mjs");
-  for (const m of allowlistMatch[1].matchAll(/"([^"]+)"/g)) {
-    checkExists("check-no-raw-pool-begin.mjs#SQLITE_TRANSACTION_BEGIN_ALLOWLIST", m[1]);
   }
 
   assert.deepEqual(

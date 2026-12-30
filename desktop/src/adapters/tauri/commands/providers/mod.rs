@@ -17,6 +17,7 @@ pub(crate) mod check;
 pub(crate) mod custom;
 #[macro_use]
 pub(crate) mod import;
+mod input;
 #[macro_use]
 pub(crate) mod instances;
 #[macro_use]
@@ -49,6 +50,7 @@ pub(crate) use import::{
     apply_account_import, create_gateway_instance, list_account_import_adapters,
     list_gateway_templates, preview_account_import,
 };
+pub(super) use input::parse_instance_id;
 pub(crate) use instances::{
     list_provider_instances, set_driver_default_instance, set_provider_instance_enabled,
 };
@@ -71,15 +73,6 @@ pub(crate) use quota::{
 pub(crate) use runtimes::list_provider_runtimes;
 pub(crate) use status::list_provider_statuses;
 pub(crate) use verify::verify_provider_instance_model;
-
-use asset_core::contracts::{AppError, AppResult as RuntimeAppResult};
-
-pub(super) fn parse_instance_id(
-    raw: &str,
-) -> RuntimeAppResult<agent_providers::ProviderInstanceId> {
-    agent_providers::ProviderInstanceId::parse(raw)
-        .map_err(|error| AppError::Validation(error.to_string()))
-}
 
 #[cfg(test)]
 #[path = "providers_tests.rs"]

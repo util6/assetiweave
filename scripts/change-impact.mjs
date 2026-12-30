@@ -155,7 +155,7 @@ function deriveGraphFromCargoMetadata(rootDir) {
   const packages = [];
   for (const pkg of metadata.packages) {
     if (!memberIds.has(pkg.id)) continue;
-    if (!pkg.name || pkg.name === "workspace-hack") continue;
+    if (!pkg.name || pkg.name === "workspace-hack" || pkg.name === "arch_guard") continue;
     if (!pkg.manifest_path) continue;
     const dir = path.resolve(path.dirname(pkg.manifest_path));
     const depNames = [];
@@ -220,7 +220,7 @@ function deriveGraphFromManifest(rootDir) {
     const source = fs.readFileSync(manifestPath, "utf8");
     const nameMatch = source.match(/\[package\][\s\S]*?^\s*name\s*=\s*"([^"]+)"/m);
     if (!nameMatch) continue;
-    if (nameMatch[1] === "workspace-hack") continue;
+    if (nameMatch[1] === "workspace-hack" || nameMatch[1] === "arch_guard") continue;
     const { depNames, depPaths } = parseManifestDependencyDeclarations(source);
     packages.push({ name: nameMatch[1], dir: memberDir, depNames, depPaths });
   }
@@ -353,8 +353,6 @@ const GUARD_ONLY_FILES = new Set([
   "scripts/workspace-dep-policy.json",
   "scripts/check-no-conversation-sources.mjs",
   "scripts/check-no-conversation-sources.test.mjs",
-  "scripts/check-no-raw-pool-begin.mjs",
-  "scripts/check-no-raw-pool-begin.test.mjs",
   "scripts/check-tx-contract.mjs",
   "scripts/check-tx-contract.test.mjs",
   "scripts/check-crate-export-policy.mjs",
@@ -788,7 +786,11 @@ export function expandReverseDependents(seedCrates) {
     }
   }
 
-  return ALL_WORKSPACE_CRATES.filter((crate) => affected.has(crate));
+  const productCrates = ALL_WORKSPACE_CRATES.filter((crate) => affected.has(crate));
+  const extraCrates = [...affected]
+    .filter((crate) => !ALL_WORKSPACE_CRATES.includes(crate))
+    .sort();
+  return [...productCrates, ...extraCrates];
 }
 
 function classifySinglePath(rawPath) {
@@ -932,6 +934,15 @@ function classifySinglePath(rawPath) {
 
   if (filePath.startsWith("builtin-assets/")) {
     return { path: filePath, category: "adapters", rule: "builtin-assets-catalog" };
+  }
+
+  if (filePath.startsWith("tools/arch_guard/")) {
+    return {
+      path: filePath,
+      category: "crate",
+      crates: ["arch_guard"],
+      rule: "arch-guard-tooling",
+    };
   }
 
   for (const entry of CRATE_ROOTS) {

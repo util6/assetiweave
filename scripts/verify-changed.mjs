@@ -520,6 +520,14 @@ export function buildVerificationPlan(
         timeoutMs,
       },
       {
+        id: "rust:arch-guard",
+        label: "Rust architecture AST guards (arch_guard)",
+        command: pnpmCmd,
+        args: ["rust:arch-guard"],
+        mutexGroup: "cargo",
+        timeoutMs,
+      },
+      {
         id: "rust:test",
         label: testLabel,
         command: cargoCmd,

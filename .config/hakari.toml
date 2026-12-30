@@ -27,4 +27,4 @@ platforms = [
 # exact-versions = true
 
 [traversal-excludes]
-workspace-members = ["assetiweave"]
+workspace-members = ["assetiweave", "arch_guard"]

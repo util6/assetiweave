@@ -113,6 +113,7 @@ test("bottom-layer contract crate changes propagate transitively to all upstream
 
 test("ALL_WORKSPACE_CRATES excludes workspace-hack so full-workspace Rust scope triggers accurately", () => {
   assert.ok(!ALL_WORKSPACE_CRATES.includes("workspace-hack"));
+  assert.ok(!ALL_WORKSPACE_CRATES.includes("arch_guard"));
   const impact = analyzeImpact([
     "backend/agent_contracts/src/lib.rs",
     "backend/plugin_manager/src/lib.rs",
@@ -120,6 +121,14 @@ test("ALL_WORKSPACE_CRATES excludes workspace-hack so full-workspace Rust scope 
   assert.equal(impact.run_rust, true);
   assert.equal(impact.run_rust_full_workspace, true);
   assert.deepEqual(impact.affected_crates, ALL_WORKSPACE_CRATES);
+});
+
+test("tools/arch_guard changes scope to arch_guard without polluting product crate list", () => {
+  const impact = analyzeImpact(["tools/arch_guard/src/rules/pure_mod_rs.rs"]);
+  assert.equal(impact.run_rust, true);
+  assert.equal(impact.run_rust_guards, true);
+  assert.equal(impact.run_rust_full_workspace, false);
+  assert.deepEqual(impact.affected_crates, ["arch_guard"]);
 });
 
 test("single business crate change scopes to its crate and direct/transitive dependents", () => {

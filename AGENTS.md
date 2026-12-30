@@ -40,7 +40,7 @@
 ## 4. 架构规范与开发模式 (Engineering Patterns)
 
 - **代码风格**：TypeScript 2 空格/分号/双引号（`PascalCase` 组件类型、`camelCase` 函数/`use*` hooks）；Rust 遵守 `rustfmt`。
-- **Rust 测试组织与文件规模**：新增 unit test 必须分离到同级 `*_tests.rs`（目录模块 `dir/mod.rs` 对应 `dir/<dir>_tests.rs`），业务文件末尾仅保留 `#[cfg(test)] #[path = "<filename>_tests.rs"] mod tests;`，禁为拆分测试扩大私有可见性。单业务文件 500 行关注线、**1000 行硬上限**。
+- **Rust 测试组织与文件规模**：新增 unit test 必须分离到同级 `*_tests.rs`（目录模块 `dir/mod.rs` 对应 `dir/<dir>_tests.rs`），业务文件末尾仅保留 `#[cfg(test)] #[path = "<filename>_tests.rs"] mod tests;`，禁为拆分测试扩大私有可见性。目录入口 `mod.rs` 必须保持纯门面（仅允许 `mod` 声明、`pub* use` 再导出与 `#[cfg(test)] #[path = "..."] mod tests;`），禁止写入项定义或私有 `use`。单业务文件 500 行关注线、**1000 行硬上限**。
 - **长耗时任务与跨进程同步（ADR-0017 / ADR-0025 / ADR-0031）**：预期 >1s 操作必须经 `AppService::spawn_pipeline_task` 纳管（≥2 阶段、`stages::*` 常量、`cx.enter_stage(...)` RAII 守卫）；`TaskContext::untracked()` 仅限 `#[cfg(test)]`；统一发射 `task-updated`，禁私造 `*-task-updated`。六个存储域写事务内通过 `bump_state_revision_sqlx` 推进 `state_revisions`，经 `state-invalidated { domains }` 触发前端 `StateInvalidationBridge` 域级失效（映射位于 `frontend/src/app/query/stateDomains.ts`）。
 - **Adapter 与 `aiwc` 契约同步（ADR-0030）**：对话适配器由 Rust 内嵌 `rquickjs` 执行（零外部 Node/`sqlite3` 依赖），闭环为 `adapter scaffold -> adapter test -> adapter upgrade`；修改 `backend/cli/` 命令或输出契约须同步 `package.json` 验证脚本与 `builtin-assets/skills/`。
 - **提交规范**：Conventional Commits 原子提交，禁提交日志、凭证与编译产物。
@@ -55,8 +55,9 @@
 | 纵切 crate 禁重建 `application/`/`domain/`/`infrastructure/`/`infra/`/`store/`/`service/` 横切目录（`service.rs` 等单文件合法，`no-horizontal-layer-dirs`） | `scripts/check-crate-export-policy.mjs` (`guards:test`) | Architecture + Lint |
 | `asset_service` 禁纯透传 delegates（仅保留跨切片编排与授权 AI 委派，delegates 生产行数预算 ≤400） | `scripts/check-asset-service-delegates.mjs` (`guards:test`) | Architecture + Lint |
 | Rust 未镜像 `tests.rs` 棘轮锁零（`LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST = []`）与单元测试分离 | `scripts/check-rust-test-organization.mjs` (`guards:test`) | Lint/CI |
+| 目录模块 `mod.rs` 纯门面化（禁项定义/内联 `mod {}`/私有 `use`，双棘轮只减不增）与统一 `dir/mod.rs` 布局 | `tools/arch_guard` (`pnpm rust:arch-guard` / CI) + `[workspace.lints.clippy] self_named_module_files` | Architecture + Lint/CI |
 | 根 `[workspace.dependencies]` 统一钉版（含跨 ≥2 crate 共享第三方依赖自动校验）、`cli -> asset_service` `default-features = false` / 禁 `desktop-slices` 约束与 `.config/hakari.toml` 强排除 `assetiweave`（ADR-0032） | `Cargo.toml` + `scripts/check-workspace-hack.mjs` (`workspace-hack:check`) + `scripts/check-workspace-dep-policy.mjs` (`guards:test` / CI) | Architecture + Lint/CI |
-| SQLite 写事务强制 `BEGIN IMMEDIATE`（禁裸 `.begin()`） | `clippy.toml` (`disallowed-methods`) + `scripts/check-no-raw-pool-begin.mjs` (`rust:clippy` / `guards:test`) | Lint/CI |
+| SQLite 写事务强制 `BEGIN IMMEDIATE`（禁裸 `.begin()`） | `clippy.toml` (`disallowed-methods`: `sqlx::{Pool,Connection,Acquire,Transaction}::begin*`) (`rust:clippy`) | Lint/CI |
 | ADR-0025 / ADR-0029 §4：`bump_state_revision_sqlx` 仅接收 `&mut sqlx::Transaction<'_, sqlx::Sqlite>`；裸 `*_tx` 统一 `&mut sqlx::SqliteConnection` 且禁内置 bump | **Rust 类型系统** + `scripts/check-tx-contract.mjs` (`cargo check` / `guards:test`) | Type + Lint |
 | SQL 跨切片写隔离与废弃只读表禁写 | `scripts/check-sql-table-ownership.mjs` + `scripts/table-ownership.json` (`guards:test`) | Lint/CI |
 | 零多租户残留（ADR-0027，含 `backend` 切片零 `*_for_tenant`/`with_tenant_id`） | `scripts/check-no-tenants.mjs` (`guards:test`) | Lint/CI |

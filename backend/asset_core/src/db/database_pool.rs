@@ -94,7 +94,7 @@ impl Database {
 
     #[cfg(any(test, feature = "test-support"))]
     pub async fn open_async(db_path: &Path) -> StoreResult<Self> {
-        super::open_migrated_database(db_path, DatabasePoolProfile::ResidentHost).await
+        open_migrated_database(db_path, DatabasePoolProfile::ResidentHost).await
     }
 }
 
@@ -137,6 +137,7 @@ pub fn is_retryable_db_lock_error(err: &sqlx::Error) -> bool {
 }
 
 /// 开启只读 MVCC 快照事务（`BEGIN DEFERRED`），确保多语句读取落在同一数据库快照。
+#[allow(clippy::disallowed_methods)] // Canonical BEGIN DEFERRED primitive.
 pub async fn begin_read_snapshot(
     pool: &SqlitePool,
 ) -> StoreResult<sqlx::Transaction<'static, sqlx::Sqlite>> {
@@ -147,6 +148,7 @@ pub async fn begin_read_snapshot(
 }
 
 /// 在已借出的单条连接上开启只读 MVCC 快照事务（供 `ATTACH DATABASE` 等连接级操作复用）。
+#[allow(clippy::disallowed_methods)] // Canonical BEGIN DEFERRED connection primitive.
 pub async fn begin_read_snapshot_on_connection<'c>(
     conn: &'c mut sqlx::SqliteConnection,
 ) -> StoreResult<sqlx::Transaction<'c, sqlx::Sqlite>> {
@@ -156,6 +158,7 @@ pub async fn begin_read_snapshot_on_connection<'c>(
 }
 
 /// 在已借出的单条连接上开启立即写事务（`BEGIN IMMEDIATE`）。
+#[allow(clippy::disallowed_methods)] // Canonical BEGIN IMMEDIATE connection primitive.
 pub async fn begin_immediate_on_connection<'c>(
     conn: &'c mut sqlx::SqliteConnection,
 ) -> StoreResult<sqlx::Transaction<'c, sqlx::Sqlite>> {
@@ -167,6 +170,7 @@ pub async fn begin_immediate_on_connection<'c>(
     .map_err(StoreError::external)
 }
 
+#[allow(clippy::disallowed_methods)] // Canonical BEGIN IMMEDIATE retry primitive.
 async fn begin_immediate_sqlx_with_retry(
     pool: &SqlitePool,
     max_attempts: usize,
@@ -529,7 +533,7 @@ pub async fn open_migrated_database(
     db_path: &Path,
     profile: DatabasePoolProfile,
 ) -> StoreResult<Database> {
-    super::open_migrated_database(db_path, profile).await
+    open_migrated_database_with_hooks(db_path, profile, &[]).await
 }
 
 /// 显式传入迁移钩子打开并迁移主数据库。

@@ -61,8 +61,9 @@ pub trait SourceIdRebindHook: Send + Sync {
     ) -> StoreResult<Option<crate::contracts::StateDomain>>;
 }
 
+/// 纯内核默认迁移入口（不绑定业务切片钩子；组合根通过 `*_with_hooks` 注入）。
 pub async fn open_migrated_pool(db_path: &Path) -> StoreResult<SqlitePool> {
-    super::open_migrated_pool(db_path).await
+    open_migrated_pool_with_hooks(db_path, &[]).await
 }
 
 #[cfg(test)]

@@ -166,6 +166,7 @@ fn is_retryable_lock_error(err: &sqlx::Error) -> bool {
 
 /// Starts a WAL write transaction using `BEGIN IMMEDIATE` with lock-retry backoff.
 #[allow(dead_code)]
+#[allow(clippy::disallowed_methods)] // Canonical BEGIN IMMEDIATE retry primitive for control-plane DB.
 pub async fn begin_immediate(
     pool: &SqlitePool,
 ) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, sqlx::Error> {

@@ -1,0 +1,20 @@
+[package]
+name = "arch_guard"
+version = "0.1.0"
+description = "Repository-local Rust AST architecture guard (syn 2)"
+authors = ["AssetIWeave"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.96.0"
+publish = false
+
+[dependencies]
+proc-macro2 = { version = "1", features = ["span-locations"] }
+syn = { version = "2", features = ["full", "visit"] }
+walkdir = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

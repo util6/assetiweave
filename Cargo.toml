@@ -16,6 +16,7 @@ members = [
     "backend/plugin_manager",
     "backend/skills",
     "backend/web_bridge",
+    "tools/arch_guard",
     "workspace-hack",
 ]
 default-members = [
@@ -81,6 +82,8 @@ zip = { version = "9", default-features = false }
 all = { level = "warn", priority = -1 }
 # 调试宏不得进入交付代码。
 dbg_macro = "deny"
+# 统一使用 dir/mod.rs 目录模块布局，禁止混用 foo.rs + foo/。
+self_named_module_files = "deny"
 
 [profile.dev]
 debug = "line-tables-only"
