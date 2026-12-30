@@ -1,9 +1,17 @@
 use super::*;
-use crate::adapters::runner::types::ExternalAdapterProgress;
+use crate::adapters::runner::external_reader::ExternalAdapterProgressListener;
+use crate::adapters::runner::types::{ConversationAdapterManifest, ExternalAdapterProgress};
+use asset_core::contracts::InfraError;
 use rusqlite::Connection;
+use serde_json::json;
+use std::fs;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
+use tokio_util::sync::CancellationToken;
 
 fn write_driver(dir: &Path, code: &str) {
     fs::write(dir.join("driver.mjs"), code).expect("write driver.mjs");

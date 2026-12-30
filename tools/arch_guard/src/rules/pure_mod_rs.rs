@@ -13,11 +13,7 @@ pub const RULE_NAME: &str = "pure_mod_rs";
 /// Legacy `mod.rs` files that still contain item definitions (`fn`, `struct`,
 /// `enum`, `trait`, `impl`, `const`, `static`, `type`, `macro_rules!`, or
 /// inline `mod { ... }`). Ratchet: only shrink this list, never add entries.
-pub const LEGACY_ITEM_MOD_RS_ALLOWLIST: &[&str] = &[
-    "backend/ai_orchestration/src/capabilities/memory_cognition/mod.rs",
-    "backend/asset_core/src/maintenance/backup/mod.rs",
-    "backend/conversations/src/adapters/runner/embedded_js/mod.rs",
-];
+pub const LEGACY_ITEM_MOD_RS_ALLOWLIST: &[&str] = &[];
 
 /// Legacy `mod.rs` files that have no item definitions yet still hold private
 /// `use` imports forwarded to submodules via `use super::*;`. Ratchet: only
