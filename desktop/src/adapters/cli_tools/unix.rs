@@ -34,7 +34,7 @@ impl ShellPath {
         let raw_path = self.path.as_deref()?;
         std::env::split_paths(raw_path)
             .filter(|dir| dir.is_absolute())
-            .map(|dir| dir.join(super::CLI_ALIAS))
+            .map(|dir| dir.join(super::installer::CLI_ALIAS))
             .find(|candidate| is_executable(candidate))
     }
 
@@ -148,7 +148,7 @@ pub(super) fn post_install_housekeeping(target: &Path) -> io::Result<()> {
     let Some(install_dir) = target.parent() else {
         return Ok(());
     };
-    let legacy = install_dir.join(super::LEGACY_CLI_NAME);
+    let legacy = install_dir.join(super::installer::LEGACY_CLI_NAME);
     if let Ok(meta) = fs::symlink_metadata(&legacy) {
         if meta.is_dir() {
             return Ok(());
@@ -156,11 +156,11 @@ pub(super) fn post_install_housekeeping(target: &Path) -> io::Result<()> {
     }
     let temp = install_dir.join(format!(
         ".{}.tmp-{}",
-        super::LEGACY_CLI_NAME,
+        super::installer::LEGACY_CLI_NAME,
         std::process::id()
     ));
     let _ = fs::remove_file(&temp);
-    symlink(super::CLI_ALIAS, &temp)?;
+    symlink(super::installer::CLI_ALIAS, &temp)?;
     fs::rename(&temp, &legacy)?;
     Ok(())
 }
