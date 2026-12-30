@@ -53,12 +53,12 @@
 | `asset_core` 8 目录纯内核布局与禁 `backend` 别名 | `tools/arch_guard` (`backend_root_layout`, `pnpm rust:arch-guard` / CI) | Architecture + Lint/CI |
 | 10 个纵切 crate（含 `agent_engine` / `agent_providers`）默认私有 + 精选 `pub use`、`asset_service` 11 命名空间、禁根部 `pub use *`、禁顶层保留名模块（`core`/`std`/`alloc`/`proc_macro`/`test`）、禁回流 `AppRuntime`、`LEGACY_PRELUDE_ALLOWLIST = []` | `tools/arch_guard` (`crate_export_policy`, `pnpm rust:arch-guard` / CI) + `scripts/check-module-boundaries.sh` (`guards:test`) | Architecture + Lint/CI |
 | 纵切 crate 禁重建 `application/`/`domain/`/`infrastructure/`/`infra/`/`store/`/`service/` 横切目录（`service.rs` 等单文件合法，`no-horizontal-layer-dirs`） | `tools/arch_guard` (`crate_export_policy`, `pnpm rust:arch-guard` / CI) | Architecture + Lint/CI |
-| `asset_service` 禁纯透传 delegates（仅保留跨切片编排与授权 AI 委派，delegates 生产行数预算 ≤400） | `scripts/check-asset-service-delegates.mjs` (`guards:test`) | Architecture + Lint |
+| `asset_service` 禁纯透传 delegates（仅保留跨切片编排与授权 AI 委派，delegates 生产行数预算 ≤400） | `tools/arch_guard` (`asset_service_delegates`, `pnpm rust:arch-guard` / CI) | Architecture + Lint |
 | Rust 未镜像 `tests.rs` 棘轮锁零（`LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST = []`）与单元测试分离 | `tools/arch_guard` (`rust_test_org`, `pnpm rust:arch-guard` / CI) | Lint/CI |
 | 目录模块 `mod.rs` 纯门面化（禁项定义/内联 `mod {}`/私有 `use`，双棘轮只减不增）与统一 `dir/mod.rs` 布局 | `tools/arch_guard` (`pnpm rust:arch-guard` / CI) + `[workspace.lints.clippy] self_named_module_files` | Architecture + Lint/CI |
 | 根 `[workspace.dependencies]` 统一钉版（含跨 ≥2 crate 共享第三方依赖自动校验）、`cli -> asset_service` `default-features = false` / 禁 `desktop-slices` 约束与 `.config/hakari.toml` 强排除 `assetiweave`（ADR-0032） | `Cargo.toml` + `scripts/check-workspace-hack.mjs` (`workspace-hack:check`) + `scripts/check-workspace-dep-policy.mjs` (`guards:test` / CI) | Architecture + Lint/CI |
 | SQLite 写事务强制 `BEGIN IMMEDIATE`（禁裸 `.begin()`） | `clippy.toml` (`disallowed-methods`: `sqlx::{Pool,Connection,Acquire,Transaction}::begin*`) (`rust:clippy`) | Lint/CI |
-| ADR-0025 / ADR-0029 §4：`bump_state_revision_sqlx` 仅接收 `&mut sqlx::Transaction<'_, sqlx::Sqlite>`；裸 `*_tx` 统一 `&mut sqlx::SqliteConnection` 且禁内置 bump | **Rust 类型系统** + `scripts/check-tx-contract.mjs` (`cargo check` / `guards:test`) | Type + Lint |
+| ADR-0025 / ADR-0029 §4：`bump_state_revision_sqlx` 仅接收 `&mut sqlx::Transaction<'_, sqlx::Sqlite>`；裸 `*_tx` 统一 `&mut sqlx::SqliteConnection` 且禁内置 bump | **Rust 类型系统** + `tools/arch_guard` (`tx_contract`, `cargo check` / `pnpm rust:arch-guard` / CI) | Type + Lint |
 | SQL 跨切片写隔离与废弃只读表禁写 | `scripts/check-sql-table-ownership.mjs` + `scripts/table-ownership.json` (`guards:test`) | Lint/CI |
 | 零多租户残留（ADR-0027，含 `backend` 切片零 `*_for_tenant`/`with_tenant_id`） | `scripts/check-no-tenants.mjs` (`guards:test`) | Lint/CI |
 | 零 `conversation_sources` 残留（#351）与便携 `stream_id`（#492） | `scripts/check-no-conversation-sources.mjs` + `scripts/check-portable-stream-ids.mjs` (`guards:test`) | Lint/CI |
@@ -70,10 +70,10 @@
 | SQLite 迁移 `json_object(..., json(*_json))` 字段与 Rust `*_meta_json` 兼容反序列化 | `scripts/check-migration-json-deserializers.mjs` (`guards:test` / CI) | Lint/CI |
 | 跨平台防退化（Windows GUI 子系统、禁裸脚本执行、`.sh`/`.ps1`/`.nsh` 与 `scripts/git-hooks/*` LF 行尾、bash 3.2 可移植性与 `bash -n` 语法、双端窗口配置与 NSIS 钩子、CLI 分发脚本 PR Windows 快轨路由） | `scripts/check-cross-platform-guards.mjs` + `scripts/pe-subsystem.mjs` + `scripts/change-impact.mjs` + `scripts/release-audit.js` (`guards:test` / CI) | Lint/CI |
 | 文件规模上限（≤1000 行）、Rust 单元测试分离/镜像命名与集成入口白名单 | `scripts/check-backend-line-limits.mjs` + `scripts/check-frontend-line-limits.mjs` + `tools/arch_guard` (`rust_test_org` / `integration_entries`, `pnpm rust:arch-guard` / CI) | Lint/CI |
-| 测试宿主机 `$HOME` 写前熔断 | `asset_core::runtime::config::ensure_test_filesystem_mutation_isolated` + `scripts/check-host-fs-mutation-guard.mjs` (`guards:test`) | Runtime Guard + Lint/CI |
+| 测试宿主机 `$HOME` 写前熔断 | `asset_core::runtime::config::ensure_test_filesystem_mutation_isolated` + `tools/arch_guard` (`host_fs_guard`, `pnpm rust:arch-guard` / CI) | Runtime Guard + Lint/CI |
 | 前端禁绕过 `services/` 调 Tauri、禁裸截断类、禁新增原生 `title=`、禁新增 `rounded-sm`/`rounded-md`、禁硬编码色值/Tailwind 调色盘、强制 `WorkspacePageShell` | `eslint.config.mjs` + `frontend/src/architectureBoundaries.test.ts` + `frontend/src/theme/themeGuard.test.ts` | Lint + Test |
 | 守卫自完备（新增 `scripts/check-*.mjs` 必接线、静态白名单路径必存在） | `scripts/ci-workflow-consistency.test.mjs` (`guards:test`) | Test/CI |
-| `backend/skills/src/ports.rs` 与 `backend/conversations/src/{records,storage}/` 异步路径规范化禁 inline 阻塞 `fs::canonicalize` / `resolve_real_path_lossy` / `resolve_skill_invocation` | `#[cfg(test)]` + `scripts/check-no-async-blocking-fs.mjs` (`guards:test`) | Type/Compile + Lint/CI |
+| `backend/skills/src/ports.rs` 与 `backend/conversations/src/{records,storage}/` 异步路径规范化禁 inline 阻塞 `fs::canonicalize` / `resolve_real_path_lossy` / `resolve_skill_invocation` | `#[cfg(test)]` + `tools/arch_guard` (`no_async_blocking_fs`, `pnpm rust:arch-guard` / CI) | Type/Compile + Lint/CI |
 | 应用图标统一走图标中心（`<AppBrandBadge>`） | `frontend/src/architectureBoundaries.test.ts` | Test/CI |
 | `WorkspacePageShell` 页面复用 `DataToolbar` 与 `<ResizableColumns>`、查询态必配 `*Skeleton`、`theme-*` 必声明、后台任务静默提交、核心路由必配 `loader` 预取 | `frontend/src/architectureBoundaries.test.ts` | Test/CI |
 | `aiwc` 能力工具白名单、只读边界与 `builtin-assets/skills/*/SKILL.md` 命令契约同源 | `backend/cli/src/commands/ai_tests.rs` (`cargo test -p cli` / CI) | Test/CI |
