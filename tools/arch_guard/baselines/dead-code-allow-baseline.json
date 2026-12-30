@@ -59,7 +59,7 @@
   "backend/skills/src/mounting/shortcut_repo.rs": 1,
   "backend/skills/src/mounting/targeting.rs": 2,
   "backend/skills/src/service.rs": 2,
-  "desktop/src/adapters/cli_tools/mod.rs": 1,
+  "desktop/src/adapters/cli_tools/installer.rs": 1,
   "desktop/src/adapters/engine/registry/types.rs": 1,
   "desktop/src/adapters/engine/surface_mapping.rs": 1,
   "desktop/src/adapters/platform.rs": 1,
@@ -67,7 +67,7 @@
   "desktop/src/adapters/tauri/background_tasks/conversations/maintenance.rs": 1,
   "desktop/src/adapters/tauri/background_tasks/conversations/packages.rs": 2,
   "desktop/src/adapters/tauri/background_tasks/conversations/sync.rs": 2,
-  "desktop/src/adapters/tauri/background_tasks/mod.rs": 1,
   "desktop/src/adapters/tauri/background_tasks/mounting.rs": 3,
+  "desktop/src/adapters/tauri/background_tasks/registry.rs": 1,
   "tools/arch_guard/src/workspace.rs": 1
 }
