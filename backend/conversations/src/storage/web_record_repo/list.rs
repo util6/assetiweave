@@ -2,12 +2,21 @@ use super::*;
 use crate::model::id::{
     derive_part_id, parse_canonical_session_id_parts, parse_session_id_prefix, SessionIdBytes,
 };
+use crate::model::ConversationRecordKind;
+use crate::model::ConversationSession;
+use crate::model::ConversationSessionDetail;
+use crate::model::ConversationSessionListItem;
 use crate::storage::conversation_repo::prefixes::{
     query_part_index_by_id_key, query_sessions_by_binary_lookup,
 };
 use crate::storage::three_tier::{
     load_session_turns_hydrated_sqlx, resolve_session_row_by_canonical_id,
 };
+use asset_core::db::StoreError;
+use asset_core::db::StoreResult;
+use sqlx::Sqlite;
+use sqlx::SqlitePool;
+use std::collections::BTreeMap;
 
 #[allow(dead_code)]
 pub async fn list_web_record_sessions_sqlx(

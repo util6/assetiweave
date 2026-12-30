@@ -1,6 +1,8 @@
 use super::*;
 use crate::storage::conversation_repo::outline::resolve_outline_target_sqlx;
 use asset_core::db::database_pool::{open_migrated_database, DatabasePoolProfile};
+use asset_core::db::StoreError;
+use sqlx::SqlitePool;
 
 fn temp_db_path(label: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!(

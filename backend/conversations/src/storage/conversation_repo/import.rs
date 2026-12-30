@@ -1,6 +1,16 @@
 use super::import_prune::*;
 use super::*;
 use crate::maintenance::cleanup_repo::conversation_cleanup_tombstone_exists_sqlx_tx;
+use crate::model::ConversationRecordKind;
+use crate::model::ConversationStream;
+use crate::model::ConversationSyncStatus;
+use crate::model::NormalizedConversationSession;
+use asset_core::db::StoreError;
+use asset_core::db::StoreResult;
+use asset_core::events::DomainEvent;
+use chrono::Utc;
+use sqlx::SqlitePool;
+use std::collections::BTreeSet;
 
 pub async fn import_conversation_sessions_sqlx(
     pool: &SqlitePool,

@@ -1,3 +1,10 @@
+use crate::model::ConversationRecordKind;
+use crate::model::ConversationSessionDetail;
+use crate::model::ConversationSessionListItem;
+use asset_core::db::StoreError;
+use asset_core::db::StoreResult;
+use sqlx::Sqlite;
+use sqlx::SqlitePool;
 use std::collections::{BTreeMap, HashMap};
 
 use sqlx::Row;

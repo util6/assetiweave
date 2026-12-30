@@ -1,10 +1,17 @@
 use super::*;
 use crate::model::ConversationRecordKind;
+use crate::model::ConversationSessionListItem;
+use crate::model::ConversationStream;
+use crate::model::NormalizedConversationSession;
 use crate::model::{
     ConversationContentCardDescriptor, ConversationPartKind, ConversationPartRole,
     ConversationSourceKind, NormalizedConversationPart, NormalizedConversationTurn,
 };
 use asset_core::db::Database;
+use asset_core::db::StoreError;
+use asset_core::db::StoreResult;
+use chrono::Utc;
+use sqlx::SqlitePool;
 use uuid::Uuid;
 
 const TEST_TENANT_ID: &str = "default";

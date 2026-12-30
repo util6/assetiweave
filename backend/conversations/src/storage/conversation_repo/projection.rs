@@ -1,4 +1,20 @@
-use super::*;
+use crate::model::projection::project_conversation_content_nodes;
+use crate::model::projection::ConversationCard;
+use crate::model::projection::ConversationContentNodeCandidate;
+use crate::model::ConversationBlockLocator;
+use crate::model::ConversationCardKindDefinition;
+use crate::model::ConversationCardRenderer;
+use crate::model::ConversationContentNode;
+use crate::model::ConversationPart;
+use crate::model::ConversationRecordKind;
+use crate::model::ConversationTurn;
+use crate::model::ConversationTurnDetail;
+use asset_core::db::codec::decode_json;
+use asset_core::db::StoreError;
+use asset_core::db::StoreResult;
+use sqlx::AssertSqlSafe;
+use sqlx::SqlitePool;
+use std::collections::BTreeMap;
 
 pub async fn update_conversation_part_translation_sqlx(
     pool: &SqlitePool,
