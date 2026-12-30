@@ -95,7 +95,7 @@ pub(super) fn claude_capabilities() -> ProviderCapabilities {
 /// the verdicts to and the snapshot stays unprobed.
 fn declared_capabilities(version: Option<&str>) -> ProviderCapabilities {
     ProviderCapabilities {
-        probe_state: crate::core::declared_probe_state(version),
+        probe_state: crate::primitives::declared_probe_state(version),
         ..claude_capabilities()
     }
 }
@@ -585,7 +585,7 @@ impl ProviderAdapter for ClaudeDriver {
             Err(error) => {
                 let is_auth_error = matches!(error, ProviderError::AuthRequired { .. })
                     || matches!(
-                        crate::core::classify_failure(error.to_string()),
+                        crate::primitives::classify_failure(error.to_string()),
                         ProviderError::AuthRequired { .. }
                     );
                 if is_auth_error {

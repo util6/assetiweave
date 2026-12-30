@@ -10,12 +10,10 @@ use std::{
     time::Duration,
 };
 
-use agent_engine::drivers::builtin::builtin_provider_adapters;
+use agent_engine::builtin_provider_adapters;
 use agent_providers::{
-    acp_market::platform_key,
-    bootstrap::{bootstrap_control_plane, ControlPlaneBootstrap},
-    paths::{ControlPlanePaths, PathAnchors},
-    runtime_driver_for_agent, CustomRuntimeRegistration, DriverKind, HostPlatform,
+    bootstrap_control_plane, platform_key, runtime_driver_for_agent, ControlPlaneBootstrap,
+    ControlPlanePaths, CustomRuntimeRegistration, DriverKind, HostPlatform, PathAnchors,
     ProviderServiceError, ProviderServiceOptions, RunnerHost, RuntimeForm,
 };
 use sha2::{Digest, Sha256};

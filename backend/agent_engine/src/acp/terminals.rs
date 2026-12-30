@@ -224,7 +224,7 @@ impl ClientTerminalRegistry {
                 message: format!("terminal cwd must be absolute: {}", cwd.display()),
             });
         }
-        let canonical = crate::core::canonicalize_workspace(cwd)?;
+        let canonical = crate::primitives::canonicalize_workspace(cwd)?;
         if !canonical.starts_with(&self.workspace_root) {
             return Err(ProviderError::Validation {
                 message: format!(

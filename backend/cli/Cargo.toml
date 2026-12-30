@@ -21,7 +21,6 @@ agent_contracts = { path = "../agent_contracts" }
 plugin_manager = { path = "../plugin_manager" }
 
 anyhow = { workspace = true }
-async-trait = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
 comfy-table = "7"

@@ -4,7 +4,7 @@ use tauri::State;
 
 use crate::adapters::app_state::AppState;
 use agent_providers::{
-    acp_market::effective_runtime_driver, DriverKind, InstanceModelPreferences, ModelPreference,
+    effective_runtime_driver, DriverKind, InstanceModelPreferences, ModelPreference,
     ProviderEnvVar, ProviderInstanceId, ProviderInstanceRecord, ProviderStatusSnapshot,
 };
 use asset_core::contracts::AppResult as RuntimeAppResult;

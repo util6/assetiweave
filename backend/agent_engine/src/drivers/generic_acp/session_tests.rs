@@ -15,7 +15,7 @@ use super::GenericAcpSession;
 use crate::acp::{
     replay_transport, AcpRuntimeOptions, AcpSessionRuntime, ReplayHandle, ReplayScript,
 };
-use crate::core::AdapterRuntime;
+use crate::primitives::AdapterRuntime;
 
 async fn session() -> (GenericAcpSession, tempfile::TempDir) {
     let (session, workspace, _handle) = session_with_handle().await;
@@ -26,7 +26,7 @@ async fn session() -> (GenericAcpSession, tempfile::TempDir) {
 /// frames the client sent.
 async fn session_with_handle() -> (GenericAcpSession, tempfile::TempDir, ReplayHandle) {
     let workspace = tempfile::tempdir().expect("workspace");
-    let cwd = crate::core::canonicalize_workspace(workspace.path()).expect("cwd");
+    let cwd = crate::primitives::canonicalize_workspace(workspace.path()).expect("cwd");
     let (transport, handle) = replay_transport(ReplayScript::default());
     let options = AcpRuntimeOptions::new(
         ThreadId::parse("thread-1").expect("thread"),

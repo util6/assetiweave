@@ -17,7 +17,7 @@ use agent_contracts::{
 };
 
 use crate::acp::AcpSessionRuntime;
-use crate::core::AdapterRuntime;
+use crate::primitives::AdapterRuntime;
 
 /// Independent short deadline for the teardown `session/delete`.
 ///

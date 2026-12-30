@@ -212,7 +212,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 fn build_registry_json(version: &str, artifact_url: &str, artifact_bytes: &[u8]) -> Vec<u8> {
-    let platform = agent_providers::acp_market::platform_key();
+    let platform = agent_providers::platform_key();
     let sha = sha256_hex(artifact_bytes);
     serde_json::to_vec(&serde_json::json!({
         "version": "1.0.0",

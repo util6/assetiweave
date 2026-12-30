@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "AssetIWeave SQLite 表归属矩阵（ADR-0029 / #501）：58 张常驻存活表 + 6 张启动期删除过渡表。Expand 期用 allowed_paths_in_asset_core 精准登记尚未迁出 asset_core 的合法写入路径；T07–T13 每迁出一个纵切 crate 即清空对应表的 allowed_paths_in_asset_core。",
+  "description": "AssetIWeave SQLite 表归属矩阵（ADR-0029 Contract 终态）：71 张登记表（58 张常驻存活表 + 7 张 deprecated_readonly 废弃只读表 + 6 张 _legacy_v1_ 启动期删除过渡表）。业务切片表的 allowed_paths_in_asset_core 已全部清空，跨切片写入由 scripts/check-sql-table-ownership.mjs 阻断。",
   "bootstrap_migration_allowlist": [
     "backend/asset_core/src/db/database.rs",
     "backend/asset_core/src/db/path_convergence.rs",

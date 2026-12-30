@@ -100,7 +100,7 @@ pub(super) fn codex_capabilities() -> ProviderCapabilities {
 /// the verdicts to and the snapshot stays unprobed.
 fn declared_capabilities(version: Option<&str>) -> ProviderCapabilities {
     ProviderCapabilities {
-        probe_state: crate::core::declared_probe_state(version),
+        probe_state: crate::primitives::declared_probe_state(version),
         ..codex_capabilities()
     }
 }
@@ -340,7 +340,7 @@ fn is_authentication_failure(error: &ProviderError) -> bool {
     match error {
         ProviderError::AuthRequired { .. } => true,
         ProviderError::Protocol { message, .. } => matches!(
-            crate::core::classify_failure(message),
+            crate::primitives::classify_failure(message),
             ProviderError::AuthRequired { .. }
         ),
         _ => false,

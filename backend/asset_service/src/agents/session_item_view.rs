@@ -1,7 +1,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use agent_engine::infrastructure::agent_execution::session_events::SessionItemSnapshot;
+use super::session_events::{
+    SessionEventDelivery, SessionItemIdentity, SessionItemKind, SessionItemSnapshot,
+    SessionItemState, SessionTaskStatus, TruncationInfo,
+};
 
 #[derive(
     Clone, Debug, Deserialize, Eq, Hash, JsonSchema, Ord, PartialEq, PartialOrd, Serialize,
@@ -91,12 +94,8 @@ pub struct AgentSessionItemView {
     pub tool_output: Option<serde_json::Value>,
 }
 
-impl From<agent_engine::infrastructure::agent_execution::session_events::SessionItemIdentity>
-    for SessionItemIdentityView
-{
-    fn from(
-        id: agent_engine::infrastructure::agent_execution::session_events::SessionItemIdentity,
-    ) -> Self {
+impl From<SessionItemIdentity> for SessionItemIdentityView {
+    fn from(id: SessionItemIdentity) -> Self {
         Self {
             session_id: id.session_id,
             member_id: id.member_id,
@@ -107,9 +106,7 @@ impl From<agent_engine::infrastructure::agent_execution::session_events::Session
     }
 }
 
-impl From<SessionItemIdentityView>
-    for agent_engine::infrastructure::agent_execution::session_events::SessionItemIdentity
-{
+impl From<SessionItemIdentityView> for SessionItemIdentity {
     fn from(view: SessionItemIdentityView) -> Self {
         Self {
             session_id: view.session_id,
@@ -121,26 +118,16 @@ impl From<SessionItemIdentityView>
     }
 }
 
-impl From<agent_engine::infrastructure::agent_execution::session_events::SessionEventDelivery>
-    for SessionEventDeliveryView
-{
-    fn from(
-        delivery: agent_engine::infrastructure::agent_execution::session_events::SessionEventDelivery,
-    ) -> Self {
+impl From<SessionEventDelivery> for SessionEventDeliveryView {
+    fn from(delivery: SessionEventDelivery) -> Self {
         match delivery {
-            agent_engine::infrastructure::agent_execution::session_events::SessionEventDelivery::Live => {
-                Self::Live
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionEventDelivery::Replay => {
-                Self::Replay
-            }
+            SessionEventDelivery::Live => Self::Live,
+            SessionEventDelivery::Replay => Self::Replay,
         }
     }
 }
 
-impl From<SessionEventDeliveryView>
-    for agent_engine::infrastructure::agent_execution::session_events::SessionEventDelivery
-{
+impl From<SessionEventDeliveryView> for SessionEventDelivery {
     fn from(view: SessionEventDeliveryView) -> Self {
         match view {
             SessionEventDeliveryView::Live => Self::Live,
@@ -149,50 +136,24 @@ impl From<SessionEventDeliveryView>
     }
 }
 
-impl From<agent_engine::infrastructure::agent_execution::session_events::SessionItemKind>
-    for SessionItemKindView
-{
-    fn from(
-        kind: agent_engine::infrastructure::agent_execution::session_events::SessionItemKind,
-    ) -> Self {
+impl From<SessionItemKind> for SessionItemKindView {
+    fn from(kind: SessionItemKind) -> Self {
         match kind {
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemKind::UserMessage => {
-                Self::UserMessage
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemKind::AssistantText => {
-                Self::AssistantText
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemKind::Processing => {
-                Self::Processing
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemKind::Thinking => {
-                Self::Thinking
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemKind::Tool => {
-                Self::Tool
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemKind::Task => {
-                Self::Task
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemKind::Notice => {
-                Self::Notice
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemKind::FinalResult => {
-                Self::FinalResult
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemKind::Cancelled => {
-                Self::Cancelled
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemKind::Error => {
-                Self::Error
-            }
+            SessionItemKind::UserMessage => Self::UserMessage,
+            SessionItemKind::AssistantText => Self::AssistantText,
+            SessionItemKind::Processing => Self::Processing,
+            SessionItemKind::Thinking => Self::Thinking,
+            SessionItemKind::Tool => Self::Tool,
+            SessionItemKind::Task => Self::Task,
+            SessionItemKind::Notice => Self::Notice,
+            SessionItemKind::FinalResult => Self::FinalResult,
+            SessionItemKind::Cancelled => Self::Cancelled,
+            SessionItemKind::Error => Self::Error,
         }
     }
 }
 
-impl From<SessionItemKindView>
-    for agent_engine::infrastructure::agent_execution::session_events::SessionItemKind
-{
+impl From<SessionItemKindView> for SessionItemKind {
     fn from(view: SessionItemKindView) -> Self {
         match view {
             SessionItemKindView::UserMessage => Self::UserMessage,
@@ -209,38 +170,20 @@ impl From<SessionItemKindView>
     }
 }
 
-impl From<agent_engine::infrastructure::agent_execution::session_events::SessionItemState>
-    for SessionItemStateView
-{
-    fn from(
-        state: agent_engine::infrastructure::agent_execution::session_events::SessionItemState,
-    ) -> Self {
+impl From<SessionItemState> for SessionItemStateView {
+    fn from(state: SessionItemState) -> Self {
         match state {
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemState::Pending => {
-                Self::Pending
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemState::Streaming => {
-                Self::Streaming
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemState::Completed => {
-                Self::Completed
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemState::Succeeded => {
-                Self::Succeeded
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemState::Failed => {
-                Self::Failed
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionItemState::Cancelled => {
-                Self::Cancelled
-            }
+            SessionItemState::Pending => Self::Pending,
+            SessionItemState::Streaming => Self::Streaming,
+            SessionItemState::Completed => Self::Completed,
+            SessionItemState::Succeeded => Self::Succeeded,
+            SessionItemState::Failed => Self::Failed,
+            SessionItemState::Cancelled => Self::Cancelled,
         }
     }
 }
 
-impl From<SessionItemStateView>
-    for agent_engine::infrastructure::agent_execution::session_events::SessionItemState
-{
+impl From<SessionItemStateView> for SessionItemState {
     fn from(view: SessionItemStateView) -> Self {
         match view {
             SessionItemStateView::Pending => Self::Pending,
@@ -253,35 +196,19 @@ impl From<SessionItemStateView>
     }
 }
 
-impl From<agent_engine::infrastructure::agent_execution::session_events::SessionTaskStatus>
-    for SessionTaskStatusView
-{
-    fn from(
-        status: agent_engine::infrastructure::agent_execution::session_events::SessionTaskStatus,
-    ) -> Self {
+impl From<SessionTaskStatus> for SessionTaskStatusView {
+    fn from(status: SessionTaskStatus) -> Self {
         match status {
-            agent_engine::infrastructure::agent_execution::session_events::SessionTaskStatus::Queued => {
-                Self::Queued
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionTaskStatus::Running => {
-                Self::Running
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionTaskStatus::Succeeded => {
-                Self::Succeeded
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionTaskStatus::Failed => {
-                Self::Failed
-            }
-            agent_engine::infrastructure::agent_execution::session_events::SessionTaskStatus::Cancelled => {
-                Self::Cancelled
-            }
+            SessionTaskStatus::Queued => Self::Queued,
+            SessionTaskStatus::Running => Self::Running,
+            SessionTaskStatus::Succeeded => Self::Succeeded,
+            SessionTaskStatus::Failed => Self::Failed,
+            SessionTaskStatus::Cancelled => Self::Cancelled,
         }
     }
 }
 
-impl From<SessionTaskStatusView>
-    for agent_engine::infrastructure::agent_execution::session_events::SessionTaskStatus
-{
+impl From<SessionTaskStatusView> for SessionTaskStatus {
     fn from(view: SessionTaskStatusView) -> Self {
         match view {
             SessionTaskStatusView::Queued => Self::Queued,
@@ -293,12 +220,8 @@ impl From<SessionTaskStatusView>
     }
 }
 
-impl From<agent_engine::infrastructure::agent_execution::session_events::TruncationInfo>
-    for SessionTruncationInfoView
-{
-    fn from(
-        info: agent_engine::infrastructure::agent_execution::session_events::TruncationInfo,
-    ) -> Self {
+impl From<TruncationInfo> for SessionTruncationInfoView {
+    fn from(info: TruncationInfo) -> Self {
         Self {
             original_bytes: info.original_bytes,
             retained_bytes: info.retained_bytes,
@@ -307,9 +230,7 @@ impl From<agent_engine::infrastructure::agent_execution::session_events::Truncat
     }
 }
 
-impl From<SessionTruncationInfoView>
-    for agent_engine::infrastructure::agent_execution::session_events::TruncationInfo
-{
+impl From<SessionTruncationInfoView> for TruncationInfo {
     fn from(view: SessionTruncationInfoView) -> Self {
         Self {
             original_bytes: view.original_bytes,

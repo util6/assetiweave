@@ -15,7 +15,7 @@ use agent_contracts::{
     admission_for_purpose, AgentExecutionPurpose, CapabilityProbeState, InferenceWireApi,
     ProviderInstanceId,
 };
-use agent_engine::drivers::direct_http::DirectHttpDriver;
+use agent_engine::DirectHttpDriver;
 use agent_providers::{
     ControlPlanePaths, DirectHttpInstanceRequest, ProviderService, ProviderServiceOptions,
 };

@@ -66,5 +66,6 @@ deny = [
     { crate = "tantivy", wrappers = ["conversation_search"], reason = "Full-text search indexing is owned exclusively by conversation_search (ADR-0029)" },
     { crate = "tantivy-jieba", wrappers = ["conversation_search"], reason = "Chinese tokenization is owned exclusively by conversation_search (ADR-0029)" },
     { crate = "rquickjs", wrappers = ["conversations"], reason = "Embedded JS adapter runtime is owned exclusively by conversations (ADR-0030)" },
+    { crate = "agent_engine", wrappers = ["agent_providers", "asset_service", "assetiweave", "cli"], reason = "Only host shells and test harnesses may depend on agent_engine; business slices use agent_contracts ports (ADR-0029)" },
 ]
 

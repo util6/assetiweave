@@ -712,7 +712,7 @@ async fn read_text_file(request: &ReadTextFileRequest) -> Result<String, String>
 
 fn request_error(operation: &str, error: agent_client_protocol::Error) -> ProviderError {
     let message = error.to_string();
-    let classified = crate::core::classify_failure(&message);
+    let classified = crate::primitives::classify_failure(&message);
     if classified.is_usage_limit() || matches!(classified, ProviderError::AuthRequired { .. }) {
         return classified;
     }

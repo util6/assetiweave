@@ -418,7 +418,7 @@ impl AntigravityDriver {
         config: &ProviderInstanceConfig,
     ) -> Result<AntigravityProbeOutcome, ProviderError> {
         let scratch = crate::sandbox::ProbeScratchDir::create(&crate::sandbox::app_cache_root());
-        let cwd = crate::core::canonicalize_workspace(scratch.path())?;
+        let cwd = crate::primitives::canonicalize_workspace(scratch.path())?;
         let (prepared, sandbox) =
             self.prepare_disposable(config, config.storage_layout, Some(&cwd))?;
         let transport = self.transport_factory.spawn(&prepared.plan)?;
@@ -509,7 +509,7 @@ impl ProviderAdapter for AntigravityDriver {
     ) -> Result<agent_contracts::CapabilityProbe, ProviderError> {
         let auth = AntigravityAuthConfig::from_instance_config(config)?;
         let scratch = crate::sandbox::ProbeScratchDir::create(&crate::sandbox::app_cache_root());
-        let cwd = crate::core::canonicalize_workspace(scratch.path())?;
+        let cwd = crate::primitives::canonicalize_workspace(scratch.path())?;
         let (prepared, sandbox) =
             self.prepare_disposable(config, config.storage_layout, Some(&cwd))?;
         let transport = self.transport_factory.spawn(&prepared.plan)?;
@@ -676,7 +676,7 @@ impl ProviderAdapter for AntigravityDriver {
                 Err(error) => {
                     let is_auth_error = matches!(error, ProviderError::AuthRequired { .. })
                         || matches!(
-                            crate::core::classify_failure(error.to_string()),
+                            crate::primitives::classify_failure(error.to_string()),
                             ProviderError::AuthRequired { .. }
                         );
                     snapshot.models.clear();

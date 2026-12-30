@@ -214,13 +214,17 @@ async fn production_code_has_zero_turn_question_remnants() {
         .and_then(|p| p.parent())
         .expect("locate repo root");
 
-    let prod_dirs = [
-        repo_root.join("backend/asset_core/src"),
-        repo_root.join("backend/agent_engine/src"),
-        repo_root.join("backend/cli/src"),
-        repo_root.join("desktop/src"),
-        repo_root.join("frontend/src"),
-    ];
+    let mut prod_dirs = Vec::new();
+    let backend_root = repo_root.join("backend");
+    for entry in std::fs::read_dir(&backend_root).expect("read backend dir") {
+        let entry = entry.expect("backend dir entry");
+        let src = entry.path().join("src");
+        if entry.path().is_dir() && src.is_dir() {
+            prod_dirs.push(src);
+        }
+    }
+    prod_dirs.push(repo_root.join("desktop/src"));
+    prod_dirs.push(repo_root.join("frontend/src"));
 
     let mut forbidden_hits = Vec::new();
 

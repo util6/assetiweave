@@ -13,11 +13,10 @@
 //! `stages::*` constants and RAII stage guards, so the UI is never blocked on a vendor process
 //! and the task centre shows real progress.
 
-use agent_providers::account_import::{
+use agent_providers::{
     AccountImportItemStatus, AccountImportPreview, AccountImportReport, AccountImportRoot,
+    DriverKind, GatewayTemplate, ProviderInstanceId, BUILTIN_TEMPLATES,
 };
-use agent_providers::gateway_templates::{GatewayTemplate, BUILTIN_TEMPLATES};
-use agent_providers::{DriverKind, ProviderInstanceId};
 use asset_service::AppService;
 use tauri::State;
 

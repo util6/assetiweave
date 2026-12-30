@@ -17,16 +17,14 @@
 use asset_service::AppService;
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 
-use agent_engine::drivers::{
-    antigravity::materialize_antigravity_overlay,
-    claude::{materialize_claude_overlay, resolve_claude_home},
-    codebuddy::home::{materialize_codebuddy_overlay, resolve_codebuddy_home_layout},
-    codex::{materialize_codex_shadow_home, resolve_codex_home_layout},
+use agent_engine::{
+    materialize_antigravity_overlay, materialize_claude_overlay, materialize_codebuddy_overlay,
+    materialize_codex_shadow_home, resolve_claude_home, resolve_codebuddy_home_layout,
+    resolve_codex_home_layout,
 };
-use agent_providers::runtime::runtime_binary_candidates;
 use agent_providers::{
-    DriverKind, OAuthLoginHost, OAuthLoginPlan, OAuthLoginRequest, ProviderInstanceConfig,
-    ProviderInstanceId, ProviderService, DEFAULT_CREDENTIAL_TIMEOUT,
+    runtime_binary_candidates, DriverKind, OAuthLoginHost, OAuthLoginPlan, OAuthLoginRequest,
+    ProviderInstanceConfig, ProviderInstanceId, ProviderService, DEFAULT_CREDENTIAL_TIMEOUT,
 };
 use async_trait::async_trait;
 use tauri::State;

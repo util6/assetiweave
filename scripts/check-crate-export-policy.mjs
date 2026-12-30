@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url";
 import { maskRustNonCode } from "./rust-test-files.mjs";
 
 /**
- * ADR-0029 §3：切片 crate 与组合根导出边界静态守卫。
+ * ADR-0029 §2/§3：切片 crate 与组合根导出边界静态守卫。
  *
- * 1. 7 个纵切业务 crate 的 `src/lib.rs` 默认私有 + 精选 `pub use`：
+ * 1. 10 个纵切业务 crate（含 `agent_engine`、`agent_providers`）的 `src/lib.rs` 默认私有 + 精选 `pub use`：
  *    - 禁止 `pub use ...::*;` 通配再导出（`no-root-wildcard-reexport`）
  *    - 禁止 `pub mod <name>`，仅豁免受 `#[cfg(any(test, feature = "test-support"))]`
  *      门控的 `pub mod test_support;`（`no-public-slice-submodule`）
@@ -20,9 +20,12 @@ import { maskRustNonCode } from "./rust-test-files.mjs";
  * 3. `prelude.rs` 棘轮：
  *    - 禁止任何 crate 根 `src/prelude.rs`
  *    - 仅允许存量旧内部 `prelude.rs`（当前 `LEGACY_PRELUDE_ALLOWLIST = []`，删除即收紧）
- * 4. 纵切业务 crate 禁重建四层横切目录：
- *    - `backend/<slice>/src/**` 下禁止存在名为 `domain` / `store` / `infra` / `service`
- *      的目录（`service.rs` 等单文件合法，仅禁目录；`no-horizontal-layer-dirs`）
+ * 4. 纵切业务 crate 禁重建横切分层目录：
+ *    - `backend/<slice>/src/**` 下禁止存在名为 `application` / `domain` / `infrastructure` /
+ *      `infra` / `store` / `service` 的目录（`service.rs` 等单文件合法，仅禁目录；`no-horizontal-layer-dirs`）
+ * 5. 顶层模块保留名禁令（ADR-0029 §2）：
+ *    - `backend/<crate>/src/{lib,main}.rs` 与 `desktop/src/{lib,main}.rs` 禁止声明顶层
+ *      `mod core/std/alloc/proc_macro/test`（`no-reserved-top-level-module`）
  */
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -37,6 +40,16 @@ export const SLICE_CRATES = [
   "memory",
   "web_bridge",
   "ai_orchestration",
+  "agent_engine",
+  "agent_providers",
+];
+
+export const RESERVED_TOP_LEVEL_MODULE_NAMES = [
+  "core",
+  "std",
+  "alloc",
+  "proc_macro",
+  "test",
 ];
 
 export const ALLOWED_ASSET_SERVICE_PUB_MODS = new Set([
@@ -55,7 +68,14 @@ export const ALLOWED_ASSET_SERVICE_PUB_MODS = new Set([
 
 export const LEGACY_PRELUDE_ALLOWLIST = [];
 
-export const HORIZONTAL_LAYER_DIR_NAMES = ["domain", "store", "infra", "service"];
+export const HORIZONTAL_LAYER_DIR_NAMES = [
+  "application",
+  "domain",
+  "infrastructure",
+  "infra",
+  "store",
+  "service",
+];
 
 function toPosix(relPath) {
   return relPath.split(path.sep).join("/");
@@ -143,6 +163,23 @@ function walkHorizontalLayerDirs(dir, rootDir, sliceName, out) {
   }
 }
 
+function checkReservedTopLevelModules(code, relPath, violations) {
+  const reservedSet = new Set(RESERVED_TOP_LEVEL_MODULE_NAMES);
+  const topLevelModPattern = /^(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*[;{]/gm;
+  let match;
+  while ((match = topLevelModPattern.exec(code)) !== null) {
+    const modName = match[1];
+    if (!reservedSet.has(modName)) continue;
+    const line = lineNumberAt(code, match.index);
+    violations.push({
+      rule: "no-reserved-top-level-module",
+      file: relPath,
+      line,
+      message: `${relPath}:${line}: top-level module \`mod ${modName}\` uses a reserved Rust name [${RESERVED_TOP_LEVEL_MODULE_NAMES.join(", ")}] (ADR-0029 §2)`,
+    });
+  }
+}
+
 export function checkCrateExportPolicy(
   rootDir = REPO_ROOT,
   { requireLegacyAllowlistExists = false } = {},
@@ -224,6 +261,27 @@ export function checkCrateExportPolicy(
     }
   }
 
+  // 4. Reserved top-level module names across backend/*/src/{lib,main}.rs and desktop/src/{lib,main}.rs
+  const entryFiles = [];
+  if (fs.existsSync(backendDir)) {
+    for (const entry of fs.readdirSync(backendDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      for (const fileName of ["lib.rs", "main.rs"]) {
+        const relPath = `backend/${entry.name}/src/${fileName}`;
+        if (fs.existsSync(path.join(resolvedRoot, relPath))) entryFiles.push(relPath);
+      }
+    }
+  }
+  for (const fileName of ["lib.rs", "main.rs"]) {
+    const relPath = `desktop/src/${fileName}`;
+    if (fs.existsSync(path.join(resolvedRoot, relPath))) entryFiles.push(relPath);
+  }
+  for (const relPath of entryFiles.sort()) {
+    const raw = fs.readFileSync(path.join(resolvedRoot, relPath), "utf8");
+    const code = maskRustNonCode(raw);
+    checkReservedTopLevelModules(code, relPath, violations);
+  }
+
   return { violations };
 }
 
@@ -239,7 +297,7 @@ function main() {
     }
     process.exit(1);
   }
-  console.log("Crate 导出边界守卫通过：切片默认私有 + asset_service 命名空间 + prelude 棘轮 + 禁四层目录");
+  console.log("Crate 导出边界守卫通过：切片默认私有 + asset_service 命名空间 + prelude 棘轮 + 禁横切目录 + 禁顶层保留模块名");
 }
 
 const isDirectExecution =

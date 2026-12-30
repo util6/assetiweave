@@ -53,7 +53,7 @@ async fn every_locally_installed_engine_reaches_ready_with_models() {
         },
         true,
         |paths| {
-            agent_engine::drivers::builtin::builtin_provider_adapters(
+            agent_engine::builtin_provider_adapters(
                 paths.home_dir.join("generic-acp"),
                 paths.home_dir.join("antigravity"),
                 paths.home_dir.join("runtimes"),

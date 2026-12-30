@@ -4,10 +4,9 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use agent_providers::runtime::{ProgressCallback, ProviderProgress};
 use agent_providers::{
-    BatchRefreshItem, ConnectivityStatus, ProviderHealthState, ProviderInstanceId, ProviderService,
-    ProviderStatusSnapshot,
+    BatchRefreshItem, ConnectivityStatus, ProgressCallback, ProviderHealthState,
+    ProviderInstanceId, ProviderProgress, ProviderService, ProviderStatusSnapshot,
 };
 use asset_core::contracts::AppResult as RuntimeAppResult;
 use asset_core::contracts::*;

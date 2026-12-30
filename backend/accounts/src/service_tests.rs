@@ -248,18 +248,6 @@ async fn web_and_acp_domains_keep_independent_lifecycles() {
     assert_eq!(acp_only.len(), 1);
     assert_eq!(acp_only[0].account.provider, "claude");
 
-    let projected = service
-        .project_account_as_agent(&acp.account.id)
-        .await
-        .expect("project acp account")
-        .expect("acp account projects into an agent account");
-    assert_eq!(projected.credential.as_deref(), Some("sk-ant-fixture"));
-    assert!(service
-        .project_account_as_agent(&web.account.id)
-        .await
-        .expect("project web account")
-        .is_none());
-
     // 生命周期互不干扰：清空 web 账号（含历史与隔离目录）不得影响 acp 账号与凭据。
     service
         .delete_account(AccountDeleteParams {
@@ -283,12 +271,6 @@ async fn web_and_acp_domains_keep_independent_lifecycles() {
         .read(&acp.account.id)
         .expect("read acp credentials")
         .is_some());
-    assert!(service
-        .project_account_as_agent(&acp.account.id)
-        .await
-        .expect("project acp account after web purge")
-        .is_some());
-
     drop(service);
     fs::remove_dir_all(&root).ok();
 }

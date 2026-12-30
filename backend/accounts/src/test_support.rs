@@ -223,13 +223,6 @@ impl AppService {
         self.inner.delete_account(params).await
     }
 
-    pub async fn project_account_as_agent(
-        &self,
-        account_id: &str,
-    ) -> AppResult<Option<agent_engine::domain::account::AgentAccount>> {
-        self.inner.project_account_as_agent(account_id).await
-    }
-
     pub fn account_credential_store(&self) -> AccountCredentialStore {
         self.inner.account_credential_store()
     }

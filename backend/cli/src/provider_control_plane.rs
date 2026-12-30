@@ -6,11 +6,8 @@
 
 use std::sync::Arc;
 
-use agent_engine::drivers::builtin::builtin_provider_adapters;
-use agent_providers::{
-    bootstrap::{bootstrap_control_plane, ControlPlaneBootstrap},
-    ProviderServiceOptions,
-};
+use agent_engine::builtin_provider_adapters;
+use agent_providers::{bootstrap_control_plane, ControlPlaneBootstrap, ProviderServiceOptions};
 use anyhow::{Context, Result};
 use asset_service::conversations::{MainDbManagedStreamPort, MainDbSessionBirthSink};
 

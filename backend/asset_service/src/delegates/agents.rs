@@ -1,15 +1,13 @@
-use crate::agents::{bindings_view, resolve_binding, AiBusinessBindingsView, ResolvedAiBinding};
-use crate::agents::{AgentConnectionCheckRequest, AgentModelsRequest};
+use crate::agents::{
+    bindings_view, resolve_binding, AgentCatalogEntry, AgentConnectionCheckMode,
+    AgentConnectionCheckRequest, AgentConnectionResult, AgentId, AgentModelOption,
+    AgentModelsRequest, AgentModelsResult, AiBusinessBindingsView, DeclaredAgentCapabilities,
+    ResolvedAiBinding,
+};
 use crate::AppService;
 use agent_contracts::{
     AgentAvailabilitySnapshot, AgentExecutionTarget, AgentTargetSummary, AiBusinessSlot,
     ModelDescriptor,
-};
-use agent_engine::domain::{
-    AgentCatalogEntry, AgentConnectionCheckMode, AgentId, DeclaredAgentCapabilities,
-};
-use agent_engine::infrastructure::agent_execution::{
-    AgentConnectionResult, AgentModelOption, AgentModelsResult,
 };
 use asset_core::contracts::{AppError, AppResult};
 

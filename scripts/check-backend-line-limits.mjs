@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -11,17 +10,10 @@ import {
   walkRustFiles,
 } from "./rust-test-files.mjs";
 
-const LEGACY_BACKEND_ROOT = "src-tauri/src/backend";
-
 export function checkBackendLineLimits(root = process.cwd()) {
   const candidateDirs = discoverBackendRustSrcDirs(root).map((dir) =>
     path.resolve(root, dir),
   );
-
-  const legacyDir = path.resolve(root, LEGACY_BACKEND_ROOT);
-  if (candidateDirs.length === 0 && fs.existsSync(legacyDir)) {
-    candidateDirs.push(legacyDir);
-  }
 
   if (candidateDirs.length === 0) {
     throw new Error(`backend directory not found under: ${root}`);

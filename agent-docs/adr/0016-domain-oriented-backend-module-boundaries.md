@@ -1,6 +1,6 @@
 # 0016: 后端采用单向领域分层架构与严格模块边界
 
-> **状态**：已接受
+> **状态**：已取代（Superseded by [ADR-0029](./0029-pure-kernel-vertical-slices-and-asset-service.md)）
 > **决策日期**：2026-09-22
 > **产品规格**：[Issue #44](https://github.com/util6/assetiweave/issues/44)
 > **取代**：旧有扁平混合目录、`capabilities` 能力门面、顶层 `runtime/events/extension_kernel` 混合模块

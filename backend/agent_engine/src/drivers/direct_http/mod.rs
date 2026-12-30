@@ -15,5 +15,4 @@ pub mod http_errors;
 pub mod openai_chat;
 pub mod openai_responses;
 
-pub use config::{DirectHttpConfig, DEFAULT_OPENAI_BASE_URL};
 pub use driver::DirectHttpDriver;

@@ -29,7 +29,7 @@ use super::protocol_log::{NdjsonProtocolLogger, NullProtocolLogger, ProtocolLogS
 use super::transport::{
     exit_error, spawn_process_transport, AcpLines, AcpProcessHandle, AcpSpawnSpec,
 };
-use crate::core::{TextDeltaMerger, TurnSettlement};
+use crate::primitives::{TextDeltaMerger, TurnSettlement};
 
 /// Runtime construction options.
 #[derive(Clone, Debug)]

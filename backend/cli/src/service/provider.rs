@@ -16,9 +16,9 @@ use agent_contracts::{
     DriverKind, ModelDescriptor, ProviderInstanceConfig, ProviderInstanceId, ProviderStatusSnapshot,
 };
 use agent_providers::{
-    acp_market::effective_runtime_driver, runtime_driver_for_agent, AcpMarketCatalog,
-    AcpMarketEntry, ManagedRuntimeRequest, ProviderInstanceRecord, ProviderRuntimeRecord,
-    ProviderService, ProviderServiceError, RuntimeSource, ACP_REGISTRY_SOURCE,
+    effective_runtime_driver, runtime_driver_for_agent, AcpMarketCatalog, AcpMarketEntry,
+    ManagedRuntimeRequest, ProviderInstanceRecord, ProviderRuntimeRecord, ProviderService,
+    ProviderServiceError, RuntimeSource, ACP_REGISTRY_SOURCE,
 };
 
 #[cfg(test)]

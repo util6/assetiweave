@@ -22,8 +22,8 @@ use tokio::task::AbortHandle;
 
 use agent_contracts::ProviderError;
 
-use crate::core::classify_failure;
-use crate::infrastructure::host_process::{resolve_host_executable, wrap_tokio_command};
+use crate::primitives::classify_failure;
+use crate::process_exec::{resolve_host_executable, wrap_tokio_command};
 
 use super::protocol_log::{Direction, ProtocolLogSink};
 

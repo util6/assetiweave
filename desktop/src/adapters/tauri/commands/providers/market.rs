@@ -7,10 +7,9 @@ use tauri::State;
 
 use crate::adapters::app_state::AppState;
 use agent_providers::{
-    acp_market::{effective_runtime_driver, url_origin_prefix},
-    runtime_driver_for_agent, AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry,
-    AcpRegistrySource, DriverKind, ProviderRuntimeRecord, ProviderService, RuntimeForm,
-    UpdateStatus, ACP_REGISTRY_SOURCE,
+    effective_runtime_driver, runtime_driver_for_agent, url_origin_prefix,
+    AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry, AcpRegistrySource, DriverKind,
+    ProviderRuntimeRecord, ProviderService, RuntimeForm, UpdateStatus, ACP_REGISTRY_SOURCE,
 };
 use asset_core::contracts::AppResult as RuntimeAppResult;
 use asset_core::contracts::*;

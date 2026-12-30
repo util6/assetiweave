@@ -11,12 +11,12 @@ use std::{
 
 use agent_contracts::{
     is_default_model_sentinel, provider::InteractionMode, AgentAvailabilitySnapshot,
-    AgentExecutionCleanup, AgentExecutionErrorView, AgentExecutionMode, AgentExecutionObserver,
-    AgentExecutionPhase, AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest,
-    AgentExecutionResponse, AgentExecutionTarget, AgentTargetSummary, DriverKind,
-    EnsureThreadRequest, InferenceResponseFormat, InferenceStopReason, InstanceModelPreferences,
-    ModelDescriptor, ModelSelection, OpenSessionRequest, PermissionMode, ProbeSessionReceipt,
-    ProviderAdapter, ProviderInstanceId, ProviderSession, ProviderSessionId, ProviderThreadBinding,
+    AgentExecutionCleanup, AgentExecutionMode, AgentExecutionObserver, AgentExecutionPhase,
+    AgentExecutionPort, AgentExecutionPortError, AgentExecutionRequest, AgentExecutionResponse,
+    AgentExecutionTarget, AgentTargetSummary, DriverKind, EnsureThreadRequest,
+    InferenceResponseFormat, InferenceStopReason, InstanceModelPreferences, ModelDescriptor,
+    ModelSelection, OpenSessionRequest, PermissionMode, ProbeSessionReceipt, ProviderAdapter,
+    ProviderInstanceId, ProviderSession, ProviderSessionId, ProviderThreadBinding,
     StructuredOutputMode, ThreadId, TurnUsage,
 };
 use async_trait::async_trait;
@@ -958,11 +958,6 @@ impl AgentExecutionPort for AssetCoreExecutionBridge {
             });
         }
     }
-}
-
-/// Maps a bridge error into the structured view persisted by asset_core.
-pub fn execution_error_view(error: &AgentExecutionPortError) -> AgentExecutionErrorView {
-    error.to_view()
 }
 
 // The single-turn event pump lives in a sibling file but stays a child module of

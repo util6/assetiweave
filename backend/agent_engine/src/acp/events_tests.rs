@@ -169,7 +169,7 @@ fn maps_config_option_update() {
         ProviderEvent::ConfigOptionsUpdated { options, .. } => {
             assert_eq!(options.len(), 1);
             assert_eq!(
-                crate::core::config_options::option_id(&options[0]),
+                crate::primitives::config_options::option_id(&options[0]),
                 "reasoning"
             );
         }

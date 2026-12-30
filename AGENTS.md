@@ -51,8 +51,8 @@
 | --- | --- | --- |
 | 工作区单向 DAG、全 crate 登记、保留名、重依赖独占、零 dev-dep 环与禁止 `allowedWorkspaceDeps ∩ forbiddenDirectDeps` 自矛盾 | `Cargo` + `deny.toml` + `scripts/check-workspace-dep-policy.mjs` (`guards:test` / CI) | Architecture + Lint/CI |
 | `asset_core` 8 目录纯内核布局与禁 `backend` 别名 | `scripts/check-backend-root-layout.mjs` (`check:boundaries`) | Architecture + Lint |
-| 8 个纵切 crate 默认私有 + 精选 `pub use`、`asset_service` 11 命名空间、禁根部 `pub use *`、禁回流 `AppRuntime`、`LEGACY_PRELUDE_ALLOWLIST = []` | `scripts/check-crate-export-policy.mjs` + `scripts/check-module-boundaries.sh` (`guards:test`) | Architecture + Lint |
-| 纵切 crate 禁重建 `domain/`/`store/`/`infra/`/`service/` 四层横切目录（`service.rs` 等单文件合法，`no-horizontal-layer-dirs`） | `scripts/check-crate-export-policy.mjs` (`guards:test`) | Architecture + Lint |
+| 10 个纵切 crate（含 `agent_engine` / `agent_providers`）默认私有 + 精选 `pub use`、`asset_service` 11 命名空间、禁根部 `pub use *`、禁顶层保留名模块（`core`/`std`/`alloc`/`proc_macro`/`test`）、禁回流 `AppRuntime`、`LEGACY_PRELUDE_ALLOWLIST = []` | `scripts/check-crate-export-policy.mjs` + `scripts/check-module-boundaries.sh` (`guards:test`) | Architecture + Lint |
+| 纵切 crate 禁重建 `application/`/`domain/`/`infrastructure/`/`infra/`/`store/`/`service/` 横切目录（`service.rs` 等单文件合法，`no-horizontal-layer-dirs`） | `scripts/check-crate-export-policy.mjs` (`guards:test`) | Architecture + Lint |
 | `asset_service` 禁纯透传 delegates（仅保留跨切片编排与授权 AI 委派，delegates 生产行数预算 ≤400） | `scripts/check-asset-service-delegates.mjs` (`guards:test`) | Architecture + Lint |
 | Rust 未镜像 `tests.rs` 棘轮锁零（`LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST = []`）与单元测试分离 | `scripts/check-rust-test-organization.mjs` (`guards:test`) | Lint/CI |
 | 根 `[workspace.dependencies]` 统一钉版（含跨 ≥2 crate 共享第三方依赖自动校验）、`cli -> asset_service` `default-features = false` / 禁 `desktop-slices` 约束与 `.config/hakari.toml` 强排除 `assetiweave`（ADR-0032） | `Cargo.toml` + `scripts/check-workspace-hack.mjs` (`workspace-hack:check`) + `scripts/check-workspace-dep-policy.mjs` (`guards:test` / CI) | Architecture + Lint/CI |

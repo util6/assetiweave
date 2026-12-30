@@ -17,7 +17,6 @@ use crate::store::{
     delete_account_tx, insert_account_tx, insert_web_sync_config_tx, list_accounts_sqlx,
     list_web_sync_configs_sqlx, load_account_sqlx, load_web_sync_config_sqlx, update_account_tx,
 };
-use agent_engine::domain::account::AgentAccount;
 use asset_core::contracts::account_ports::AccountConversationBindingPort;
 use asset_core::contracts::StateDomain;
 use asset_core::contracts::{AppError, AppResult};
@@ -421,24 +420,6 @@ impl AccountsService {
             removed_credentials,
             removed_profile_directory,
         })
-    }
-
-    /// 把 `acp` 账号投影为 `agent_engine` 执行账号结构；`web` 账号恒为 `None`。
-    ///
-    /// 这是 Spec 2/3 Team 切号的数据层契约入口：投影只读账号与凭据，不产生副作用。
-    pub async fn project_account_as_agent(
-        &self,
-        account_id: &str,
-    ) -> AppResult<Option<AgentAccount>> {
-        let account = self.require_account(account_id).await?;
-        if account.domain != AccountDomain::Acp {
-            return Ok(None);
-        }
-        let credentials = self
-            .account_credential_store()
-            .read(&account.id)
-            .map_err(AppError::Infra)?;
-        crate::acp_projection::project_acp_account(&account, credentials.as_ref())
     }
 
     /// 统一构造 `AccountView` 并补齐 `synced_session_count`。

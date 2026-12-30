@@ -280,7 +280,7 @@ async fn run_verify(config: &VerifyConfig) -> (Value, Vec<String>) {
         },
         true,
         |paths| {
-            agent_engine::drivers::builtin::builtin_provider_adapters(
+            agent_engine::builtin_provider_adapters(
                 paths.home_dir.join("generic-acp"),
                 paths.home_dir.join("antigravity"),
                 paths.home_dir.join("runtimes"),
@@ -2262,15 +2262,15 @@ async fn auth_overlay_phase(
     instance_config.isolated_dir =
         agent_contracts::PortablePath::parse(shadow.to_string_lossy().as_ref()).ok();
 
-    let layout = agent_engine::drivers::codex::resolve_codex_home_layout(&instance_config, home);
-    if layout.mode != agent_engine::drivers::codex::CodexHomeMode::AuthOverlay {
+    let layout = agent_engine::resolve_codex_home_layout(&instance_config, home);
+    if layout.mode != agent_engine::CodexHomeMode::AuthOverlay {
         recorder.fail(
             "auth-overlay",
             format!("layout resolved to {:?}, expected AuthOverlay", layout.mode),
         );
         return json!({ "status": "failed", "error": "layout is not AuthOverlay" });
     }
-    if let Err(error) = agent_engine::drivers::codex::materialize_codex_shadow_home(&layout) {
+    if let Err(error) = agent_engine::materialize_codex_shadow_home(&layout) {
         recorder.fail(
             "auth-overlay",
             format!("shadow home materialization failed: {error}"),

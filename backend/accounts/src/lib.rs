@@ -7,7 +7,6 @@
 //! themselves: application orchestration bumps `StateDomain::Accounts` exactly
 //! once per committed write.
 
-mod acp_projection;
 mod credentials;
 mod domain;
 mod dto;
@@ -21,7 +20,6 @@ mod web_sync;
 #[cfg(test)]
 mod test_support;
 
-pub use acp_projection::project_acp_account;
 pub use asset_core::contracts::account_ports::{
     AccountConversationBindingPort, AccountConversationStreamSpec, ResolvedWebBindingContext,
 };

@@ -26,7 +26,7 @@ use crate::acp::{
     AcpClientOptions, AcpRuntimeOptions, AcpSessionRuntime, AcpSpawnSpec, SharedAcpFlavorHook,
     ToolPolicy,
 };
-use crate::core::{canonicalize_workspace, passive_status, AdapterRuntime};
+use crate::primitives::{canonicalize_workspace, passive_status, AdapterRuntime};
 use crate::sandbox::{
     app_cache_root, build_child_environment, plan_layout, sandbox_layout_for, ProbeScratchDir,
     SandboxLayout, SandboxPlan,
@@ -324,7 +324,7 @@ impl ProviderAdapter for GenericAcpDriver {
                 snapshot.capabilities.probe_state = agent_contracts::CapabilityProbeState::Unprobed;
                 let is_auth_error = matches!(error, ProviderError::AuthRequired { .. })
                     || matches!(
-                        crate::core::classify_failure(error.to_string()),
+                        crate::primitives::classify_failure(error.to_string()),
                         ProviderError::AuthRequired { .. }
                     );
                 if is_auth_error {

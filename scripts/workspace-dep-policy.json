@@ -38,7 +38,6 @@
       "workspace-hack"
     ],
     "accounts": [
-      "agent_engine",
       "asset_core",
       "workspace-hack"
     ],
@@ -76,14 +75,12 @@
     "asset_service": [
       "accounts",
       "agent_contracts",
-      "agent_engine",
       "ai_orchestration",
       "asset_core",
       "brand_icons",
       "conversations",
       "conversation_search",
       "memory",
-      "plugin_manager",
       "skills",
       "web_bridge",
       "workspace-hack"
@@ -110,10 +107,58 @@
       "agent_engine"
     ],
     "asset_service": [
+      "agent_engine",
       "agent_providers"
     ]
   },
   "forbiddenDirectDeps": {
+    "agent_contracts": [
+      "accounts",
+      "agent_engine",
+      "agent_providers",
+      "ai_orchestration",
+      "asset_core",
+      "asset_service",
+      "brand_icons",
+      "conversations",
+      "conversation_search",
+      "memory",
+      "plugin_manager",
+      "skills",
+      "sqlx",
+      "web_bridge"
+    ],
+    "plugin_manager": [
+      "accounts",
+      "agent_contracts",
+      "agent_engine",
+      "agent_providers",
+      "ai_orchestration",
+      "asset_core",
+      "asset_service",
+      "brand_icons",
+      "conversations",
+      "conversation_search",
+      "memory",
+      "skills",
+      "sqlx",
+      "web_bridge"
+    ],
+    "agent_providers": [
+      "accounts",
+      "ai_orchestration",
+      "asset_core",
+      "asset_service",
+      "brand_icons",
+      "conversations",
+      "conversation_search",
+      "memory",
+      "skills",
+      "web_bridge"
+    ],
+    "asset_service": [
+      "plugin_manager"
+    ],
     "asset_core": [
       "accounts",
       "agent_engine",
@@ -200,6 +245,7 @@
       "zstd"
     ],
     "accounts": [
+      "agent_engine",
       "agent_providers",
       "ai_orchestration",
       "asset_service",
@@ -306,13 +352,19 @@
       "agent_providers",
       "asset_service",
       "axum",
+      "base64",
       "brand_icons",
       "conversation_search",
+      "futures",
+      "globset",
       "plugin_manager",
+      "quick-xml",
+      "regex",
       "rquickjs",
       "tantivy",
       "tantivy-jieba",
-      "web_bridge"
+      "web_bridge",
+      "zstd"
     ],
     "assetiweave": [
       "accounts",
@@ -356,6 +408,12 @@
     ]
   },
   "productionOnlyForbiddenDeps": {
+    "agent_providers": [
+      "agent_engine"
+    ],
+    "asset_service": [
+      "agent_engine"
+    ],
     "cli": [
       "sqlx"
     ]

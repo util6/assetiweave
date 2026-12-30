@@ -126,6 +126,8 @@ pub async fn open_control_plane_pool(
     Ok(pool)
 }
 
+// WAL write transaction primitive verified by db_tests.rs and tracked by check-no-raw-pool-begin.mjs.
+#[allow(dead_code)]
 fn contains_exact_busy_code(msg: &str) -> bool {
     const CODES: &[&str] = &["code: 5", "code: 261", "code: 517", "code: 773"];
     for needle in CODES {
@@ -141,6 +143,7 @@ fn contains_exact_busy_code(msg: &str) -> bool {
     false
 }
 
+#[allow(dead_code)]
 fn is_retryable_lock_message(msg: &str) -> bool {
     msg.contains("database is locked")
         || msg.contains("database table is locked")
@@ -150,6 +153,7 @@ fn is_retryable_lock_message(msg: &str) -> bool {
         || contains_exact_busy_code(msg)
 }
 
+#[allow(dead_code)]
 fn is_retryable_lock_error(err: &sqlx::Error) -> bool {
     if let sqlx::Error::Database(db_err) = err {
         if let Some(code) = db_err.code() {
@@ -161,6 +165,7 @@ fn is_retryable_lock_error(err: &sqlx::Error) -> bool {
 }
 
 /// Starts a WAL write transaction using `BEGIN IMMEDIATE` with lock-retry backoff.
+#[allow(dead_code)]
 pub async fn begin_immediate(
     pool: &SqlitePool,
 ) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, sqlx::Error> {

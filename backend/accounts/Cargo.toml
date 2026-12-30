@@ -14,7 +14,6 @@ crate-type = ["rlib"]
 
 [dependencies]
 asset_core = { path = "../asset_core" }
-agent_engine = { path = "../agent_engine" }
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
 async-trait = { workspace = true }
@@ -23,13 +22,13 @@ schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sqlx = { workspace = true, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
 tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4", "serde"] }
 
 [dev-dependencies]
 asset_core = { path = "../asset_core", features = ["test-support"] }
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
 
 [lints]
 workspace = true

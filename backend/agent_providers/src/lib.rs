@@ -15,35 +15,35 @@
 //! hand-rolled here (ADR-0017/0020/0024). `agent_providers` never depends on
 //! `agent_engine` or `asset_core`.
 
-pub mod account_import;
-pub mod acp_market;
+mod account_import;
+mod acp_market;
 mod acp_market_catalog;
-pub mod bootstrap;
-pub mod config_fingerprint;
-pub mod coordinator;
-pub mod credentials;
-pub mod db;
-pub mod domain;
-pub mod env_secrets;
-pub mod error;
-pub mod execution_bridge;
+mod bootstrap;
+mod config_fingerprint;
+mod coordinator;
+mod credentials;
+mod db;
+mod domain;
+mod env_secrets;
+mod error;
+mod execution_bridge;
 mod execution_bridge_support;
 mod execution_workspace;
-pub mod gateway_templates;
-pub mod manifest;
-pub mod model_preferences;
-pub mod oauth_login;
-pub mod paths;
-pub mod quota;
-pub mod registry;
-pub mod repository;
-pub mod runtime;
-pub mod service;
+mod gateway_templates;
+mod manifest;
+mod model_preferences;
+mod oauth_login;
+mod paths;
+mod quota;
+mod registry;
+mod repository;
+mod runtime;
+mod service;
 mod service_market;
-pub mod service_parameters;
-pub mod session_leases;
-pub mod status;
-pub mod usage_source;
+mod service_parameters;
+mod session_leases;
+mod status;
+mod usage_source;
 
 pub use account_import::{
     default_registry, format_import_source, parse_import_source, AccountImportAdapter,
@@ -54,10 +54,11 @@ pub use account_import::{
     ExternalQuotaObservation, ExternalTotpEntry, ParsedImportSource,
 };
 pub use acp_market::{
-    first_class_driver_for_registry_id, platform_key, runtime_driver_for_agent, trusted_icon_url,
-    validate_registry_source, AcpCatalogTier, AcpDistributionAvailability, AcpMarketCatalog,
-    AcpMarketEntry, AcpMarketService, AcpMarketSourceState, AcpRegistrySource,
-    AcpRegistrySourceOrigin, ACP_MARKET_NAMESPACE, ACP_MARKET_SOURCE_ENV, ACP_REGISTRY_SOURCE,
+    effective_runtime_driver, first_class_driver_for_registry_id, platform_key,
+    runtime_driver_for_agent, trusted_icon_url, url_origin_prefix, validate_registry_source,
+    AcpCatalogTier, AcpDistributionAvailability, AcpMarketCatalog, AcpMarketEntry,
+    AcpMarketService, AcpMarketSourceState, AcpRegistrySource, AcpRegistrySourceOrigin,
+    ACP_MARKET_NAMESPACE, ACP_MARKET_SOURCE_ENV, ACP_REGISTRY_SOURCE,
     ACP_REGISTRY_SOURCE_SETTING_KEY, ACP_TRUSTED_ICON_PREFIX, CORE_ENGINE_IDS,
 };
 pub use bootstrap::{
@@ -89,8 +90,9 @@ pub use quota::{
 pub use registry::ProviderAdapterRegistry;
 pub use repository::ProviderRepository;
 pub use runtime::{
-    BinaryArchiveInstall, CustomRuntimeRegistration, InstalledRuntime, ManagedRuntimeRequest,
-    PackageRuntimeInstall, ProviderProgress, RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
+    runtime_binary_candidates, BinaryArchiveInstall, CustomRuntimeRegistration, InstalledRuntime,
+    ManagedRuntimeRequest, PackageRuntimeInstall, ProgressCallback, ProviderProgress,
+    RuntimeInstaller, RuntimeProbe, SystemRuntimeProbe,
 };
 pub use service::{
     apply_manual_plan_label, BatchRefreshItem, DirectHttpInstanceRequest, GatewayInstanceRequest,
@@ -107,9 +109,8 @@ pub use usage_source::{
     DEFAULT_USAGE_REFRESH_COOLDOWN_MINS,
 };
 
-// Contract types re-exported through the crate's single documented seam so the
-// desktop command surface can project status/model/instance data without taking
-// a direct `agent_contracts` dependency of its own.
+// Convenience re-exports of shared contract and plugin types used by provider
+// control-plane callers in desktop/CLI hosts.
 pub use agent_contracts::{
     ConnectivityStatus, DriverKind, ExecutionCancellation, ExecutionRouteTarget, InferenceWireApi,
     InstanceModelPreferences, ModelDescriptor, ModelPreference, ModelVerificationRecord,
@@ -120,4 +121,5 @@ pub use agent_contracts::{
 pub use plugin_manager::{HostPlatform, PackageRunnerKind, RunnerHost, UpdateStatus};
 
 #[cfg(test)]
-pub mod test_support;
+#[allow(dead_code)]
+mod test_support;

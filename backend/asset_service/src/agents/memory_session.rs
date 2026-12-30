@@ -4,16 +4,17 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use agent_contracts::{AgentExecutionObserver, AgentExecutionPhase, ProviderEvent};
-use agent_engine::domain::{
-    AgentInfoView, AgentSessionContextView, AgentSessionRef, AgentSessionTerminalView,
+use super::event_bridge::map_provider_event_to_session_event;
+use super::runtime::AgentsRuntime;
+use super::session_events::{
+    SessionEvent, SessionEventDelivery, SessionEventIdentity, SessionEventKind,
+    SessionEventProjection,
 };
-use agent_engine::infrastructure::agent_execution::{
-    map_provider_event_to_session_event, AiExecutionPhase, AiExecutionProgressSink, SessionEvent,
-    SessionEventDelivery, SessionEventIdentity, SessionEventKind, SessionEventProjection,
+use super::session_streams::{AgentSessionMetadata, SessionStreamKey};
+use agent_contracts::{
+    AgentExecutionObserver, AgentExecutionPhase, AgentInfoView, AgentSessionContextView,
+    AgentSessionRef, AgentSessionTerminalView, ProviderEvent,
 };
-use agent_engine::infrastructure::agents_runtime::AgentsRuntime;
-use agent_engine::infrastructure::session_streams::{AgentSessionMetadata, SessionStreamKey};
 use asset_core::contracts::agents::{
     ActiveMemorySessionHandle, MemoryAgentSessionPort, MemoryAgentSessionSpec,
 };
@@ -82,12 +83,8 @@ impl MemoryTurnProgressSink {
     }
 }
 
-impl AiExecutionProgressSink for MemoryTurnProgressSink {
-    fn set_phase(&self, _phase: AiExecutionPhase) {
-        self.projection.touch();
-    }
-
-    fn emit_session_event(&self, mut event: SessionEvent) {
+impl MemoryTurnProgressSink {
+    pub fn emit_session_event(&self, mut event: SessionEvent) {
         let observed_sequence = event.sequence;
         let mut current = self.sequence.load(Ordering::Acquire);
         let sequence = loop {

@@ -78,9 +78,9 @@ require_path "$BACKEND_ROOT/maintenance"
 require_path "$BACKEND_ROOT/runtime"
 require_path "$BACKEND_ROOT/tasks"
 require_path "$BACKEND_ROOT/host/host_process.rs"
-require_path "$ROOT/backend/agent_engine/src/infrastructure/process/managed_process.rs"
-require_path "$ROOT/backend/agent_engine/src/infrastructure/protocol/acp.rs"
-require_path "$ROOT/backend/agent_engine/src/infrastructure/registry.rs"
+require_path "$ROOT/backend/agent_engine/src/acp/transport.rs"
+require_path "$ROOT/backend/agent_engine/src/drivers/builtin.rs"
+require_path "$ROOT/backend/agent_engine/src/process_exec.rs"
 require_path "$ROOT/backend/memory/src/model/evidence"
 require_path "$ROOT/backend/skills/src/mounting/read_models.rs"
 
@@ -156,18 +156,12 @@ check_absent 'impl From<String> for AppError|impl From<&str> for AppError' \
 check_absent 'AppError::Legacy|map_err\([^)]*to_string' \
   "$ROOT/backend/asset_service/src/agents"
 
-# Managed child-process ownership lives under Infrastructure, not the legacy
-# Agent definitions/protocol namespace. Check direct and grouped imports in
-# the execution backend that consumes this process seam.
-check_absent_production 'backend::agents::types|crate::backend::agents::types' \
-  "$ROOT/backend/agent_engine/src/infrastructure/agent_execution"
-
 # The builtin catalog is used only to recognize the previous defaults during
 # the one-time migration; runtime path/default code consumes the active catalog.
 check_max 0 'TargetCatalog::builtin\(' "$BACKEND_ROOT/host/host_paths.rs"
 
 # Monotonic migration baselines from SPEC-01/SPEC-02.
-check_max 23 'block_on' "$DESKTOP_ROOT"
+check_max 12 'block_on' "$DESKTOP_ROOT"
 check_max 0 'Legacy\(' "$DESKTOP_ROOT"
 check_absent '(^|[^A-Za-z0-9_])LegacyResult([^A-Za-z0-9_]|$)' \
   "$DESKTOP_ROOT"
@@ -178,16 +172,16 @@ check_absent '(^|[^A-Za-z0-9_])LegacyResult([^A-Za-z0-9_]|$)' \
 
 # Keep synchronous bridges monotonic per module, not only in the aggregate.
 # All backend crates (discovered dynamically) must have zero production `block_on`.
-check_max 10 'block_on' "$DESKTOP_ROOT/adapters"
+check_max 6 'block_on' "$DESKTOP_ROOT/adapters"
 for crate_src in "$ROOT"/backend/*/src; do
   [ -d "$crate_src" ] || continue
   check_absent_production '\bblock_on\b' "$crate_src"
 done
 
 # Monotonic error flow guards (Issue #2 / ERR-00)
-check_max 20 '(^|[^A-Za-z0-9_])Result<[^<>]*, ?String>' "$DESKTOP_ROOT"
-check_max 250 'map_err\(AppError::external\)' "$BACKEND_ROOT"
-check_max 25 'AppError::External\([^)]*\.to_string\(\)' "$BACKEND_ROOT"
+check_max 16 '(^|[^A-Za-z0-9_])Result<[^<>]*, ?String>' "$DESKTOP_ROOT"
+check_max 0 'map_err\(AppError::external\)' "$BACKEND_ROOT"
+check_max 2 'AppError::External\([^)]*\.to_string\(\)' "$BACKEND_ROOT"
 
 # Runtime layer must not introduce cross-module String results
 check_absent '(^|[^A-Za-z0-9_])Result<[^<>]*, ?String>' "$BACKEND_ROOT/runtime"

@@ -119,3 +119,54 @@ test("allows single-file service/store modules and capability dirs in slice crat
     assert.deepEqual(violations, []);
   });
 });
+
+test("rejects agent_engine/agent_providers pub mod, application/infrastructure dirs, and reserved top-level mod names", () => {
+  withTempRepo((root) => {
+    writeFile(
+      root,
+      "backend/agent_engine/src/lib.rs",
+      "pub mod core;\npub mod drivers;\n",
+    );
+    writeFile(
+      root,
+      "backend/agent_providers/src/lib.rs",
+      "pub mod service;\n",
+    );
+    writeFile(root, "backend/agent_engine/src/application/mod.rs", "");
+    writeFile(root, "backend/agent_engine/src/infrastructure/mod.rs", "");
+    writeFile(root, "desktop/src/main.rs", "mod test;\nfn main() {}\n");
+
+    const { violations } = checkCrateExportPolicy(root);
+    assert.ok(
+      violations.some(
+        (v) =>
+          v.rule === "no-public-slice-submodule" &&
+          v.file === "backend/agent_engine/src/lib.rs",
+      ),
+    );
+    assert.ok(
+      violations.some(
+        (v) =>
+          v.rule === "no-public-slice-submodule" &&
+          v.file === "backend/agent_providers/src/lib.rs",
+      ),
+    );
+    assert.deepEqual(
+      violations
+        .filter((v) => v.rule === "no-horizontal-layer-dirs")
+        .map((v) => v.file)
+        .sort(),
+      [
+        "backend/agent_engine/src/application",
+        "backend/agent_engine/src/infrastructure",
+      ],
+    );
+    assert.deepEqual(
+      violations
+        .filter((v) => v.rule === "no-reserved-top-level-module")
+        .map((v) => v.file)
+        .sort(),
+      ["backend/agent_engine/src/lib.rs", "desktop/src/main.rs"],
+    );
+  });
+});

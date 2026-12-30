@@ -15,7 +15,7 @@ use std::{
 };
 
 use agent_contracts::{DriverKind, ProviderInstanceId, StorageLayout};
-use agent_engine::drivers::claude::{materialize_claude_overlay, resolve_claude_home};
+use agent_engine::{materialize_claude_overlay, resolve_claude_home};
 use async_trait::async_trait;
 
 use super::*;

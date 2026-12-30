@@ -1,7 +1,7 @@
-use agent_engine::domain::session::{
+use super::session_streams::AgentSessionEntrySnapshot;
+use agent_contracts::{
     AgentInfoView, AgentSessionContextView, AgentSessionRef, AgentSessionTerminalView,
 };
-use agent_engine::infrastructure::session_streams::AgentSessionEntrySnapshot;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

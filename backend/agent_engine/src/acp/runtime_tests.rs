@@ -58,7 +58,8 @@ async fn harness_full(
     client: AcpClientOptions,
 ) -> Harness {
     let workspace = tempfile::tempdir().expect("workspace");
-    let cwd = crate::core::canonicalize_workspace(workspace.path()).expect("canonical workspace");
+    let cwd =
+        crate::primitives::canonicalize_workspace(workspace.path()).expect("canonical workspace");
     let (transport, handle) = replay_transport(script);
     let mut options = AcpRuntimeOptions::new(
         ThreadId::parse("thread-1").expect("thread"),
@@ -662,7 +663,8 @@ impl AcpFlavorHook for HttpMcpHook {
 #[tokio::test]
 async fn flavor_hook_prefers_mcp_transport_in_session_new_payload() {
     let workspace = tempfile::tempdir().expect("workspace");
-    let cwd = crate::core::canonicalize_workspace(workspace.path()).expect("canonical workspace");
+    let cwd =
+        crate::primitives::canonicalize_workspace(workspace.path()).expect("canonical workspace");
     let (transport, handle) = replay_transport(ReplayScript::default());
     let mut options = AcpRuntimeOptions::new(
         ThreadId::parse("thread-1").expect("thread"),
@@ -816,7 +818,7 @@ async fn tool_lockdown_never_declares_client_filesystem_or_terminal_capabilities
         ThreadId::parse("thread-1").expect("thread"),
         ProviderSessionId::parse("session-1").expect("session"),
         ProviderInstanceId::parse("generic").expect("instance"),
-        crate::core::canonicalize_workspace(workspace.path()).expect("cwd"),
+        crate::primitives::canonicalize_workspace(workspace.path()).expect("cwd"),
     );
     options.client = AcpClientOptions {
         tool_policy: ToolPolicy::LockedDown,
@@ -951,7 +953,7 @@ async fn a_client_that_never_chose_a_tool_policy_advertises_no_host_capabilities
         ThreadId::parse("thread-1").expect("thread"),
         ProviderSessionId::parse("session-1").expect("session"),
         ProviderInstanceId::parse("generic").expect("instance"),
-        crate::core::canonicalize_workspace(workspace.path()).expect("cwd"),
+        crate::primitives::canonicalize_workspace(workspace.path()).expect("cwd"),
     );
     let _runtime = AcpSessionRuntime::connect(options, transport, None)
         .await

@@ -29,19 +29,12 @@ memory = { path = "../memory" }
 skills = { path = "../skills" }
 web_bridge = { path = "../web_bridge", optional = true }
 agent_contracts = { path = "../agent_contracts" }
-agent_engine = { path = "../agent_engine" }
-plugin_manager = { path = "../plugin_manager" }
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
-arc-swap = { workspace = true }
-async-trait = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
-dirs = { workspace = true }
-rusqlite = { workspace = true, features = ["bundled"] }
 schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-sha2 = { workspace = true }
 sqlx = { workspace = true, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true, features = ["compat", "rt"] }
@@ -49,10 +42,15 @@ tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4", "serde"] }
 
 [dev-dependencies]
+agent_engine = { path = "../agent_engine" }
 agent_providers = { path = "../agent_providers" }
 asset_core = { path = "../asset_core", features = ["test-support"] }
 asset_service = { path = ".", default-features = false, features = ["test-support"] }
+async-trait = { workspace = true }
 conversations = { path = "../conversations", features = ["test-support"] }
+dirs = { workspace = true }
+rusqlite = { workspace = true, features = ["bundled"] }
+sha2 = { workspace = true }
 skills = { path = "../skills", features = ["test-support"] }
 tempfile = { workspace = true }
 walkdir = { workspace = true }

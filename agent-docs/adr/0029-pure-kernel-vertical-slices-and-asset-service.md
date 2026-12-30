@@ -26,17 +26,19 @@
 | 层级 | Crate | 允许的工作区直接依赖 | 独占/收口重依赖 | 导出约束 |
 | --- | --- | --- | --- | --- |
 | 底座 | `agent_contracts` | `workspace-hack` | 无（吸收 `AgentSessionRef`、`AgentInfoView`、`AgentSessionContextView`、`AgentSessionTerminalView`） | 公开轻契约 |
-| 底座 | `plugin_manager` | `workspace-hack` | `tar`、`flate2` | 既有契约 |
+| 底座 | `plugin_manager` | `workspace-hack` | `tar`、`flate2`（`cli` 自更新亦使用） | 既有契约 |
 | 底座 | `asset_core`（纯内核） | `agent_contracts`、`workspace-hack` | 无（零业务切片、`agent_engine`、`plugin_manager`、`tantivy`、`axum`、`quick-xml`、`zstd`、`globset`、`regex`、`base64`、`futures`） | 8 个内核目录：`contracts/`、`db/`、`runtime/`、`tasks/`、`events/`、`extensions/`、`host/`、`maintenance/` |
 | 切片 | `brand_icons` | `asset_core`、`workspace-hack` | `quick-xml`（`plist` 为 Tauri 传递依赖） | 默认私有 + 精选 `pub use` |
 | 切片 | `skills` | `asset_core`、`workspace-hack` | `globset` | 默认私有 + 精选 `pub use` |
-| 切片 | `accounts` | `asset_core`、`agent_engine`、`workspace-hack` | 无（零 `conversations` 依赖；通过端口 trait 与 `*_tx(&mut SqliteConnection)` 原语支持组合根原子编排） | 默认私有 + 精选 `pub use` |
-| 切片 | `conversations` | `asset_core`、`agent_contracts`、`plugin_manager`、`workspace-hack` | `zstd`（独占），`futures` / `sqlx` / `rusqlite` / `reqwest`（收口重依赖；`zip` 仅 dev-dep） | 默认私有 + 精选 `pub use` |
+| 切片 | `accounts` | `asset_core`、`workspace-hack` | 无（零 `conversations` / `agent_engine` 依赖；通过端口 trait 与 `*_tx(&mut SqliteConnection)` 原语支持组合根原子编排） | 默认私有 + 精选 `pub use` |
+| 切片 | `conversations` | `asset_core`、`agent_contracts`、`plugin_manager`、`workspace-hack` | `zstd`（独占）、`rquickjs`（独占），`futures`（与 `agent_engine` 共用）/ `sqlx` / `rusqlite` / `reqwest`（`zip` 仅 dev-dep） | 默认私有 + 精选 `pub use` |
 | 切片 | `conversation_search` | `asset_core`、`conversations`、`workspace-hack` | `tantivy`、`tantivy-jieba`（零直接 SQL DML，经 `conversations` 精选仓储原语与 `asset_core::contracts::ConversationSearchPort` 协作） | 默认私有 + 精选 `pub use` |
-| 切片 | `memory` | `asset_core`、`agent_contracts`、`conversations`、`workspace-hack` | `regex`（通过 `SourceRootLookupPort` + `GenerationSkillLibraryPort` 零 `skills` 写耦合） | 默认私有 + 精选 `pub use` |
-| 切片 | `web_bridge` | `asset_core`、`accounts`、`conversations`、`workspace-hack` | `axum`、`base64` | 默认私有 + 精选 `pub use` |
-| 组合根 | `asset_service` | `asset_core` + 7 个业务切片 + `agent_contracts` + `agent_engine` + `plugin_manager` + `workspace-hack`（`agent_providers` 仅 dev-dep） | 持有 `navigation_state` / `rail_menu_items` / `header_tab_items` / `sub_nav_items` 4 张工作台导航表 | 命名空间子模块导出：`asset_service::{skills, conversations, conversation_search, accounts, memory, brand_icons, web_bridge, workbench, agents, kernel}`，**严禁根部扁平 `pub use *`** |
-| 宿主 | `desktop`、`backend/cli` | `asset_service`（及共享内核/契约、`agent_providers`、`agent_engine`、`plugin_manager`；`cli` 生产禁 `sqlx`） | 禁直连 7 个业务切片 crate | `deny.toml` `wrappers` + `scripts/workspace-dep-policy.json` 锁死 |
+| 切片 | `memory` | `asset_core`、`agent_contracts`、`conversations`、`workspace-hack` | `regex`（与 `agent_engine` 共用；通过 `SourceRootLookupPort` + `GenerationSkillLibraryPort` 零 `skills` 写耦合） | 默认私有 + 精选 `pub use` |
+| 切片 | `web_bridge` | `asset_core`、`accounts`、`conversations`、`workspace-hack` | `axum`（独占），`base64`（与 `agent_providers` 共用） | 默认私有 + 精选 `pub use` |
+| 切片 | `agent_engine` | `agent_contracts`、`workspace-hack` | 无状态协议驱动 + ACP/Sandbox 引擎（零旧四层与运行时会话流） | 默认私有 + 精选 `pub use`（`acp/`、`drivers/`、`primitives/`、`process_exec.rs`、`sandbox/`） |
+| 切片 | `agent_providers` | `agent_contracts`、`plugin_manager`、`workspace-hack`（`agent_engine` 仅 dev-dep） | `aes-gcm`、`base64`（与 `web_bridge` 共用） | 默认私有 + 精选 `pub use` |
+| 组合根 | `asset_service` | `asset_core` + 8 个业务切片 + `agent_contracts` + `workspace-hack`（`agent_engine`、`agent_providers` 仅 dev-dep；`desktop-slices` 特性门控 `brand_icons` / `web_bridge`） | 持有 `navigation_state` / `rail_menu_items` / `header_tab_items` / `sub_nav_items` 4 张工作台导航表及 `agents/` 会话流投影 | 命名空间子模块导出：`asset_service::{skills, conversations, conversation_search, accounts, memory, brand_icons, web_bridge, ai_orchestration, workbench, agents, kernel}`，**严禁根部扁平 `pub use *`** |
+| 宿主 | `desktop`、`backend/cli` | `asset_service`（及共享内核/契约、`agent_providers`、`agent_engine`、`plugin_manager`；`cli` 生产禁 `sqlx` 且关闭 `desktop-slices`） | 禁直连 8 个业务切片 crate | `deny.toml` `wrappers` + `scripts/workspace-dep-policy.json` 锁死 |
 
 - **横切底座（零业务切片依赖）**：
   - `agent_contracts`：吸收 `AgentSessionRef`、`AgentInfoView`、`AgentSessionContextView`、`AgentSessionTerminalView`。
@@ -45,13 +47,13 @@
 - **纵切业务切片**：
   - `brand_icons` -> `asset_core`（独占 `quick-xml`，`plist` 为 Tauri 传递依赖）。
   - `skills` -> `asset_core`（合并 `catalog` + `mounting` + `scanner` + `target_catalog`，独占 `globset`）。
-  - `accounts` -> `asset_core`、`agent_engine`（零 `conversations` 依赖）。
-  - `conversations` -> `asset_core`、`agent_contracts`、`plugin_manager`（独占 `zstd`；`futures`、`sqlx`、`rusqlite`、`reqwest` 收口重依赖；`zip` 仅 dev-dep）。
+  - `accounts` -> `asset_core`（零 `conversations` 与 `agent_engine` 依赖）。
+  - `conversations` -> `asset_core`、`agent_contracts`、`plugin_manager`（独占 `zstd`、`rquickjs`；`futures` 与 `agent_engine` 共用，`sqlx`、`rusqlite`、`reqwest` 收口重依赖；`zip` 仅 dev-dep）。
   - `conversation_search` -> `asset_core`、`conversations`（独占 `tantivy`、`tantivy-jieba`；零直接 SQL DML，通过 `ConversationSearchPort` 接入组合根）。
-  - `memory` -> `asset_core`、`agent_contracts`、`conversations`（独占 `regex`；经 `SourceRootLookupPort` + `GenerationSkillLibraryPort` 零 `skills` 写耦合）。
-  - `web_bridge` -> `asset_core`、`accounts`、`conversations`（独占 `axum`、`base64`）。
-- **既有独立切片**：`agent_engine`、`agent_providers`。
-- **顶层进程内组合根**：`asset_service` -> `asset_core` + 7 个业务切片 + `agent_contracts` + `agent_engine` + `plugin_manager`（`agent_providers` 仅 dev-dep）；持有 `navigation_state` / `rail_menu_items` / `header_tab_items` / `sub_nav_items` 4 张工作台导航表。
+  - `memory` -> `asset_core`、`agent_contracts`、`conversations`（`regex` 与 `agent_engine` 共用；经 `SourceRootLookupPort` + `GenerationSkillLibraryPort` 零 `skills` 写耦合）。
+  - `web_bridge` -> `asset_core`、`accounts`、`conversations`（独占 `axum`；`base64` 与 `agent_providers` 共用）。
+- **既有独立切片**：`agent_engine`（无状态协议驱动 + ACP/Sandbox，默认私有 + 精选 `pub use`）、`agent_providers`（Provider 控制面，默认私有 + 精选 `pub use`）。
+- **顶层进程内组合根**：`asset_service` -> `asset_core` + 8 个业务切片 + `agent_contracts`（`agent_engine`、`agent_providers` 仅 dev-dep，`desktop-slices` 特性门控 `brand_icons` / `web_bridge`）；持有 `navigation_state` / `rail_menu_items` / `header_tab_items` / `sub_nav_items` 4 张工作台导航表及 `agents/` 会话流投影。
 - **外围宿主**：`desktop`、`backend/cli`（生产禁 `sqlx`）及未来 `server` / `mobile`，仅经 `asset_service` 消费业务切片能力。
 
 ### 2. 命名规范与保留名禁令
@@ -163,3 +165,18 @@
 ### 5. 终态验证基线
 
 - 全量回归命令：`pnpm workspace-hack:check`、`pnpm rust:fmt`、`pnpm rust:clippy`、`pnpm rust:deny`、`pnpm guards:test`、`pnpm check:boundaries`、`pnpm test:boundaries`、`pnpm rust:guards:test`、`pnpm plugin-guards:check`、`pnpm check:surface-matrix`、`pnpm rust:test:full`（`ASSETIWEAVE_ALLOW_FULL_CHECK=1`）、`pnpm lint`、`pnpm typecheck`、`pnpm test`。
+
+## 修订记录（2026-12-30，#496 彻底收口补救）
+
+针对人工复核发现的 `#496` / `#511` 盲区完成终态补救：
+
+1. **清理 `backend/agent_engine` 旧四层与退役执行栈**：物理删除零外部调用的 `application/`、`domain/`、`infrastructure/` 目录；将仍被 `asset_service` 消费的 `AgentsRuntime`、`session_streams`、`session_events`、`map_provider_event_to_session_event` 与 Agent 响应/查询 DTO 迁入 `backend/asset_service/src/agents/`；将顶层保留名模块 `core/` 改名为 `primitives/`，并将现役 `wrap_tokio_command`/`resolve_host_executable` 收敛至 `process_exec.rs`；补齐 `rust-version = "1.96.0"` 与零引用依赖清理。
+2. **斩断幽灵与生产冗余耦合**：删除 `accounts` 零生产调用的 `acp_projection` / `project_account_as_agent`，移除 `accounts -> agent_engine` 依赖；移除 `asset_service` 对 `agent_engine`（移至 dev-dep）、`plugin_manager`、`arc-swap` 的生产依赖并将 `rusqlite`/`dirs`/`sha2`/`async-trait` 移回 dev-dep；清理 `ai_orchestration`/`cli`/`skills`/`agent_engine` 零引用依赖及 `asset_core/src/host/http_client.rs` 零调用下载函数；将 `desktop/.../agents/market.rs` 收口为经 `asset_service::agents::AgentCatalogEntry`。
+3. **统一收口 `agent_engine` 与 `agent_providers` 导出面**：两 crate 全部子模块改为私有 `mod` 并精选根级 `pub use`，同步更新全部宿主与测试导入路径。
+4. **补齐守卫盲区与基线收紧**：
+   - `scripts/check-crate-export-policy.mjs`：`SLICE_CRATES` 扩至 10 个 crate（纳入 `agent_engine`、`agent_providers`），`HORIZONTAL_LAYER_DIR_NAMES` 补齐 `application`/`infrastructure`，新增 `no-reserved-top-level-module` 守卫（禁 `core`/`std`/`alloc`/`proc_macro`/`test`）；
+   - `scripts/workspace-dep-policy.json` 与 `deny.toml`：补齐 `agent_contracts`/`plugin_manager`/`agent_providers`/`asset_service`/`ai_orchestration` 依赖边界与 `agent_engine` wrapper 限制；
+   - `scripts/check-module-boundaries.sh`：清理已废弃 `infrastructure/` 路径与古董规则，收紧 `block_on`、`Result<_, String>`、`map_err(AppError::external)` 与 `AppError::External` 基线；
+   - `backend/asset_core/src/db/database_tests.rs`：修复 `production_code_has_zero_turn_question_remnants` 动态扫描全部 `backend/*/src`；
+   - `scripts/table-ownership.json` 与 ADR-0016（标 `Superseded by ADR-0029`）同步至终态事实。
+5. **重依赖口径校准**：明确 `regex`（`memory` + `agent_engine`）、`base64`（`web_bridge` + `agent_providers`）、`tar`/`flate2`（`plugin_manager` + `cli` 自更新）、`futures`（`conversations` + `agent_engine`）的真实归属。

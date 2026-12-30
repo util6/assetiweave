@@ -654,7 +654,6 @@ const RUST_DOMAIN_RULES = [
     domain: "agents",
     patterns: [
       /^backend\/asset_service\/src\/agents\//,
-      /^backend\/agent_engine\/src\/infrastructure\/agent_execution\//,
       /^backend\/agent_engine\//,
       /^backend\/agent_providers\//,
       /^backend\/ai_orchestration\//,

@@ -93,18 +93,9 @@ try {
   assert.ok(testPassOutput.includes("4 production files"));
   assert.ok(!testPassOutput.includes("lib_tests.rs"));
 
-  // 6. 遗留布局回退：四个新根都不存在时，仍扫描 src-tauri/src/backend。
+  // 6. 缺少全部后端源码目录：配置错误，退出码 2。
   fs.rmSync(path.join(fixtureRoot, "backend"), { recursive: true, force: true });
   fs.rmSync(path.join(fixtureRoot, "desktop"), { recursive: true, force: true });
-  writeSource("src-tauri/src/backend/domain/legacy.rs", 120);
-
-  const legacyOutput = runScript();
-  assert.ok(legacyOutput.includes("backend line limits passed"));
-  assert.ok(legacyOutput.includes("1 production files"));
-  assert.ok(!legacyOutput.includes("notice"));
-
-  // 7. 新旧根都缺席：配置错误，退出码 2。
-  fs.rmSync(path.join(fixtureRoot, "src-tauri"), { recursive: true, force: true });
 
   const missing = runScriptFailing();
   assert.equal(missing.status, 2);

@@ -740,11 +740,6 @@ fn invalidate_stale_capability_truth(
     }
 }
 
-/// Returns whether the given driver is managed by the offline manifest.
-pub fn manifest_has_driver(manifest: &ModelManifestStore, driver: &DriverKind) -> bool {
-    !manifest.models(driver).is_empty()
-}
-
 /// Collects the instance-scoped custom supplements out of a snapshot's model list.
 ///
 /// Custom entries can arrive from either the fresh probe snapshot or the previous

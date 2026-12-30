@@ -2,9 +2,9 @@ use asset_service::AppService;
 use tauri::State;
 
 use crate::adapters::app_state::AppState;
-use agent_engine::domain::AgentCatalogEntry;
 use asset_core::contracts::AppResult as RuntimeAppResult;
 use asset_core::contracts::*;
+use asset_service::agents::AgentCatalogEntry;
 
 #[tauri::command]
 pub(crate) async fn list_agent_catalog(

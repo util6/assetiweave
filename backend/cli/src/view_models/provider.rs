@@ -183,7 +183,7 @@ impl ProviderListViewModel {
         let mut instances_by_driver: BTreeMap<String, Vec<&ProviderInstanceRecord>> =
             BTreeMap::new();
         for instance in instances {
-            let key = agent_providers::acp_market::effective_runtime_driver(&instance.config)
+            let key = agent_providers::effective_runtime_driver(&instance.config)
                 .as_str()
                 .to_string();
             instances_by_driver.entry(key).or_default().push(instance);
@@ -400,7 +400,7 @@ impl ProviderDetailViewModel {
         models: Vec<ModelDescriptor>,
     ) -> Self {
         let driver = instance
-            .map(|record| agent_providers::acp_market::effective_runtime_driver(&record.config))
+            .map(|record| agent_providers::effective_runtime_driver(&record.config))
             .or_else(|| status.map(|snapshot| snapshot.driver.clone()))
             .or_else(|| runtime.map(|record| record.driver.clone()))
             .unwrap_or_else(|| DriverKind::Custom(id.clone()));

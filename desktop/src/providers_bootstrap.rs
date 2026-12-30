@@ -1,7 +1,7 @@
 //! Composition-root glue for the independent provider control plane (#378).
 //!
 //! The desktop resident host, its `--startup-self-check` branch, and the `aiwc`
-//! CLI all boot through `agent_providers::bootstrap::bootstrap_control_plane`
+//! CLI all boot through `agent_providers::bootstrap_control_plane`
 //! with the same four built-in adapters. The desktop root enables host PATH
 //! runtime discovery so installed CLIs appear on first launch without spawning
 //! any subprocesses.
@@ -18,11 +18,8 @@
 
 use std::sync::Arc;
 
-use agent_engine::drivers::builtin::builtin_provider_adapters;
-use agent_providers::{
-    bootstrap::{bootstrap_control_plane, ControlPlaneBootstrap},
-    ProviderServiceOptions,
-};
+use agent_engine::builtin_provider_adapters;
+use agent_providers::{bootstrap_control_plane, ControlPlaneBootstrap, ProviderServiceOptions};
 use asset_service::conversations::{MainDbManagedStreamPort, MainDbSessionBirthSink};
 
 pub(crate) type ProviderBootstrap = ControlPlaneBootstrap;
