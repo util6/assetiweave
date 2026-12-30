@@ -1,12 +1,12 @@
 use std::collections::BTreeSet;
-use std::fs;
+#[cfg(test)]
 use std::path::Path;
 
 use syn::spanned::Spanned;
 use syn::{Item, Visibility};
 
 use crate::violation::RuleViolation;
-use crate::workspace::collect_mod_rs_files;
+use crate::workspace::WorkspaceSnapshot;
 
 pub const RULE_NAME: &str = "pure_mod_rs";
 
@@ -74,8 +74,7 @@ struct FileFindings {
     private_use_lines: Vec<usize>,
 }
 
-fn scan_mod_rs_source(source: &str) -> Result<FileFindings, syn::Error> {
-    let syntax = syn::parse_file(source)?;
+fn scan_mod_rs_ast(syntax: &syn::File) -> FileFindings {
     let mut findings = FileFindings::default();
 
     for item in &syntax.items {
@@ -96,11 +95,11 @@ fn scan_mod_rs_source(source: &str) -> Result<FileFindings, syn::Error> {
         }
     }
 
-    Ok(findings)
+    findings
 }
 
-pub fn check_pure_mod_rs_with_allowlists(
-    repo_root: &Path,
+pub fn check_pure_mod_rs_in_snapshot(
+    snapshot: &WorkspaceSnapshot,
     item_allowlist: &[&str],
     private_use_allowlist: &[&str],
     require_allowlist_tight: bool,
@@ -108,44 +107,35 @@ pub fn check_pure_mod_rs_with_allowlists(
     let item_allow: BTreeSet<&str> = item_allowlist.iter().copied().collect();
     let private_use_allow: BTreeSet<&str> = private_use_allowlist.iter().copied().collect();
 
-    let files = collect_mod_rs_files(repo_root);
     let mut seen_item_violations: BTreeSet<String> = BTreeSet::new();
     let mut seen_private_use_only: BTreeSet<String> = BTreeSet::new();
     let mut existing_files: BTreeSet<String> = BTreeSet::new();
     let mut report = PureModRsReport {
-        scanned_files: files.len(),
+        scanned_files: 0,
         allowlisted_item_files: item_allow.len(),
         allowlisted_private_use_files: private_use_allow.len(),
         violations: Vec::new(),
     };
 
-    for (rel_path, abs_path) in &files {
+    for file in snapshot.mod_rs_files() {
+        report.scanned_files += 1;
+        let rel_path = &file.rel_path;
         existing_files.insert(rel_path.clone());
-        let source = match fs::read_to_string(abs_path) {
-            Ok(content) => content,
-            Err(err) => {
-                report.violations.push(RuleViolation {
-                    rule: "parse-error",
-                    file: rel_path.clone(),
-                    line: 1,
-                    message: format!("failed to read `{rel_path}`: {err}"),
-                });
-                continue;
-            }
-        };
 
-        let findings = match scan_mod_rs_source(&source) {
+        let syntax = match file.ast() {
             Ok(parsed) => parsed,
             Err(err) => {
                 report.violations.push(RuleViolation {
                     rule: "parse-error",
                     file: rel_path.clone(),
-                    line: err.span().start().line,
-                    message: format!("failed to parse Rust file via syn: {err}"),
+                    line: err.line,
+                    message: format!("failed to parse Rust file via syn: {}", err.message),
                 });
                 continue;
             }
         };
+
+        let findings = scan_mod_rs_ast(syntax);
 
         let has_item_violation = !findings.item_violations.is_empty();
         let has_private_use = !findings.private_use_lines.is_empty();
@@ -229,9 +219,25 @@ pub fn check_pure_mod_rs_with_allowlists(
     report
 }
 
-pub fn check_pure_mod_rs(repo_root: &Path) -> PureModRsReport {
-    check_pure_mod_rs_with_allowlists(
-        repo_root,
+#[cfg(test)]
+pub fn check_pure_mod_rs_with_allowlists(
+    repo_root: &Path,
+    item_allowlist: &[&str],
+    private_use_allowlist: &[&str],
+    require_allowlist_tight: bool,
+) -> PureModRsReport {
+    let snapshot = WorkspaceSnapshot::load(repo_root);
+    check_pure_mod_rs_in_snapshot(
+        &snapshot,
+        item_allowlist,
+        private_use_allowlist,
+        require_allowlist_tight,
+    )
+}
+
+pub fn check_pure_mod_rs(snapshot: &WorkspaceSnapshot) -> PureModRsReport {
+    check_pure_mod_rs_in_snapshot(
+        snapshot,
         LEGACY_ITEM_MOD_RS_ALLOWLIST,
         LEGACY_PRIVATE_USE_MOD_RS_ALLOWLIST,
         true,

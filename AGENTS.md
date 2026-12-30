@@ -50,11 +50,11 @@
 | 规则 | 强制执行器 | 层级 |
 | --- | --- | --- |
 | 工作区单向 DAG、全 crate 登记、保留名、重依赖独占、零 dev-dep 环与禁止 `allowedWorkspaceDeps ∩ forbiddenDirectDeps` 自矛盾 | `Cargo` + `deny.toml` + `scripts/check-workspace-dep-policy.mjs` (`guards:test` / CI) | Architecture + Lint/CI |
-| `asset_core` 8 目录纯内核布局与禁 `backend` 别名 | `scripts/check-backend-root-layout.mjs` (`check:boundaries`) | Architecture + Lint |
-| 10 个纵切 crate（含 `agent_engine` / `agent_providers`）默认私有 + 精选 `pub use`、`asset_service` 11 命名空间、禁根部 `pub use *`、禁顶层保留名模块（`core`/`std`/`alloc`/`proc_macro`/`test`）、禁回流 `AppRuntime`、`LEGACY_PRELUDE_ALLOWLIST = []` | `scripts/check-crate-export-policy.mjs` + `scripts/check-module-boundaries.sh` (`guards:test`) | Architecture + Lint |
-| 纵切 crate 禁重建 `application/`/`domain/`/`infrastructure/`/`infra/`/`store/`/`service/` 横切目录（`service.rs` 等单文件合法，`no-horizontal-layer-dirs`） | `scripts/check-crate-export-policy.mjs` (`guards:test`) | Architecture + Lint |
+| `asset_core` 8 目录纯内核布局与禁 `backend` 别名 | `tools/arch_guard` (`backend_root_layout`, `pnpm rust:arch-guard` / CI) | Architecture + Lint/CI |
+| 10 个纵切 crate（含 `agent_engine` / `agent_providers`）默认私有 + 精选 `pub use`、`asset_service` 11 命名空间、禁根部 `pub use *`、禁顶层保留名模块（`core`/`std`/`alloc`/`proc_macro`/`test`）、禁回流 `AppRuntime`、`LEGACY_PRELUDE_ALLOWLIST = []` | `tools/arch_guard` (`crate_export_policy`, `pnpm rust:arch-guard` / CI) + `scripts/check-module-boundaries.sh` (`guards:test`) | Architecture + Lint/CI |
+| 纵切 crate 禁重建 `application/`/`domain/`/`infrastructure/`/`infra/`/`store/`/`service/` 横切目录（`service.rs` 等单文件合法，`no-horizontal-layer-dirs`） | `tools/arch_guard` (`crate_export_policy`, `pnpm rust:arch-guard` / CI) | Architecture + Lint/CI |
 | `asset_service` 禁纯透传 delegates（仅保留跨切片编排与授权 AI 委派，delegates 生产行数预算 ≤400） | `scripts/check-asset-service-delegates.mjs` (`guards:test`) | Architecture + Lint |
-| Rust 未镜像 `tests.rs` 棘轮锁零（`LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST = []`）与单元测试分离 | `scripts/check-rust-test-organization.mjs` (`guards:test`) | Lint/CI |
+| Rust 未镜像 `tests.rs` 棘轮锁零（`LEGACY_UNMIRRORED_TESTS_RS_ALLOWLIST = []`）与单元测试分离 | `tools/arch_guard` (`rust_test_org`, `pnpm rust:arch-guard` / CI) | Lint/CI |
 | 目录模块 `mod.rs` 纯门面化（禁项定义/内联 `mod {}`/私有 `use`，双棘轮只减不增）与统一 `dir/mod.rs` 布局 | `tools/arch_guard` (`pnpm rust:arch-guard` / CI) + `[workspace.lints.clippy] self_named_module_files` | Architecture + Lint/CI |
 | 根 `[workspace.dependencies]` 统一钉版（含跨 ≥2 crate 共享第三方依赖自动校验）、`cli -> asset_service` `default-features = false` / 禁 `desktop-slices` 约束与 `.config/hakari.toml` 强排除 `assetiweave`（ADR-0032） | `Cargo.toml` + `scripts/check-workspace-hack.mjs` (`workspace-hack:check`) + `scripts/check-workspace-dep-policy.mjs` (`guards:test` / CI) | Architecture + Lint/CI |
 | SQLite 写事务强制 `BEGIN IMMEDIATE`（禁裸 `.begin()`） | `clippy.toml` (`disallowed-methods`: `sqlx::{Pool,Connection,Acquire,Transaction}::begin*`) (`rust:clippy`) | Lint/CI |
@@ -69,7 +69,7 @@
 | 内嵌 JS `Cargo.toml` dev-profile 安全（`rquickjs-sys`/`rquickjs-core`/`zstd-sys` `opt-level >= 2`，禁 `[profile.dev.package."*"] debug = false`）与 `rquickjs` Drop 顺序 | `scripts/check-plugin-architecture-guards.mjs` (`guards:test` / CI) | Lint/CI |
 | SQLite 迁移 `json_object(..., json(*_json))` 字段与 Rust `*_meta_json` 兼容反序列化 | `scripts/check-migration-json-deserializers.mjs` (`guards:test` / CI) | Lint/CI |
 | 跨平台防退化（Windows GUI 子系统、禁裸脚本执行、`.sh`/`.ps1`/`.nsh` 与 `scripts/git-hooks/*` LF 行尾、bash 3.2 可移植性与 `bash -n` 语法、双端窗口配置与 NSIS 钩子、CLI 分发脚本 PR Windows 快轨路由） | `scripts/check-cross-platform-guards.mjs` + `scripts/pe-subsystem.mjs` + `scripts/change-impact.mjs` + `scripts/release-audit.js` (`guards:test` / CI) | Lint/CI |
-| 文件规模上限（≤1000 行）、Rust 单元测试分离/镜像命名与集成入口白名单 | `scripts/check-backend-line-limits.mjs` + `scripts/check-frontend-line-limits.mjs` + `scripts/check-rust-test-organization.mjs` + `scripts/check-rust-integration-entries.mjs` (`guards:test`) | Lint/CI |
+| 文件规模上限（≤1000 行）、Rust 单元测试分离/镜像命名与集成入口白名单 | `scripts/check-backend-line-limits.mjs` + `scripts/check-frontend-line-limits.mjs` + `tools/arch_guard` (`rust_test_org` / `integration_entries`, `pnpm rust:arch-guard` / CI) | Lint/CI |
 | 测试宿主机 `$HOME` 写前熔断 | `asset_core::runtime::config::ensure_test_filesystem_mutation_isolated` + `scripts/check-host-fs-mutation-guard.mjs` (`guards:test`) | Runtime Guard + Lint/CI |
 | 前端禁绕过 `services/` 调 Tauri、禁裸截断类、禁新增原生 `title=`、禁新增 `rounded-sm`/`rounded-md`、禁硬编码色值/Tailwind 调色盘、强制 `WorkspacePageShell` | `eslint.config.mjs` + `frontend/src/architectureBoundaries.test.ts` + `frontend/src/theme/themeGuard.test.ts` | Lint + Test |
 | 守卫自完备（新增 `scripts/check-*.mjs` 必接线、静态白名单路径必存在） | `scripts/ci-workflow-consistency.test.mjs` (`guards:test`) | Test/CI |

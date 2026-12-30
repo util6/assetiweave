@@ -17,3 +17,10 @@ impl fmt::Display for RuleViolation {
         )
     }
 }
+
+#[derive(Debug, Default)]
+pub struct RuleReport {
+    pub scanned_files: usize,
+    pub detail: Option<String>,
+    pub violations: Vec<RuleViolation>,
+}

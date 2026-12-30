@@ -2,23 +2,103 @@ mod rules;
 mod violation;
 mod workspace;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use rules::pure_mod_rs;
+use rules::{
+    backend_root_layout, check_backend_root_layout, check_crate_export_policy,
+    check_integration_entries, check_pure_mod_rs, check_rust_test_org, crate_export_policy,
+    integration_entries, pure_mod_rs, rust_test_org,
+};
+use violation::RuleReport;
+use workspace::WorkspaceSnapshot;
 
-const ALL_RULES: &[&str] = &[pure_mod_rs::RULE_NAME];
+struct RuleSpec {
+    name: &'static str,
+    description: &'static str,
+    run: fn(&WorkspaceSnapshot) -> RuleReport,
+}
+
+fn run_pure_mod_rs_rule(snapshot: &WorkspaceSnapshot) -> RuleReport {
+    let report = check_pure_mod_rs(snapshot);
+    RuleReport {
+        scanned_files: report.scanned_files,
+        detail: Some(format!(
+            "legacy allowlists: {} item, {} private-use",
+            report.allowlisted_item_files, report.allowlisted_private_use_files
+        )),
+        violations: report.violations,
+    }
+}
+
+const ALL_RULES: &[RuleSpec] = &[
+    RuleSpec {
+        name: pure_mod_rs::RULE_NAME,
+        description: "Enforce pure barrel `mod.rs` files with dual ratchets",
+        run: run_pure_mod_rs_rule,
+    },
+    RuleSpec {
+        name: crate_export_policy::RULE_NAME,
+        description: "Enforce slice private exports, asset_service namespaces, prelude ratchet, no horizontal dirs, no reserved top-level mod names",
+        run: check_crate_export_policy,
+    },
+    RuleSpec {
+        name: rust_test_org::RULE_NAME,
+        description: "Enforce separated unit tests (*_tests.rs) and zero unmirrored tests.rs",
+        run: check_rust_test_org,
+    },
+    RuleSpec {
+        name: backend_root_layout::RULE_NAME,
+        description: "Enforce asset_core 8-module kernel layout and no `backend` alias",
+        run: check_backend_root_layout,
+    },
+    RuleSpec {
+        name: integration_entries::RULE_NAME,
+        description: "Enforce allowlisted Rust integration test binary entries",
+        run: check_integration_entries,
+    },
+];
 
 struct CliConfig {
     root: PathBuf,
-    only: Option<String>,
+    only: Option<BTreeSet<String>>,
     list: bool,
     help: bool,
 }
 
+fn available_rule_names() -> Vec<&'static str> {
+    ALL_RULES.iter().map(|spec| spec.name).collect()
+}
+
+fn parse_only_list(raw: &str) -> Result<BTreeSet<String>, String> {
+    let available = available_rule_names();
+    let mut selected = BTreeSet::new();
+    for part in raw.split(',') {
+        let name = part.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if !available.contains(&name) {
+            return Err(format!(
+                "unknown rule `{name}`; available rules: {}",
+                available.join(", ")
+            ));
+        }
+        selected.insert(name.to_string());
+    }
+    if selected.is_empty() {
+        return Err(format!(
+            "empty rule list after --only; available rules: {}",
+            available.join(", ")
+        ));
+    }
+    Ok(selected)
+}
+
 fn parse_args() -> Result<CliConfig, String> {
     let mut root = PathBuf::from(".");
-    let mut only = None;
+    let mut only: Option<BTreeSet<String>> = None;
     let mut list = false;
     let mut help = false;
 
@@ -35,13 +115,8 @@ fn parse_args() -> Result<CliConfig, String> {
                 let value = args
                     .next()
                     .ok_or_else(|| "missing value after --only".to_string())?;
-                if !ALL_RULES.contains(&value.as_str()) {
-                    return Err(format!(
-                        "unknown rule `{value}`; available rules: {}",
-                        ALL_RULES.join(", ")
-                    ));
-                }
-                only = Some(value);
+                let parsed = parse_only_list(&value)?;
+                only.get_or_insert_with(BTreeSet::new).extend(parsed);
             }
             "--list" => list = true,
             "-h" | "--help" => help = true,
@@ -58,10 +133,10 @@ fn parse_args() -> Result<CliConfig, String> {
 }
 
 fn print_usage() {
-    println!(
-        "Usage: arch_guard [--root <dir>] [--only <rule>] [--list]\n\n\
-         Rules:\n  - pure_mod_rs  Enforce pure barrel `mod.rs` files with dual ratchets"
-    );
+    println!("Usage: arch_guard [--root <dir>] [--only <rule1,rule2>] [--list]\n\nRules:");
+    for spec in ALL_RULES {
+        println!("  - {:<22} {}", spec.name, spec.description);
+    }
 }
 
 fn main() -> ExitCode {
@@ -79,38 +154,47 @@ fn main() -> ExitCode {
     }
 
     if config.list {
-        for rule in ALL_RULES {
-            println!("{rule}");
+        for spec in ALL_RULES {
+            println!("{}", spec.name);
         }
         return ExitCode::SUCCESS;
     }
 
-    let run_pure_mod_rs = config
-        .only
-        .as_deref()
-        .is_none_or(|rule| rule == pure_mod_rs::RULE_NAME);
+    let snapshot = WorkspaceSnapshot::load(&config.root);
+    let mut total_violations = 0usize;
 
-    if run_pure_mod_rs {
-        let report = rules::check_pure_mod_rs(&config.root);
+    for spec in ALL_RULES {
+        if let Some(selected) = &config.only {
+            if !selected.contains(spec.name) {
+                continue;
+            }
+        }
+        let report = (spec.run)(&snapshot);
         if !report.violations.is_empty() {
+            total_violations += report.violations.len();
             eprintln!(
                 "arch_guard failed: {} violation(s) in rule `{}`:",
                 report.violations.len(),
-                pure_mod_rs::RULE_NAME
+                spec.name
             );
             for violation in &report.violations {
                 eprintln!("  {violation}");
             }
-            return ExitCode::FAILURE;
+        } else {
+            let suffix = report
+                .detail
+                .as_deref()
+                .map(|d| format!("; {d}"))
+                .unwrap_or_default();
+            println!(
+                "arch_guard passed ({}): scanned {} files (0 violations{suffix})",
+                spec.name, report.scanned_files
+            );
         }
-        println!(
-            "arch_guard passed ({}): scanned {} mod.rs files (0 violations; legacy allowlists: {} item, {} private-use)",
-            pure_mod_rs::RULE_NAME,
-            report.scanned_files,
-            report.allowlisted_item_files,
-            report.allowlisted_private_use_files
-        );
     }
 
+    if total_violations > 0 {
+        return ExitCode::FAILURE;
+    }
     ExitCode::SUCCESS
 }
