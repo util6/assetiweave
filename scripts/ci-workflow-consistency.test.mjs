@@ -730,12 +730,32 @@ test("static guard allowlists contain no dead repository paths", async () => {
     }
   }
 
-  // 2. scripts/check-rust-integration-entries.mjs
-  const { ALLOWED_INTEGRATION_TEST_ENTRIES } = await import(
-    "./check-rust-integration-entries.mjs"
+  // 2. tools/arch_guard/src/rules/integration_entries.rs (enforced via `pnpm rust:arch-guard` in ci.yml rust job)
+  const ciYaml = readCiWorkflow();
+  const rustBlock = extractJobBlock(ciYaml, "rust");
+  assert.match(
+    rustBlock,
+    /pnpm rust:arch-guard/,
+    "ci.yml rust job must run pnpm rust:arch-guard (covers integration_entries allowlist & AST guards)",
   );
-  for (const relPath of ALLOWED_INTEGRATION_TEST_ENTRIES) {
-    checkExists("check-rust-integration-entries.mjs#ALLOWED_INTEGRATION_TEST_ENTRIES", relPath);
+  const integrationEntriesSrc = fs.readFileSync(
+    path.join(REPO_ROOT, "tools/arch_guard/src/rules/integration_entries.rs"),
+    "utf8",
+  );
+  const allowlistMatch = integrationEntriesSrc.match(
+    /pub const ALLOWED_INTEGRATION_TEST_ENTRIES: &\[&str\] = &\[([\s\S]*?)\];/,
+  );
+  assert.ok(
+    allowlistMatch,
+    "integration_entries.rs must define ALLOWED_INTEGRATION_TEST_ENTRIES",
+  );
+  const allowedEntries = [...allowlistMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(
+    allowedEntries.length > 0,
+    "ALLOWED_INTEGRATION_TEST_ENTRIES must be non-empty",
+  );
+  for (const relPath of allowedEntries) {
+    checkExists("integration_entries.rs#ALLOWED_INTEGRATION_TEST_ENTRIES", relPath);
   }
 
   assert.deepEqual(

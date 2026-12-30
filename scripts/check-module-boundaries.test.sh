@@ -46,33 +46,7 @@ if ! run_boundaries; then
   exit 1
 fi
 
-# --- root layout guard fixtures ---
-write_kernel_layout
-mkdir -p "$ROOT/backend/asset_core/src/application"
-printf '%s\n' 'pub mod application;' >>"$ROOT/backend/asset_core/src/lib.rs"
-expect_rejected legacy-four-layer-module
-
-write_kernel_layout
-mkdir -p "$ROOT/backend/asset_core/src/legacy"
-expect_rejected stray-root-directory
-
-write_kernel_layout
-printf '%s\n' 'pub mod legacy;' >>"$ROOT/backend/asset_core/src/lib.rs"
-expect_rejected unexpected-root-module
-
-write_kernel_layout
-printf '%s\n' 'pub use self as backend;' >>"$ROOT/backend/asset_core/src/lib.rs"
-expect_rejected backend-self-alias
-
-write_kernel_layout
-printf '%s\n' 'pub use asset_core as backend;' >>"$ROOT/backend/asset_core/src/lib.rs"
-expect_rejected backend-alias-reexport
-
-write_kernel_layout
-printf '%s\n' '#[cfg(test)]' 'pub mod db;' >"$ROOT/backend/asset_core/src/lib.rs"
-expect_rejected cfg-gated-kernel-module
-
-# --- boundary rule fixtures ---
+# --- boundary rule fixtures (kernel layout checks migrated to tools/arch_guard::rules::backend_root_layout) ---
 write_kernel_layout
 mkdir -p "$ROOT/backend/asset_core/src/host"
 printf '%s\n' 'use std::process::Command;' >"$ROOT/backend/asset_core/src/host/host_process.rs"

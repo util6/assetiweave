@@ -84,13 +84,6 @@ require_path "$ROOT/backend/agent_engine/src/process_exec.rs"
 require_path "$ROOT/backend/memory/src/model/evidence"
 require_path "$ROOT/backend/skills/src/mounting/read_models.rs"
 
-if [ -f "$BACKEND_ROOT/lib.rs" ] || [ "${BOUNDARY_ALLOW_MISSING_ALLOWLIST:-0}" != "1" ]; then
-  if ! node "$SCRIPT_DIR/check-backend-root-layout.mjs" "$ROOT" >"$CHECK_OUTPUT" 2>&1; then
-    cat "$CHECK_OUTPUT"
-    fail=1
-  fi
-fi
-
 # C-PROCESS-01 & B2-P03C: host_process must not retain sync runner primitives
 check_absent 'libc::kill|process_group\(0\)|std::thread::spawn|thread::sleep|std::process::Command' \
   "$BACKEND_ROOT/host/host_process.rs"
